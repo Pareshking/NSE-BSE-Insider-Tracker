@@ -71,7 +71,9 @@ def main() -> None:
     df = read_parquet(r2, 'clean/current/results.parquet')
     print('--- Results (row 8):', 'missing' if df is None else f'{len(df):,} rows')
     if df is not None:
-        filled(df, ['total_expenses', 'finance_costs', 'depreciation', 'other_income', 'tax', 'eps_basic', 'eps_diluted', 'segments', 'audit_opinion'])
+        filled(df, ['quarter_' + m for m in ('revenue', 'other_income', 'total_expenses', 'finance_costs', 'depreciation', 'tax', 'profit', 'eps_basic', 'eps_diluted')]
+               + ['segments', 'audit_opinion', 'period_type', 'revenue_basis'])
+        print('    kinds:', df['kind'].value_counts().to_dict() if 'kind' in df else '?')
         if 'audit_opinion' in df:
             print('    audit_opinion values:', df['audit_opinion'].value_counts().head(8).to_dict())
     df = read_parquet(r2, 'clean/current/tradability.parquet')
@@ -83,7 +85,7 @@ def main() -> None:
     df = read_parquet(r2, 'clean/current/actions.parquet')
     print('--- Corporate actions (row 13):', 'missing' if df is None else f'{len(df):,} rows; purposes {df["purpose"].value_counts().head(8).to_dict() if "purpose" in df else "?"}')
     if df is not None:
-        filled(df, ['dividend_amount', 'dividend_per_share', 'ex_date', 'record_date'])
+        filled(df, ['dividend_per_share', 'ex_date', 'record_date'])
     df = read_parquet(r2, 'clean/current/securities.parquet')
     if df is not None:
         print('--- Securities flags (row 11):', {c: df[c].value_counts(dropna=False).head(5).to_dict() for c in ('is_sme', 'mcap_category', 'bse_group') if c in df})

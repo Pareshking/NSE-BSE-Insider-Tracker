@@ -564,14 +564,14 @@ Size: S = a few hours, M = a day or two, L = a week or more. Nothing here is bui
 
 | # | Data | Held in | What it holds | What it would answer | Home | Size | Check first |
 |---|---|---|---|---|---|---|---|
-| 1 | **F&O open interest** and contract lines | `prices/udiff_extra/` (from 21 Nov 2026; earlier days by `raw_reparse.py udiff_nse,udiff_bse`) | `OpnIntrst`, `ChngInOpnIntrst`, `FinInstrmTp`, `XpryDt`, `StrkPric`, `OptnTp`, `UndrlygPric` as printed text | Is open interest building where insiders or foreign investors are buying? Long build-up or unwinding by stock | Company page "Derivatives" tile; Today strip | M | Days held; parse contract type and expiry; text columns to numbers |
+| 1 | ~~F&O open interest~~ **Not in the data** (peek, 28 Nov 2026) | `prices/udiff_extra/` | The stored UDiFF extras are the cash market only: `FinInstrmTp` is `STK` on all 70,737 lines of Nov 2026 and `OpnIntrst`, `ChngInOpnIntrst`, `XpryDt`, `StrkPric`, `OptnTp`, `UndrlygPric` are empty on every line | Nothing today. Open interest needs NSE's F&O bhavcopy, which is not collected | Declined until that file is collected | - | A new source, not a build |
 | 2 | **NSE PR-zip members**: gainers and losers, 52-week highs and lows, most traded, ETF, SME and corporate bond lists, the price file | `archive/nse_pr/{kind}/` (from 21 Nov 2026; older days by `raw_reparse.py nse_pr`) | Every line of every member, as filed | Stocks at a new 52-week high with insider buying; market breadth; most traded | Today and Dashboard market strip | M | Only the member names are documented: read each member's header before choosing |
 | 3 | **Index valuation**: P/E, P/B, dividend yield, day change | `indices/daily/nse/` (new fields from 21 Nov 2026; earlier months need `raw_reparse.py index_close`) | One row per index and session | Is the market expensive? Nifty 50 and 500 P/E against their own range | Dashboard context tiles | S | History is short until the reparse; say the range's length |
 | 4 | **Announcements** (Reg 30 and the rest), NSE and BSE | raw and archive, nightly (`announcement-collect.yml`, no AI) | Subject, category, headline, attachment link and size, broadcast time, market | A plain company timeline (orders, rating actions, outcomes); a day's list with the exchange's own count | Company page "Every filing"; a new Announcements page | M | Rule 8: a day is complete by the exchange's count or named short (the reconciliation exists) |
-| 5 | **Filing text cache** | `archive/filing_text/` (by hand workflow) | Full text of filings | Search inside filings; the parked reader | Search; Announcements | L | Rule 8: read in full or marked not read |
+| 5 | **Filing text cache** (empty: 0 objects, peek 28 Nov 2026) | `archive/filing_text/` (by hand workflow) | Full text of filings, when the workflow has been run | Search inside filings; the parked reader | Search; Announcements | L | Rule 8: read in full or marked not read |
 | 6 | **Fund portfolios, every line** | `archive/mf_lines/`, `archive/mf_sheets_skipped/` | Debt, cash, derivative and other non-equity lines per scheme | Scheme cash level, debt exposure, what funds hold besides equity | Funds, deeper section | L | The equity tables must stay byte for byte (tested) |
 | 7 | **FPI assets under custody by sector** | `fpi_sector_flows`: `auc_equity_cr`, `prev_net_equity_cr` | NSDL fortnightly, by sector | Net buying as a share of what foreign investors hold in the sector (flow intensity) | Foreign investors, sector section | S | The fortnight each figure belongs to |
-| 8 | **Results beyond revenue and profit** | `results`: `total_expenses`, `finance_costs`, `depreciation`, `other_income`, `tax`, `eps_basic`, `eps_diluted`, `segments`, `audit_opinion` | One row per filing | Operating margin, EPS growth, interest cover, other income's share of profit, a qualified audit opinion as a red flag | Results columns; company red-flag row | M | Layouts differ (banks, insurers, NBFCs): say "not filed this way", never zero; year on year needs our own history |
+| 8 | **Results beyond revenue and profit** | `results`: `quarter_*` and `ytd_*` of `total_expenses`, `finance_costs`, `depreciation`, `other_income`, `tax`, `eps_basic`, `eps_diluted`, and `segments`, `audit_opinion` | One row per filing | Operating margin, EPS growth, interest cover, other income's share of profit, a qualified audit opinion as a red flag | Results columns; company red-flag row | M | Layouts differ (banks, insurers, NBFCs): say "not filed this way", never zero; year on year needs our own history |
 | 9 | **Tradability** | `tradability`: `asm_lt_stage`, `asm_st_stage`, `gsm_stage`, `esm_stage`, series, circuit-locked days | Daily snapshot from 12 Oct 2026 | Stocks under surveillance with insider or foreign activity; circuit-locked stocks | Risks and Today | S | Today's snapshot only: no history before 12 Oct |
 | 10 | **Fund coverage by house and month** | `mf_coverage` (no module reads it) | Houses collected per month | Which houses are in, which are missing, per month | Data health | S | Rule 8 |
 | 11 | **Board and size flags on securities** | `securities`: `is_sme`, `mcap_category`, `bse_group` | Per ISIN | SME against main board filter on every list | Filters | S | Which SME rule (NSE list, BSE group) |
@@ -679,3 +679,26 @@ a sticky first column and a column-visibility control for wide tables on a phone
 Fixed section order for the company page (benchmark principle 5), so a reader learns it once: head and verdict; price and every decision;
 anything wrong; who owns it and what happened since the filing; which funds hold it; derivatives; is the business growing; money in and
 out; every decision in detail; announcements and filings.
+
+### 4d. What the read-only peek found (run 46157238582, 28 Nov 2026, main at a082f40)
+
+Measured on the stored data, before the value repairs reached the clean tables (that run predates them). It settles the "check first" of each row:
+
+| Row | Finding | Decision |
+|---|---|---|
+| 1 F&O open interest | Not in the data: cash-market lines only (`STK`), open-interest fields empty on all 70,737 lines | **Declined** until NSE's F&O bhavcopy is collected |
+| 2 PR-zip members | Present for 4 months, 15 kinds (`gl_csv`, `hl_csv`, `tt_csv`, `an_txt`, ...), `pe_csv` for one month | 52-week lists come from our own prices (4a); the members stay in the archive |
+| 3 Index valuation | `pe` 2,712, `pb` 2,731, `div_yield` 2,731 of 3,148 filled in the Nov 2026 file; indices include India VIX and the NIFTY families | **Build** (batch R); how far back the three fields reach is still to read (they were added 21 Nov; earlier months need `raw_reparse.py index_close`) |
+| 4 Announcements | NSE daily reports from 14 Oct 2026 (46 days); BSE 638 objects including its reconciliation | **Build** (batch T); history is six weeks, and the page says so |
+| 5 Filing text | 0 objects: the cache has never been filled | Deferred, as planned |
+| 6 Fund lines | 291 files, Oct 2025 to Oct 2026 | Deferred, as planned |
+| 7 FPI AUC | `auc_equity_cr` and `prev_net_equity_cr` filled on all 675 rows | **Build** (batch R) |
+| 8 Audit opinion | 28,097 of 31,494 filings filled: 12,046 "unmodified", 855 "Statement on impact of audit qualification", 15,196 "Not applicable" | **Build** the red flag on the 855 (batch Q); "Not applicable" is not a qualification. The `quarter_*` lines (EPS, expenses, tax) were not measured: the peek looked for the unprefixed names; corrected, to be re-run |
+| 9 Tradability | 3,631 rows: ASM long-term 127, GSM 76 (stage 0: 67), ESM 226 | **Build** (batch Q, then Risks) |
+| 11 SME flag | `is_sme` true on 1,161 of 5,732 securities | **Build** (batch P) |
+| 13 Dividends | `dividend_per_share` filled on 2,009 of 2,092 dividend actions, `ex_date` on all | **Build** (batches Q and T) |
+
+Held-back insider filings before the repairs (flags): not equity shares 1,600; company not found 581; value as one share's price 295;
+mode not stated 155; price far outside 141; no value 126; holding jumped 20x 73; over 25% of market cap 71; holding differs 60; wrong unit 54; mode
+contradicts side 43; face value 27. 2,965 of 30,881 rows need review. Security match: code 18,024, symbol 12,275, unmatched 581, prefix 1.
+The same read after the repairs is in the next peek run.
