@@ -38,9 +38,9 @@ def _unconfirmed(stream: str) -> str:
 
 
 def _strip(ctx, parts: list[str]) -> None:
-    ref = pd.Timestamp(ctx.ref) if ctx.ref is not None else None
-    lead = f'Data to <b>{ref:%d %b %Y}</b>' if ref is not None else 'Data date unknown'
-    st.html('<div class="dt-strip">' + ' <span class="sep">·</span> '.join([lead] + parts) + '</div>')
+    """What the page reads, in one grey line under its head (ui/v4.py `v4-meta`). The day is in the bar above every page."""
+    if parts:
+        st.html('<p class="v4-meta v4-strip">' + ' · '.join(parts) + '</p>')
 
 
 def _table(cols: list[tuple[str, str, str]], rows: list[dict], cls: str = '') -> str:
@@ -100,8 +100,8 @@ def today_headline(d: pd.DataFrame, names: dict) -> tuple[str, str]:
 
 
 def _qa(question: str, answer: str, why: str = '', anchor: str = '') -> None:
-    st.html(f'<h2 class="dt-h2" id="{esc(anchor, quote=True)}">{esc(question)}</h2>'
-            f'<p class="qa-answer">{answer}</p>' + (f'<p class="qa-why">{esc(why)}</p>' if why else ''))
+    from ui import v4
+    st.html(v4.question_html(question, answer, why, anchor))
 
 
 def _names_list(rows: list[str], n: int = 2) -> str:

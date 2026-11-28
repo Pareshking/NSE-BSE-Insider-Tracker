@@ -178,7 +178,7 @@ if not ctx.trades.empty:
     parts += [f'<span><b>{int((prim & on_day).sum()):,}</b> filings</span>',   # short now: shown on a phone too
               f'<span><b>{int(mkt.sum()):,}</b> on the market</span>',
               f'<span><b>{n_deals:,}</b> {deals_word}</span>']
-    parts.insert(0, f'<b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'No clean data yet')
+    parts.insert(0, f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'No clean data yet')
     # One row under the top bar, as on screener.in: the data line on the left, a company search on the right.
     left, right = st.columns([4, 3], vertical_alignment='center', gap='small')
     with left:

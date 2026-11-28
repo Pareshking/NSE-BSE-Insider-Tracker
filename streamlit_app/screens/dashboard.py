@@ -534,7 +534,7 @@ def hbar_chart(df: pd.DataFrame, label: str, value: str) -> str:
 
 
 def _ev(label: str, tone: str = '') -> str:
-    return f'<span class="dash-ev {tone}" title="How far the evidence goes (docs/PRODUCT.md)">{esc(label)}</span>'
+    return f'<span class="v4-evq {tone}" title="How far the evidence goes (docs/PRODUCT.md)">{esc(label)}</span>'
 
 
 def _card(title: str, value: str, tone: str, sub: str, delta: str, spark: str, ev: tuple[str, str], href: str) -> str:
@@ -553,9 +553,9 @@ def _tone(v) -> str:
 
 def _q(question: str, answer: str, why: str = '', anchor: str = '', ev: tuple[str, str] | None = None, href: str = '',
        link: str = '') -> str:
-    return (f'<h2 class="dt-h2 dash-h2" id="{esc(anchor, quote=True)}">{esc(question)}</h2>'
-            f'<p class="qa-answer">{answer}</p>'
-            + (f'<p class="qa-why">{why}' + (' ' + _ev(*ev) if ev else '') + '</p>' if why or ev else ''))
+    return (f'<h2 class="v4-q" id="{esc(anchor, quote=True)}">{esc(question)}</h2>'
+            f'<p class="v4-a">{answer}</p>'
+            + (f'<p class="v4-why">{why}' + (' ' + _ev(*ev) if ev else '') + '</p>' if why or ev else ''))
 
 
 def _foot(href: str, text: str) -> str:
@@ -603,8 +603,7 @@ def render():
     head.html(v4.head_html('Dashboard', headline(ins, fpi, mf, w.span),
                            'Who is buying what, and should you look. Each figure links to the page with its rows; the line under it '
                            'says how far its evidence goes.',
-                           f'Data to <b>{ref:%d %b %Y}</b> · insider filings, deals and SAST to this day · fund month-ends, NSDL, SEBI '
-                           'and NSE flows each with its own date')
+                           'Insider filings, deals and SAST to this day · fund month-ends, NSDL, SEBI and NSE flows each with its own date')
               + v4.jump_html([('flows', 'Market flows'), ('agree', 'Where the smart money agrees'), ('leaders', 'Insider buying'),
                               ('funds', 'Funds'), ('fpi-sectors', 'FPI sectors'), ('coming', 'Coming up')]))
     _safe(_kpis, ctx, ref, w, summary, flows, stock, ins, fpi, mf)

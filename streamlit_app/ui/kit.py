@@ -170,7 +170,9 @@ def sentence(text) -> str:
 
 
 def head(title: str, sub: str) -> None:
-    st.html(f'<div class="head"><h1>{esc(title)}</h1><p>{esc(sentence(sub))}</p></div>')
+    """A page that is named rather than a news line: the title large, one sentence under it (drawn by ui/v4.py since 28 Nov 2026)."""
+    from ui import v4
+    st.html(v4.head_html('', esc(title), sentence(sub)))
 
 
 @dataclass(frozen=True)
@@ -182,11 +184,8 @@ class Tile:
 
 
 def tiles(items: list[Tile]) -> None:
-    cells = ''.join(
-        f'<div class="tile"><span class="k">{esc(t.label)}</span>'
-        f'<span class="v num {t.tone}">{esc(t.value)}</span>'
-        + (f'<span class="s">{esc(t.note)}</span>' if t.note else '') + '</div>' for t in items)
-    st.html(f'<section class="tiles">{cells}</section>')
+    from ui import v4
+    st.html(v4.tiles_html([(t.label, t.value, t.note, t.tone) for t in items]))
 
 
 @contextmanager

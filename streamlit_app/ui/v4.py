@@ -33,11 +33,13 @@ def _sec(sec: str) -> str:
 
 # ---- Page head -------------------------------------------------------------------------------------------------------
 
-def head_html(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '') -> str:
+def head_html(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '', eyebrow_html: str = '') -> str:
     """Eyebrow (the section's dot and name), the news as a large serif line (numbers in <b>), a dek of at most one
-    sentence or two, then who it is for and the data date (`meta_html`, trusted)."""
-    return (f'<div class="v4-head v4-wrap"{_sec(sec)}><div class="v4-eyebrow"><i></i>{esc(section)}</div>'
-            f'<h1>{headline_html}</h1>' + (f'<p class="v4-dek">{esc(dek)}</p>' if dek else '')
+    sentence or two, then who it is for and the data date (`meta_html`, trusted). `eyebrow_html` (trusted) replaces the escaped
+    `section`; with neither, the page has no eyebrow (a page that is only named, not a news line)."""
+    eyebrow = eyebrow_html or esc(section)
+    return (f'<div class="v4-head v4-wrap"{_sec(sec)}>' + (f'<div class="v4-eyebrow"><i></i>{eyebrow}</div>' if eyebrow else '')
+            + f'<h1>{headline_html}</h1>' + (f'<p class="v4-dek">{esc(dek)}</p>' if dek else '')
             + (f'<p class="v4-meta">{meta_html}</p>' if meta_html else '') + '</div>')
 
 
@@ -48,14 +50,17 @@ def head(section: str, headline_html: str, dek: str = '', meta_html: str = '', s
 # ---- Reading strip ---------------------------------------------------------------------------------------------------
 
 def tiles_html(cells: list[tuple]) -> str:
-    """(label, value, context[, tone]) per tile; tone 'up' or 'down' colours the numeral for its sign only. The context
+    """(label, value, context[, tone[, href]]) per tile; tone 'up' or 'down' colours the numeral for its sign only; an href makes the
+    tile a link. The context
     line carries the prior period or the usual range wherever the data has one."""
     out = []
     for c in cells:
         tone = c[3] if len(c) > 3 and c[3] in ('up', 'down') else ''
         txt = ' txt' if len(str(c[1])) > LONG_VALUE else ''   # a name or a phrase is not a numeral: smaller type
-        out.append(f'<div class="v4-tile"><div class="l">{esc(c[0])}</div><div class="n {tone}{txt}">{esc(str(c[1]))}</div>'
-                   f'<div class="s">{esc(c[2])}</div></div>')
+        inner = (f'<div class="l">{esc(c[0])}</div><div class="n {tone}{txt}">{esc(str(c[1]))}</div>'
+                 f'<div class="s">{esc(c[2])}</div>')
+        href = c[4] if len(c) > 4 else ''
+        out.append(f'<a class="v4-tile" href="{esc(href, quote=True)}" target="_self">{inner}</a>' if href else f'<div class="v4-tile">{inner}</div>')
     return '<div class="v4-tiles">' + ''.join(out) + '</div>'
 
 

@@ -42,12 +42,21 @@ never the buy, sell or warn colours. Light theme only for now; tokens are named 
 sortable table with show-all, key-date tile, empty state, heatmap table, the global header (top bar, section strip, search), the glossary
 page. Each is built when the first page that needs it moves.
 
-## CSV downloads
+## CSV downloads, and what the sources' terms say
 
-Wanted by the owner on every table. `v4.csv_button` exists and is **off** (`v4.CSV_DOWNLOADS = False`) because the sources' terms are not known:
-on 28 Nov only AMFI's could be read ("personal and non-commercial use only"; no publishing, no storing a significant portion), and NSE, BSE,
-NSDL and SEBI answered 503, 403 or a DNS failure to the reader, so they are unread, not permitted. AMFI-derived tables never get a button
-whatever the flag says (`NO_DOWNLOAD_SOURCES`). Turning it on is one line, after the owner has read the footers of those sites by hand.
+Wanted by the owner on every table. `v4.csv_button` exists and is **off** (`v4.CSV_DOWNLOADS = False`). AMFI-derived tables never get a
+button whatever the flag says (`NO_DOWNLOAD_SOURCES`). What the sources' own terms say, read on 28 Nov 2026 (not legal advice):
+
+| Source | Read | What it says |
+|---|---|---|
+| AMFI (`amfiindia.com/terms-of-use`) | yes | "personal and non-commercial use only"; no publishing, no storing of a significant portion |
+| NSDL FPI (`fpi.nsdl.co.in`, Terms and Condition pop-up) | yes, in a browser | "All proprietary rights in the information received shall remain the property of NSDL. Reproduction, redistribution and transmission of any information contained on the website are strictly prohibited." The text is an e-voting template (it defines "FPI" as an electronic ballot), but it is the site's published term |
+| NSE, BSE, NSDL main site, SEBI | **no**: 502, 403, 502 and a refused connection from this environment (NSE and BSE refuse datacentre addresses) | unknown: read their footers by hand |
+
+So the question is wider than CSV: the Dashboard and the Foreign investors page show **NSDL's figures** (daily and fortnightly FPI flows),
+and NSDL's page prohibits reproduction and redistribution of its information. Turning the CSV flag on would add a download of the
+same data. Options for the owner (`docs/TODO.md`, owner-only items): ask NSDL in writing; keep showing the figures with the source named as
+now; or stop showing them. CSV stays off until then.
 
 ## Order of the rebuild and where it stands
 
@@ -55,7 +64,12 @@ whatever the flag says (`NO_DOWNLOAD_SOURCES`). Turning it on is one line, after
 2. Batch 2 (28 Nov): **Dashboard** head, jump bar and the reading grid on `v4.kpis` (the rest of the Dashboard's sections still use their own
    markup); **Funds** head, tiles, question sections and tables, with the head moved above the filters; the search box's placeholder.
    Still to do on these two: the Dashboard's section tiles and charts, Funds' filter bar.
-3. Today, Insiders, Deals, Stakes, Situations (the top bar).
+3. Batch 3 (28 Nov): the old helpers now draw with the kit, so one implementation serves about twenty pages: `ds.head` and `ds.stats`
+   (Today, Insiders, Deals, Stakes, Situations, `more_pages`, the company page), `kit.head` and `kit.tiles` (Investors, Companies, Filings,
+   Data health, Evidence, the entity page, Raises, Coming next, ...), `proto._qa` (Results, the company page, Today) and the Dashboard's
+   question helper, whose evidence note is the quiet line of the reading grid. The old "on this page" links (`qa-toc`) take the kit's style.
+   The bar above every page says "Data to <day>"; a page's own grey line no longer repeats the day. Not yet on the kit: the markup pages
+   draw themselves (the Investors directory's head and tiles, the company page's head, `ds.section` cards, the Dashboard's tiles and charts).
 4. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More).
 5. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
 
