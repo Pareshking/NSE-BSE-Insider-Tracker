@@ -7,7 +7,7 @@ same day something is promised, started or finished. Pages follow the data:
 The earlier body of this file (every dated section to 20 Nov 2026, with run numbers) is kept word for word in
 `docs/TODO_DONE.md`. Rewritten 21 Nov 2026 from `main` at 3b6f6fd (#321).
 
-## Foreign investors page, 28 Nov 2026 (branch `ccr-aa62766e-9rbrbw`)
+## Foreign investors page, 28 Nov 2026 (merged, #329)
 
 Owner asked for a page on FII buying like Funds. There is no FPI month-end portfolio, so it is built from what exists
 (`streamlit_app/screens/foreign_investors.py`, arithmetic in `fpi_logic.py`, tests `tests/test_foreign_investors.py`):
@@ -100,7 +100,7 @@ Done when: merged, and a Raw coverage audit run after them shows no dataset with
 
 | # | Item | Done when |
 |---|---|---|
-| 1 | **The weekly Storage trim deletes by age, against the raw retention decision of 21 Nov.** `storage-trim.yml` runs every Sunday at 06:23 UTC with `--delete` and every step: `price_zips` deletes NSE PR zip blobs older than 30 days from `raw_v2/` (only the market cap is parsed from them), `filing_text` deletes every filing-text day file but today's, `results_xbrl` deletes raw results XBRL whose facts are in the archive. The next scheduled run is Sunday 22 Nov 2026. Not changed in this docs pass | the schedule or its steps changed to match the decision (or the owner confirms each step) |
+| 1 | **Weekly Storage trim, matched to the raw retention decision (28 Nov 2026, owner: option 2).** The scheduled run (`storage-trim.yml`, Sundays 06:23 UTC, `--delete`) now runs `filing_text compress report`. `price_zips` was taken out on 21 Nov (#323) and `results_xbrl` on 28 Nov: neither is deleted by age or by its own guard. `filing_text` still deletes every filing-text day file but today's (derived text in `archive/`, the owner's 15 Nov order; the reader is parked); `compress` is lossless (checked byte for byte). By hand, the steps still run as picked | `price_zips` and `results_xbrl` back in the schedule only for a dataset the Raw coverage audit (item 3) finds fully captured, read whole |
 | 2 | **Results rebuild after #321**: `clean/current/results.parquet` is rebuilt by the NSE events run; until then the 55 companies stay without a revenue line on the site | after the next NSE events run, `clean_peek RESULTS_BASIS` shows the Sep 2026 quarter's companies without a revenue line, each named |
 | 3 | **Raw coverage: 45 datasets with gaps, 31 not checked, 2 with no parser** (#320). The three branches above cover part of it | every dataset fully captured, or its gap named here with the reason; the 31 checked (whole, not sampled) |
 | 4 | **867 NSE-only companies at two industry levels**: NSE's quote API refuses GitHub's runners (`docs/DATA_DICTIONARY.md`, Industry classification). 40 companies have no class at all | they have NSE's four levels (a machine NSE answers, such as the own runner), or each is named with why not |
@@ -119,6 +119,7 @@ Done when: merged, and a Raw coverage audit run after them shows no dataset with
 | 17 | **Forward record of the Worth-a-look shortlist** (started 12 Nov 2026) | three months of picks measured |
 | 18 | **Named-investor aliases** (`insiders_clean/investor_aliases.csv`) grow as names are checked | ongoing |
 | 19 | **BSE**: rights terms not collected; BSE's recent SAST feed is thin for an unknown reason | collected; cause found |
+| 20 | **Complete website redesign, page by page** (owner, 28 Nov 2026; reference site tipsheet.markets: "check all the pages of the benchmark, our own theme file, common elements across the pages, more beautiful"). (1) Review every page of the benchmark (layout, type, tables, charts, navigation, phone) and write down what we take from each as principles, not its code, wording or brand (as `docs/DESIGN_V3.md`, "Redesign of Today", 12 Nov: the news first, strong type contrast, quiet tables on hairlines, questions as titles). (2) One theme file: `ui/theme.py` already holds the tokens (`test_theme.py` keeps colour out of every other file), but the look is also in five stylesheets (`insiders.css`, `look.css`, `ds.css`, `dt.css`, `table.css`) and in page-built HTML, so fold it into the tokens plus one shared component kit in `ui/` (page head, reading strip / KPI card, question section, table, chip, chart frame, empty state) that every page calls. (3) Rebuild the pages one at a time on that kit: Dashboard, Today, Insiders, Funds, Foreign investors, Deals, Stakes, Situations, then Results, Calendar, Filings, Companies, Investors, Data health and the company page. A page changes only in its look: its numbers, evidence status and rules (`docs/PRODUCT.md`) stay as they are | every page on the shared kit and the one theme file, no page-specific CSS left, a before and after screenshot of each page at desktop and phone width (Site preview) in its PR, the owner signing off page by page |
 
 Owner only: object lock or lifecycle protection on `raw_v2/` (R2 setting); the own runner (5); access emails (6); the
 older results feed (16); a review of the 8 Oct baseline numbers (archived item C).

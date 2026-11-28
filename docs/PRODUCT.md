@@ -53,7 +53,7 @@ reader can't get by scrolling the exchange pages:
   database (our tables), not only the lines a page uses today. The Raw coverage audit (`scripts/raw_coverage.py`,
   `docs/CLEAN_LAYER.md`) decides what may ever be deleted: only a dataset it finds fully captured, read whole and not
   from a sample. On 21 Nov the audit found 5 of 83 datasets fully captured
-  (`docs/TODO.md`). Not yet matched by the code: the weekly Storage trim still deletes some raw by age (TODO 1).
+  (`docs/TODO.md`). Matched by the code since 28 Nov 2026: the weekly Storage trim deletes no raw by age (TODO 1); it deletes derived filing text only.
 
 - **Speed: parallel requests only to hosts that are slow to answer** (owner, Nov 2026, with the speed fixes
   #315-#318, after the BSE speed test of PR #313, 20 Nov). A host that is slow to answer but not slow to allow (BSE:
