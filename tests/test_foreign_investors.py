@@ -256,7 +256,7 @@ def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
         assert text in h, text
     assert 'FPIs sold' in h and 'FPIs bought' not in h                       # November so far: -10 and -25 Cr
     assert '−₹35.00 Cr' in h and '+₹200.00 Cr' in h                          # NSDL month to date; NSE's one provisional day
-    assert '<b>1 · 1</b>' in h and '3 of 3' in h                             # Co A up, Co B down; C moved under the bar
+    assert '>1 · 1</div>' in h and '3 of 3' in h                             # Co A up, Co B down; C moved under the bar
     assert 'Context, not a stock signal' in h and 'Not measured: a quarter-end change, not a trade' in h
     assert '+1.50' in h and '-0.80' in h                                      # the changes, in points
     assert 'Bought most: <b>Clean Max Enviro Energy Solutions</b>' in h and 'Big Buyer Fund' in h   # the deals part

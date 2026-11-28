@@ -1,0 +1,65 @@
+"""The redesign's shared components (streamlit_app/ui/v4.py, v4.css): markup, escaping, and the CSV rule."""
+from __future__ import annotations
+
+import sys
+
+import pandas as pd
+from conftest import ROOT
+
+sys.path.insert(0, str(ROOT / 'streamlit_app'))
+from ui import theme, v4  # noqa: E402
+
+
+def test_head_has_the_section_dot_a_large_headline_and_only_what_it_is_given():
+    h = v4.head_html('Foreign investors', 'FPIs <b>sold</b> ₹35 Cr', 'One line.', 'Data to <b>28 Nov</b>', sec='foreign')
+    assert 'data-sec="foreign"' in h and '<i></i>Foreign investors' in h and '<h1>FPIs <b>sold</b> ₹35 Cr</h1>' in h
+    assert 'class="v4-dek">One line.' in h and 'class="v4-meta">Data to <b>28 Nov</b>' in h
+    bare = v4.head_html('Funds', 'Headline')
+    assert 'v4-dek' not in bare and 'v4-meta' not in bare and 'data-sec' not in bare
+    assert 'data-sec' not in v4.head_html('X', 'Y', sec='not-a-section')            # an unknown section hue is not written
+
+
+def test_tiles_colour_the_numeral_for_its_sign_only_and_escape_text():
+    h = v4.tiles_html([('FPI <net>', '−₹35 Cr', 'to 18 Nov', 'down'), ('Filed', '3 of 3', 'companies'), ('Odd', '1', 'x', 'loud')])
+    assert 'FPI &lt;net&gt;' in h and '<div class="n down">−₹35 Cr</div>' in h
+    assert '<div class="n ">3 of 3</div>' in h and '<div class="n ">1</div>' in h    # no tone, or one that is not a sign: plain
+
+
+def test_question_escapes_the_question_and_why_but_not_the_answer_html():
+    h = v4.question_html('Is <b>x</b>?', 'Yes, <b>5%</b>', 'Because <script>', anchor='a"b')
+    assert 'Is &lt;b&gt;x&lt;/b&gt;?' in h and 'Yes, <b>5%</b>' in h and 'Because &lt;script&gt;' in h and 'id="a&quot;b"' in h
+    assert 'v4-why' not in v4.question_html('Q', 'A')
+
+
+def test_table_uses_the_shared_markup_and_shows_the_empty_text_when_there_are_no_rows():
+    cols = [('a', 'Name', 'l'), ('b', 'Value', 'r')]
+    h = v4.table_html(cols, [{'a': 'X', 'b': '<b>1</b>'}, {'a': 'Y'}])
+    assert '<th class="l">Name</th>' in h and '<td class="r"><b>1</b></td>' in h and '<td class="r"></td>' in h
+    assert v4.table_html(cols, [], empty='Nothing.') == '<p class="dt-empty">Nothing.</p>'
+
+
+def test_jump_and_deeper_link_by_address_inside_the_app():
+    assert '<a href="#flows">Money in</a>' in v4.jump_html([('flows', 'Money in')])
+    h = v4.deeper_html([('funds', 'Funds', 'What funds bought')], sec='funds')
+    assert 'href="/funds" target="_self"' in h and 'data-sec="funds"' in h and 'Go deeper' in h
+
+
+def test_csv_is_what_the_reader_sees_and_is_off_until_the_terms_are_known():
+    df = pd.DataFrame({'Company': ['A, Ltd', 'B'], 'Change, points': [1.5, -0.8]})
+    assert v4.csv_bytes(df).decode() == 'Company,"Change, points"\n"A, Ltd",1.5\nB,-0.8\n'
+    assert v4.CSV_DOWNLOADS is False and not v4.csv_allowed() and not v4.csv_button(df, 'x.csv', 'k')   # off by default: nothing is drawn
+
+
+def test_csv_refuses_a_source_whose_terms_forbid_it_even_when_the_flag_is_on(monkeypatch):
+    monkeypatch.setattr(v4, 'CSV_DOWNLOADS', True)
+    assert v4.csv_allowed(('nse', 'nsdl')) and not v4.csv_allowed(('NSE', 'AMFI'))       # AMFI: personal, non-commercial use only
+    assert not v4.csv_button(pd.DataFrame(), 'x.csv', 'k')                               # an empty table has no download
+
+
+def test_the_stylesheet_reads_tokens_only_and_is_loaded_last():
+    css = (theme.HERE / 'v4.css').read_text(encoding='utf-8')
+    import re
+    assert not re.search(r'#[0-9a-fA-F]{3,8}\b', re.sub(r'/\*.*?\*/', '', css, flags=re.S))     # no colour of its own
+    assert 'important' not in re.sub(r'/\*.*?\*/', '', css, flags=re.S) and theme.CSS_FILES[-1] == 'v4.css'
+    for token in ('fs-v4-headline', 'fs-v4-dek', 'fs-v4-numeral', 'series-mf', 'own-promoter', 'mark-sast', 'series-dii'):
+        assert token in {**theme.COLORS, **theme.TYPE}, token
