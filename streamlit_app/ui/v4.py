@@ -33,13 +33,17 @@ def _sec(sec: str) -> str:
 
 # ---- Page head -------------------------------------------------------------------------------------------------------
 
-def head_html(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '', eyebrow_html: str = '') -> str:
+def head_html(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '', eyebrow_html: str = '',
+              tone: str = '', lead_html: str = '') -> str:
     """Eyebrow (the section's dot and name), the news as a large serif line (numbers in <b>), a dek of at most one
     sentence or two, then who it is for and the data date (`meta_html`, trusted). `eyebrow_html` (trusted) replaces the escaped
-    `section`; with neither, the page has no eyebrow (a page that is only named, not a news line)."""
+    `section`; with neither, the page has no eyebrow (a page that is only named, not a news line). `tone` ('up', 'down', 'warn' or 'flat') puts
+    a bar of that sign's colour beside the headline, for a verdict (the company page); it carries a sign, never decoration. `lead_html` (trusted) sits between the eyebrow and the
+    headline: a company's name and quote above its verdict."""
     eyebrow = eyebrow_html or esc(section)
-    return (f'<div class="v4-head v4-wrap"{_sec(sec)}>' + (f'<div class="v4-eyebrow"><i></i>{eyebrow}</div>' if eyebrow else '')
-            + f'<h1>{headline_html}</h1>' + (f'<p class="v4-dek">{esc(dek)}</p>' if dek else '')
+    tone_attr = f' data-tone="{esc(tone, quote=True)}"' if tone in ('up', 'down', 'warn', 'flat') else ''
+    return (f'<div class="v4-head v4-wrap"{_sec(sec)}{tone_attr}>' + (f'<div class="v4-eyebrow"><i></i>{eyebrow}</div>' if eyebrow else '')
+            + lead_html + f'<h1>{headline_html}</h1>' + (f'<p class="v4-dek">{esc(dek)}</p>' if dek else '')
             + (f'<p class="v4-meta">{meta_html}</p>' if meta_html else '') + '</div>')
 
 

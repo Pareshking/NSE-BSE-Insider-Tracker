@@ -61,6 +61,7 @@ from screens import (
     foreign_investors,
     funds,
     glossary,
+    method,
     investors,
     more_pages,
     pages,
@@ -109,6 +110,7 @@ SECTIONS = {
         st.Page(proto.data_health, title='Data health', icon=M('fact_check'), url_path='data-health'),
         # Words and units explained once (owner, 28 Nov 2026: the redesign's glossary; docs/BENCHMARK_TIPSHEET.md)
         st.Page(glossary.render, title='Glossary', icon=M('menu_book'), url_path='glossary'),
+        st.Page(method.render, title='Method', icon=M('rule'), url_path='method'),
     ],
 }
 ALL_PAGES = [p for ps in SECTIONS.values() for p in ps]
@@ -206,5 +208,7 @@ nav.run()
 
 # No footer line (owner, 22 Oct); the charts' credit, which their licence asks for, is on the Data quality page.
 GLOSSARY_PAGE = next(p for p in ALL_PAGES if p.url_path == 'glossary')
+METHOD_PAGE = next(p for p in ALL_PAGES if p.url_path == 'method')
 st.page_link(GLOSSARY_PAGE, label='Glossary: the words and units this site uses', icon=':material/menu_book:')
+st.page_link(METHOD_PAGE, label='Method: where the figures come from', icon=':material/rule:')
 st.page_link(DATA_PAGE, label='How clean is the data?', icon=':material/fact_check:')
