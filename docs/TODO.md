@@ -7,6 +7,17 @@ same day something is promised, started or finished. Pages follow the data:
 The earlier body of this file (every dated section to 20 Nov 2026, with run numbers) is kept word for word in
 `docs/TODO_DONE.md`. Rewritten 21 Nov 2026 from `main` at 3b6f6fd (#321).
 
+## Foreign investors page, 28 Nov 2026 (branch `ccr-aa62766e-9rbrbw`)
+
+Owner asked for a page on FII buying like Funds. There is no FPI month-end portfolio, so it is built from what exists
+(`streamlit_app/screens/foreign_investors.py`, arithmetic in `fpi_logic.py`, tests `tests/test_foreign_investors.py`):
+NSDL daily and NSE provisional flows, NSDL sector fortnights, the quarter-end change in each company's FPI % (company
+snapshot) by size and industry, named FPIs over 1% that added, cut, crossed 1% or fell off the list (`public_holders`),
+and FPI-named bulk and block deals (day by day with the rule that read each client as foreign, and over a period; a toggle adds funds the name does not place; and a coverage table: those deals against NSDL's gross FPI purchases for the same days, measured on the data, not assumed). In the top bar beside Funds. Not built, because no source: FPI holdings by stock
+between quarter ends. Open: the "≈ ₹" columns are points times *today's* market cap (not what was paid; a quarter-end
+price would need a price lookup per company); the FPI Category I / II split is merged in `fpi` and not shown; named FPIs
+are read for NSE companies only (item 12 below); a deal's client is called foreign from its name only.
+
 ## Fund-house files: every line archived, 21 Nov 2026 (branch `mf-all-lines`)
 
 Owner: every line of every raw file must reach the database. The raw coverage audit (21 Nov) found the fund-house
