@@ -327,6 +327,7 @@ def holding_check(df: pd.DataFrame) -> pd.Series:
 
 _OTHER_INSTRUMENT = r'warrant|debenture|preference|preferential|\badr\b|\bgdr\b|fccb|convertible|derivative|future|option|\bunits?\b|bond|\bncd\b|any other|rights? entitlement|\bpartly'
 _USELESS_INSTRUMENT = r'\badr\b|\bgdr\b|fccb|debenture|\bunits?\b|derivative|\bfutures?\b|\boptions?\b|\bbonds?\b|\bncd\b|government\s*sec|\bg-?sec\b'
+_TRUST_NAME = r'\b(reit|invit|trust)\b|real estate investment|infrastructure investment'
 _PLAIN_SHARES = r'\bshares?\b|\bstocks?\b|\bordinary\b|\bcommon\b'
 
 
@@ -767,6 +768,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # re-fetch. Warrants and preferential offers stay: a promoter paying for warrants is an investing decision (the Zee allotment).
     st_type = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
     useless = _true(st_type.str.contains(_USELESS_INSTRUMENT, regex=True) & ~_is_equity_type(st_type))
+    # "Any other instrument" (992 filings on the live data, read 28 Nov 2026) is a catch-all filed by BSE (911) more than NSE: 715 are ESOP
+    # exercises of designated persons (Wipro, Infosys) and about 165 are units of REITs and InvITs (Mindspace, Embassy, Knowledge Realty,
+    # Altius, Maple, Cube Highways, Nexus Select): not decisions, and not shares of a company. Those two groups go; the rest stay flagged.
+    co_name = df['company'].astype('string').fillna(df['company_raw'].astype('string')).fillna('')
+    other = st_type.eq('any other instrument')
+    useless |= _true(other & (df['kind'].eq('esop') | co_name.str.contains(_TRUST_NAME, case=False, regex=True)))
     report.removed('insider_trades', 'instrument_not_shares', df.loc[useless & keep.to_numpy(), 'source_id'])
     keep = keep & ~useless
     df = df[keep].copy()

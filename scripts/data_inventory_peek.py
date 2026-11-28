@@ -128,6 +128,7 @@ def main() -> None:
         fl = df['flags'].fillna('').astype(str).str.split(',').explode()
         print('    flags:', fl[fl != ''].value_counts().to_dict())
         print('    security_match:', df['security_match'].value_counts(dropna=False).to_dict() if 'security_match' in df else '?')
+        print('    kind over all rows:', df['kind'].value_counts().head(14).to_dict(), '; designated persons:', int((df['person_role'] == 'designated_person').sum()))
         print('    needs_review:', int(df['needs_review'].astype(bool).sum()) if 'needs_review' in df else '?')
         fl_ = df['flags'].fillna('').astype(str)
         ne = df[fl_.str.contains('not_equity_shares')]

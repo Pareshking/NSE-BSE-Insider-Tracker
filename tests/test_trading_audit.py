@@ -240,3 +240,15 @@ def test_a_promoters_block_sale_is_the_promoter_not_funds_selling():
     # A PIT promoter market trade in the period already says it: no second line from the deal.
     pit = pd.DataFrame([{'isin': 'INE068V01023', 'person_role': 'promoter', 'is_market': True, 'broadcast_date': '2026-09-06'}])
     assert ideas.promoter_deal_events(marked, pit, REF, sh=SH).empty
+
+
+def test_any_other_instrument_is_dropped_for_esop_and_reit_units_only(master, calendar, report, code):
+    # Read on the live data (28 Nov 2026): 715 of the 992 "Any other instrument" rows are ESOP exercises, about 165 are REIT / InvIT units
+    rows = [dict(nse('A Staff', 5_000, 1e6, '2026-09-01', '2026-09-01', app='1'), secType='Any other instrument', modeOfAcquisition='ESOP'),
+            dict(nse('B Sponsor', 9_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Any other instrument', symbol='NOSUCHREIT', companyName='Acme Infrastructure Trust'),
+            dict(nse('C Holder', 7_000, 1e7, '2026-09-01', '2026-09-01', app='3'), secType='Any other instrument'),
+            dict(nse('D Holder', 6_000, 1e7, '2026-09-01', '2026-09-01', app='4'), secType='Equity Shares')]
+    out = run(master, calendar, report, rows).set_index('person_name')
+    assert 'A Staff' not in out.index and 'B Sponsor' not in out.index
+    assert 'C Holder' in out.index and 'not_equity_shares' in out.loc['C Holder', 'flags']      # an unknown instrument stays, flagged
+    assert 'D Holder' in out.index
