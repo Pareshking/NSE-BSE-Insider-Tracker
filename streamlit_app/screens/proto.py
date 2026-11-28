@@ -16,7 +16,7 @@ from data import store
 from insiders_clean import ideas
 from screens import moves, page_charts
 from screens.ctx import load, need_data
-from ui import charts, dates, kit
+from ui import charts, dates, kit, v4
 from ui.kit import esc
 
 DAYS = 7
@@ -164,9 +164,8 @@ def today():
     _strip(ctx, [f'showing the 7 days to <b>{ref:%d %b %Y}</b>' + (' (a past day)' if past else ''),
                  'NSE + BSE copies merged', 'noise counted, not listed'])
     head, sub = today_headline(d, names)
-    st.html(f'<div class="head ds-head"><div class="ds-kicker">Today · the 7 days to {ref:%d %b %Y}</div><h1>{head}</h1>'
-            + (f'<p class="ds-dek">{esc(sub)}</p>' if sub else '') + '</div>'
-            '<div class="qa-toc"><a href="#money-in">Who put real money in?</a><a href="#money-out">Who is getting out?</a>'
+    st.html(v4.head_html('', head, sub or '', eyebrow_html=f'Today · the 7 days to {ref:%d %b %Y}')
+            + '<div class="qa-toc"><a href="#money-in">Who put real money in?</a><a href="#money-out">Who is getting out?</a>'
             '<a href="#blocks">Where did big blocks change hands?</a><a href="#thresholds">Who crossed a threshold?</a>'
             '<a href="#funds">What did fund managers do?</a><a href="#record">Has this worked before?</a></div>')
     try:   # the market's direction, one line (market_flows: NSE provisional, NSDL, SEBI; each with its own date)
@@ -316,10 +315,9 @@ def _insider_page(r: dates.Range, title: str):
     v_buy = d.loc[d['side'] == 'BUY', 'value'].sum() if not d.empty else 0
     v_sell = d.loc[d['side'] == 'SELL', 'value'].sum() if not d.empty else 0
     _strip(ctx, [f'insider filings made public {esc(dates.label(r))}', 'NSE + BSE copies merged', 'open-market trades only'])
-    st.html(f'<div class="head ds-head dt-head"><h1>{esc(title)}</h1>'
-            f'<div class="dt-kpis"><div><span>Buying</span><b class="up">{esc(kit.rupees(v_buy))}</b><em>{n_buy} decisions</em></div>'
-            f'<div><span>Selling</span><b class="dn">{esc(kit.rupees(v_sell))}</b><em>{n_sell} decisions</em></div>'
-            f'<div><span>Clubbed</span><b>{clubbed}</b><em>below the size bar</em></div></div></div>')
+    st.html(v4.head_html('', esc(title)) + v4.tiles_html([
+        ('Buying', kit.rupees(v_buy), f'{n_buy} decisions', 'up'), ('Selling', kit.rupees(v_sell), f'{n_sell} decisions', 'down'),
+        ('Clubbed', str(clubbed), 'below the size bar')]))
     if d.empty:
         st.html(f'<p class="dt-empty">No open-market insider decisions above the bar, {esc(dates.describe(r))}.</p>')
         return
@@ -473,8 +471,8 @@ def situations():
                 default='3m')
     rng = esc(dates.describe(rg))
     _strip(ctx, [f'showing {esc(dates.label(rg))}', 'NSE tender offers', 'rights, QIP and preferential listings', 'prices: last close'])
-    st.html('<div class="head ds-head dt-head"><h1>Situations</h1><p class="dt-dek">Offers you can tender into, and capital raised, '
-            'with the arithmetic done. Spread = offer price against the last close.</p></div>')
+    st.html(v4.head_html('', 'Situations', 'Offers you can tender into, and capital raised, '
+                         'with the arithmetic done. Spread = offer price against the last close.'))
 
     # Tender offers: open now (when the range runs to the data's date), and closing inside the range
     if not t.empty:
@@ -721,10 +719,9 @@ def deals():
     rows = club_blocks(rows)
     rows.sort(key=lambda x: -(x['_v'] or 0))
     _strip(ctx, [f'bulk and block deals {esc(dates.label(r))}', 'NSE and BSE', 'market makers clubbed'])
-    st.html(f'<div class="head ds-head dt-head"><h1>Bulk and block deals · {esc(dates.describe(r))}</h1>'
-            f'<div class="dt-kpis"><div><span>Deals</span><b>{len(rows)}</b><em>₹1 Cr and over{", 80 drawn" if len(rows) > 80 else ""}</em></div>'
-            f'<div><span>Market makers</span><b>{churn}</b><em>legs clubbed</em></div>'
-            f'<div><span>Small</span><b>{clubbed_small}</b><em>legs under ₹1 Cr</em></div></div></div>')
+    st.html(v4.head_html('', f'Bulk and block deals · {esc(dates.describe(r))}') + v4.tiles_html([
+        ('Deals', str(len(rows)), f'₹1 Cr and over{", 80 drawn" if len(rows) > 80 else ""}'),
+        ('Market makers', str(churn), 'legs clubbed'), ('Small', str(clubbed_small), 'legs under ₹1 Cr')]))
     sells = [r for r in rows if r.get('side') == 'SELL']
     prom = [r for r in rows if r.get('side') == 'SELL' and r.get('promoter')]
     if sells:
@@ -848,8 +845,8 @@ def stakes():
                en['broadcast_date'] if en is not None and 'broadcast_date' in en else None, default='1m')
     _, _, names = moves.lookups(ctx)
     _strip(ctx, [f'SAST Reg 29 and Reg 31 filings made public {esc(dates.label(r))}', 'NSE and BSE'])
-    st.html(f'<div class="head ds-head dt-head"><h1>Stakes and pledges · {esc(dates.describe(r))}</h1>'
-            '<p class="dt-dek">Holders crossing 5%, 10%, 25% or moving 2% or more, and promoter pledges netted per day.</p></div>')
+    st.html(v4.head_html('', f'Stakes and pledges · {esc(dates.describe(r))}',
+                         'Holders crossing 5%, 10%, 25% or moving 2% or more, and promoter pledges netted per day.'))
     sa = ctx.sast
     rows, inter, tiny = [], 0, 0
     if sa is not None and not sa.empty:
@@ -944,8 +941,8 @@ def data_health():
     rep = store.report() or {}
     tabs = rep.get('tables', {})
     _strip(ctx, [f'cleaning run of {kit.day(rep.get("run_date"))}' if rep.get('run_date') else 'no cleaning report'])
-    st.html('<div class="head ds-head dt-head"><h1>Data health</h1><p class="dt-dek">Each source: how many rows we hold, '
-            'the latest date in it, and what the cleaning removed or held back. Amber: older than 3 days; red: older than 10.</p></div>')
+    st.html(v4.head_html('', 'Data health', 'Each source: how many rows we hold, '
+                         'the latest date in it, and what the cleaning removed or held back. Amber: older than 3 days; red: older than 10.'))
     rows = []
     for label, name, col, what in SOURCES:
         try:
@@ -1028,9 +1025,9 @@ def calendar():
                                                      hi=ref, forward=True), default='1m', forward=True)
     _strip(ctx, [f'showing {esc(dates.label(rg, forward=True))}', 'board meetings on fund raising or buybacks', 'tender windows closing',
                  'lock-ins ending', 'record dates'])
-    st.html(f'<div class="head ds-head dt-head"><h1>Calendar · {esc(dates.describe(rg))}</h1>'
-            '<p class="dt-dek">Events that can move a stock, from the filings: meetings on fund raising or a buyback, offers closing, '
-            'lock-ins ending, and record dates for buybacks, bonuses, splits and rights.</p></div>')
+    st.html(v4.head_html('', f'Calendar · {esc(dates.describe(rg))}',
+                         'Events that can move a stock, from the filings: meetings on fund raising or a buyback, offers closing, '
+                         'lock-ins ending, and record dates for buybacks, bonuses, splits and rights.'))
     rows = []
     small_locks = 0
     if up is not None and not up.empty:
@@ -1149,8 +1146,8 @@ def investors_directory():
                             default='1y')
     _strip(ctx, [f'bulk and block deals {esc(dates.label(rg))}', 'NSE and BSE', 'type read from the name',
                  'market makers and promoters left out'])
-    st.html('<div class="head ds-head dt-head"><h1>Investors</h1><p class="dt-dek">Every mutual fund and large investor in the '
-            'bulk and block deals, each name a link to everything it bought and sold.</p></div>')
+    st.html(v4.head_html('', 'Investors', 'Every mutual fund and large investor in the '
+                         'bulk and block deals, each name a link to everything it bought and sold.'))
     if d is None or d.empty or 'client_type' not in d:
         st.html('<p class="dt-empty">No deals with a client type yet.</p>')
         return

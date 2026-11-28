@@ -330,3 +330,25 @@ def test_member_rows_of_mixed_feeds_write_as_one_parquet():
     assert list(batch['symbol']) == ['500325', '500326', 'ACME']
     table, _ = pg.clean_members([batch])
     assert len(table) == 3
+
+
+def test_peek_summary_finds_a_member_over_100_and_a_filing_that_adds_up_to_too_much():
+    # scripts/clean_peek.py PROMOTER_PCT (28 Nov 2026): what to look at after the re-read of TODO 12
+    import sys
+
+    from conftest import ROOT
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import clean_peek
+    t = pd.DataFrame({'event_id': ['a', 'a', 'b', 'b', 'c'], 'symbol': ['MOTILALOFS'] * 2 + ['ITC'] * 2 + ['X'],
+                      'quarter_end': ['2025-06-30'] * 2 + ['2026-09-30'] * 2 + ['2026-09-30'],
+                      'member_name': ['m1', 'm2', 'n1', 'n2', 'o1'], 'pct_of_company': [2122.0, 225.0, 40.0, 27.8, 55.0],
+                      'parsed_on': ['2026-10-14', '2026-10-14', '2026-11-28', '2026-11-28', '2026-11-28']})
+    r = clean_peek.promoter_pct_summary(t)
+    assert r['rows'] == 5 and r['filings'] == 3 and r['companies'] == 3 and r['max_pct'] == 2122.0
+    assert r['over_100']['member_name'].tolist() == ['m1', 'm2']
+    assert r['sums_over']['symbol'].tolist() == ['MOTILALOFS']                       # ITC adds to 67.8, X to 55
+    assert r['by_parsed_on'] == {'2026-10-14': 1, '2026-11-28': 2}
+    fixed = t.assign(pct_of_company=[21.22, 2.25, 40.0, 27.8, 55.0])
+    r = clean_peek.promoter_pct_summary(fixed)
+    assert r['over_100'].empty and r['sums_over'].empty and r['max_pct'] == 55.0
+    assert clean_peek.promoter_pct_summary(None)['rows'] == 0 and clean_peek.promoter_pct_summary(t.iloc[:0])['max_pct'] is None
