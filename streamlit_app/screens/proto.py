@@ -425,6 +425,8 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
                       if isinstance(r.get('placement_buyers'), list) and r['placement_buyers'] else ''),
             'cross': ((' ' + _chip(('to ' if not buy else 'from ') + str(r['cross_with'][0])[:40] + (' +' + str(len(r['cross_with']) - 1)
                                     if len(r['cross_with']) > 1 else ''), 'wn')) if isinstance(r.get('cross_with'), list) and r['cross_with'] else ''),
+            # shares, average price and value are separate columns (owner, 28 Nov 2026: "have qty, price etc separate")
+            'sh': esc(kit.shares(r['shares'])) if kit._finite(r.get('shares')) is not None else '–',
             'val': esc(kit.rupees(r['value'])),
             'pct': _num(r['pct_of_company'], '{:.2f}%'),
             # the decision's value against the stock's usual day of trading (owner, 19 Nov 2026: how much of the market's
@@ -443,8 +445,8 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
     for x in rows:   # history and the counterparty ride with the signal and who
         x['sig'] += x.pop('hist', '')
         x['who'] += x.pop('cross', '') + x.pop('place', '')
-    cols = [('co', 'Company', 'l'), ('sig', 'Signal', 'l'), ('who', 'Who', 'l ph'), ('val', '₹ value', 'r'),
-            ('pct', '% of co.', 'r'), ('adv', '× a day\'s trade', 'r ph'), ('own', 'Holding Δ', 'r ph'), ('avg', 'Avg price', 'r ph'), ('since', 'Since', 'r'),
+    cols = [('co', 'Company', 'l'), ('sig', 'Signal', 'l'), ('who', 'Who', 'l ph'), ('sh', 'Shares', 'r ph'), ('avg', 'Avg price', 'r ph'), ('val', '₹ value', 'r'),
+            ('pct', '% of co.', 'r'), ('adv', '× a day\'s trade', 'r ph'), ('own', 'Holding Δ', 'r ph'), ('since', 'Since', 'r'),
             ('days', 'Days', 'r ph'), ('when', 'Last trade', 'r ph'), ('filed', 'Filed', 'r ph'), ('ev', 'Filings', 'l ph')]
     if not company_col:
         cols = [c for c in cols if c[0] != 'co']
