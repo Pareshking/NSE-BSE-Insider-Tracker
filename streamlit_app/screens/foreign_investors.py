@@ -23,8 +23,8 @@ from screens import dashboard as dash
 from screens import fpi_logic as fx
 from screens import funds_logic as fl
 from screens.ctx import load, need_data
-from screens.proto import _chip, _company, _more, _names_list, _num, _qa, _strip, _table
-from ui import charts, ds, kit
+from screens.proto import _company, _names_list, _num
+from ui import charts, kit, v4
 from ui.kit import esc
 from ui.theme import C
 
@@ -94,7 +94,7 @@ def _pick_cascade(ind: pd.DataFrame) -> dict:
 def _flows_section(flows: pd.DataFrame, fpi: dict | None) -> None:
     nsdl = dash.flow_days(flows, 'nsdl', 'fpi', ('equity_exchange', 'equity'))
     if nsdl.empty:
-        _qa('Is foreign money coming in?', 'Not collected yet',
+        v4.question('Is foreign money coming in?', 'Not collected yet',
             'NSDL\'s daily FPI figures fill in after the market flows job has read them.', 'flows')
         return
     secondary = nsdl['segment'].iloc[0] == 'equity_exchange'
@@ -113,7 +113,7 @@ def _flows_section(flows: pd.DataFrame, fpi: dict | None) -> None:
     if fpi and fpi.get('nse_net') is not None:
         why += (f' NSE\'s provisional figure for {kit.day(fpi["nse_day"], with_year=False)} (the exchanges\' cash market, same '
                 f'evening, latest day only): {dash.crore(fpi["nse_net"])}.')
-    _qa('Is foreign money coming in?', ans + ' ' + _chip('Context, not a stock signal'), why, 'flows')
+    v4.question('Is foreign money coming in?', ans + ' ' + v4.chip('Context, not a stock signal'), why, 'flows')
     mm = fx.fpi_months(m, 12).assign(series='FPIs (NSDL)')
     mm['label'] = mm['month'].map(lambda x: pd.Period(x, 'M').strftime('%b %y'))
     st.altair_chart(dash.flows_chart(mm), width='stretch')
@@ -124,7 +124,7 @@ def _flows_section(flows: pd.DataFrame, fpi: dict | None) -> None:
 def _sectors_section() -> None:
     end, x = dash.fpi_sectors(store.table('fpi_sector_flows'))
     if x.empty:
-        _qa('Which sectors are foreign investors buying?', 'Not collected yet',
+        v4.question('Which sectors are foreign investors buying?', 'Not collected yet',
             'NSDL\'s fortnightly sector-wise FPI report fills in after the market flows job has read it.', 'sectors')
         return
     start = pd.to_datetime(x['period_start'].iloc[0], errors='coerce') if 'period_start' in x else pd.NaT
@@ -132,7 +132,7 @@ def _sectors_section() -> None:
     top_in = x[x['net_equity_cr'] > 0].head(3)['sector'].tolist()
     top_out = x[x['net_equity_cr'] < 0].sort_values('net_equity_cr').head(3)['sector'].tolist()
     ans = ('In: ' + _names_list(top_in, 3) if top_in else 'No sector bought') + ('; out: ' + _names_list(top_out, 3) if top_out else '')
-    _qa('Which sectors are foreign investors buying?', ans + ' ' + _chip('Context, not a stock signal'),
+    v4.question('Which sectors are foreign investors buying?', ans + ' ' + v4.chip('Context, not a stock signal'),
         f'Net FPI equity investment by sector, {span} (NSDL, fortnightly, published a few days after; BSE\'s sector names). '
         f'All sectors together: {dash.crore(x["net_equity_cr"].sum())}.', 'sectors')
     st.html(dash.hbar_chart(x, 'sector', 'net_equity_cr'))
@@ -153,7 +153,7 @@ def _stock_rows(df: pd.DataFrame) -> list[dict]:
 
 def _stocks_section(rq: dict | None, mv: pd.DataFrame, ind: pd.DataFrame, picks: dict, filtered: bool) -> None:
     if rq is None:
-        _qa('In which stocks did foreign investors add or trim?', 'No foreign holding read yet',
+        v4.question('In which stocks did foreign investors add or trim?', 'No foreign holding read yet',
             'The company snapshot has no FPI holding figure: it is built nightly from the shareholding filings.', 'stocks')
         return
     q = _q_text(rq['quarter'])
@@ -165,27 +165,27 @@ def _stocks_section(rq: dict | None, mv: pd.DataFrame, ind: pd.DataFrame, picks:
              'and depositories (ADRs, GDRs) are not in it. "≈ ₹" is the points times today\'s market cap: an estimate that '
              'carries any price move since the quarter end, not what was paid. Filed up to several weeks after the quarter end.')
     names = [_nm(r) for r in v['added'].head(3).to_dict('records')]
-    _qa(f'In which stocks did foreign investors add the most, quarter to {q}?',
-        (_names_list(names, 3) if names else f'No company gained {fx.MIN_PTS:g} points or more') + ' ' + _chip(NOT_A_TRADE),
+    v4.question(f'In which stocks did foreign investors add the most, quarter to {q}?',
+        (_names_list(names, 3) if names else f'No company gained {fx.MIN_PTS:g} points or more') + ' ' + v4.chip(NOT_A_TRADE),
         why, 'stocks')
     if len(v['added']):
-        st.html(_table(STOCK_COLS, _stock_rows(v['added'])))
+        st.html(v4.table_html(STOCK_COLS, _stock_rows(v['added'])))
     names = [_nm(r) for r in v['trimmed'].head(3).to_dict('records')]
-    _qa('And trim the most?', (_names_list(names, 3) if names else f'No company lost {fx.MIN_PTS:g} points or more'),
+    v4.question('And trim the most?', (_names_list(names, 3) if names else f'No company lost {fx.MIN_PTS:g} points or more'),
         f'{kit.plural(v["n_added"], "company", "companies")} gained {fx.MIN_PTS:g} points or more, {v["n_trimmed"]:,} lost as much.', 'trimmed')
     if len(v['trimmed']):
-        st.html(_table(STOCK_COLS, _stock_rows(v['trimmed'])))
+        st.html(v4.table_html(STOCK_COLS, _stock_rows(v['trimmed'])))
 
     sz = fx.by_size(mv)
     if not sz.empty:
         best = sz.sort_values('net_cr', ascending=False).iloc[0]
-        _qa('Large, mid, small or micro: where did foreign holding rise?',
+        v4.question('Large, mid, small or micro: where did foreign holding rise?',
             f'Most into {esc(best["bucket"].lower())} caps ({esc(_cr(best["net_cr"]))})' if best['net_cr'] > 0
             else 'Net lower in every size',
             'Estimated net rupees (points times market cap today) of the companies that moved by '
             f'{fx.MIN_PTS:g} points or more, per size (market cap rank on the latest day: top 100 Large, 101-250 Mid, 251-500 '
             'Small, the rest Micro).', 'size')
-        st.html(_table(SIZE_COLS, [{'b': esc(r['bucket']), 'n': f'{r["companies"]:,}', 'moves': f'{r["added"]:,} · {r["trimmed"]:,}',
+        st.html(v4.table_html(SIZE_COLS, [{'b': esc(r['bucket']), 'n': f'{r["companies"]:,}', 'moves': f'{r["added"]:,} · {r["trimmed"]:,}',
                                     'net': f'<b>{esc(_cr(r["net_cr"]))}</b>'} for r in sz.to_dict('records')]))
 
     lvl = fl.next_level(ind, picks)
@@ -196,7 +196,7 @@ def _stocks_section(rq: dict | None, mv: pd.DataFrame, ind: pd.DataFrame, picks:
         ans = f'Most into <b>{esc(best["label"])}</b> ({esc(_cr(best["net_cr"]))})' if best['net_cr'] > 0 else f'No {word} gained'
         if worst['net_cr'] < 0:
             ans += f'; most out of <b>{esc(worst["label"])}</b> ({esc(_cr(worst["net_cr"]))})'
-        _qa(f'Which {word} did foreign holding move into?', ans,
+        v4.question(f'Which {word} did foreign holding move into?', ans,
             f'Estimated net rupees per {word} from the holdings above (not NSDL\'s sector report, which is a flow of '
             'money; this is the change in what foreign investors held, by company, at the quarter end).', 'holding-sectors')
         chart = charts.diverging_bars(ru)
@@ -212,7 +212,7 @@ def _named_rows(df: pd.DataFrame, names: dict) -> list[dict]:
         who = (f'<a href="{esc(kit.entity_href(r["holder_key"]), quote=True)}" target="_self">{esc(r["holder_name"] or r["holder_key"])}</a>')
         rows.append({'who': who, 'co': _company(names.get(r['symbol']) or r['symbol'], r['symbol']),
                      'now': _num(r.get('pct_of_company'), '{:.2f}%'), 'chg': f'<b>{_num(r.get("pct_change"), "{:+.2f}")}</b>',
-                     'st': _chip(CHANGE_WORD[r['change']], 'up' if r['change'] in ('new', 'added') else 'dn')})
+                     'st': v4.chip(CHANGE_WORD[r['change']], 'up' if r['change'] in ('new', 'added') else 'dn')})
     return rows
 
 
@@ -225,21 +225,21 @@ def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: d
            'before and not now (the filing does not say which). A fund below 1% is not named at all. Only NSE-listed companies '
            'with their holders read (BSE-only companies are not read yet).')
     if ch is None or ch.empty:
-        _qa('Which named foreign investors moved?', 'No named foreign investor moved by '
+        v4.question('Which named foreign investors moved?', 'No named foreign investor moved by '
             f'{fx.MIN_PTS:g} points or more' if q is not None else 'No quarter to compare yet', why, 'named')
         return
     up = ch[ch['change'].isin(['new', 'added'])].sort_values('pct_change', ascending=False)
     dn = ch[ch['change'].isin(['cut', 'exited'])].sort_values('pct_change')
     lead = (f'Largest add: <b>{esc(up.iloc[0]["holder_name"])}</b> in {esc(names.get(up.iloc[0]["symbol"]) or up.iloc[0]["symbol"])} '
             f'({esc(_num(up.iloc[0]["pct_change"], "{:+.2f}"))} points)' if len(up) else 'No named foreign investor added')
-    _qa('Which named foreign investors moved?', lead + ' ' + _chip(NOT_A_TRADE), why, 'named')
-    st.html('<p><b>Added or crossed 1%</b></p>' + (_table(HOLDER_COLS, _named_rows(up, names)) if len(up)
+    v4.question('Which named foreign investors moved?', lead + ' ' + v4.chip(NOT_A_TRADE), why, 'named')
+    st.html('<p><b>Added or crossed 1%</b></p>' + (v4.table_html(HOLDER_COLS, _named_rows(up, names)) if len(up)
             else '<p class="dt-empty">None.</p>'))
-    st.html('<p><b>Cut or fell under 1%</b></p>' + (_table(HOLDER_COLS, _named_rows(dn, names)) if len(dn)
+    st.html('<p><b>Cut or fell under 1%</b></p>' + (v4.table_html(HOLDER_COLS, _named_rows(dn, names)) if len(dn)
             else '<p class="dt-empty">None.</p>'))
     bh = fx.by_holder(ch)
     if not bh.empty:
-        st.html('<p><b>Which foreign investors moved in the most companies</b></p>' + _table(BY_HOLDER_COLS, [
+        st.html('<p><b>Which foreign investors moved in the most companies</b></p>' + v4.table_html(BY_HOLDER_COLS, [
             {'who': f'<a href="{esc(kit.entity_href(r["holder_key"]), quote=True)}" target="_self">{esc(r["holder"] or r["holder_key"])}</a>',
              'up': f'{r["up"]:,}', 'down': f'{r["down"]:,}',
              'largest': f'{esc(_num(r["largest_pts"], "{:+.2f}"))} points in {esc(names.get(r["largest_symbol"]) or str(r["largest_symbol"]))}'}
@@ -281,7 +281,7 @@ def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) 
            'foreign investor trading through a name that does not show it (a global bank\'s dealing arm, a fund called only "... '
            'Global Fund") is not here, so this is a floor.')
     if not days:
-        _qa('What did foreign investors trade each day in large deals?', 'No foreign investor deal in the last 90 days', why, 'daily')
+        v4.question('What did foreign investors trade each day in large deals?', 'No foreign investor deal in the last 90 days', why, 'daily')
         return
     key = 'fi_deal_day'
     if st.session_state.get(key) not in days:
@@ -292,18 +292,18 @@ def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) 
     bought, sold = rows.loc[rows['_v'] > 0, '_v'].sum(), -rows.loc[rows['_v'] < 0, '_v'].sum()
     ans = (f'Bought <b>{esc(kit.rupees(bought))}</b>, sold <b>{esc(kit.rupees(sold))}</b> in {kit.plural(len(rows), "deal leg")}'
            f'; net <b>{esc(kit.rupees(bought - sold, signed=True))}</b>')
-    _qa(f'What did foreign investors trade on {kit.day(day)}?', ans + ' ' + _chip('Context, not a stock signal'), why, 'daily')
+    v4.question(f'What did foreign investors trade on {kit.day(day)}?', ans + ' ' + v4.chip('Context, not a stock signal'), why, 'daily')
     table = []
     for r in rows.head(50).to_dict('records'):
         buy = r['_v'] > 0
         feed = {'bulk': 'Bulk', 'block': 'Block', 'block,bulk': 'Both feeds'}.get(str(r.get('feeds')), '')
         table.append({'who': esc(_s(r.get('_who')) or _s(r.get('client_name'))),
                       'co': _company(_s(r.get('company')), syms.get(r.get('isin')) or _s(r.get('nse_symbol'))),
-                      'side': _chip('Bought' if buy else 'Sold', 'up' if buy else 'dn'), 'feed': esc(feed),
+                      'side': v4.chip('Bought' if buy else 'Sold', 'up' if buy else 'dn'), 'feed': esc(feed),
                       'qty': esc(kit.shares(r.get('quantity'))), 'price': _num(r.get('price'), '{:,.2f}'),
                       'val': f'<b>{esc(kit.rupees(abs(r["_v"])))}</b>', 'pct': _num(r.get('pct_of_mcap'), '{:.3f}%'),
                       'why': esc(fx.read_as(r)) or _num(None)})
-    st.html(_table(DAY_COLS, table))
+    st.html(v4.table_html(DAY_COLS, table))
     if len(rows) > 50:
         st.html(f'<p class="qa-why">The 50 largest of {len(rows):,} legs.</p>')
     dn = fx.daily_net(d)
@@ -318,7 +318,7 @@ def _deals_section(ctx, keep: tuple, syms: dict) -> tuple | None:
     """The daily part and the period totals; returns the period's (start, end) for the coverage section."""
     ref = pd.Timestamp(ctx.ref) if ctx.ref is not None else pd.Timestamp.today().normalize()
     if ctx.deals is None or ctx.deals.empty:
-        _qa('What did foreign investors trade in large deals?', 'No bulk or block deals yet', '', 'daily')
+        v4.question('What did foreign investors trade in large deals?', 'No bulk or block deals yet', '', 'daily')
         return
     with st.container(key='fi_type_bar'):
         who = st.segmented_control('Which clients', [STRICT, WIDE], default=STRICT, required=True, key='fi_deal_who',
@@ -342,23 +342,23 @@ def _deals_section(ctx, keep: tuple, syms: dict) -> tuple | None:
            'neither, so this is a floor, not total FPI buying.')
     bs, bf = fl.deals_by_stock(d), fl.deals_by_fund(d)
     if bs.empty:
-        _qa('What did foreign investors trade in large deals, over the period?', 'No foreign investor deal in this period', why, 'deals')
+        v4.question('What did foreign investors trade in large deals, over the period?', 'No foreign investor deal in this period', why, 'deals')
         return start, end
     b = bs[bs['net'] > 0].sort_values('net', ascending=False)
     s = bs[bs['net'] < 0].sort_values('net')
     ans = (f'Bought most: <b>{esc(str(b.iloc[0]["company"]))}</b> ({esc(_rs(b.iloc[0]["net"]))})' if len(b) else 'No net buying')
     if len(s):
         ans += f'; sold most: <b>{esc(str(s.iloc[0]["company"]))}</b> ({esc(_rs(s.iloc[0]["net"]))})'
-    _qa('What did foreign investors trade in large deals, over the period?', ans, why, 'deals')
+    v4.question('What did foreign investors trade in large deals, over the period?', ans, why, 'deals')
 
     def rows(df):
         return [{'co': _company(r['company'], syms.get(r['isin'])), 'net': f'<b>{_rs(r["net"])}</b>', 'bought': _rs(r['bought'], False),
                  'sold': _rs(r['sold'], False),
                  'who': esc(', '.join(map(str, r['top_buyers'][:3]))) + (f' +{r["buyers"] - 3} more' if r['buyers'] > 3 else '')}
                 for r in df.head(TOP).to_dict('records')]
-    st.html('<p><b>Bought</b></p>' + (_table(DEAL_COLS, rows(b)) if len(b) else '<p class="dt-empty">None.</p>'))
-    st.html('<p><b>Sold</b></p>' + (_table(DEAL_COLS, rows(s)) if len(s) else '<p class="dt-empty">None.</p>'))
-    st.html('<p><b>By investor, as named in the deal</b></p>' + _table(FUND_COLS, [
+    st.html('<p><b>Bought</b></p>' + (v4.table_html(DEAL_COLS, rows(b)) if len(b) else '<p class="dt-empty">None.</p>'))
+    st.html('<p><b>Sold</b></p>' + (v4.table_html(DEAL_COLS, rows(s)) if len(s) else '<p class="dt-empty">None.</p>'))
+    st.html('<p><b>By investor, as named in the deal</b></p>' + v4.table_html(FUND_COLS, [
         {'fund': esc(str(r['fund'])), 'bought': _rs(r['bought'], False), 'sold': _rs(r['sold'], False), 'net': f'<b>{_rs(r["net"])}</b>',
          'co': _company(r['largest'], syms.get(r['largest_isin']))} for r in bf.head(TOP).to_dict('records')]))
 
@@ -375,7 +375,7 @@ def _coverage_section(ctx, flows: pd.DataFrame, start, end) -> None:
     cov = fx.coverage(flows, fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES),
                       fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES_WIDE), start, end)
     if cov is None:
-        _qa(q, 'Not measurable yet', 'NSDL\'s gross FPI purchases for this period are not in the data (the market flows job reads '
+        v4.question(q, 'Not measurable yet', 'NSDL\'s gross FPI purchases for this period are not in the data (the market flows job reads '
             'them a day after), so there is nothing to compare the deals with.', 'coverage')
         return
     s, w = cov['strict'], cov['wide']
@@ -391,7 +391,7 @@ def _coverage_section(ctx, flows: pd.DataFrame, start, end) -> None:
            'is a buy and a sell here. The two sides match to within a session at each end (NSDL reports a day later), and the '
            'size and industry filters do not apply. The share is a floor: clients the name does not show as foreign are not in '
            'the deals, while NSDL counts every FPI custody account, including the hedges of P-notes.')
-    _qa(q, ans + ' ' + _chip('Context, not a stock signal'), why, 'coverage')
+    v4.question(q, ans + ' ' + v4.chip('Context, not a stock signal'), why, 'coverage')
     cr = lambda v: _cr(v, signed=False)   # noqa: E731
     rows = [
         {'k': 'FPI gross purchases (NSDL)', 'a': f'<b>{esc(cr(cov["gross_buy_cr"]))}</b>', 'b': '', 'c': ''},
@@ -403,7 +403,7 @@ def _coverage_section(ctx, flows: pd.DataFrame, start, end) -> None:
          'b': f'<b>{esc(_pct(100 - s["pct_buy"] if s["pct_buy"] is not None else None))}</b>',
          'c': 'small slices, other names, other days'},
         {'k': 'Net: NSDL, and deals foreign by name', 'a': esc(dash.crore(cov['net_cr'])), 'b': esc(dash.crore(s['net_cr'])), 'c': 'both net of sales'}]
-    st.html(_table([('k', 'Over the period', 'l'), ('a', '₹', 'r'), ('b', 'Share of gross purchases', 'r'), ('c', '', 'l')], rows))
+    st.html(v4.table_html([('k', 'Over the period', 'l'), ('a', '₹', 'r'), ('b', 'Share of gross purchases', 'r'), ('c', '', 'l')], rows))
     if s['pct_buy'] is not None:
         st.html(f'<p class="qa-why"><b>At ₹1,00,000 Cr of FPI buying</b> that share would be about '
                 f'<b>{esc(kit.rupees(s["pct_buy"] / 100 * 1e5 * 1e7))}</b> in named large deals (up to '
@@ -421,7 +421,7 @@ def render():
     flows = store.table('market_flows')
     sec = ctx.securities
     syms = dict(zip(sec['isin'], sec['nse_symbol'])) if sec is not None and not sec.empty and 'nse_symbol' in sec else {}
-    _strip(ctx, ['NSDL and NSE flows, each with its own date', 'shareholding filings, quarterly', 'bulk and block deals'])
+
 
     fpi = dash.fpi_kpi(flows)
     rq = fx.reference_quarter(snap)
@@ -436,13 +436,17 @@ def render():
         parts.append(f'their holding rose in <b>{kit.plural(v_all["n_added"], "company", "companies")}</b> and fell in '
                      f'<b>{v_all["n_trimmed"]:,}</b> in the quarter to {_q_text(rq["quarter"])}')
     head = '; '.join(parts)
-    ds.head('Foreign investors', (head[:1].upper() + head[1:]) if head else 'Foreign investor data fills in as the nightly tables arrive',
-            ['Market flows and sectors by day and fortnight; stocks by quarter; large deals as filed. Foreign investors file no '
-             'holdings stock by stock between quarter ends.'])
+    lead = f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'Data date unknown'
+    v4.head('Foreign investors', (head[:1].upper() + head[1:]) if head else 'Foreign investor data fills in as the nightly tables arrive',
+            'Market flows and sectors by day and fortnight, stocks by quarter, large deals as filed. Foreign investors file no '
+            'holdings stock by stock between quarter ends.',
+            lead + ' · NSDL and NSE flows, each with its own date · shareholding filings, quarterly · bulk and block deals', sec='foreign')
 
     if fpi and fpi.get('mtd') is not None:
         first = ('FPI net, ' + pd.Period(fpi['month'], 'M').strftime('%b') + ' to date', dash.crore(fpi['mtd']),
-                 f'NSDL, {"stock exchange route, " if fpi.get("secondary") else ""}to {kit.day(fpi["last"], with_year=False)}',
+                 f'NSDL, {"stock exchange route, " if fpi.get("secondary") else ""}to {kit.day(fpi["last"], with_year=False)}'
+                 + (f' · {pd.Period(fpi["prev_month"], "M").strftime("%b")}: {dash.crore(fpi["prev"])}' if fpi.get('prev') is not None
+                    and fpi.get('prev_month') else ''),
                  _tone(fpi['mtd']))
     else:
         first = ('FPI net, equity', '—', 'NSDL: not collected yet')
@@ -453,10 +457,10 @@ def render():
         ('Holding up · down', '—', 'needs two quarters of FPI holding')
     fourth = ('Filed that quarter', f'{rq["filed"]:,} of {rq["total"]:,}', 'companies with an FPI figure') if rq else \
         ('Filed that quarter', '—', 'no FPI holding read yet')
-    ds.stats([first, second, third, fourth])
-    st.html('<div class="qa-toc"><a href="#flows">Money in</a><a href="#sectors">Sectors</a><a href="#stocks">Stocks</a>'
-            '<a href="#size">By size</a><a href="#named">Named investors</a><a href="#daily">Deals by day</a><a href="#deals">Deals over a period</a><a href="#coverage">How much they show</a>'
-            '<a href="#complete">What this does not show</a></div>')
+    v4.tiles([first, second, third, fourth])
+    v4.jump([('flows', 'Money in'), ('sectors', 'Sectors'), ('stocks', 'Stocks'), ('size', 'By size'), ('named', 'Named investors'),
+             ('daily', 'Deals by day'), ('deals', 'Deals over a period'), ('coverage', 'How much they show'),
+             ('complete', 'What this does not show')])
 
     _flows_section(flows, fpi)
     _sectors_section()
@@ -488,7 +492,8 @@ def render():
     lines.append('<b>Market flows</b> are NSDL\'s custodian figures (reported a day after) and, for the latest day only, NSE\'s '
                  'provisional figure; NSE gives no history, so its days are those kept since the nightly began. Derivatives and '
                  'debt are not shown. NSDL\'s DII pages are not read.')
-    _qa('What does this page not show?', 'FPI buying by stock between quarter ends', '', 'complete')
+    v4.question('What does this page not show?', 'FPI buying by stock between quarter ends', '', 'complete')
     st.html(''.join(f'<p class="qa-why">{x}</p>' for x in lines))
-    st.html(_more('funds', 'Funds: what mutual fund managers bought and sold'))
-    st.html(_more('investor-flows', 'Fund and foreign investor trades in bulk and block deals'))
+    v4.deeper([('funds', 'Funds', 'What mutual fund managers bought and sold'),
+               ('investor-flows', 'Investor flows', 'Fund and foreign investor trades in bulk and block deals'),
+               ('ownership', 'Holders', 'Quarterly holdings, every fund (shareholding filings)')], sec='foreign')

@@ -180,14 +180,14 @@ if not ctx.trades.empty:
               f'<span><b>{n_deals:,}</b> {deals_word}</span>']
     parts.insert(0, f'<b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'No clean data yet')
     # One row under the top bar, as on screener.in: the data line on the left, a company search on the right.
-    left, right = st.columns([5, 2], vertical_alignment='center', gap='small')
+    left, right = st.columns([4, 3], vertical_alignment='center', gap='small')
     with left:
         kit.strip(parts)
     with right:
         options, targets = search_options(ctx)
         _SEARCH_TARGETS.clear()
         _SEARCH_TARGETS.update(targets)
-        st.selectbox('Search a company, code or person', options, index=None, placeholder='Company, symbol, BSE code, ISIN or person',
+        st.selectbox('Search a company, code or person', options, index=None, placeholder='Search a company, symbol or person',
                      key='top_search', label_visibility='collapsed', on_change=_search_picked)
     go = st.session_state.pop('_go_search', None)
     if go and go[0] == 'company':

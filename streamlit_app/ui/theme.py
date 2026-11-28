@@ -63,6 +63,9 @@ TYPE = {
     'fs-headline': '44px', 'fs-headline-phone': '30px', 'fs-question': '24px', 'fs-answer': '28px',
     'fs-title': '17px', 'fs-card': '15px', 'fs-body': '14px', 'fs-small': '12.5px', 'fs-label': '11px',
     'fs-stat': '28px', 'fs-stat-phone': '22px',
+    # Redesign of 28 Nov 2026 (ui/v4.py, docs/DESIGN_V4.md): a larger editorial scale for the pages rebuilt on the new kit
+    'fs-v4-headline': 'clamp(30px, 3.6vw, 48px)', 'fs-v4-dek': '20px', 'fs-v4-dek-phone': '17px', 'fs-v4-numeral': '34px',
+    'fs-v4-numeral-phone': '26px',
     'fw-regular': '400', 'fw-medium': '500', 'fw-strong': '600', 'fw-stat': '600',
 }
 
@@ -89,7 +92,9 @@ def _css() -> str:
     return _css_for(tuple((HERE / f).stat().st_mtime for f in CSS_FILES))
 
 
-CSS_FILES = ('insiders.css', 'table.css', 'ds.css', 'dt.css', 'look.css')
+# v4.css is the one stylesheet the redesign grows into (docs/DESIGN_V4.md): pages move onto it one at a time, and when the last
+# has moved the five before it are deleted.
+CSS_FILES = ('insiders.css', 'table.css', 'ds.css', 'dt.css', 'look.css', 'v4.css')
 
 
 @lru_cache(maxsize=2)

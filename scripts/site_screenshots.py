@@ -36,6 +36,9 @@ WIDTHS = {'desktop': (1440, 2600), 'phone': (390, 2200)}
 # height and the lower sections were never seen on real data (19 Nov 2026).
 TALL = {'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'dashboard': 7000,
         'entity-sbi-mf': 5000, 'holders-90d': 3000, 'insiders': 6000, 'insiders-1m': 7000, 'deals': 6000, 'stakes': 5000}
+# The page head the preview waits for: the older heads are `.head`, the redesign's (ui/v4.py) is `.v4-head`. Waiting on one
+# alone made every rebuilt page "never render" after 90 s (28 Nov 2026).
+HEAD_SELECTOR = '.head h1, .v4-head h1'
 # Streamlit marks the app "notRunning" once a script run has finished.
 RUN_FINISHED = "() => document.querySelector('[data-testid=\"stApp\"]')?.dataset.testScriptState === 'notRunning'"
 ERROR_MARKERS = ('Traceback (most recent call last)', 'This app has encountered an error', 'Error running app')
@@ -55,7 +58,7 @@ async def main(base: str, out: Path) -> int:
                 # loads every table from R2. Wait for the page head itself.
                 t0 = time.monotonic()
                 try:
-                    await page.wait_for_selector('.head h1', timeout=90_000)
+                    await page.wait_for_selector(HEAD_SELECTOR, timeout=90_000)
                 except Exception:  # noqa: BLE001 -- recorded as a problem below
                     problems.append({'page': name, 'width': label, 'error': 'page never rendered (no heading in 90 s)'})
                 # Then wait for the script run to finish: tables lower down are

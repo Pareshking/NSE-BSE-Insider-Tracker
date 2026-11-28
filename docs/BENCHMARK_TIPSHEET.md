@@ -12,10 +12,28 @@ file, common elements across the pages, more beautiful"). Principles are taken, 
 `/about/`, `/glossary/`, `/search/` (a shell: results are drawn by script). Several long pages were read only in part
 (verbatim for the first ~40k characters, a summary for the rest; the end of `/events/` not at all).
 
-**Not visible in that form, so not stated here:** font families and sizes, the exact colours and palette, column layout and
-spacing, the page's HTML head and media queries, and what it does on a phone. Charts are drawn by script, so chart types
-come from captions and text alternatives. **Step 1 is not finished until those are looked at in a browser** (a screenshot
-pass at desktop and phone width; the repo's Site preview and Playwright do this for our own pages).
+**Not visible in that form:** fonts, sizes, colours, layout, spacing and the phone. That is why a browser pass was made the same day
+(next section).
+
+## The look, seen in a browser (28 Nov 2026, desktop 1440 and phone 390, computed styles read from the pages)
+
+Observed, in roles and sizes (our own palette and fonts are not taken from it):
+
+- **Page**: white, near-black ink, two greys for secondary text, a hairline grey rule; content 1,260 px wide with 40 px gutters.
+- **Type**: a display serif for the headline (52 px on the home page, 72 px on others, weight 400, tight letter-spacing) and for large
+  numerals; a sans for everything else (18 px body, 14 px secondary, 13 px bold section labels). The serif and sans are open-source
+  families on Google Fonts; we use Source Serif 4 and Inter.
+- **Colour**: almost none. One brand teal; one small coloured dot per topic section; blue and red only for a sign.
+- **Header**: two tiers under one dark rule: the primary menu with a "Data to <date>" pill, then a strip for the current section's pages
+  (a coloured dot, a bold section name, tabs with an underline on the active one). On a phone the primary menu collapses to "Menu" and the
+  strip scrolls sideways.
+- **First screen**: an eyebrow (dot and section), a very large serif headline in the form of a finding or a question, a dek in a larger
+  grey sans, a small "written for ... data to ..." line; on the home page the headline sits beside a grid of small charts on one scale.
+- **Page furniture**: "On this page" jump bar; "Go deeper" cards under a rule in the section colour; tiles flush on hairlines with a large
+  serif numeral, a sparkline and a "YTD" line; tables with a hairline under the head and no fills.
+- **Phone**: the headline stays about 40 px, the dek about 19 px, blocks stack to one column, nothing is hidden.
+
+V4 (`docs/DESIGN_V4.md`) takes the structure and the restraint, not the fonts, the colours or the wording.
 
 ## Page kinds and what each does
 
@@ -62,10 +80,11 @@ Ours: `ui/ds.py` (`head`, `stats`, `section`, tags), `ui/kit.py`, `ui/table.py`,
 - **Chart pages that are empty without script.** Keep a table beside each chart.
 - **The first-person voice** of its About page.
 
-## Decisions for the owner (before page 1 is rebuilt)
+## Decisions for the owner (answered 28 Nov 2026)
 
-1. **Look.** Keep the 19 Nov look (white page, ruled sections, a serif for headlines) and rebuild the parts on one kit, or move the look as well? The benchmark's look is not known from text (see above).
-2. **Dark theme.** The benchmark has one. Tokens in `ui/theme.py` can carry it; it doubles the screenshot checks.
-3. **Download and share controls** (Table, CSV, JSON, image) on every chart: they are cheap to add and expose our clean tables. Wanted? The data is the exchanges' own; the repo is public (CLAUDE.md rule 3).
-4. **A glossary page and a method page** in the bar, under More, or only in the footer.
-5. **Order of the rebuild.** Proposed: the kit first (page head, tile, chart block, table, tags, empty state), then Dashboard, Today, Funds, Foreign investors, Insiders, Deals, Stakes, Situations, then the More pages and the company page.
+1. **Look**: change the look and the kit together (owner). Built as V4: `docs/DESIGN_V4.md`.
+2. **Dark theme**: light only now, tokens ready (owner, as recommended).
+3. **Downloads**: CSV on every table (owner, against the recommendation to hold). Built, **held off** by one flag until the sources' terms are
+   known: only AMFI's could be read and they restrict it (`docs/DESIGN_V4.md`, "CSV downloads").
+4. **Glossary and method pages**: default taken, under More and the footer; not yet built.
+5. **Order of the rebuild**: as proposed (`docs/DESIGN_V4.md`).

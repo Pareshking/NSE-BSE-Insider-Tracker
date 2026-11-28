@@ -9,7 +9,7 @@ The arithmetic is in the pure functions at the top (tests/test_dashboard.py); `r
 from __future__ import annotations
 
 import pandas as pd
-from ui import kit
+from ui import kit, v4
 from ui.kit import esc
 from ui.theme import C
 
@@ -538,16 +538,12 @@ def _ev(label: str, tone: str = '') -> str:
 
 
 def _card(title: str, value: str, tone: str, sub: str, delta: str, spark: str, ev: tuple[str, str], href: str) -> str:
-    tag = 'a' if href else 'div'
-    link = f' href="{esc(href, quote=True)}" target="_self"' if href else ''
-    return (f'<{tag} class="dash-card dash-kpi {tone}"{link}><div class="dash-l">{esc(title)}</div>'
-            f'<b class="dash-v {tone}">{value}</b><div class="dash-sub">{sub}</div>{delta}'
-            f'<div class="dash-foot">{spark}{_ev(*ev)}</div></{tag}>')
+    """One reading of the grid (ui/v4.py): the evidence status stays on every card, in quiet type (docs/PRODUCT.md)."""
+    return v4.kpi_html(title, value, tone, sub, delta, spark, ev, href)
 
 
 def _missing_card(title: str, why: str) -> str:
-    return (f'<div class="dash-card dash-kpi dash-missing"><div class="dash-l">{esc(title)}</div>'
-            f'<b class="dash-v">—</b><div class="dash-sub">{esc(why)}</div></div>')
+    return v4.kpi_missing_html(title, why)
 
 
 def _tone(v) -> str:
@@ -584,7 +580,6 @@ def render():
     from data import store
 
     from screens.ctx import load, need_data
-    from screens.proto import _strip
 
     ctx = load()
     if not need_data(ctx):
@@ -595,7 +590,6 @@ def render():
     summary = store.artifact('artifacts/track_summary.parquet')
     flows = store.table('market_flows')
     stock = store.table('mf_stock_month')
-    _strip(ctx, ['insider filings, deals and SAST to this day', 'fund month-ends, NSDL, SEBI and NSE flows each with its own date'])
     head = st.empty()
     # the window of the insider, deal and SAST figures (ui/dates.py); funds, flows and results keep their own periods
     from ui import dates
@@ -606,13 +600,13 @@ def render():
     ins = insider_kpi(elig, w.end, w.days)
     fpi = fpi_kpi(flows)
     mf = mf_kpi(stock)
-    head.html(f'<div class="head ds-head dash-head"><div class="ds-kicker">Dashboard · {ref:%d %b %Y}</div>'
-            f'<h1>{headline(ins, fpi, mf, w.span)}</h1>'
-            '<p class="ds-dek">Who is buying what, and should you look. Each figure links to the page with its rows; '
-            'the grey tag on each says how far its evidence goes.</p></div>'
-            '<div class="qa-toc"><a href="#flows">Market flows</a><a href="#agree">Where the smart money agrees</a>'
-            '<a href="#leaders">Insider buying</a><a href="#funds">Funds</a><a href="#fpi-sectors">FPI sectors</a>'
-            '<a href="#coming">Coming up</a></div>')
+    head.html(v4.head_html('Dashboard', headline(ins, fpi, mf, w.span),
+                           'Who is buying what, and should you look. Each figure links to the page with its rows; the line under it '
+                           'says how far its evidence goes.',
+                           f'Data to <b>{ref:%d %b %Y}</b> · insider filings, deals and SAST to this day · fund month-ends, NSDL, SEBI '
+                           'and NSE flows each with its own date')
+              + v4.jump_html([('flows', 'Market flows'), ('agree', 'Where the smart money agrees'), ('leaders', 'Insider buying'),
+                              ('funds', 'Funds'), ('fpi-sectors', 'FPI sectors'), ('coming', 'Coming up')]))
     _safe(_kpis, ctx, ref, w, summary, flows, stock, ins, fpi, mf)
     _safe(_flows_tile, flows)
     _safe(_agree_tile, ctx, ref, stock, names)
@@ -702,7 +696,7 @@ def _kpis(ctx, ref, w, summary, flows, stock, ins, fpi, mf):
                            charts.spark(sk['spark'], 120, 30), ('Not measured', ''), '/stakes'))
     else:
         cards.append(_missing_card('Holders crossing a threshold', 'No SAST filings in the data yet.'))
-    st.html('<div class="dash-grid">' + ''.join(cards) + '</div>')
+    v4.kpis(cards)
 
 
 def _flows_tile(flows):

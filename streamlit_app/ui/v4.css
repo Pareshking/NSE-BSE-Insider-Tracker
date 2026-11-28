@@ -1,0 +1,76 @@
+/* v4: the redesign's one stylesheet (28 Nov 2026, docs/DESIGN_V4.md). Tokens only (ui/theme.py), no !important, every
+   class prefixed v4-. Pages rebuilt on ui/v4.py use these; the older stylesheets stay for pages not yet moved. */
+.v4-wrap { --sec: var(--accent); }
+.v4-wrap[data-sec="funds"] { --sec: var(--series-mf); }
+.v4-wrap[data-sec="foreign"] { --sec: var(--series-dii); }
+.v4-wrap[data-sec="deals"] { --sec: var(--own-promoter); }
+.v4-wrap[data-sec="stakes"] { --sec: var(--mark-sast); }
+
+/* page head: eyebrow with the section's dot, the news as a large serif line, a dek, then who it is for and the data date */
+.v4-head { margin: var(--gap-6) 0 var(--gap-5); }
+.v4-eyebrow { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--ink-3); }
+.v4-eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: var(--sec); display: inline-block; }
+.v4-head h1 { font-family: var(--display); font-weight: var(--fw-regular); font-size: var(--fs-v4-headline); line-height: 1.06;
+  letter-spacing: -0.02em; margin: 14px 0 18px; padding: 0; max-width: 24em; color: var(--ink); }
+.v4-head h1 b { font-weight: var(--fw-medium); }
+.v4-dek { font-size: var(--fs-v4-dek); line-height: 1.5; color: var(--ink-2); max-width: 38em; margin: 0; }
+.v4-meta { font-size: var(--fs-small); color: var(--ink-3); margin: 14px 0 0; }
+.v4-meta b { color: var(--ink-2); font-weight: var(--fw-medium); }
+@media (max-width: 720px) { .v4-head { margin-top: var(--gap-5); } .v4-dek { font-size: var(--fs-v4-dek-phone); } }
+
+/* reading strip: tiles flush on hairlines, a large serif numeral, its context beneath; colour only for the sign */
+.v4-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule); margin: var(--gap-5) 0; }
+.v4-tile { padding: 16px 20px 16px 0; min-width: 0; }
+.v4-tile + .v4-tile { padding-left: 20px; border-left: 1px solid var(--line); }
+.v4-tile .l { font-size: var(--fs-small); color: var(--ink-2); }
+.v4-tile .n { font-family: var(--display); font-size: var(--fs-v4-numeral); line-height: 1.1; letter-spacing: -0.01em; margin: 6px 0 4px; color: var(--ink); }
+.v4-tile .n.up { color: var(--buy); } .v4-tile .n.down { color: var(--sell); }
+.v4-tile .n.txt { font-size: var(--fs-answer); line-height: 1.2; }
+.v4-tile .s { font-size: var(--fs-small); color: var(--ink-3); line-height: 1.4; }
+@media (max-width: 720px) { .v4-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .v4-tile .n { font-size: var(--fs-v4-numeral-phone); }
+  .v4-tile + .v4-tile { padding-left: 14px; } .v4-tile:nth-child(2n+1) { border-left: 0; padding-left: 0; } .v4-tile { border-bottom: 1px solid var(--line); } }
+
+/* on this page */
+.v4-jump { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; padding: 10px 0; margin: var(--gap-2) 0;
+  border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); font-size: var(--fs-body); margin-top: var(--gap-4); }
+.v4-jump span { font-size: var(--fs-small); color: var(--ink-3); }
+.v4-jump a { color: var(--ink-2); text-decoration: none; } .v4-jump a:hover { color: var(--accent); }
+
+/* a question section: the question in serif, the answer under it, why and how in small type */
+.v4-q { font-family: var(--display); font-weight: var(--fw-regular); font-size: var(--fs-question); line-height: 1.25; letter-spacing: -0.01em;
+  margin: var(--gap-6) 0 var(--gap-2); padding: var(--gap-5) 0 0; border-top: 1px solid var(--rule); color: var(--ink); }
+.v4-a { font-size: 20px; line-height: 1.5; color: var(--ink); margin: 0 0 10px; max-width: 46em; }
+.v4-a b { font-weight: var(--fw-strong); }
+.v4-why { font-size: var(--fs-small); line-height: 1.55; color: var(--ink-3); margin: 0 0 var(--gap-3); max-width: 72ch; }
+
+/* a chart or table block: finding, the thing, what it is, how to read it, source */
+.v4-cb { margin: var(--gap-4) 0; }
+.v4-cb h3 { font-size: var(--fs-title); font-weight: var(--fw-strong); margin: 0 0 4px; padding: 0; color: var(--ink); }
+.v4-cb .what { font-size: var(--fs-small); color: var(--ink-3); margin: 0 0 8px; max-width: 72ch; }
+.v4-cb .read { font-size: var(--fs-small); color: var(--ink-2); margin: 8px 0 0; max-width: 72ch; line-height: 1.5; }
+.v4-cb .read b { font-weight: var(--fw-strong); }
+.v4-src { font-size: var(--fs-label); color: var(--ink-3); margin: 6px 0 0; }
+
+/* go deeper: related pages, each under a rule in the section's colour */
+.v4-deeper { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--gap-5); margin: var(--gap-6) 0 var(--gap-5); }
+.v4-deeper p { grid-column: 1 / -1; font-size: var(--fs-small); color: var(--ink-3); margin: 0; }
+.v4-deeper a { display: block; border-top: 2px solid var(--sec); padding-top: 12px; text-decoration: none; color: var(--ink); }
+.v4-deeper a b { display: block; font-weight: var(--fw-strong); margin-bottom: 2px; }
+.v4-deeper a span { font-size: var(--fs-small); color: var(--ink-3); }
+.v4-deeper a:hover b { color: var(--accent); }
+
+/* KPI grid: readings flush on hairlines; each carries its change, a sparkline and its evidence status in quiet type */
+.v4-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 var(--gap-6); border-top: 1px solid var(--rule-strong); margin: var(--gap-5) 0; }
+.v4-kpi { display: block; padding: 16px 0 14px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; min-width: 0; }
+a.v4-kpi:hover .n { color: var(--accent); }
+.v4-kpi .l { font-size: var(--fs-small); color: var(--ink-2); }
+.v4-kpi .n { font-family: var(--display); font-size: var(--fs-v4-numeral); line-height: 1.1; letter-spacing: -0.01em; margin: 6px 0 6px; color: var(--ink); }
+.v4-kpi .n.up { color: var(--buy); } .v4-kpi .n.down { color: var(--sell); }
+.v4-kpi.missing .n { color: var(--ink-4); }
+.v4-kpi .s { font-size: var(--fs-small); color: var(--ink-3); line-height: 1.45; }
+.v4-kpi .f { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap-3); margin-top: 10px; min-height: 22px; }
+.v4-kpi .ev { font-size: var(--fs-label); color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+.v4-kpi .ev::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); margin-right: 6px; }
+.v4-kpi .ev.up::before { background: var(--buy); } .v4-kpi .ev.dn::before { background: var(--sell); }
+@media (max-width: 720px) { .v4-kpis { grid-template-columns: 1fr; } .v4-kpi .n { font-size: var(--fs-v4-numeral-phone); } }

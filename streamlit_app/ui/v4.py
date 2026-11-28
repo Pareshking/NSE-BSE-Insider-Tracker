@@ -1,0 +1,181 @@
+"""The redesign's shared components (28 Nov 2026; owner: "complete website redesign page by page ... our own theme file and
+common elements across the pages"; docs/DESIGN_V4.md, docs/BENCHMARK_TIPSHEET.md).
+
+Every page rebuilt on the redesign draws its head, reading strip, question sections, chart blocks, tables, chips and
+related-page links with these and nothing page-specific. Looks live in ui/v4.css and read only the tokens of ui/theme.py;
+nothing here names a colour. The builders return HTML (testable without Streamlit); the functions without the `_html`
+ending write it with st.html. Pages not yet rebuilt keep ui/ds.py, ui/kit.py and screens/proto.py until they move.
+"""
+from __future__ import annotations
+
+import io
+
+import pandas as pd
+import streamlit as st
+
+from ui.kit import esc
+
+# Section hues (ui/v4.css): not the buy, sell or warn colours, which only ever mean a sign or "look at this".
+SECTIONS = ('funds', 'foreign', 'deals', 'stakes')
+
+# Downloads (owner, 28 Nov 2026: "add CSV on every table now"). OFF until the sources' reuse terms are known: on 28 Nov only
+# AMFI's could be read ("personal and non-commercial use only"; no publishing, no storing a significant portion), and NSE,
+# BSE, NSDL and SEBI's pages did not load from the reader. Turning this on is this one line; AMFI-derived tables are
+# refused whatever the flag says (NO_DOWNLOAD_SOURCES).
+CSV_DOWNLOADS = False
+LONG_VALUE = 14   # characters: a tile value longer than this is drawn as text, not as a numeral
+NO_DOWNLOAD_SOURCES = frozenset({'amfi'})
+
+
+def _sec(sec: str) -> str:
+    return f' data-sec="{esc(sec, quote=True)}"' if sec in SECTIONS else ''
+
+
+# ---- Page head -------------------------------------------------------------------------------------------------------
+
+def head_html(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '') -> str:
+    """Eyebrow (the section's dot and name), the news as a large serif line (numbers in <b>), a dek of at most one
+    sentence or two, then who it is for and the data date (`meta_html`, trusted)."""
+    return (f'<div class="v4-head v4-wrap"{_sec(sec)}><div class="v4-eyebrow"><i></i>{esc(section)}</div>'
+            f'<h1>{headline_html}</h1>' + (f'<p class="v4-dek">{esc(dek)}</p>' if dek else '')
+            + (f'<p class="v4-meta">{meta_html}</p>' if meta_html else '') + '</div>')
+
+
+def head(section: str, headline_html: str, dek: str = '', meta_html: str = '', sec: str = '') -> None:
+    st.html(head_html(section, headline_html, dek, meta_html, sec))
+
+
+# ---- Reading strip ---------------------------------------------------------------------------------------------------
+
+def tiles_html(cells: list[tuple]) -> str:
+    """(label, value, context[, tone]) per tile; tone 'up' or 'down' colours the numeral for its sign only. The context
+    line carries the prior period or the usual range wherever the data has one."""
+    out = []
+    for c in cells:
+        tone = c[3] if len(c) > 3 and c[3] in ('up', 'down') else ''
+        txt = ' txt' if len(str(c[1])) > LONG_VALUE else ''   # a name or a phrase is not a numeral: smaller type
+        out.append(f'<div class="v4-tile"><div class="l">{esc(c[0])}</div><div class="n {tone}{txt}">{esc(str(c[1]))}</div>'
+                   f'<div class="s">{esc(c[2])}</div></div>')
+    return '<div class="v4-tiles">' + ''.join(out) + '</div>'
+
+
+def tiles(cells: list[tuple]) -> None:
+    st.html(tiles_html(cells))
+
+
+# ---- KPI grid (a tile that carries its change, a sparkline and its evidence status) -------------------------------------
+
+def kpi_html(label: str, value_html: str, tone: str, sub_html: str, delta_html: str = '', spark_html: str = '',
+             evidence: tuple[str, str] = ('', ''), href: str = '') -> str:
+    """One reading: the label, a serif numeral (`tone` 'up' or 'down' colours it for its sign only), the line under it, the change
+    against the period before, a sparkline, and the evidence status in quiet type (`evidence`: (text, tone 'up'|'dn'|''), the
+    rule of docs/PRODUCT.md). `value_html`, `sub_html`, `delta_html` and `spark_html` are trusted HTML built by the caller."""
+    tone = tone if tone in ('up', 'down') else ''
+    ev_text, ev_tone = evidence
+    foot = ((spark_html or '') + (f'<span class="ev {esc(ev_tone)}">{esc(ev_text)}</span>' if ev_text else ''))
+    inner = (f'<div class="l">{esc(label)}</div><div class="n {tone}">{value_html}</div><div class="s">{sub_html}</div>{delta_html}'
+             + (f'<div class="f">{foot}</div>' if foot else ''))
+    if href:
+        return f'<a class="v4-kpi" href="{esc(href, quote=True)}" target="_self">{inner}</a>'
+    return f'<div class="v4-kpi">{inner}</div>'
+
+
+def kpi_missing_html(label: str, why: str) -> str:
+    """A reading the data does not have yet: a dash and the reason, never a zero."""
+    return f'<div class="v4-kpi missing"><div class="l">{esc(label)}</div><div class="n">—</div><div class="s">{esc(why)}</div></div>'
+
+
+def kpis_html(cards: list[str]) -> str:
+    return '<div class="v4-kpis">' + ''.join(cards) + '</div>'
+
+
+def kpis(cards: list[str]) -> None:
+    st.html(kpis_html(cards))
+
+
+# ---- Navigation inside the page and between pages --------------------------------------------------------------------
+
+def jump_html(items: list[tuple[str, str]]) -> str:
+    """"On this page": (anchor, label) pairs."""
+    return ('<nav class="v4-jump"><span>On this page</span>'
+            + ''.join(f'<a href="#{esc(a, quote=True)}">{esc(t)}</a>' for a, t in items) + '</nav>')
+
+
+def jump(items: list[tuple[str, str]]) -> None:
+    st.html(jump_html(items))
+
+
+def deeper_html(items: list[tuple[str, str, str]], sec: str = '') -> str:
+    """"Go deeper": (path, title, one line) per related page."""
+    return (f'<div class="v4-deeper v4-wrap"{_sec(sec)}><p>Go deeper</p>'
+            + ''.join(f'<a href="/{esc(p, quote=True)}" target="_self"><b>{esc(t)}</b><span>{esc(d)}</span></a>' for p, t, d in items)
+            + '</div>')
+
+
+def deeper(items: list[tuple[str, str, str]], sec: str = '') -> None:
+    st.html(deeper_html(items, sec))
+
+
+# ---- Question section ------------------------------------------------------------------------------------------------
+
+def question_html(question: str, answer_html: str, why: str = '', anchor: str = '') -> str:
+    """The question as a heading, the answer under it (trusted HTML, names escaped by the caller), then why and how in small type."""
+    return (f'<h2 class="v4-q" id="{esc(anchor, quote=True)}">{esc(question)}</h2><p class="v4-a">{answer_html}</p>'
+            + (f'<p class="v4-why">{esc(why)}</p>' if why else ''))
+
+
+def question(question_: str, answer_html: str, why: str = '', anchor: str = '') -> None:
+    st.html(question_html(question_, answer_html, why, anchor))
+
+
+# ---- Table, chip, chart block ----------------------------------------------------------------------------------------
+
+def table_html(cols: list[tuple[str, str, str]], rows: list[dict], empty: str = '') -> str:
+    """cols: (key, label, align 'l'|'r'); cell values are trusted HTML built by the caller. Markup shared with the tables not
+    yet moved (classes dt-wrap, dt), so both look the same until the table styles move into v4.css."""
+    if not rows and empty:
+        return f'<p class="dt-empty">{esc(empty)}</p>'
+    head_ = ''.join(f'<th class="{a}">{esc(lbl)}</th>' for _, lbl, a in cols)
+    body = ''.join('<tr>' + ''.join(f'<td class="{a}">{r.get(k, "") or ""}</td>' for k, _, a in cols) + '</tr>' for r in rows)
+    return f'<div class="dt-wrap"><table class="dt"><thead><tr>{head_}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def table(cols: list[tuple[str, str, str]], rows: list[dict], empty: str = '') -> None:
+    st.html(table_html(cols, rows, empty))
+
+
+def chip(text: str, tone: str = '') -> str:
+    return f'<span class="dt-chip {esc(tone)}">{esc(text)}</span>'
+
+
+def block_html(title: str, what: str = '', read: str = '', source: str = '') -> tuple[str, str]:
+    """(opening, closing) HTML around a chart or table drawn between them: a title, "what it is" above, "how to read it" and the
+    source below. A chart carries its own table or CSV where the page offers them (`csv_button`)."""
+    top = f'<div class="v4-cb"><h3>{esc(title)}</h3>' + (f'<p class="what">{esc(what)}</p>' if what else '') + '</div>'
+    bottom = ((f'<p class="read"><b>How to read it.</b> {esc(read)}</p>' if read else '')
+              + (f'<p class="v4-src">Source: {esc(source)}</p>' if source else ''))
+    return top, bottom
+
+
+# ---- CSV -------------------------------------------------------------------------------------------------------------
+
+def csv_bytes(df: pd.DataFrame) -> bytes:
+    """A table as CSV: the column names as shown, plain values, UTF-8, no index. What a reader sees is what they get."""
+    buf = io.StringIO()
+    df.to_csv(buf, index=False)
+    return buf.getvalue().encode('utf-8')
+
+
+def csv_allowed(sources: tuple[str, ...] = ()) -> bool:
+    """A download is offered when the flag is on and none of the table's `sources` is one whose terms forbid it."""
+    return CSV_DOWNLOADS and not (set(map(str.lower, sources)) & NO_DOWNLOAD_SOURCES)
+
+
+def csv_button(df: pd.DataFrame, filename: str, key: str, sources: tuple[str, ...] = ()) -> bool:
+    """A small "Download CSV" under a table. Draws nothing (and returns False) while downloads are off, for a source that
+    forbids them, or for an empty table."""
+    if df is None or df.empty or not csv_allowed(sources):
+        return False
+    st.download_button('Download CSV', csv_bytes(df), file_name=filename, mime='text/csv', key=key, type='tertiary',
+                       icon=':material/download:')
+    return True
