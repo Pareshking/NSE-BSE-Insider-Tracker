@@ -149,3 +149,12 @@ def test_a_verdict_head_carries_a_tone_bar_only_for_a_sign():
     assert 'data-tone="up"' in v4.head_html('', 'x', tone='up') and 'data-tone="warn"' in v4.head_html('', 'x', tone='warn')
     assert 'data-tone' not in v4.head_html('', 'x', tone='purple') and 'data-tone' not in v4.head_html('', 'x')
     assert '<div class="lead">' in v4.head_html('', 'x', lead_html='<div class="lead">n</div>')
+
+
+def test_the_top_bar_overflow_button_is_a_hamburger_that_stays_readable_to_screen_readers():
+    # 28 Nov 2026 (owner): "9 more" is drawn as a hamburger; the "More" menu (it has an arrow) is not touched
+    from pathlib import Path
+    css = (Path(__file__).resolve().parent.parent / 'streamlit_app' / 'ui' / 'v4.css').read_text(encoding='utf-8')
+    assert '[data-testid="stTopNavSection"]:not(:has(svg))::after' in css
+    rule = css.split('[data-testid="stTopNavSection"]:not(:has(svg)) > span', 1)[1].split('}', 1)[0]
+    assert 'clip-path' in rule and 'display: none' not in rule   # hidden visually, not removed from the accessibility tree

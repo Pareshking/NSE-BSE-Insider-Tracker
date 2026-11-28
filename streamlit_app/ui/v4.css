@@ -109,3 +109,12 @@ a.v4-tile { display: block; color: inherit; text-decoration: none; } a.v4-tile:h
 /* A table of prose cells (Method's sources): the text wraps instead of running past the page */
 .v4-prose-table .dt td, .v4-prose-table .dt th { white-space: normal; vertical-align: top; }
 .v4-prose-table .dt td:first-child { min-width: 11em; }
+
+/* Global header: where the top bar runs out of room Streamlit gathers the rest into a "9 more" button. It is drawn as a hamburger
+   (owner, 28 Nov 2026); the words stay in the page for screen readers. The "More" menu has an arrow, the overflow button has none. */
+[data-testid="stTopNavSection"]:not(:has(svg)) { width: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+[data-testid="stTopNavSection"]:not(:has(svg)) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[data-testid="stTopNavSection"]:not(:has(svg))::after { content: ""; display: block; width: 20px; height: 14px;
+  background: linear-gradient(var(--ink-2), var(--ink-2)) 0 0 / 100% 2px no-repeat, linear-gradient(var(--ink-2), var(--ink-2)) 0 50% / 100% 2px no-repeat,
+              linear-gradient(var(--ink-2), var(--ink-2)) 0 100% / 100% 2px no-repeat; }
+[data-testid="stTopNavSection"]:not(:has(svg)):hover::after { filter: brightness(0.6); }
