@@ -216,6 +216,7 @@ As on `main`, 21 Nov 2026 (`streamlit_app/app.py`). The tables behind each: `doc
 | Filings (More) | Every filing and deal, by day if wanted |
 | Companies `/company?symbol=` (More) | A decision page: is smart money accumulating or leaving, and is anything wrong? |
 | Investors (More) | Every mutual fund and large investor in deals, each a link |
+| Glossary and Method (More, footer) | The words the site uses, and where the figures come from and what is left out |
 | Data health (More) | Each source's last fetch, rows, removed and held back, NSE's own counts |
 | People & funds `/entity?id=` (hidden) | Everything one insider or fund did, across companies |
 | Data quality `/data` (footer) | What the last cleaning run removed, held back and could not place |

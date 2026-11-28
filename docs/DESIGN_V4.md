@@ -75,6 +75,11 @@ page gets its buttons as it moves onto the kit, from an `export_*` function that
 5. Batch 5 (28 Nov): the **Glossary** page (`screens/glossary.py`, under More and linked in the footer): 25 terms in five groups, each with a plain
    definition, how this site uses it and where to see it; its numbers are the constants the pages apply (token buy, the clubbed bar, the SAST
    thresholds, the evidence rule), tested so they cannot drift. The Investors directory's tiles and section headings are the kit's.
+   Batch 6 (28 Nov): the **Method** page (`screens/method.py`, under More and linked in the footer): what the site is, a table of every source
+   with how often and what it does not cover, the window, what counts as an insider decision, how a trade is sized, what the evidence label
+   means, what is not here yet, "not advice"; its figures are the code's constants (tested). The **company page head** is the kit's: the
+   verdict is the headline, with a bar of the sign's colour (`head_html(tone=...)`, `lead_html` for the name and quote) and the kit's "On this
+   page" links. Still on their own markup: `ds.section` cards, the Dashboard's tiles and charts, the Investors directory's per-type lists.
 6. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More): the parts below the head.
 7. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
 

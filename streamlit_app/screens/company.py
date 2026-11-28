@@ -13,7 +13,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 from data import store
-from ui import dates, kit, lwchart
+from ui import dates, kit, lwchart, v4
 from ui.kit import esc
 from ui.table import facts
 
@@ -707,13 +707,11 @@ def render():
         quote.append(f'{esc(kit.rupees(mcap))} market cap' + (f' · {esc(str(pr["mcap_bucket"]))}' if pr is not None and isinstance(pr.get('mcap_bucket'), str) else ''))
     dek = (f'Latest decision: {latest["who"]} ({latest["role"]}) {"bought" if latest["side"] == "BUY" else "sold"} {kit.rupees(latest["value"])} '
            f'on the market, made public {kit.day(latest["seen"])}.' if latest else 'No promoter, director or KMP has traded on the market in our data.')
-    st.html(f'<div class="head ds-head co-head"><div class="ds-kicker">{" · ".join(ident)}</div>'
-            f'<div class="co-name">{esc(str(name))}</div><div class="co-quote">{" <span class=sep>·</span> ".join(quote)}</div>'
-            f'<h1 class="co-verdict {lean}">{esc(sentence)}</h1><p class="ds-dek">{esc(dek)}</p></div>'
+    st.html(v4.head_html('', esc(sentence), dek, eyebrow_html=' · '.join(ident), tone={'accumulating': 'up', 'leaving': 'down', 'mixed': 'warn'}.get(lean, 'flat'),
+                         lead_html=f'<div class="v4-name">{esc(str(name))}</div><div class="v4-quote">{" <span class=sep>·</span> ".join(quote)}</div>')
             + _chips_html(chips)
-            + '<div class="qa-toc"><a href="#co-price">Price and every decision</a><a href="#co-checks">Anything wrong?</a>'
-              '<a href="#co-owners">Who owns it?</a><a href="#co-funds">Which funds hold it?</a><a href="#co-growth">Is it growing?</a>'
-              '<a href="#co-detail">Every decision</a></div>')
+            + v4.jump_html([('co-price', 'Price and every decision'), ('co-checks', 'Anything wrong?'), ('co-owners', 'Who owns it?'),
+                            ('co-funds', 'Which funds hold it?'), ('co-growth', 'Is it growing?'), ('co-detail', 'Every decision')]))
 
     # ---- 1. The price with every decision on it | the checks ----
     from screens import proto

@@ -238,7 +238,8 @@ company.render()
     # redesign 19 Nov (owner: "not glance-worthy"): the head (the preview waits for '.head h1') carries the verdict and
     # its chips; the checks are a scorecard; the questions in pairs; 13 Nov (R8): insiders, deals and stakes as the dense
     # tables of the topic pages, without a Company column on the company's own page
-    assert '<div class="head ds-head co-head">' in h and 'class="co-verdict' in h and 'class="cg-chips"' in h
+    # 28 Nov 2026 (redesign V4): the head is the kit's, the verdict its headline with a tone bar for the lean
+    assert 'class="v4-head v4-wrap" data-tone=' in h and 'class="v4-name"' in h and 'class="cg-chips"' in h and 'class="v4-jump"' in h
     for part in ('>Is anything wrong with it?<', '>Insider decisions <', '>Bulk and block deals <', '>Stake changes <',
                  '>Who owns it, and who is moving?<', '>Which funds hold it?<', '>Is the business growing?<',
                  '>Every filing<', '>What has the price done?<'):

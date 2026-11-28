@@ -13,6 +13,14 @@
 .v4-head h1 { font-family: var(--display); font-weight: var(--fw-regular); font-size: var(--fs-v4-headline); line-height: 1.06;
   letter-spacing: -0.02em; margin: 14px 0 18px; padding: 0; max-width: 24em; color: var(--ink); }
 .v4-head h1 b { font-weight: var(--fw-medium); }
+.v4-head[data-tone] h1 { padding-left: 18px; border-left: 5px solid var(--ink-4); font-size: clamp(26px, 2.8vw, 38px); line-height: 1.15; margin-bottom: 14px; }
+.v4-head[data-tone="up"] h1 { border-left-color: var(--buy); }
+.v4-head[data-tone="down"] h1 { border-left-color: var(--sell); }
+.v4-head[data-tone="warn"] h1 { border-left-color: var(--warn); }
+.v4-quote { font-size: var(--fs-body); color: var(--ink-2); margin: 0 0 var(--gap-3); }
+.v4-quote b { font-weight: var(--fw-medium); color: var(--ink); }
+.v4-quote .up { color: var(--buy); } .v4-quote .down { color: var(--sell); } .v4-quote .sep { color: var(--ink-4); margin: 0 4px; }
+.v4-name { font-family: var(--display); font-size: var(--fs-v4-dek); line-height: 1.2; color: var(--ink); margin: 6px 0 2px; }
 .v4-dek { font-size: var(--fs-v4-dek); line-height: 1.5; color: var(--ink-2); max-width: 38em; margin: 0; }
 .v4-meta { font-size: var(--fs-small); color: var(--ink-3); margin: 14px 0 0; }
 .v4-meta b { color: var(--ink-2); font-weight: var(--fw-medium); }
@@ -97,3 +105,7 @@ a.v4-tile { display: block; color: inherit; text-decoration: none; } a.v4-tile:h
 
 /* a question heading with a quiet count after it (a list's title and how many rows) */
 .v4-q span { font-family: var(--ui); font-size: var(--fs-small); color: var(--ink-3); letter-spacing: 0; margin-left: 8px; }
+
+/* A table of prose cells (Method's sources): the text wraps instead of running past the page */
+.v4-prose-table .dt td, .v4-prose-table .dt th { white-space: normal; vertical-align: top; }
+.v4-prose-table .dt td:first-child { min-width: 11em; }

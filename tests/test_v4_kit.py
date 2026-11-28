@@ -110,3 +110,42 @@ glossary.render()
     assert not at.exception, at.exception[0].value
     h = ' '.join(str(getattr(e, 'body', '')) for e in at.get('html'))
     assert 'The words this site uses' in h and 'Lakh and crore' in h and 'Token buy' in h and 'id="sast"' in h
+
+
+def test_the_method_page_reads_its_numbers_from_the_code_and_has_every_section():
+    # 28 Nov 2026: the method page's figures are the constants the pages apply, so it cannot drift from them
+    from screens import method
+    from insiders_clean import evidence, ideas, signals
+    from ui.dates import PRODUCT_START
+    secs = method.sections()
+    anchors = [a for a, *_ in secs]
+    assert len(anchors) == len(set(anchors)) and {'sources', 'window', 'decision', 'evidence', 'missing', 'advice'} <= set(anchors)
+    assert all(q and ans and why for _, q, ans, why in secs)
+    text = ' '.join(f'{ans} {why}' for _, _, ans, why in secs)
+    assert f'{PRODUCT_START.day} {PRODUCT_START:%B %Y}' in text
+    assert f'₹{signals.TOKEN_MAX_VALUE / 1e5:.0f} lakh' in text and f'{signals.TOKEN_MIN_MCAP / 1e7:,.0f} crore' in text
+    assert f'₹{ideas.MIN_VALUE / 1e5:.0f} lakh' in text and f'Fewer than {evidence.MIN_CASES} cases' in text
+    html = method.page_html()
+    assert html.count('class="v4-q"') == len(secs) and 'On this page' in html and 'v4-head' in html and html.count('<table') == 1
+    assert all(f'href="#{a}"' in html for a in anchors)
+    assert all(row[0] and row[1] and row[2] for row in method.SOURCES)
+
+
+def test_the_method_page_renders_in_the_app():
+    from streamlit.testing.v1 import AppTest
+    from test_ui_pages import APP_PATHS
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import method
+method.render()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+
+
+def test_a_verdict_head_carries_a_tone_bar_only_for_a_sign():
+    from ui import v4
+    assert 'data-tone="up"' in v4.head_html('', 'x', tone='up') and 'data-tone="warn"' in v4.head_html('', 'x', tone='warn')
+    assert 'data-tone' not in v4.head_html('', 'x', tone='purple') and 'data-tone' not in v4.head_html('', 'x')
+    assert '<div class="lead">' in v4.head_html('', 'x', lead_html='<div class="lead">n</div>')
