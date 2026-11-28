@@ -281,7 +281,7 @@ def qip_rows(records: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
 # The cleaner's reasons for holding a row back (`flags`) or marking it (`marks`), in words
 # (insiders_clean/insider.py and deals.py name them).
 FLAG_WORDS = {
-    'unmatched_security': 'company not found in the NSE/BSE lists', 'unrecognised_mode': 'mode of acquisition not stated',
+    'unmatched_security': 'company not found in the NSE/BSE lists', 'mode_not_filed': 'the filing left the mode of acquisition blank', 'unrecognised_mode': 'mode of acquisition not stated',
     'value_over_25pct_of_mcap': "value over 25% of the company's market cap",
     'holding_jump_on_market_trade': 'holding multiplied 20x or more on a market trade',
     'holding_change_differs_from_quantity': "holding change doesn't match the shares traded",

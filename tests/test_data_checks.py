@@ -287,3 +287,15 @@ def test_plain_shares_are_the_companys_shares_and_other_instruments_are_not():
     st = pd.Series(['equity shares', 'shares', 'ordinary shares', 'stock', 'preference shares', 'convertible warrants',
                     'any other instrument', 'adr', 'convertible debentures', 'units of mutual fund', 'fccb', 'futures'])
     assert list(_is_equity_type(st)) == [True, True, True, True, False, False, False, False, False, False, False, False]
+
+
+def test_two_readable_modes_are_mapped_and_a_blank_mode_has_its_own_flag(real_nse_rows, master, calendar, report):
+    # 28 Nov 2026, from the live filings: 148 of the 155 "mode not stated" had no mode at all; the other 7 were two readable modes
+    from insiders_clean.insider import classify_mode
+    assert classify_mode('Non Disposal Undertaking') == 'pledge_create' and classify_mode('Beneficiary from Trusts') == 'transmission'
+    assert classify_mode('Market Purchase') == 'market' and classify_mode('Trust deed amendment') == 'unrecognised'
+    assert classify_mode('') == 'missing' and classify_mode('NA') == 'missing'
+    k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], modeOfAcquisition='')
+    assert 'mode_not_filed' in k['flags'] and 'unrecognised_mode' not in k['flags']
+    from screens import data_status
+    assert data_status.REASONS['mode_not_filed'] == 'Mode not filed' and 'not_equity_shares' in data_status.BY_DESIGN

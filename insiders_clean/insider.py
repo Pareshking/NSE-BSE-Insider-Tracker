@@ -61,6 +61,10 @@ _MODE_RULES = [
     (r'pledge|encumb', 'pledge_create'),
     (r'esop|esos|employee|stock option|sweat', 'esop'),
     (r'gift', 'gift'),
+    # Read on the live filings (28 Nov 2026): a non-disposal undertaking is an encumbrance (SAST Reg 31), and a beneficiary taking shares
+    # from a trust is a transfer, not a market trade
+    (r'non[\s-]*disposal|\bndu\b', 'pledge_create'),
+    (r'beneficiar\w*\s*(from|of)?\s*trust', 'transmission'),
     (r'inter[\s-]*se', 'inter_se'),
     (r'scheme|amalgamat|merger|demerger|arrangement', 'scheme'),
     (r'conver|warrant', 'conversion'),
@@ -798,7 +802,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # instrument, 2 as convertible debentures; BSE 25 as any other instrument). Blank: taken as shares, as filed before.
     st = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
     flag(pd.Series(st.ne('') & ~_is_equity_type(st), index=df.index), 'not_equity_shares')
-    flag(df['kind'].isin(['unrecognised', 'missing']), 'unrecognised_mode')
+    flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')
+    flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
     flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
     flag(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW), 'holding_jump_on_market_trade')
