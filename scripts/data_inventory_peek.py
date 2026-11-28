@@ -100,6 +100,17 @@ def main() -> None:
         print('    flags:', fl[fl != ''].value_counts().to_dict())
         print('    security_match:', df['security_match'].value_counts(dropna=False).to_dict() if 'security_match' in df else '?')
         print('    needs_review:', int(df['needs_review'].astype(bool).sum()) if 'needs_review' in df else '?')
+        fl_ = df['flags'].fillna('').astype(str)
+        ne = df[fl_.str.contains('not_equity_shares')]
+        print('    security_type_raw of the not_equity_shares rows:', ne['security_type_raw'].astype(str).str.strip().value_counts().head(25).to_dict())
+        um = df[fl_.str.contains('unmatched_security')]
+        print('    unmatched by exchange:', um['exchange'].value_counts().to_dict(), '; share of all rows by exchange:', df['exchange'].value_counts().to_dict())
+        print('    unmatched examples (symbol | company):', [f'{a} | {b}' for a, b in zip(um['symbol'].astype(str).head(30), um['company'].astype(str).head(30))])
+        print('    unmatched by year of broadcast:', pd.to_datetime(um['broadcast_date'], errors='coerce').dt.to_period('M').value_counts().sort_index().to_dict())
+        mo = df[fl_.str.contains('unrecognised_mode')]
+        print('    mode_raw of the unrecognised_mode rows:', mo['mode_raw'].astype(str).str.strip().value_counts().head(25).to_dict())
+        mv = df[fl_.str.contains('missing_or_zero_value')]
+        print('    missing value by kind/mode:', mv['mode_raw'].astype(str).str.strip().value_counts().head(10).to_dict(), '; has price:', int(mv['price'].notna().sum()))
 
 
 if __name__ == '__main__':

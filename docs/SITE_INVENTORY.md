@@ -702,3 +702,23 @@ Held-back insider filings before the repairs (flags): not equity shares 1,600; c
 mode not stated 155; price far outside 141; no value 126; holding jumped 20x 73; over 25% of market cap 71; holding differs 60; wrong unit 54; mode
 contradicts side 43; face value 27. 2,965 of 30,881 rows need review. Security match: code 18,024, symbol 12,275, unmatched 581, prefix 1.
 The same read after the repairs is in the next peek run.
+
+### 4e. The same read after the repairs reached the clean tables (run 46158405315, 28 Nov 2026, 15:10 UTC)
+
+Clean only (run 46157225030, main at a082f40) finished at 15:00; this peek read its output. **What moved:**
+
+| | Before | After |
+|---|---|---|
+| Values put right (`value_repair`) | 0 | **349**: 295 one share's price, 54 wrong unit (33 thousand, 9 paise, 6 lakh, 4 hundred, 1 crore, 1 million), 0 swapped |
+| `value_filed_as_price_per_share` held | 295 | 0 |
+| `value_off_by_power_of_ten` held | 54 | 0 |
+| `value_over_25pct_of_mcap` | 71 | 70 (the rest are not the repaired kinds) |
+| Rows needing review | 2,965 | **2,625** (340 fewer) |
+| Company not found | 581 | 579 (the unique-name match found **2**) |
+| Not equity shares | 1,600 | **1,600, unchanged**: the plain-"Shares" rule recovered nothing, so those rows really are other instruments or a text the rule does not read; the next peek lists their `security_type_raw` |
+| Price far outside the range | 141 | 143 (two rows moved here after a repair) |
+
+Still open, with the next read named in `scripts/data_inventory_peek.py`: what the 1,600 "not equity" types are, which companies the 579 unmatched are (exchange, month, examples), the mode texts behind the 155 unrecognised modes, and what the 126 no-value trades have in common (TODO 21).
+
+`quarter_*` results lines (corrected names): revenue 30,986, other income 30,926, total expenses 30,429, finance costs 30,369, depreciation 30,283, tax 30,861,
+profit 30,904, basic and diluted EPS 29,900, each of 31,494 filings; so margins, interest cover and EPS growth (row 8) are buildable for about 95-98% of filings.
