@@ -179,7 +179,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     df['date'] = parse_dates(_col(raw, 'canonical_event_date', 'BD_DT_DATE', 'event_date'))
     df = add_entity_columns(df, 'client_raw', prefix='client')
 
-    resolved = [master.resolve(ex, s) for ex, s in zip(df['exchange'], df['symbol'])]
+    resolved = [master.resolve(ex, s, name=nm) for ex, s, nm in zip(df['exchange'], df['symbol'], df['company_raw'])]
     writer_isin = _col(raw, 'canonical_isin')
     df['isin'] = [r[0] or (w if present(w) else None) for r, w in zip(resolved, writer_isin)]
     df['security_match'] = [r[1] if r[0] or not present(w) else 'writer_isin' for r, w in zip(resolved, writer_isin)]

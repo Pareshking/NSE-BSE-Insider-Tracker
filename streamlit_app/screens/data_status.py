@@ -25,6 +25,7 @@ REASONS = {
     'disclosure_dated_in_future': 'Disclosure dated in the future', 'value_off_by_power_of_ten': 'Value off by a power of ten (lakh, crore)',
     'quantity_value_swapped': 'Shares and value swapped', 'price_far_outside_day_range': "Price far outside the day's range",
     'price_outside_day_range': "Price a little outside the day's range",
+    'value_repaired': "Value put right (wrong unit, one share's price, or shares and value swapped)",
 }
 PRICE_NOT_CHECKED = {'no_price': 'no shares or value', 'no_isin': 'no security', 'no_dates': 'no trade date',
                      'span_too_long': 'span over a month', 'before_price_layer': 'before our prices',
@@ -55,8 +56,10 @@ def _checks(it: dict, layer: dict) -> None:
         skipped = ', '.join(f'{c(m[k])} {v}' for k, v in PRICE_NOT_CHECKED.items() if m.get(k))
         span = f" (sessions {kit.day(layer.get('first'))} to {kit.day(layer.get('last'))})" if layer.get('last') else ''
         rows.append(f"<b>Implied price inside the day's range</b>{kit.esc(span)}. {c(m.get('inside', 0))} market trades "
-                    f"inside; held back: {c(m.get('power_of_ten', 0))} off by a power of ten, {c(m.get('swapped', 0))} "
-                    f"with shares and value swapped, {c(_sum(m, 'far_below', 'far_above'))} more than "
+                    f"inside; put right (the day's own prices confirm the correction, the filed value is kept): "
+                    f"{c(m.get('power_of_ten', 0))} off by a power of ten, {c(m.get('value_is_price', 0))} with one share's price as the value, "
+                    f"{c(m.get('swapped', 0))} with shares and value swapped; still held back: "
+                    f"{c(m.get('face_value', 0))} valued at face value, {c(_sum(m, 'far_below', 'far_above'))} more than "
                     f"{p['far_outside']:.0%} outside; marked only: {c(_sum(m, 'below', 'above'))} a little outside"
                     + (f'; not checked: {kit.esc(skipped)}.' if skipped else '.'))
     else:

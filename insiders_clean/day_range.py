@@ -191,3 +191,30 @@ def check(price: pd.Series, rng: pd.DataFrame, tolerance: float = PRICE_TOLERANC
     res[left & (p < lo * (1 - far))] = 'far_below'
     res[left & (p > hi * (1 + far))] = 'far_above'
     return pd.DataFrame({'price_check': res, 'unit_power': power}, index=rng.index)
+
+
+def repair(value, quantity, check: pd.Series, unit_power: pd.Series, market) -> pd.DataFrame:
+    """The filing errors `check` names and the day's own prices confirm, put right (owner, 28 Nov 2026: "lots of data is still held
+    instead of finding solutions"). Only a market trade, and only where the corrected price lands inside that day's range, which is
+    what made `check` name the error; nothing is guessed.
+      power_of_ten    value x 10^k (the unit `check` found: lakh, crore, thousand, million, paise)
+      value_is_price  the value field holds one share's price: value x shares
+      swapped         shares and value typed into each other's fields: put back
+    Returns columns value, quantity and how ('power_of_ten:5', 'value_is_price', 'swapped'; missing where nothing was repaired).
+    The filed numbers stay in the caller's `value_filed`; face_value and the far-outside prices are not repaired (no price to put in)."""
+    v = pd.to_numeric(value, errors='coerce').astype(float)
+    q = pd.to_numeric(quantity, errors='coerce').astype(float)
+    mk = pd.Series(np.asarray(market, dtype=bool), index=v.index)
+    out_v, out_q = v.copy(), q.copy()
+    how = pd.Series(pd.NA, index=v.index, dtype=object)
+    k = pd.to_numeric(unit_power, errors='coerce')
+    hit = mk & check.eq('power_of_ten') & k.notna()
+    out_v[hit] = v[hit] * (10.0 ** k[hit].astype(float))
+    how[hit] = ['power_of_ten:' + str(int(x)) for x in k[hit]]
+    hit = mk & check.eq('value_is_price') & (q > 0)
+    out_v[hit] = v[hit] * q[hit]
+    how[hit] = 'value_is_price'
+    hit = mk & check.eq('swapped') & (v > 0) & (q > 0)
+    out_v[hit], out_q[hit] = q[hit], v[hit]
+    how[hit] = 'swapped'
+    return pd.DataFrame({'value': out_v, 'quantity': out_q, 'how': how}, index=v.index)

@@ -321,6 +321,19 @@ def holding_check(df: pd.DataFrame) -> pd.Series:
     return out
 
 
+_OTHER_INSTRUMENT = r'warrant|debenture|preference|preferential|\badr\b|\bgdr\b|fccb|convertible|derivative|future|option|\bunits?\b|bond|\bncd\b|any other|rights? entitlement|\bpartly'
+_PLAIN_SHARES = r'\bshares?\b|\bstocks?\b|\bordinary\b|\bcommon\b'
+
+
+def _is_equity_type(st: pd.Series) -> pd.Series:
+    """Security types taken as the company's own shares: any text with "equity" (as before), and now a plain "Shares", "Ordinary
+    shares" or "Stock", which the exchanges also file and which were held back as "not equity shares" (28 Nov 2026, owner: held data
+    is to be solved). Warrants, debentures, preference shares, ADRs/GDRs, FCCBs, derivatives, units and "any other instrument"
+    stay out, as the audit of 22 Oct decided."""
+    plain = st.str.contains(_PLAIN_SHARES, regex=True) & ~st.str.contains(_OTHER_INSTRUMENT, regex=True)
+    return (st.str.contains('equity') | plain).fillna(False)
+
+
 def _true(mask) -> np.ndarray:
     """A comparison on nullable numbers -> plain bools, missing = False."""
     return np.asarray(pd.Series(mask).fillna(False), dtype=bool)
@@ -628,7 +641,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # --- security ---
     # Re-resolved against today's exchange lists; the writer's ISIN (from
     # the 01 Sep export alone) is only a last resort.
-    resolved = [master.resolve(ex, sym) for ex, sym in zip(df['exchange'], df['symbol'])]
+    resolved = [master.resolve(ex, sym, name=nm) for ex, sym, nm in zip(df['exchange'], df['symbol'], df['company_raw'])]
     writer_isin = _col(raw, 'canonical_isin')
     df['isin'] = [r[0] or (w if present(w) else None) for r, w in zip(resolved, writer_isin)]
     df['security_match'] = [r[1] if r[0] or not present(w) else 'writer_isin' for r, w in zip(resolved, writer_isin)]
@@ -751,6 +764,28 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     t['same_trade_two_names'] = same_trade_two_names(df)
 
     # --- flags: kept, but held back from rankings until checked ---
+    # Implied price (value / shares) against the traded range of the trade's sessions in our own price layer, either exchange. Only
+    # market trades are checked: ESOPs, allotments and transfers are priced off the market by design. A unit error, a value typed
+    # as one share's price, or shares and value typed into each other's fields is PUT RIGHT where the corrected price lands inside
+    # the day's range (owner, 28 Nov 2026: "lots of data is still held instead of finding solutions"): the filed value stays in
+    # `value_filed`, the repair is named in `value_repair` and marked `value_repaired`, and the row is no longer held. A price far
+    # outside, or shares valued at face value, has no price to put in and is still held; a price a little outside is marked only.
+    rng = day_range.attach(df, price_ranges, 'isin', 'trade_date_from', 'trade_date_to')
+    checked = day_range.check(df['price'].where(df['side'].notna() & ~df['kind'].str.startswith('pledge')), rng,
+                              value=df['value'])
+    df['day_low'], df['day_high'], df['price_check'] = rng['day_low'], rng['day_high'], checked['price_check']
+    market, pc = df['is_market'].astype(bool), df['price_check']
+    fixed = day_range.repair(df['value'], df['quantity'], pc, checked['unit_power'], market)
+    df['value_filed'] = df['value']
+    df['value_repair'] = fixed['how']
+    done = fixed['how'].notna().to_numpy()
+    df.loc[done, 'value'] = fixed.loc[done, 'value']
+    df.loc[done, 'quantity'] = fixed.loc[done, 'quantity']
+    if done.any():
+        df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
+        df['pct_of_mcap'] = (df['value'] / df['market_cap_at_trade'] * 100).where(df['market_cap_at_trade'] > 0)
+        df['signed_value'] = df['value'] * sign
+
     flags = [[] for _ in range(len(df))]
 
     def flag(mask, name):
@@ -762,7 +797,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # 'any other instrument' is held back (audit 22 Oct: 30 eligible NSE rows filed as ADR/GDR/FCCB, 12 as any other
     # instrument, 2 as convertible debentures; BSE 25 as any other instrument). Blank: taken as shares, as filed before.
     st = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
-    flag(pd.Series(st.ne('') & ~st.str.contains('equity'), index=df.index), 'not_equity_shares')
+    flag(pd.Series(st.ne('') & ~_is_equity_type(st), index=df.index), 'not_equity_shares')
     flag(df['kind'].isin(['unrecognised', 'missing']), 'unrecognised_mode')
     flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
@@ -796,19 +831,16 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # error, a swap or a price far outside is held back; a price a little
     # outside is marked only, until the diagnostic has measured how often
     # honest filings land there.
-    rng = day_range.attach(df, price_ranges, 'isin', 'trade_date_from', 'trade_date_to')
-    checked = day_range.check(df['price'].where(df['side'].notna() & ~df['kind'].str.startswith('pledge')), rng,
-                              value=df['value'])
-    df['day_low'], df['day_high'], df['price_check'] = rng['day_low'], rng['day_high'], checked['price_check']
-    market, pc = df['is_market'].astype(bool), df['price_check']
-    flag(market & pc.eq('power_of_ten'), 'value_off_by_power_of_ten')
-    flag(market & pc.eq('swapped'), 'quantity_value_swapped')
-    flag(market & pc.eq('value_is_price'), 'value_filed_as_price_per_share')
+    # (the price check and its repairs ran above, before the flags that read the value)
+    pc = df['price_check']
+    market = df['is_market'].astype(bool)
     flag(market & pc.eq('face_value'), 'valued_at_face_value')
     flag(market & pc.isin(['far_below', 'far_above']), 'price_far_outside_day_range')
     marks = [[] for _ in range(len(df))]
     for i in np.flatnonzero(_true(market & pc.isin(['below', 'above']))):
         marks[i].append('price_outside_day_range')
+    for i in np.flatnonzero(done):
+        marks[i].append('value_repaired')
     for i in np.flatnonzero(group_transfer.to_numpy()):
         marks[i].append('promoter_group_transfer')
     df['flags'] = [','.join(f) for f in flags]
@@ -823,7 +855,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
                   'far_outside': day_range.FAR_OUTSIDE, 'max_span_days': day_range.MAX_SPAN_DAYS,
                   'market': _counts(pc[market]), 'all': _counts(pc),
                   'by_kind': {str(k): _counts(g) for k, g in pc.groupby(df['kind'])},
-                  'power_of_ten': _counts(checked['unit_power'].dropna().astype(int).astype(str))},
+                  'power_of_ten': _counts(checked['unit_power'].dropna().astype(int).astype(str)),
+                  'repaired': _counts(fixed['how'].dropna())},
         'holding_only': {'count': int(only.sum()), 'filed_as': _counts(df.loc[only, '_filed_kind']),
                          'examples': df.loc[only, 'source_id'].astype(str).head(25).tolist()},
     }
@@ -887,7 +920,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             'isin', 'security_match', 'company', 'nse_symbol', 'bse_code', 'symbol',
             'person_id', 'person_name', 'person_role', 'person_role_source', 'person_category_raw',
             'side', 'kind', 'is_market', 'mode_raw', 'transaction_type_raw', 'security_type_raw',
-            'quantity', 'value', 'signed_value', 'price', 'day_low', 'day_high', 'price_check',
+            'quantity', 'value', 'value_filed', 'value_repair', 'signed_value', 'price', 'day_low', 'day_high', 'price_check',
             'holding_before', 'holding_after', 'holding_check',
             'holding_change_pct', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis',
             'pct_of_mcap', 'trade_date_from', 'trade_date_to', 'intimation_date', 'broadcast_date',

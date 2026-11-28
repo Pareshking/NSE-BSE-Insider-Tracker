@@ -294,6 +294,7 @@ FLAG_WORDS = {
     'value_filed_as_price_per_share': 'value filed as the price per share', 'valued_at_face_value': 'valued at face value',
     'price_far_outside_day_range': "price far outside the day's range",
     'price_outside_day_range': "price a little outside the day's range",
+    'value_repaired': "value put right from the day's prices (the filed value is kept)",
     'missing_price_or_quantity': 'no price or no shares', 'missing_side': 'no side', 'date_in_future': 'deal dated in the future',
 }
 
