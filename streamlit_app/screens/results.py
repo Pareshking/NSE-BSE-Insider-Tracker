@@ -21,7 +21,7 @@ from insiders_clean.results import basis_label, doubt_reason
 from insiders_clean.slim import BUCKETS
 from screens import moves, proto
 from screens.ctx import load, need_data
-from ui import kit
+from ui import kit, v4
 from ui.kit import esc
 from ui.table import Col, table
 
@@ -322,8 +322,8 @@ def render():
     proto._strip(ctx, ['NSE integrated filing XBRL', 'year-ago quarter from our own history (filings from Apr 2025)',
                        f'industry: {source}' if source else 'industry: not in the data'])
     if rows.empty:
-        st.html('<div class="head ds-head dt-head"><h1>Results</h1></div>'
-                f'<p class="dt-empty">No quarterly results in the data.{proto._unconfirmed("results")}</p>')
+        st.html(v4.head_html('', 'Results')
+                + f'<p class="dt-empty">No quarterly results in the data.{proto._unconfirmed("results")}</p>')
         return
     counts = rows.groupby(['fy', 'q'])['isin'].nunique().to_dict()
     d_fy, d_q = default_period(counts)
@@ -365,9 +365,8 @@ def render():
     who = ' · '.join(([size] if size != ALL else []) + chosen) or 'all companies'
     head = (f'{label}: revenue up at <b>{k["rev_up"]:,}</b> of {k["rev_n"]:,} companies, median <b>{_pct(k["rev_median"])}</b>'
             if k['rev_n'] else f'{label}: no company in this group can be compared with a year ago yet')
-    top.html(f'<div class="head ds-head dt-head"><h1>{head}</h1>'
-            f'<p class="dt-dek">{esc(quarter_months(fy, q))} · {esc(who)} · {k["reported"]:,} companies filed '
-            f'(of {counts.get((fy, q), 0):,} in the data for this quarter)</p></div>')
+    top.html(v4.head_html('', head, f'{quarter_months(fy, q)} · {who} · {k["reported"]:,} companies filed '
+                          f'(of {counts.get((fy, q), 0):,} in the data for this quarter)'))
     if group.empty:
         st.html(f'<p class="dt-empty">No results for {esc(label)} in this group.{proto._unconfirmed("results")}</p>')
         return

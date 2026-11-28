@@ -1303,9 +1303,68 @@ def industry_raw(r2) -> int:
     return 0
 
 
+def promoter_pct_summary(t: pd.DataFrame, tol: float = 0.5) -> dict:
+    """The promoter-group table against TODO 12 (a member's % of the company was 100 times too big for taxonomy 2025-05-31
+    filings): rows, filings, companies, the largest %, the members over 100, the filings whose members add up to more
+    than 100 + `tol`, and the filings per parse day (a re-read shows as a day with many filings). Pure, so it is tested."""
+    cols = ['symbol', 'quarter_end', 'member_name', 'pct_of_company', 'parsed_on']
+    if t is None or t.empty or 'pct_of_company' not in t:
+        return {'rows': 0, 'filings': 0, 'companies': 0, 'max_pct': None, 'over_100': pd.DataFrame(columns=cols),
+                'sums_over': pd.DataFrame(columns=['symbol', 'quarter_end', 'sum_pct']), 'by_parsed_on': {}}
+    pct = pd.to_numeric(t['pct_of_company'], errors='coerce')
+    d = t.assign(pct_of_company=pct)
+    over = d[d['pct_of_company'] > 100].sort_values('pct_of_company', ascending=False)
+    key = ['symbol', 'quarter_end'] if 'quarter_end' in d else ['symbol']
+    sums = d.groupby(key, as_index=False)['pct_of_company'].sum().rename(columns={'pct_of_company': 'sum_pct'})
+    by_day = ({str(k): int(v) for k, v in d.drop_duplicates('event_id')['parsed_on'].value_counts().sort_index().items()}
+              if 'event_id' in d and 'parsed_on' in d else {})
+    return {'rows': len(d), 'filings': int(d['event_id'].nunique()) if 'event_id' in d else None,
+            'companies': int(d['symbol'].nunique()), 'max_pct': float(pct.max()) if pct.notna().any() else None,
+            'over_100': over[[c for c in cols if c in over]], 'sums_over': sums[sums['sum_pct'] > 100 + tol].sort_values('sum_pct', ascending=False),
+            'by_parsed_on': by_day}
+
+
+def promoter_pct(r2) -> int:
+    """PROMOTER_PCT: promoter_group.pct_of_company after the re-read (read-only, 28 Nov 2026, TODO 12), and the latest NSE
+    events run's re-read counts from its report."""
+    import json as _json
+    import os as _os
+    bucket = _os.environ.get('R2_BUCKET_NAME')
+    t = read_parquet(r2, 'clean/current/promoter_group.parquet')
+    r = promoter_pct_summary(t)
+    print(f'promoter_group: {r["rows"]:,} members, {r["filings"]} filings, {r["companies"]} companies; largest % of the company: {r["max_pct"]}')
+    print(f'filings per parse day (the day a re-read ran has most of them): {r["by_parsed_on"]}')
+    show('members over 100% of the company', r['over_100'], ['symbol', 'quarter_end', 'member_name', 'pct_of_company', 'parsed_on'])
+    show('filings whose members add up to over 100.5%', r['sums_over'].head(30), ['symbol', 'quarter_end', 'sum_pct'])
+    keys, token = [], None
+    while True:
+        kw = {'Bucket': bucket, 'Prefix': 'clean/reports/nse_events/'}
+        if token:
+            kw['ContinuationToken'] = token
+        resp = r2.list_objects_v2(**kw)
+        keys += [o['Key'] for o in resp.get('Contents', []) if o['Key'].endswith('.json')]
+        token = resp.get('NextContinuationToken')
+        if not token:
+            break
+    if not keys:
+        print('no NSE events report found')
+        return 0
+    latest = sorted(keys)[-1]
+    rep = _json.loads(r2.get_object(Bucket=bucket, Key=latest)['Body'].read())
+    print(f'latest report: {latest}')
+    for k in ('shareholding_reparse', 'promoter_group'):
+        print(f'{k}: {_json.dumps(rep.get(k), default=str)[:1500]}')
+    for n in rep.get('notes', []):
+        if 'promoter' in str(n).lower() or 'shareholding' in str(n).lower():
+            print('note:', str(n)[:300])
+    return 0
+
+
 def main() -> int:
     r2 = r2_client()
     syms = [x.strip().upper() for x in os.environ.get('SYMBOLS', '').split(',') if x.strip()]
+    if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
+        return promoter_pct(r2)
     if syms == ['MARKET_FLOWS']:   # is November's FPI equity figure real (19 Nov)
         return market_flows_check(r2)
     if syms == ['MCAP_GAP']:     # why a BSE-only row is still on the latest market cap: no shares, or no BSE close

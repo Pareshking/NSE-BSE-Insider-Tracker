@@ -70,8 +70,11 @@ now; or stop showing them. CSV stays off until then.
    question helper, whose evidence note is the quiet line of the reading grid. The old "on this page" links (`qa-toc`) take the kit's style.
    The bar above every page says "Data to <day>"; a page's own grey line no longer repeats the day. Not yet on the kit: the markup pages
    draw themselves (the Investors directory's head and tiles, the company page's head, `ds.section` cards, the Dashboard's tiles and charts).
-4. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More).
-5. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
+4. Batch 4 (28 Nov): the pages that drew their own head markup now use the kit's head, and where the head held tiles, its tiles: Today,
+   Insiders, Situations, Deals, Stakes, Data health, Calendar, Investors, Results (`proto.py`, `results.py`). Left on their own markup: the company
+   page's verdict head, `ds.section` cards, the Dashboard's tiles and charts, the Investors directory's per-type lists.
+5. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More): the parts below the head.
+6. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
 
 Done when: every page is on the kit and the one stylesheet, no page-specific CSS is left, each page has a before and after screenshot at
 desktop and phone width in its PR (Site preview), and the owner has signed off page by page.
