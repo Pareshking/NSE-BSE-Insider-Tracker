@@ -46,29 +46,21 @@ class Story:
 
 
 def head(kicker: str, title_html: str, dek: list[str] | None = None) -> None:
-    """The page's top: a small grey line, the headline (numbers in <b>), at most one grey line under it."""
+    """The page's top (drawn by ui/v4.py since 28 Nov 2026): a small line, the headline (numbers in <b>), at most one grey line."""
+    from ui import v4
     _reset()
     first = next((x for x in (dek or []) if x), '')
-    st.html(f'<div class="head ds-head"><div class="ds-kicker">{kicker}</div><h1>{title_html}</h1>'
-            + (f'<p class="ds-dek">{esc(first)}</p>' if first else '') + '</div>')
+    st.html(v4.head_html('', title_html, first, eyebrow_html=kicker))
 
 
 ICON = {'up': '↑', 'down': '↓', 'warn': '!', '': '•'}
 
 
 def stats(cells: list[tuple]) -> None:
-    """KPI cards: (label, value, note[, tone[, href]]). At most four in a row on a wide screen."""
+    """KPI cards: (label, value, note[, tone[, href]]). Drawn by ui/v4.py since 28 Nov 2026."""
+    from ui import v4
     _t.card = None
-    out = []
-    for c in cells:
-        k, v, s = c[0], c[1], c[2]
-        tone = c[3] if len(c) > 3 else ''
-        href = c[4] if len(c) > 4 else ''
-        icon = f'<span class="ic {tone}">{ICON[tone]}</span>' if tone in ICON and tone else ''   # a neutral number has no icon
-        inner = (f'<div class="l">{icon}{esc(k)}</div>'
-                 f'<b>{esc(str(v))}</b><span class="s">{esc(s)}</span>')
-        out.append('<a class="kpi" href="' + esc(href, quote=True) + '" target="_self">' + inner + '</a>' if href else f'<div class="kpi">{inner}</div>')
-    st.html(f'<div class="ds-kpis n{min(len(cells), 4)}">' + ''.join(out) + '</div>')
+    st.html(v4.tiles_html([tuple(c) for c in cells]))
 
 
 def section(title: str, sub: str = '', href: str = '', link: str = '') -> None:

@@ -436,11 +436,10 @@ def render():
         parts.append(f'their holding rose in <b>{kit.plural(v_all["n_added"], "company", "companies")}</b> and fell in '
                      f'<b>{v_all["n_trimmed"]:,}</b> in the quarter to {_q_text(rq["quarter"])}')
     head = '; '.join(parts)
-    lead = f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'Data date unknown'
     v4.head('Foreign investors', (head[:1].upper() + head[1:]) if head else 'Foreign investor data fills in as the nightly tables arrive',
             'Market flows and sectors by day and fortnight, stocks by quarter, large deals as filed. Foreign investors file no '
             'holdings stock by stock between quarter ends.',
-            lead + ' · NSDL and NSE flows, each with its own date · shareholding filings, quarterly · bulk and block deals', sec='foreign')
+            'NSDL and NSE flows, each with its own date · shareholding filings, quarterly · bulk and block deals', sec='foreign')
 
     if fpi and fpi.get('mtd') is not None:
         first = ('FPI net, ' + pd.Period(fpi['month'], 'M').strftime('%b') + ' to date', dash.crore(fpi['mtd']),

@@ -348,7 +348,7 @@ pages.{fn}()
 def test_insiders_page_is_5w2h_with_the_noise_clubbed(data_dir, monkeypatch):
     """Redesign 12 Nov: each decision a story with its 5W-2H; staff trades and ESOPs counted at the foot, not listed."""
     h = _page_html(data_dir, monkeypatch, 'insiders')
-    assert '<div class="head ds-head">' in h and 'Insider trades' in h and 'class="ds-kpis' in h
+    assert 'class="v4-head' in h and 'Insider trades' in h and 'class="v4-tiles' in h
     assert '>Who is buying?<' in h and '>Who is selling?<' in h
     assert 'class="ds-club"' in h
     assert 'designated persons, employees and relatives' in h or 'ESOP' in h
@@ -366,7 +366,7 @@ def test_deals_page_shows_both_sides_as_one_deal(data_dir, monkeypatch):
 def test_today_shows_the_top_of_every_topic(data_dir, monkeypatch):
     """Minimal theme (12 Nov): four numbers, then cards: the shortlist, coming up, selling, deals, raises, risks, holders."""
     h = _page_html(data_dir, monkeypatch, 'today')
-    assert h.count('class="kpi"') == 4
+    assert h.count('class="v4-tile"') == 4
     order = ['Worth a look', 'Coming up', 'Selling', 'Big deals', 'Raises', 'Risks', 'Big holders']
     at = [h.index(f'>{x}</h2>') for x in order]
     assert at == sorted(at)

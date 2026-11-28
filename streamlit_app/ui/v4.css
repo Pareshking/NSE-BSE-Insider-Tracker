@@ -74,3 +74,15 @@ a.v4-kpi:hover .n { color: var(--accent); }
 .v4-kpi .ev::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); margin-right: 6px; }
 .v4-kpi .ev.up::before { background: var(--buy); } .v4-kpi .ev.dn::before { background: var(--sell); }
 @media (max-width: 720px) { .v4-kpis { grid-template-columns: 1fr; } .v4-kpi .n { font-size: var(--fs-v4-numeral-phone); } }
+
+/* a tile that links; the evidence note under a question's why; the data line under a page's head */
+a.v4-tile { display: block; color: inherit; text-decoration: none; } a.v4-tile:hover .n { color: var(--accent); }
+.v4-evq { font-size: var(--fs-label); color: var(--ink-3); white-space: nowrap; }
+.v4-evq::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); margin-right: 6px; }
+.v4-evq.up::before { background: var(--buy); } .v4-evq.dn::before { background: var(--sell); }
+.v4-strip { margin: 0 0 var(--gap-3); }
+
+/* the on-this-page links of pages not yet moved (class qa-toc), in the kit's style */
+.qa-toc { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; padding: 10px 0; margin: var(--gap-4) 0 var(--gap-2);
+  border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); font-size: var(--fs-body); }
+.qa-toc a { color: var(--ink-2); text-decoration: none; } .qa-toc a:hover { color: var(--accent); }

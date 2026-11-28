@@ -400,12 +400,11 @@ def render():
     stock, ch = fl.by_kind(stock_all, 'mf'), fl.by_kind(ch_all, 'mf')        # the page's lists: mutual funds
     nps_stock, nps_ch = fl.by_kind(stock_all, 'pension'), fl.by_kind(ch_all, 'pension')
     ms = fl.months(stock_all)
-    lead = f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'Data date unknown'
-    sources = ' · fund houses\' month-end portfolios · bulk and block deals for the month so far · PMS and AIFs file no holdings'
+    sources = 'fund houses\' month-end portfolios · bulk and block deals for the month so far · PMS and AIFs file no holdings'
     if not ms or ch_all is None or ch_all.empty:
         v4.head('Funds', 'What did fund managers buy and sell this month?',
                 'The fund houses\' month-end portfolios are not collected yet. Until they are, fund buying shows only in '
-                'bulk and block deals (Investor flows) and 5% crossings (Stakes).', lead + sources, sec='funds')
+                'bulk and block deals (Investor flows) and 5% crossings (Stakes).', sources, sec='funds')
         v4.deeper([('investor-flows', 'Investor flows', 'Fund trades in bulk and block deals')], sec='funds')
         return
     mf_ms = fl.months(ch) or ms
@@ -474,8 +473,8 @@ def render():
             if tb else 'No net buying')
     head += f' and sold most of <b>{esc(_names(v["sold"], names, 2))}</b>' if ts else ''
     head_slot.html(v4.head_html('Funds', head, 'A house is compared when it is collected at both month-ends; houses not in are named at the foot of the page.',
-            lead + f' · {"month-end " if len(win) == 1 else ""}{esc(period)} · {n_houses} fund houses compared'
-            + (f' · {esc("; ".join(filt))}' if filt else '') + sources, sec='funds'))
+            f'{"Month-end " if len(win) == 1 else ""}{esc(period)} · {n_houses} fund houses compared'
+            + (f' · {esc("; ".join(filt))}' if filt else '') + ' · ' + sources, sec='funds'))
 
     qm = fl.quarter_month(mf_ms, month)
     cov = fl.coverage_live(ch, stock, ctx.shareholding, qm)
