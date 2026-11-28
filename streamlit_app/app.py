@@ -62,6 +62,7 @@ from screens import (
     funds,
     glossary,
     method,
+    kit_gallery,
     investors,
     more_pages,
     pages,
@@ -130,7 +131,7 @@ COMPANY_PAGE = next(p for p in ALL_PAGES if p.url_path == 'company')
 # Reachable by address and from the footer, not in the menu: they are about the data, not a signal.
 DATA_PAGE = st.Page(data_status.render, title='Data quality', icon=M('fact_check'), url_path='data', visibility='hidden')
 ENTITY_PAGE = st.Page(entity.render, title='People & funds', icon=M('person_search'), url_path='entity', visibility='hidden')
-HIDDEN = [DATA_PAGE, ENTITY_PAGE, st.Page(coming.render, title='Coming next', icon=M('hourglass_top'), url_path='coming', visibility='hidden'),
+HIDDEN = [DATA_PAGE, ENTITY_PAGE, st.Page(kit_gallery.render, title='Kit', icon=M('widgets'), url_path='kit', visibility='hidden'), st.Page(coming.render, title='Coming next', icon=M('hourglass_top'), url_path='coming', visibility='hidden'),
           # The pages of 12 Nov, out of the menu (13 Nov), still at their addresses
           st.Page(more_pages.watchlist, title='Watchlist', icon=M('star'), url_path='watchlist', visibility='hidden'),
           st.Page(more_pages.screener, title='Screener', icon=M('filter_list'), url_path='screener', visibility='hidden'),

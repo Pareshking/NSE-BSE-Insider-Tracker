@@ -38,9 +38,7 @@ never the buy, sell or warn colours. Light theme only for now; tokens are named 
 
 ## Components (`ui/v4.py`)
 
-`head`, `tiles`, `kpis` (a tile with its change, sparkline and evidence line), `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button` (on). Not yet built: segmented tabs with counts, a
-sortable table with show-all, key-date tile, empty state, heatmap table, the global header (top bar, section strip, search), the glossary
-page. Each is built when the first page that needs it moves.
+`head`, `tiles`, `kpis`, `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button`, `footer`, `note_html` (short first, the rest under "More"), and, built ahead of the page batches (28 Nov, owner: sections ready as per benchmark): `stat_html` with `range_status` (a tile that carries its prior period and its place in its usual range, or says why not), `key_date_html`, `empty_html`, `band_html`, `workings_html`, `chart_block_html` (caption pair, source, method link, the table behind it), `heat_html`, `tabs_with_counts`, `sort_note`, and `ui/trade_table.py` (the one trade table). All are drawn with specimen numbers on the hidden `/kit` page. The template-to-page map is `docs/SITE_INVENTORY.md` part 5.
 
 ## CSV downloads, and what the sources' terms say
 

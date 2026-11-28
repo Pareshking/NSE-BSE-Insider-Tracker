@@ -199,3 +199,71 @@ def test_the_site_inventory_is_current_and_complete():
         assert (f'`/{url}`' in doc) or url == '' or url.startswith('moved'), url
     for part in ('## 1. Pages and sections', '## 2. Data held', '### 3a.', '### 3b.', '### 3c.', '### 3d.'):
         assert part in doc, part
+
+
+def test_a_stat_is_never_a_bare_number_and_range_status_is_honest_about_short_history():
+    from ui import v4
+    import pytest
+    hist = [float(i) for i in range(1, 21)]
+    assert v4.range_status(hist, 25) == ('highest in the 20 days held', 'up')
+    assert v4.range_status(hist, 0) == ('lowest in the 20 days held', 'down')
+    assert v4.range_status(hist, 10) == ('inside its usual range', '')
+    assert v4.range_status(hist, 20.0) == ('highest in the 20 days held', 'up')      # level with the history's highest counts as a high
+    assert v4.range_status(hist, 19.99)[0] == 'above its usual range'                # past the 90th percentile (18), short of the maximum
+    assert v4.range_status(hist, 1.5)[0] == 'below its usual range'
+    assert 'too little history' in v4.range_status([1, 2, 3], 2)[0] and v4.range_status([1, 2, 3], 2)[1] == ''
+    assert v4.range_status(hist, None)[0] == 'no value'
+    html = v4.stat_html('Foreign investors, net', '₹4,200 Cr', 'up', prior=('Same period a year ago', '₹1,100 Cr'), status=('inside its usual range', ''))
+    assert 'Same period a year ago' in html and 'inside its usual range' in html and 'v4-kpi' in html
+    assert 'only 6 days held' in v4.stat_html('x', '1', why_no_context='only 6 days held')
+    with pytest.raises(ValueError):
+        v4.stat_html('x', '1')
+
+
+def test_the_benchmark_sections_build():
+    from ui import v4
+    k = v4.key_date_html('Next results', '29 Oct 2026', 3, 'TCS')
+    assert 'in 3 days' in k and 'TCS' in k and 'today' in v4.key_date_html('x', 'd', 0) and '2 days ago' in v4.key_date_html('x', 'd', -2)
+    e = v4.empty_html('No deals', 'NSDL purchases are not loaded for this period', 'They arrive a day late.')
+    assert 'class="v4-empty"' in e and 'not loaded' in e
+    b = v4.band_html(55, 0, 100, usual=(30, 70), label='P/E')
+    assert 'left:55.0%' in b and 'width:40.0%' in b and 'aria-label' in b
+    assert 'Method' in v4.workings_html('Net of buys and sells.', 'NSDL daily.') and '<details' in v4.workings_html('m', 'd', 'r')
+    c = v4.chart_block_html('Flows', 'What it is.', 'Read the bars.', 'NSDL', '<svg></svg>', '<table></table>', '/method')
+    assert 'v4-chart' in c and 'Table' in c and 'Method →' in c and 'Source: NSDL' in c
+    assert 'Table' not in v4.chart_block_html('t', 'w', 'r', 's', '<svg></svg>')
+    h = v4.heat_html(['IT', 'Banks'], ['1M', '3M'], [[100.0, -50.0], [None, 25.0]])
+    assert 'class="h4 up"' in h and 'class="h2 dn"' in h and 'class="na">—' in h
+    assert 'shown of' in v4.sort_note(12, 340, 'value')
+
+
+def test_the_trade_table_has_shares_price_value_size_and_since_as_columns():
+    import pandas as pd
+    from ui import trade_table as tt
+    df = pd.DataFrame({'broadcast_date': ['2026-09-30'], 'company': ['Acme'], 'nse_symbol': ['ACME'], 'person_name': ['A Founder'],
+                       'person_role': ['promoter'], 'side': ['BUY'], 'quantity': [1000], 'price': [100.0], 'value': [1e5],
+                       'pct_of_mcap': [0.01], 'isin': ['INE1']})
+    prices = pd.DataFrame({'isin': ['INE1'], 'latest_close': [120.0]})
+    out = tt.trade_frame(df, prices)
+    assert out.loc[0, 'qty'] == 1000 and out.loc[0, 'price'] == 100 and out.loc[0, 'now'] == 120 and round(out.loc[0, 'since'], 6) == 20.0
+    assert [c.key for c in tt.cols()] == ['date', 'company', 'who', 'qty', 'price', 'value', 'pct', 'now', 'since']
+    assert [c.key for c in tt.cols(company=False)][1] == 'who' and {c.kind for c in tt.cols()} >= {'shares', 'price', 'money', 'spct'}
+    none = tt.trade_frame(df.drop(columns=['price']), None)         # no price filed: empty, never zero
+    assert pd.isna(none.loc[0, 'price']) and pd.isna(none.loc[0, 'since']) and pd.isna(none.loc[0, 'now'])
+    assert tt.trade_frame(pd.DataFrame()).empty
+
+
+def test_the_kit_gallery_renders_every_template():
+    from streamlit.testing.v1 import AppTest
+    from test_ui_pages import APP_PATHS
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import kit_gallery
+kit_gallery.render()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    html = ' '.join(str(getattr(e, 'body', '')) for e in at.get('html')) + ' '.join(str(getattr(e, 'value', '')) for e in at.get('markdown'))
+    for part in ('v4-kpi', 'v4-tile', 'v4-band', 'v4-empty', 'v4-heat', 'v4-chart', 'Specimen: placeholder numbers'):
+        assert part in html, part
