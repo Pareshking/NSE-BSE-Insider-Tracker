@@ -326,6 +326,7 @@ def holding_check(df: pd.DataFrame) -> pd.Series:
 
 
 _OTHER_INSTRUMENT = r'warrant|debenture|preference|preferential|\badr\b|\bgdr\b|fccb|convertible|derivative|future|option|\bunits?\b|bond|\bncd\b|any other|rights? entitlement|\bpartly'
+_USELESS_INSTRUMENT = r'\badr\b|\bgdr\b|fccb|debenture|\bunits?\b|derivative|\bfutures?\b|\boptions?\b|\bbonds?\b|\bncd\b|government\s*sec|\bg-?sec\b'
 _PLAIN_SHARES = r'\bshares?\b|\bstocks?\b|\bordinary\b|\bcommon\b'
 
 
@@ -760,6 +761,14 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     refiled = _refiled_with_other_holdings(order[~dup], key_cols)
     report.removed('insider_trades', 'refiled_with_other_holdings', df.loc[refiled, 'source_id'])
     keep.loc[refiled] = False
+    # Instruments that are no signal about the company's own stock are no part of the clean tables (owner, 28 Nov 2026: "drop it if not
+    # useful ... so we do not store them"): ADR/GDR/FCCB, debentures, units, derivatives, government securities (290 of 30,881 filings on
+    # the live data). Counted by reason on Data quality; the archive keeps the filing as filed, so a change of mind is a re-read, not a
+    # re-fetch. Warrants and preferential offers stay: a promoter paying for warrants is an investing decision (the Zee allotment).
+    st_type = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
+    useless = _true(st_type.str.contains(_USELESS_INSTRUMENT, regex=True) & ~_is_equity_type(st_type))
+    report.removed('insider_trades', 'instrument_not_shares', df.loc[useless & keep.to_numpy(), 'source_id'])
+    keep = keep & ~useless
     df = df[keep].copy()
     group_transfer = _promoter_group_transfers(df)
     df.loc[group_transfer, 'kind'] = 'inter_se'
@@ -797,9 +806,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             flags[i].append(name)
 
     flag(df['isin'].isna(), 'unmatched_security')
-    # Only equity shares are the company's shares: a trade in ADRs/GDRs/FCCBs, warrants, derivatives, debentures or
-    # 'any other instrument' is held back (audit 22 Oct: 30 eligible NSE rows filed as ADR/GDR/FCCB, 12 as any other
-    # instrument, 2 as convertible debentures; BSE 25 as any other instrument). Blank: taken as shares, as filed before.
+    # Only equity shares are the company's shares: what is left (warrants, preference shares, "any other instrument") is kept, flagged, and
+    # shown on Data quality as out by design, never counted as buying or selling.
     st = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
     flag(pd.Series(st.ne('') & ~_is_equity_type(st), index=df.index), 'not_equity_shares')
     flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')

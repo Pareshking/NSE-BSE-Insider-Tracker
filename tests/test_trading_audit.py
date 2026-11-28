@@ -161,13 +161,16 @@ def test_a_promoter_buy_against_an_outsiders_sale_stays_a_buy(master, calendar, 
     assert out['is_market'].all()
 
 
-def test_a_market_trade_in_adrs_or_warrants_is_held_back(master, calendar, report, code):
-    # NSE secType 'ADR/GDR/FCCB' (220 archive rows, 30 eligible) and BSE 'Any other instrument': not the company's shares.
+def test_adrs_are_dropped_and_counted_while_warrants_stay_flagged(master, calendar, report, code):
+    # Owner, 28 Nov 2026: drop what is no use. ADR/GDR/FCCB, debentures, units, derivatives are not kept in the clean table (counted by
+    # reason; the archive keeps them); a promoter's warrants stay, flagged as not shares (the Zee preferential allotment is one)
     rows = [dict(nse('A Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='1'), secType='ADR/GDR/FCCB'),
-            dict(nse('B Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Equity Shares')]
+            dict(nse('B Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Equity Shares'),
+            dict(nse('C Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='3'), secType='Warrant')]
     out = run(master, calendar, report, rows).set_index('person_name')
-    assert 'not_equity_shares' in out.loc['A Promoter', 'flags'] and out.loc['A Promoter', 'security_type_raw'] == 'ADR/GDR/FCCB'
-    assert out.loc['B Promoter', 'flags'] == ''
+    assert sorted(out.index) == ['B Promoter', 'C Promoter']
+    assert 'not_equity_shares' in out.loc['C Promoter', 'flags'] and out.loc['B Promoter', 'flags'] == ''
+    assert report.data['tables']['insider_trades']['removed']['instrument_not_shares']['count'] == 1
     assert signals.eligible(out.reset_index())['person_name'].tolist() == ['B Promoter']
 
 

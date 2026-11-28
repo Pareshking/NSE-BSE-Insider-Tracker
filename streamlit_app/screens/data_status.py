@@ -15,7 +15,7 @@ REASONS = {
     'intraday_round_trip_across_exchanges': 'Same-day round trip, two exchanges',
     'same_day_both_sides_netted': 'Same-day buy and sell, netted',
     'same_deal_in_older_json_form': 'Same deal, old feed format', 'same_trade_in_both_feeds': 'Same trade, bulk and block feeds',
-    'unrecognised_mode': 'Mode not recognised', 'mode_not_filed': 'Mode not filed', 'not_equity_shares': 'Other instruments, not shares', 'unmatched_security': 'Company not found',
+    'unrecognised_mode': 'Mode not recognised', 'mode_not_filed': 'Mode not filed', 'not_equity_shares': 'Other instruments, not shares', 'instrument_not_shares': 'ADRs, debentures, units: not kept', 'unmatched_security': 'Company not found',
     'holding_change_differs_from_quantity': 'Holding ≠ shares traded',
     'missing_or_zero_value': 'No value filed', 'mode_contradicts_side': 'Mode contradicts side',
     'holding_jump_on_market_trade': 'Holding jumped 20x', 'value_over_25pct_of_mcap': 'Over 25% of market cap',

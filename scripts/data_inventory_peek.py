@@ -44,8 +44,35 @@ def filled(df: pd.DataFrame, cols: list[str]) -> None:
             print(f'    {c}: {int(s.notna().sum()):,} of {len(df):,} filled' + (f'; examples {s.dropna().astype(str).unique()[:5].tolist()}' if s.notna().any() else ''))
 
 
+def bucket_sizes(r2) -> None:
+    """What the bucket holds, by the first two path segments: objects and megabytes. For the owner's storage question (28 Nov 2026:
+    "whatever is not required must be cleaned so R2 is clean"): a list to decide from, never a deletion."""
+    import collections
+    from clean_writer import BUCKET
+    tot: dict = collections.defaultdict(lambda: [0, 0])
+    token = None
+    while True:
+        kw = {'Bucket': BUCKET}
+        if token:
+            kw['ContinuationToken'] = token
+        resp = r2.list_objects_v2(**kw)
+        for o in resp.get('Contents', []):
+            seg = o['Key'].split('/')
+            k = '/'.join(seg[:2]) if len(seg) > 2 else seg[0]
+            tot[k][0] += 1
+            tot[k][1] += o['Size']
+        if not resp.get('IsTruncated'):
+            break
+        token = resp.get('NextContinuationToken')
+    grand = sum(v[1] for v in tot.values())
+    print(f'--- Bucket by first two path segments: {sum(v[0] for v in tot.values()):,} objects, {grand / 1e6:,.0f} MB')
+    for k, (n, b) in sorted(tot.items(), key=lambda kv: -kv[1][1])[:45]:
+        print(f'    {k}: {n:,} objects, {b / 1e6:,.1f} MB ({b / grand:.1%})')
+
+
 def main() -> None:
     r2 = r2_client()
+    bucket_sizes(r2)
     ks = span(r2, 'F&O and every other UDiFF column (row 1)', 'prices/udiff_extra/')
     df = last_frame(r2, ks)
     if df is not None:

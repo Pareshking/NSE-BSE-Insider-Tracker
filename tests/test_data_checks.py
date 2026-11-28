@@ -299,3 +299,12 @@ def test_two_readable_modes_are_mapped_and_a_blank_mode_has_its_own_flag(real_ns
     assert 'mode_not_filed' in k['flags'] and 'unrecognised_mode' not in k['flags']
     from screens import data_status
     assert data_status.REASONS['mode_not_filed'] == 'Mode not filed' and 'not_equity_shares' in data_status.BY_DESIGN
+
+
+def test_which_instruments_are_dropped_and_which_kept():
+    import pandas as pd
+    from insiders_clean.insider import _USELESS_INSTRUMENT, _is_equity_type
+    st = pd.Series(['adr/gdr/fccb', 'debentures', 'convertible debenture', 'units', 'derivative', 'government security', 'warrants', 'warrant',
+                    'any other instrument', 'preference shares', 'equity shares', 'shares'])
+    drop = st.str.contains(_USELESS_INSTRUMENT, regex=True) & ~_is_equity_type(st)
+    assert list(drop) == [True, True, True, True, True, True, False, False, False, False, False, False]

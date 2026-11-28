@@ -735,3 +735,15 @@ profit 30,904, basic and diluted EPS 29,900, each of 31,494 filings; so margins,
 | Price far outside, 143; holding jumped 20x, 73; holding differs, 60; mode contradicts side, 43; face value, 27 | Contradictions inside the filing, or no price to put in | Held, with the reason named; check against the filing's own before and after lines |
 
 The one-share-price and unit repairs (349 rows) are the whole of what the day's prices could confirm. The effect of the two mode rules and the by-design card shows after the next clean run.
+
+### 4g. Dropping what is not useful (owner, 28 Nov 2026: "drop it if not useful ... whatever is not required must be cleaned so we do not store them and R2 is clean")
+
+**Done in the clean layer (reversible: the archive keeps every filing as filed, so a change of mind is a re-read):**
+
+| Instrument type (of the 1,600 not-equity rows) | Rows | Decision |
+|---|---|---|
+| ADR/GDR/FCCB 220, debentures 54, units 8, derivatives 7, government security 1 | 290 | **Dropped** from `insider_trades`, counted on Data quality (Removed: "ADRs, debentures, units: not kept") |
+| Warrants 315, preference shares 3 | 318 | **Kept**, flagged "Other instruments, not shares", never counted as buying or selling. A promoter paying for warrants is an investing decision: the Zee preferential allotment in the real-filing fixture is one, and two tests that read it failed when everything not shares was dropped |
+| "Any other instrument" | 992 | **Kept for now**: its content is not known (the exchanges file a generic bucket under it). The next peek lists its modes and holders; drop it then if it is noise |
+
+**Not done, and why: deleting from R2.** What the owner asked for beyond the clean tables is to stop storing what is not required. The clean tables are rebuilt each run, so a dropped row leaves them on the next clean. The archive (`archive/`) and raw (`raw_v2/`) are a different thing: raw is write-once (`CLAUDE.md` rule 5), "nothing may exist only in raw" (owner, 21 Nov 2026) and the storage decision of 28 Nov keeps `filing_text`, compress and report only. Deleting objects from the bucket cannot be undone, so it is not done on a reading of this sentence: the peek now lists the bucket by prefix with objects and megabytes (`scripts/data_inventory_peek.py`), and the list goes to the owner to mark what to delete (part 6 once read).
