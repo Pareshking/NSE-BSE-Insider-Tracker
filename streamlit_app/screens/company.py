@@ -101,8 +101,10 @@ def _signed(r):
     return None if v is None else -abs(v) if r.get('side') == 'SELL' else abs(v)
 
 
-def _row(date, what, who='', sub='', text='', value=None, pct=None, items=(), links=()) -> dict:
-    return {'date': _day(date), 'what': what, 'who': who, 'sub': sub, 'text': text,
+def _row(date, what, who='', sub='', text='', value=None, pct=None, items=(), links=(), qty=None, price=None) -> dict:
+    """One filing as a table row. Shares and price are their own columns (owner, 28 Nov 2026: "have qty, price etc separate"), so a
+    reader can sort and compare them; `text` keeps only what the numbers cannot say (the mode of a gift, a SAST action, a result)."""
+    return {'date': _day(date), 'what': what, 'who': who, 'sub': sub, 'text': text, 'qty': qty, 'price': price,
             'value': value, 'pct': pct, '_facts': list(items), '_links': list(links)}
 
 
@@ -181,18 +183,18 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
         what = (('Insider buy' if r['side'] == 'BUY' else 'Insider sell') if decides else 'Staff trade') if market else \
             'Pledge' if kind.startswith('pledge') else 'Other insider filing'
         verb = ('bought' if r['side'] == 'BUY' else 'sold') if market else str(r.get('mode_raw') or kind.replace('_', ' ') or 'filed').lower()
-        n = kit.shares(r.get('quantity')) if kit._finite(r.get('quantity')) is not None else ''
         rows.append(_row(r.get('broadcast_date'), what, str(r.get('person_name') or ''), kit.role(r.get('person_role')),
-                         f'{verb} {n} shares'.replace('  ', ' ') + (f' at {kit.price(r["price"])}' if market and kit._finite(r.get('price')) else ''),
-                         r.get('value') if market else None, _signed(r) if market else None, _trade_facts(r), _link(r.get('source_url'))))
+                         '' if market else verb,    # a market trade says buy or sell in "Filing"; anything else keeps its mode (a gift, an ESOP)
+                         r.get('value') if market else None, _signed(r) if market else None, _trade_facts(r), _link(r.get('source_url')),
+                         qty=r.get('quantity'), price=r.get('price') if market else None))
     blocks, d = deal_blocks(d)
     rows.extend(blocks)
     for r in (d.to_dict('records') if not d.empty else []):
         buy = r['side'] == 'BUY'
         rows.append(_row(r.get('date'), f'{str(r.get("feeds") or "bulk").title()} deal', str(r.get('client_name') or ''),
                          'also filed as an insider trade' if r.get('also_filed') else '',
-                         f'{"bought" if buy else "sold"} {kit.shares(r.get("quantity"))} shares at {kit.price(r.get("price"))}',
-                         r.get('value'), _signed(r), [('Side', 'Buy' if buy else 'Sell')]))
+                         'bought' if buy else 'sold',
+                         r.get('value'), _signed(r), [('Side', 'Buy' if buy else 'Sell')], qty=r.get('quantity'), price=r.get('price')))
     for r in own(ctx.sast).to_dict('records'):
         name = str(r.get('acquirer_name') or '')
         lender = bool(ideas.SECURITY_HOLDER.search(name))
@@ -832,6 +834,7 @@ def render():
     with ds.inside():
         kit.table(shown, [
             kit.Col('date', 'Date', 'date'), kit.Col('what', 'Filing'), kit.Col('who', 'Who', sub='sub'),
-            kit.Col('text', 'What'), kit.Col('value', 'Value', 'money'), kit.Col('pct', '% of mcap', 'spct')],
+            kit.Col('qty', 'Shares', 'shares'), kit.Col('price', 'Price', 'price'), kit.Col('value', 'Value', 'money'),
+            kit.Col('pct', '% of mcap', 'spct')] + ([kit.Col('text', 'Detail', wrap=True)] if not shown.empty and shown['text'].astype(str).str.len().gt(0).any() else []),
             limit=200, height=2800, key=f'co_tlt_{sym}', empty_text=f'No filings for this company, {dates.describe(rng)}.',
             detail=lambda r: facts(r['_facts'], r['_links']))

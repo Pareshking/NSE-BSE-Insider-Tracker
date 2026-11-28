@@ -182,3 +182,20 @@ def test_data_quality_reasons_are_short_labels():
     from screens import data_status
     long = {k: v for k, v in data_status.REASONS.items() if len(v.split()) > 6}
     assert not long, long
+
+
+def test_the_site_inventory_is_current_and_complete():
+    # 28 Nov 2026 (owner: "make an inventory of all the pages, section by section ... everything must be documented")
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(root / 'scripts' / 'site_inventory.py'), '--check'], capture_output=True, text=True)
+    assert r.returncode == 0, 'docs/SITE_INVENTORY.md is out of date: run python scripts/site_inventory.py'
+    doc = (root / 'docs' / 'SITE_INVENTORY.md').read_text(encoding='utf-8')
+    app = (root / 'streamlit_app' / 'app.py').read_text(encoding='utf-8')
+    import re
+    for url in re.findall(r"url_path='([a-z-]*)'", app):   # every registered page has its heading in the inventory
+        assert (f'`/{url}`' in doc) or url == '' or url.startswith('moved'), url
+    for part in ('## 1. Pages and sections', '## 2. Data held', '### 3a.', '### 3b.', '### 3c.', '### 3d.'):
+        assert part in doc, part
