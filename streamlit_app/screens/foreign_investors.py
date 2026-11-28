@@ -170,11 +170,15 @@ def _stocks_section(rq: dict | None, mv: pd.DataFrame, ind: pd.DataFrame, picks:
         why, 'stocks')
     if len(v['added']):
         st.html(v4.table_html(STOCK_COLS, _stock_rows(v['added'])))
+        v4.csv_button(fx.export_movers(v['added']), f'foreign-investors-added-{pd.Timestamp(rq["quarter"]):%Y-%m-%d}.csv', 'fi_csv_added',
+                      ('nse', 'bse'))
     names = [_nm(r) for r in v['trimmed'].head(3).to_dict('records')]
     v4.question('And trim the most?', (_names_list(names, 3) if names else f'No company lost {fx.MIN_PTS:g} points or more'),
         f'{kit.plural(v["n_added"], "company", "companies")} gained {fx.MIN_PTS:g} points or more, {v["n_trimmed"]:,} lost as much.', 'trimmed')
     if len(v['trimmed']):
         st.html(v4.table_html(STOCK_COLS, _stock_rows(v['trimmed'])))
+        v4.csv_button(fx.export_movers(v['trimmed']), f'foreign-investors-trimmed-{pd.Timestamp(rq["quarter"]):%Y-%m-%d}.csv', 'fi_csv_trimmed',
+                      ('nse', 'bse'))
 
     sz = fx.by_size(mv)
     if not sz.empty:
@@ -237,6 +241,7 @@ def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: d
             else '<p class="dt-empty">None.</p>'))
     st.html('<p><b>Cut or fell under 1%</b></p>' + (v4.table_html(HOLDER_COLS, _named_rows(dn, names)) if len(dn)
             else '<p class="dt-empty">None.</p>'))
+    v4.csv_button(fx.export_named(ch, names), f'foreign-investors-named-holders-{pd.Timestamp(q):%Y-%m-%d}.csv', 'fi_csv_named', ('nse',))
     bh = fx.by_holder(ch)
     if not bh.empty:
         st.html('<p><b>Which foreign investors moved in the most companies</b></p>' + v4.table_html(BY_HOLDER_COLS, [
@@ -304,6 +309,7 @@ def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) 
                       'val': f'<b>{esc(kit.rupees(abs(r["_v"])))}</b>', 'pct': _num(r.get('pct_of_mcap'), '{:.3f}%'),
                       'why': esc(fx.read_as(r)) or _num(None)})
     st.html(v4.table_html(DAY_COLS, table))
+    v4.csv_button(fx.export_deals(rows), f'foreign-investor-deals-{pd.Timestamp(day):%Y-%m-%d}.csv', 'fi_csv_day', ('nse', 'bse'))
     if len(rows) > 50:
         st.html(f'<p class="qa-why">The 50 largest of {len(rows):,} legs.</p>')
     dn = fx.daily_net(d)

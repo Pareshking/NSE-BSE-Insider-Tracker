@@ -48,6 +48,14 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **Source terms: use every source's data, the owner takes responsibility** (owner, 28 Nov 2026: "don't worry about any portal and use
+  it, I will take care", then "no limits for any websites", "you can use any website as you like, it's my decision"). Read the same day,
+  as far as they could be: NSDL's FPI site prohibits "reproduction, redistribution and transmission of any information contained on
+  the website"; AMFI's limit use to personal, non-commercial; NSE, BSE and SEBI's could not be reached from the cloud container. The site
+  keeps showing NSDL's figures with the source named, and CSV downloads are on for every source (`ui/v4.py`; `NO_DOWNLOAD_SOURCES` is an
+  empty hook). Collection still goes through each source's public pages as the collectors already do; this decision is about use, not
+  about getting round a block. This is not legal advice; if a source objects, the figure and its download come off the page the same day.
+
 - **Raw retention: nothing deleted by age; every raw line also in the database** (owner, 21 Nov 2026). Raw answers
   in `raw_v2/` are not deleted because they are old; from now on every line a source sent must also be in the
   database (our tables), not only the lines a page uses today. The Raw coverage audit (`scripts/raw_coverage.py`,

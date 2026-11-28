@@ -38,14 +38,13 @@ never the buy, sell or warn colours. Light theme only for now; tokens are named 
 
 ## Components (`ui/v4.py`)
 
-`head`, `tiles`, `kpis` (a tile with its change, sparkline and evidence line), `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button`. Not yet built: segmented tabs with counts, a
+`head`, `tiles`, `kpis` (a tile with its change, sparkline and evidence line), `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button` (on). Not yet built: segmented tabs with counts, a
 sortable table with show-all, key-date tile, empty state, heatmap table, the global header (top bar, section strip, search), the glossary
 page. Each is built when the first page that needs it moves.
 
 ## CSV downloads, and what the sources' terms say
 
-Wanted by the owner on every table. `v4.csv_button` exists and is **off** (`v4.CSV_DOWNLOADS = False`). AMFI-derived tables never get a
-button whatever the flag says (`NO_DOWNLOAD_SOURCES`). What the sources' own terms say, read on 28 Nov 2026 (not legal advice):
+Wanted by the owner on every table. What the sources' own terms say, read on 28 Nov 2026 (not legal advice):
 
 | Source | Read | What it says |
 |---|---|---|
@@ -53,10 +52,10 @@ button whatever the flag says (`NO_DOWNLOAD_SOURCES`). What the sources' own ter
 | NSDL FPI (`fpi.nsdl.co.in`, Terms and Condition pop-up) | yes, in a browser | "All proprietary rights in the information received shall remain the property of NSDL. Reproduction, redistribution and transmission of any information contained on the website are strictly prohibited." The text is an e-voting template (it defines "FPI" as an electronic ballot), but it is the site's published term |
 | NSE, BSE, NSDL main site, SEBI | **no**: 502, 403, 502 and a refused connection from this environment (NSE and BSE refuse datacentre addresses) | unknown: read their footers by hand |
 
-So the question is wider than CSV: the Dashboard and the Foreign investors page show **NSDL's figures** (daily and fortnightly FPI flows),
-and NSDL's page prohibits reproduction and redistribution of its information. Turning the CSV flag on would add a download of the
-same data. Options for the owner (`docs/TODO.md`, owner-only items): ask NSDL in writing; keep showing the figures with the source named as
-now; or stop showing them. CSV stays off until then.
+**Decided by the owner, 28 Nov 2026** ("don't worry about any portal and use it, I will take care"; `docs/PRODUCT.md`, Decisions): the site
+keeps showing NSDL's figures with the source named, and CSV downloads are **on for every source** (`v4.CSV_DOWNLOADS = True`;
+`NO_DOWNLOAD_SOURCES` is an empty hook; owner: "no limits for any websites"). The Foreign investors page carries them first (the two stock lists, the named holders, the day's deals); each
+page gets its buttons as it moves onto the kit, from an `export_*` function that returns the table's rows as plain values.
 
 ## Order of the rebuild and where it stands
 
