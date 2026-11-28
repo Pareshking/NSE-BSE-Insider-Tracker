@@ -233,6 +233,28 @@ def deal_flow(d: pd.DataFrame | None, ref, days: int = FLOW_DAYS) -> dict:
     return out
 
 
+def since_filing(ins: dict, deals: dict, q_end, ref) -> list[tuple]:
+    """What happened after the latest quarter-end filing, from the sources that are not quarterly (28 Nov 2026, owner: "show latest
+    details, not last quarter"): tiles (label, value, context, tone) for insiders' open-market net, the promoters' own net and the
+    bulk and block deals, each over the days from `q_end` to `ref`. `ins` and `deals` are `insider_flow` and `deal_flow` over those
+    days. Empty when the quarter end is not before `ref`."""
+    q_end, ref = pd.Timestamp(q_end), pd.Timestamp(ref)
+    days = (ref - q_end).days
+    if days <= 0:
+        return []
+    span = f'{days} days since {q_end:%d %b %Y}'
+
+    def tone(v: float) -> str:
+        return 'up' if v > 0 else 'down' if v < 0 else ''
+    out = [('Insiders, open market', signed_cr(ins['net']) if ins['rows'] else 'No trades',
+            f'{ins["rows"]} decision{"s" * (ins["rows"] != 1)}, {span}' if ins['rows'] else f'none in the {span}', tone(ins['net'])),
+           ('Promoters alone', signed_cr(ins['promoter_net']) if ins['rows'] else '—', 'their own buys less sales', tone(ins['promoter_net'])),
+           ('Bulk and block deals', signed_cr(deals['net']) if deals['n'] else 'No deals',
+            f'{deals["n"]} deal{"s" * (deals["n"] != 1)} by real buyers and sellers, {span}' if deals['n'] else f'none in the {span}',
+            tone(deals['net']))]
+    return out
+
+
 # ---- the business ----------------------------------------------------------------------------------------------------
 
 def growth(results: pd.DataFrame | None, isin, quarters: int = 8) -> tuple[pd.DataFrame, str]:

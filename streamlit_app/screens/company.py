@@ -440,7 +440,7 @@ def _snap(sym: str) -> dict:
     return hit.iloc[0].to_dict() if len(hit) else {}
 
 
-def _owners(mix: pd.DataFrame, delta: pd.DataFrame, mine_sh: pd.DataFrame) -> None:
+def _owners(mix: pd.DataFrame, delta: pd.DataFrame, mine_sh: pd.DataFrame, since: list | None = None) -> None:
     """Who owns it and who is moving: the mix by quarter, this quarter against the last."""
     from screens import proto
     if mix.empty:
@@ -461,6 +461,8 @@ def _owners(mix: pd.DataFrame, delta: pd.DataFrame, mine_sh: pd.DataFrame) -> No
                   f'% of shares by investor type at each quarter end; the change is {q:%b %Y} against '
                   f'{pd.Timestamp(delta["prev_quarter"].iloc[0]):%b %Y}.', 'co-owners')
     st.html(cg_charts.ownership_stack(mix, cg.MIX_ORDER))
+    if since:   # the shareholding filing is quarterly; these are not, so they carry the story up to the latest day
+        st.html(ds.sub(f'Since the {q:%b %Y} filing', 'from insider filings and exchange deal lists, up to the latest day') + v4.tiles_html(since))
     if not delta.empty:
         st.html(ds.sub('This quarter against the last', 'points of the company')
                 + cg_charts.delta_bars([(g, p, '') for g, p in zip(delta['group'], delta['pts'])], floor=0.005))
@@ -690,6 +692,10 @@ def render():
                          len(late), list(cheap.loc[cheap['list'] == 'warn', 'sentence']) if not cheap.empty else [],
                          cg.results_doubts(ctx.results, isin), float(sold['value'].sum()) if not sold.empty else 0.0,
                          pd.to_numeric(sold['pct_of_mcap'], errors='coerce').sum() if not sold.empty else None, enc)
+    since = []
+    if not mix.empty:
+        gap = max((pd.Timestamp(ctx.ref) - pd.Timestamp(mix['quarter'].max())).days, 0)
+        since = cg.since_filing(cg.insider_flow(e, ctx.ref, gap), cg.deal_flow(d_real, ctx.ref, gap), mix['quarter'].max(), ctx.ref)
     chips = cg.chips(ins, fm, delta, dflow, flags, _insider_evidence(ins, summary), _month, cg.insider_flow(e, ctx.ref, 365))
     sentence, lean = cg.verdict(chips, flags, dflow)
 
@@ -749,7 +755,7 @@ def render():
     # ---- 2. Who owns it and who is moving | which funds hold it ----
     left, right = st.container(key='co_g2').columns(2, gap='large')
     with left:
-        _owners(mix, delta, mine_sh)
+        _owners(mix, delta, mine_sh, since=since)
     with right:
         _funds(fm, mf_ch, stock_month, isin, tot_sh, srow_mf=_snap(sym).get('mf'))
 
