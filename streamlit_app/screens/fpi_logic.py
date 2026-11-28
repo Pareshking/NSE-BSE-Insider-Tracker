@@ -152,3 +152,43 @@ def fpi_months(months: pd.DataFrame | None, n: int = 6) -> pd.DataFrame:
     if months is None or months.empty:
         return pd.DataFrame(columns=['month', 'net_cr', 'days', 'last'])
     return months.sort_values('month').tail(n).reset_index(drop=True)
+
+
+# ---- Bulk and block deals, day by day ---------------------------------------------------------------------------
+
+DEAL_TYPES = ('fpi',)                  # the client's name reads as a foreign investor (insiders_clean/participants.py)
+DEAL_TYPES_WIDE = ('fpi', 'fund_other')   # ...and funds the name does not place as foreign or domestic (low confidence)
+
+
+def daily_net(d: pd.DataFrame | None, days: int = 30) -> pd.DataFrame:
+    """Per day with a deal: net, bought and sold in Rs crore and the number of deal legs, oldest first, the last `days`
+    days that have one. `d` is funds_logic.deal_rows (`_v`: signed rupees). Days with no deal are not rows: a quiet day
+    and a day the feed missed look the same, so neither is drawn as zero."""
+    cols = ['date', 'net_cr', 'bought_cr', 'sold_cr', 'deals']
+    if d is None or d.empty or '_v' not in d:
+        return pd.DataFrame(columns=cols)
+    x = d.assign(date=pd.to_datetime(d['date'], errors='coerce').dt.normalize(),
+                 _b=d['_v'].clip(lower=0), _s=(-d['_v']).clip(lower=0)).dropna(subset=['date'])
+    g = x.groupby('date').agg(net=('_v', 'sum'), b=('_b', 'sum'), s=('_s', 'sum'), deals=('_v', 'size'))
+    out = pd.DataFrame({'date': g.index, 'net_cr': g['net'].to_numpy() / CR, 'bought_cr': g['b'].to_numpy() / CR,
+                        'sold_cr': g['s'].to_numpy() / CR, 'deals': g['deals'].to_numpy()})
+    return out.sort_values('date').tail(days).reset_index(drop=True)
+
+
+def day_rows(d: pd.DataFrame | None, day) -> pd.DataFrame:
+    """The deal legs of one day, largest value first."""
+    if d is None or d.empty or '_v' not in d:
+        return pd.DataFrame()
+    x = d[pd.to_datetime(d['date'], errors='coerce').dt.normalize().eq(pd.Timestamp(day).normalize())]
+    return x.reindex(x['_v'].abs().sort_values(ascending=False).index)
+
+
+def read_as(row: dict) -> str:
+    """Why a client is called foreign: 'foreign vehicle form (medium)', from the rule and confidence the cleaner
+    stored, or 'fund the name does not place (low)' for the wide list; '' with neither."""
+    rule, conf = row.get('client_type_rule'), row.get('client_type_confidence')
+    rule = rule if isinstance(rule, str) and rule else ''
+    conf = conf if isinstance(conf, str) and conf else ''
+    if row.get('client_type') == 'fund_other':
+        return f'fund the name does not place as foreign or domestic ({conf or "low"})'
+    return f'{rule} ({conf})' if rule and conf else rule or conf

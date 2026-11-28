@@ -130,6 +130,37 @@ def test_by_holder_counts_companies_up_and_down():
     assert bh.index[0] == 'gic'                                                    # most companies moved first
 
 
+# ---- Deals day by day ----------------------------------------------------------------------------------------------
+
+def deal_legs():
+    base = {'company': 'Co', 'isin': 'X', 'client_type': 'fpi'}
+    return pd.DataFrame([
+        dict(base, date='2026-11-24', _v=5e8), dict(base, date='2026-11-24', _v=-2e8),
+        dict(base, date='2026-11-26', _v=-1e8), dict(base, date='2026-11-20', _v=3e8)])
+
+
+def test_daily_net_is_one_row_per_day_with_a_deal_and_no_zero_days():
+    n = fx.daily_net(deal_legs())
+    assert n['date'].tolist() == [pd.Timestamp('2026-11-20'), pd.Timestamp('2026-11-24'), pd.Timestamp('2026-11-26')]
+    r = n.set_index('date')
+    assert r.loc[pd.Timestamp('2026-11-24'), 'net_cr'] == pytest.approx(30.0) and r.loc[pd.Timestamp('2026-11-24'), 'deals'] == 2
+    assert r.loc[pd.Timestamp('2026-11-24'), 'bought_cr'] == pytest.approx(50.0) and r.loc[pd.Timestamp('2026-11-24'), 'sold_cr'] == pytest.approx(20.0)
+    assert fx.daily_net(deal_legs(), days=2)['date'].iloc[0] == pd.Timestamp('2026-11-24')   # the last two days with a deal
+    assert fx.daily_net(None).empty and fx.daily_net(deal_legs().iloc[:0]).empty
+
+
+def test_day_rows_are_that_days_legs_largest_first():
+    r = fx.day_rows(deal_legs(), '2026-11-24')
+    assert r['_v'].tolist() == [5e8, -2e8] and fx.day_rows(deal_legs(), '2026-11-25').empty
+
+
+def test_read_as_names_the_rule_and_how_sure_it_is():
+    assert fx.read_as({'client_type': 'fpi', 'client_type_rule': 'foreign vehicle form', 'client_type_confidence': 'medium'}) \
+        == 'foreign vehicle form (medium)'
+    assert 'does not place' in fx.read_as({'client_type': 'fund_other', 'client_type_confidence': 'low'})
+    assert fx.read_as({'client_type': 'fpi', 'client_type_rule': float('nan')}) == ''
+
+
 # ---- The page --------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope='module')
@@ -154,7 +185,8 @@ def site(data_dir, tmp_path_factory):  # noqa: F811
     h = h[h['symbol'].eq('AAA')].assign(isin=a, symbol=sa)
     h.to_parquet(cur / 'public_holders.parquet')
     d = pd.read_parquet(cur / 'deals.parquet')            # the fixture's one buyer reads as a foreign investor
-    d.loc[d['side'].eq('BUY'), ['client_type', 'client_name']] = ['fpi', 'Big Buyer Fund PTE']
+    d.loc[d['side'].eq('BUY'), ['client_type', 'client_name', 'client_type_rule', 'client_type_confidence']] = [
+        'fpi', 'Big Buyer Fund PTE', 'foreign vehicle form', 'medium']
     d.to_parquet(cur / 'deals.parquet')
     return root
 
@@ -179,7 +211,7 @@ def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
     h = _run(monkeypatch, site)
     for text in ('Is foreign money coming in?', 'Which sectors are foreign investors buying?',
                  'In which stocks did foreign investors add the most, quarter to 30 Sep 2026?',
-                 'Which named foreign investors moved?', 'What did foreign investors trade in large deals?',
+                 'Which named foreign investors moved?', 'What did foreign investors trade in large deals, over the period?',
                  'What does this page not show?', 'FPI net, Nov to date'):
         assert text in h, text
     assert 'FPIs sold' in h and 'FPIs bought' not in h                       # November so far: -10 and -25 Cr
@@ -188,7 +220,29 @@ def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
     assert 'Context, not a stock signal' in h and 'Not measured: a quarter-end change, not a trade' in h
     assert '+1.50' in h and '-0.80' in h                                      # the changes, in points
     assert 'Bought most: <b>Clean Max Enviro Energy Solutions</b>' in h and 'Big Buyer Fund' in h   # the deals part
+    assert 'What did foreign investors trade on 01 Oct 2026?' in h         # the day by day part, latest day with a deal
+    assert 'foreign vehicle form (medium)' in h and 'Bought' in h
     assert 'could not be drawn' not in h
+
+
+def test_the_wider_list_adds_unplaced_funds_and_says_why(site, monkeypatch):
+    import streamlit as st
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(site))
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import foreign_investors
+foreign_investors.render()
+""", default_timeout=90)
+    at.run()
+    wide = next(w for w in at.get('segmented_control') if w.proto.label == 'Which clients')
+    assert [o.content for o in wide.proto.options] == ['Foreign by name', 'Also funds the name does not place']
+    wide.set_value('Also funds the name does not place')
+    at.run()
+    assert not at.exception, at.exception[0].value
+    assert 'What did foreign investors trade on 01 Oct 2026?' in ' '.join(str(getattr(e, 'body', '')) for e in at.get('html'))
 
 
 def test_page_says_what_is_missing(data_dir, monkeypatch):  # noqa: F811

@@ -26,6 +26,7 @@ from screens.ctx import load, need_data
 from screens.proto import _chip, _company, _more, _names_list, _num, _qa, _strip, _table
 from ui import charts, ds, kit
 from ui.kit import esc
+from ui.theme import C
 
 TOP = 15
 SIZES = ['Large', 'Mid', 'Small', 'Micro']
@@ -37,7 +38,7 @@ HOLDER_COLS = [('who', 'Foreign investor', 'l'), ('co', 'Company', 'l'), ('now',
 BY_HOLDER_COLS = [('who', 'Foreign investor', 'l'), ('up', 'Added or crossed 1%', 'r'), ('down', 'Cut or under 1%', 'r'),
                   ('largest', 'Largest move', 'l')]
 DEAL_COLS = [('co', 'Company', 'l'), ('net', 'Net', 'r'), ('bought', 'Bought', 'r'), ('sold', 'Sold', 'r'), ('who', 'Largest buyers', 'l')]
-FUND_COLS = [('fund', 'Foreign investor (as named in the deal)', 'l'), ('bought', 'Bought', 'r'), ('sold', 'Sold', 'r'),
+FUND_COLS = [('fund', 'Investor (as named in the deal)', 'l'), ('bought', 'Bought', 'r'), ('sold', 'Sold', 'r'),
              ('net', 'Net', 'r'), ('co', 'Largest position', 'l')]
 CHANGE_WORD = {'new': 'Crossed 1%', 'added': 'Added', 'cut': 'Cut', 'exited': 'Under 1% or sold out'}
 NOT_A_TRADE = 'Not measured: a quarter-end change, not a trade'
@@ -247,31 +248,107 @@ def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: d
 
 # ---- 5. Bulk and block deals ---------------------------------------------------------------------------------------
 
+WIDE = 'Also funds the name does not place'
+STRICT = 'Foreign by name'
+DAY_COLS = [('who', 'Investor, as named', 'l'), ('co', 'Company', 'l'), ('side', '', 'l'), ('feed', 'Deal', 'l'), ('qty', 'Shares', 'r'),
+            ('price', 'Price', 'r'), ('val', 'Value', 'r'), ('pct', '% of company value', 'r'), ('why', 'Read as foreign because', 'l')]
+
+
+def _daily_chart(dn: pd.DataFrame):
+    import altair as alt
+
+    from ui.charts import BUY, SELL
+    d = dn.assign(label=dn['date'].dt.strftime('%d %b'), side=dn['net_cr'].ge(0).map({True: 'Bought', False: 'Sold'}))
+    bars = alt.Chart(d).mark_bar(cornerRadius=2).encode(
+        x=alt.X('label:N', sort=d['label'].tolist(), title=None, axis=alt.Axis(labelAngle=-45, grid=False)),
+        y=alt.Y('net_cr:Q', title=None, axis=alt.Axis(format='~s', tickCount=5, labelExpr="'₹' + datum.label + ' Cr'")),
+        color=alt.Color('side:N', scale=alt.Scale(domain=['Bought', 'Sold'], range=[BUY, SELL]), legend=None),
+        tooltip=[alt.Tooltip('label:N', title='Day'), alt.Tooltip('net_cr:Q', title='Net ₹ Cr', format=',.1f'),
+                 alt.Tooltip('bought_cr:Q', title='Bought ₹ Cr', format=',.1f'), alt.Tooltip('sold_cr:Q', title='Sold ₹ Cr', format=',.1f'),
+                 alt.Tooltip('deals:Q', title='Deal legs')])
+    zero = alt.Chart(pd.DataFrame({'y': [0]})).mark_rule(color=C['ink-4'], strokeWidth=1).encode(y='y:Q')
+    return dash._chart_base((bars + zero).properties(height=220))
+
+
+def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) -> None:
+    """Every foreign-investor deal leg of one day (the latest with a deal by default) and the daily net of the last 30
+    days that had one. The 90 days before `ref` are searched for days."""
+    d = fl.apply_isins(fl.deal_rows(ctx.deals, ref - pd.Timedelta(days=89), ref, types=types), *keep)
+    days = sorted(pd.to_datetime(d['date']).dt.normalize().unique(), reverse=True) if d is not None and not d.empty else []
+    why = ('Each line is one deal leg the exchange published that day (NSE and BSE legs are separate executions), the client\'s name '
+           'as filed, with the rule that read it as foreign. Bulk: one client trading 0.5% or more of a company\'s shares in a day; '
+           'block: a single trade in the block window. Promoters and market makers are out. The type is read from the name: a '
+           'foreign investor trading through a name that does not show it (a global bank\'s dealing arm, a fund called only "... '
+           'Global Fund") is not here, so this is a floor.')
+    if not days:
+        _qa('What did foreign investors trade each day in large deals?', 'No foreign investor deal in the last 90 days', why, 'daily')
+        return
+    key = 'fi_deal_day'
+    if st.session_state.get(key) not in days:
+        st.session_state.pop(key, None)
+    day = st.selectbox('Day', days, key=key, width=220, format_func=lambda x: kit.day(x),
+                       help='The days of the last 90 that have a foreign investor deal, latest first')
+    rows = fx.day_rows(d, day)
+    bought, sold = rows.loc[rows['_v'] > 0, '_v'].sum(), -rows.loc[rows['_v'] < 0, '_v'].sum()
+    ans = (f'Bought <b>{esc(kit.rupees(bought))}</b>, sold <b>{esc(kit.rupees(sold))}</b> in {kit.plural(len(rows), "deal leg")}'
+           f'; net <b>{esc(kit.rupees(bought - sold, signed=True))}</b>')
+    _qa(f'What did foreign investors trade on {kit.day(day)}?', ans + ' ' + _chip('Context, not a stock signal'), why, 'daily')
+    table = []
+    for r in rows.head(50).to_dict('records'):
+        buy = r['_v'] > 0
+        feed = {'bulk': 'Bulk', 'block': 'Block', 'block,bulk': 'Both feeds'}.get(str(r.get('feeds')), '')
+        table.append({'who': esc(_s(r.get('_who')) or _s(r.get('client_name'))),
+                      'co': _company(_s(r.get('company')), syms.get(r.get('isin')) or _s(r.get('nse_symbol'))),
+                      'side': _chip('Bought' if buy else 'Sold', 'up' if buy else 'dn'), 'feed': esc(feed),
+                      'qty': esc(kit.shares(r.get('quantity'))), 'price': _num(r.get('price'), '{:,.2f}'),
+                      'val': f'<b>{esc(kit.rupees(abs(r["_v"])))}</b>', 'pct': _num(r.get('pct_of_mcap'), '{:.3f}%'),
+                      'why': esc(fx.read_as(r)) or _num(None)})
+    st.html(_table(DAY_COLS, table))
+    if len(rows) > 50:
+        st.html(f'<p class="qa-why">The 50 largest of {len(rows):,} legs.</p>')
+    dn = fx.daily_net(d)
+    if len(dn) > 1:
+        st.html(f'<p><b>Net by day, the last {len(dn)} days with a foreign investor deal</b></p>')
+        st.altair_chart(_daily_chart(dn), width='stretch')
+        st.html('<p class="qa-why">Days with no foreign investor deal are not drawn: a quiet day and a day the exchange feed missed '
+                'look the same.</p>')
+
+
 def _deals_section(ctx, keep: tuple, syms: dict) -> None:
     ref = pd.Timestamp(ctx.ref) if ctx.ref is not None else pd.Timestamp.today().normalize()
+    if ctx.deals is None or ctx.deals.empty:
+        _qa('What did foreign investors trade in large deals?', 'No bulk or block deals yet', '', 'daily')
+        return
+    with st.container(key='fi_type_bar'):
+        who = st.segmented_control('Which clients', [STRICT, WIDE], default=STRICT, required=True, key='fi_deal_who',
+                                   help='Foreign by name: global banks, sovereign and foreign pension funds, foreign vehicle forms '
+                                        '(PTE, Mauritius, SICAV, LLC ...). The wider list adds funds whose name does not say whether '
+                                        'they are foreign or domestic AIFs: low confidence, some are not foreign at all.',
+                                   label_visibility='collapsed') or STRICT
+    types = fx.DEAL_TYPES_WIDE if who == WIDE else fx.DEAL_TYPES
+    _daily_deals(ctx, keep, syms, ref, types)
     mtd = f'{ref:%B} so far'
     spans = {mtd: (ref.replace(day=1), ref), '30 days': (ref - pd.Timedelta(days=29), ref), '90 days': (ref - pd.Timedelta(days=89), ref)}
     with st.container(key='fi_deal_bar'):
         span = st.segmented_control('Deals period', list(spans), default=mtd, required=True, key='fi_deal_span',
                                     label_visibility='collapsed') or mtd
     start, end = spans[span]
-    d = fl.apply_isins(fl.deal_rows(ctx.deals, start, end, types=('fpi',)), *keep)
+    d = fl.apply_isins(fl.deal_rows(ctx.deals, start, end, types=types), *keep)
     why = (f'Bulk and block deals of {start:%d %b} to {end:%d %b %Y} whose client\'s name reads as a foreign investor (a sovereign '
            'or foreign pension fund, a global bank, or a foreign vehicle form such as PTE, Mauritius, SICAV or LLC; read from the '
-           'name, never confirmed), promoters and market makers out. A fund the name does not show as foreign is under "fund '
-           '(other)" on the Funds page, not here. Only trades large enough to be disclosed: a bulk deal is one client trading '
+           'name, never confirmed), promoters and market makers out. Totals over the period above. Only trades large enough to be disclosed: a bulk deal is one client trading '
            '0.5% or more of a company\'s shares in a day, a block deal a single trade in the block window. Most FPI trading is '
            'neither, so this is a floor, not total FPI buying.')
     bs, bf = fl.deals_by_stock(d), fl.deals_by_fund(d)
     if bs.empty:
-        _qa('What did foreign investors trade in large deals?', 'No foreign investor deal in this period', why, 'deals')
+        _qa('What did foreign investors trade in large deals, over the period?', 'No foreign investor deal in this period', why, 'deals')
         return
     b = bs[bs['net'] > 0].sort_values('net', ascending=False)
     s = bs[bs['net'] < 0].sort_values('net')
     ans = (f'Bought most: <b>{esc(str(b.iloc[0]["company"]))}</b> ({esc(_rs(b.iloc[0]["net"]))})' if len(b) else 'No net buying')
     if len(s):
         ans += f'; sold most: <b>{esc(str(s.iloc[0]["company"]))}</b> ({esc(_rs(s.iloc[0]["net"]))})'
-    _qa('What did foreign investors trade in large deals?', ans, why, 'deals')
+    _qa('What did foreign investors trade in large deals, over the period?', ans, why, 'deals')
 
     def rows(df):
         return [{'co': _company(r['company'], syms.get(r['isin'])), 'net': f'<b>{_rs(r["net"])}</b>', 'bought': _rs(r['bought'], False),
@@ -329,7 +406,7 @@ def render():
         ('Filed that quarter', '—', 'no FPI holding read yet')
     ds.stats([first, second, third, fourth])
     st.html('<div class="qa-toc"><a href="#flows">Money in</a><a href="#sectors">Sectors</a><a href="#stocks">Stocks</a>'
-            '<a href="#size">By size</a><a href="#named">Named investors</a><a href="#deals">Large deals</a>'
+            '<a href="#size">By size</a><a href="#named">Named investors</a><a href="#daily">Deals by day</a><a href="#deals">Deals over a period</a>'
             '<a href="#complete">What this does not show</a></div>')
 
     _flows_section(flows, fpi)
