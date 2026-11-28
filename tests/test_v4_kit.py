@@ -63,3 +63,13 @@ def test_the_stylesheet_reads_tokens_only_and_is_loaded_last():
     assert 'important' not in re.sub(r'/\*.*?\*/', '', css, flags=re.S) and theme.CSS_FILES[-1] == 'v4.css'
     for token in ('fs-v4-headline', 'fs-v4-dek', 'fs-v4-numeral', 'series-mf', 'own-promoter', 'mark-sast', 'series-dii'):
         assert token in {**theme.COLORS, **theme.TYPE}, token
+
+
+def test_the_site_preview_waits_for_the_kits_head_too():
+    # 28 Nov 2026: the preview waited for '.head h1' only, so every page rebuilt on the kit timed out after 90 s and failed the run.
+    # Read as text: the script imports Playwright, which the test job does not have.
+    import re
+    src = (ROOT / 'scripts' / 'site_screenshots.py').read_text(encoding='utf-8')
+    sel = re.search(r"^HEAD_SELECTOR = '([^']+)'", src, flags=re.M).group(1)
+    assert '.head h1' in sel and '.v4-head h1' in sel and 'wait_for_selector(HEAD_SELECTOR' in src
+    assert re.search(r'class="v4-head[ "][^>]*>.*<h1>', v4.head_html('Funds', 'Headline'), flags=re.S)   # an h1 inside .v4-head
