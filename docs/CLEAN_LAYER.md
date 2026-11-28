@@ -69,11 +69,12 @@ in `archive/nse_events/issues/` are), and it keeps market-cap history,
 manifests, the calendar and everything under `archive/` and `clean/`.
 
 `Storage trim` (`storage-trim.yml`, `scripts/storage_trim.py`; owner, 15 Nov 2026: "bring it to 1 GB or less") runs
-every Sunday with `--delete` and every step: `results_xbrl` (raw results XBRL whose facts are in the archive),
-`filing_text` (every filing-text day file but today's), `price_zips` (NSE PR zip blobs older than 30 days; fetch
-records and a list of what went are kept), `compress` (gzip of plain raw text, checked byte for byte), `report` (fails
-above 5 GB). Bucket 2.29 GB on 21 Nov 2026. The age-based steps predate the raw retention decision of 21 Nov 2026
-(nothing deleted by age) and have not been changed to match it (`docs/TODO.md`, item 1).
+every Sunday with `--delete` and the steps `filing_text` (every filing-text day file but today's: derived text in `archive/`),
+`compress` (gzip of plain raw text, checked byte for byte) and `report` (fails above 5 GB). Matched to the raw retention
+decision of 21 Nov 2026 (nothing in `raw_v2/` deleted by age): `price_zips` (NSE PR zip blobs older than 30 days) left the
+schedule on 21 Nov (#323) and `results_xbrl` (raw results XBRL whose facts are in the archive) on 28 Nov; both still run by hand
+and return to the schedule only for a dataset the Raw coverage audit finds fully captured (`docs/TODO.md`, item 1). Bucket
+2.29 GB on 21 Nov 2026.
 
 Parquet is written with zstd everywhere (#307, 20 Nov 2026); older snappy files are read as they are and rewritten as
 zstd on their next write. Raw `.xls` workbooks and `.txt` lists are gzipped on write too.

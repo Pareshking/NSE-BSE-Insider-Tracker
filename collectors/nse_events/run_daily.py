@@ -43,7 +43,8 @@ write-once batch under archive/nse_events/public_holders/, and
 clean/current/public_holders.parquet is rebuilt from all batches
 (insiders_clean/public_holders.py). `--reparse-raw` reads them from every
 kept raw XBRL too, so the quarters already fetched are filled with no NSE
-call.
+call. The promoter-group members are read again from the same kept XBRLs
+(a new write-once batch of the latest parse; the clean table takes the latest per filing).
 
 Buybacks (TODO 12): NSE's tender-offer list (every buyback tender with its
 offer price) and the daily buyback reports of open-market buybacks are
@@ -432,7 +433,22 @@ def _add_holders(holders: list, body: str, filing: dict, sha, run_date: str, rep
     holders.append(public_holders.holder_rows(found, filing, check['check'], sha, run_date))
 
 
-def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None, run_date: str = '') -> dict:
+def _add_members(members: list, body: str, filing: dict, sha, run_date: str, report: dict) -> None:
+    """The promoter-group members of one XBRL, as rows with the filing's identity, appended to `members`; the parse
+    check counted in report['members_parse'] (match / mismatch / no_members / failed), never fatal."""
+    counts = report.setdefault('members_parse', {})
+    try:
+        found, check = parsers.parse_shp_members(body)
+    except Exception as exc:  # noqa: BLE001
+        key = f'failed: {type(exc).__name__}'
+        counts[key] = counts.get(key, 0) + 1
+        return
+    counts[check['check']] = counts.get(check['check'], 0) + 1
+    members.append(promoter_group.member_rows(found, filing, check['check'], sha, run_date))
+
+
+def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None, run_date: str = '',
+                             members: list | None = None) -> dict:
     """Ownership by investor type for every filing whose XBRL is kept in
     raw_v2/nse/shareholding_xbrl/, with no NSE call: each fetch record names
     the filing (params.record_id) and its blob; the blob is un-gzipped, its
@@ -440,8 +456,9 @@ def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None,
     CATEGORY_COLS of the archive row with that record_id are replaced
     (first_seen and last_seen stay as they were; raw is only read). The
     public holders over 1% of each archive row with a raw copy are appended
-    to `holders` (the catch-up for quarters fetched before they were parsed).
-    Counts for the report."""
+    to `holders` (the catch-up for quarters fetched before they were parsed), and so are the promoter-group members to
+    `members` (28 Nov 2026: rows parsed before the % came from the shares carry the filed %, 100 times too big for
+    taxonomy 2025-05-31; a new batch of the latest parse replaces them, TODO 12). Counts for the report."""
     keys = [k for k in list_keys(r2, SHP_RAW_FETCHES) if k.endswith('.json')]
     with ThreadPoolExecutor(workers) as ex:
         records = list(ex.map(lambda k: json.loads(get(r2, k) or b'{}'), keys))
@@ -472,7 +489,7 @@ def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None,
             parsed = parsed.drop(index=rid)
             continue
         _set_categories(parsed, rid, body)
-    bodies = {rid: b for rid, (state, b) in bodies.items() if state == 'ok'} if holders is not None else {}
+    bodies = {rid: b for rid, (state, b) in bodies.items() if state == 'ok'} if (holders is not None or members is not None) else {}
     counts['parsed'] = {str(k): int(v) for k, v in parsed['categories_status'].astype(str).value_counts().items()}
     counts['check'] = {str(k): int(v) for k, v in parsed['categories_check'].dropna().value_counts().items()}
     filled, rows, rows_filled = set(), 0, 0
@@ -502,6 +519,11 @@ def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None,
             for _, row in part[hit].iterrows():
                 rec = newest[str(row['record_id'])]
                 _add_holders(holders, bodies[str(row['record_id'])], row.to_dict(),
+                             (rec.get('params') or {}).get('sha256_as_sent'), run_date, counts)
+        if members is not None:
+            for _, row in part[hit].iterrows():
+                rec = newest[str(row['record_id'])]
+                _add_members(members, bodies[str(row['record_id'])], row.to_dict(),
                              (rec.get('params') or {}).get('sha256_as_sent'), run_date, counts)
     counts.update(archive_rows=rows, archive_rows_filled=rows_filled, archive_rows_without_raw=rows - rows_filled,
                   raw_without_archive_row=len(set(parsed.index) - filled))
@@ -1005,7 +1027,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
                 elif stream == ENCUMBRANCES:
                     new = parsers.parse_encumbrances(nse.encumbrances(start, today))
                 elif reparse_raw:   # no NSE call: the kept XBRLs, read again
-                    report['shareholding_reparse'] = reparse_shareholding_raw(r2, holders=holders, run_date=run_date)
+                    report['shareholding_reparse'] = reparse_shareholding_raw(r2, holders=holders, run_date=run_date, members=members)
                 else:
                     if raw is not None:   # the listing raw (C13); the XBRL files after it are kept by fetch_xbrl
                         nse.on_response = raw_hook(raw, 'shareholding_list', {'from': start.isoformat(), 'to': run_date})

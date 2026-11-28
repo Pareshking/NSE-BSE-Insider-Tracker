@@ -168,7 +168,8 @@ def test_listing_and_inline_xbrl_read_with_nse_parsers():
     assert val['public_holding_pct_xbrl'] == 33.0785 and val['promoter_pledge_pct'] == 0
     members, check = nse_parsers.parse_shp_members(parsers.ixbrl_facts(xbrl('542910').decode()))
     assert check == {'members': 18, 'member_shares': 13_277_454.0, 'promoter_shares': 13_277_454.0, 'check': 'match'}
-    assert members[0]['member_name_filed'] == 'MANISH PRAVINCHANDRA TURAKHIA' and members[0]['pct_of_company'] == 39.85
+    assert members[0]['member_name_filed'] == 'MANISH PRAVINCHANDRA TURAKHIA' and members[0]['pct_of_company'] == 39.8518   # shares / base (the filing shows 39.85)
+    assert members[0]['pct_of_company'] == round(members[0]['shares'] / 19_840_341 * 100, 4)   # the company's total, no DR shares
     assert {m['sub_category'] for m in members} >= {'Individual or HUF', 'Bodies Corporate'}
     ut = nse_parsers.parse_shp_xbrl(parsers.ixbrl_facts(xbrl('500014').decode()))
     assert ut['no_promoter_group'] and ut['promoter_shares'] == 0 and ut['public_holding_pct_xbrl'] == 94.0426

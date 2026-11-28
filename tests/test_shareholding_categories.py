@@ -202,3 +202,34 @@ def test_reparse_run_makes_no_nse_call_and_rebuilds_the_clean_table(stored):
     cov = rep['streams']['shareholding']['coverage']
     assert cov['categories_status'] == {'ok': 2, 'not fetched': 1} and cov['categories_check'] == {'match': 2}
     assert cov['pending_categories'] == 0 and rep['pending_categories'] == 0
+
+
+def test_reparse_also_rewrites_the_promoter_group_members_over_an_old_wrong_parse(stored):
+    # TODO 12 (28 Nov 2026): members parsed before the % came from the shares hold the filed %, 100 times too big in
+    # taxonomy 2025-05-31. The re-read adds a new batch of the latest parse; the clean table takes the latest per filing.
+    r2, run_daily = stored
+    from insiders_clean import promoter_group
+    old = promoter_group.member_rows(
+        [{'member_no': 1, 'member_name_filed': 'Essel Media Ventures Limited', 'section': 'BodiesCorporate',
+          'sub_category': 'Bodies Corporate', 'shares': 33_155_180.0, 'pct_of_company': 345.18, 'pledged_shares': None}],
+        {'event_id': 'e2', 'record_id': '200001', 'symbol': 'ZEEL', 'isin': 'INE256A01028', 'company': 'Zee Entertainment',
+         'quarter_end': '2026-06-30', 'submission_date': '2026-07-20', 'xbrl_url': 'u2'}, 'match', 'sha', '2026-10-14')
+    buf = io.BytesIO()
+    old.to_parquet(buf, index=False)
+    old_key = 'archive/nse_events/promoter_group/batch=2026-10-14T160000.parquet'
+    r2.objects[old_key] = buf.getvalue()
+    nse = FakeNSE()
+    rep = run_daily.run(r2, nse, date(2026, 10, 21), 10, streams=('shareholding',), reparse_raw=True,
+                        now=datetime(2026, 10, 21, 16, 0, tzinfo=timezone.utc))
+    assert nse.calls == 0
+    # ZEEL's file names 69 members; SBIN's categories-only fixture names none (no rows, and nothing to replace); XYZ has no raw copy
+    assert rep['shareholding_reparse']['members_parse'] == {'match': 1, 'no_members': 1}
+    assert rep['promoter_group']['batch_written'].startswith('archive/nse_events/promoter_group/batch=2026-10-21')
+    t = pd.read_parquet(io.BytesIO(r2.objects['clean/current/promoter_group.parquet']))
+    zeel = t[t['symbol'] == 'ZEEL']
+    assert len(zeel) == 69 and set(zeel['parsed_on']) == {'2026-10-21'}                   # the whole filing from the latest parse
+    assert 345.18 not in set(zeel['pct_of_company']) and zeel['pct_of_company'].between(0, 100).all()
+    assert zeel.set_index('member_name').loc['Essel Media Ventures Limited', 'pct_of_company'] == 3.4518
+    cats = parsers.parse_shp_categories((EV / 'shp_ZEEL_2026Q2.xml').read_text(encoding='utf-8'))
+    assert zeel['pct_of_company'].sum() == pytest.approx(cats['promoter_pct'], abs=0.01)    # members add up to the filing's promoter %
+    assert r2.objects[old_key] == buf.getvalue()                                          # the old batch is never rewritten

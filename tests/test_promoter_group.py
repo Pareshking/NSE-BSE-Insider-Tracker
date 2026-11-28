@@ -35,11 +35,29 @@ def test_members_add_up_to_the_promoter_total_on_each_filing():
         assert check['member_shares'] == parsers.parse_shp_xbrl(xml(name))['promoter_shares']
 
 
+def test_member_percentages_are_shares_over_the_base_in_both_taxonomies():
+    # Taxonomy 2025-05-31 files the % as a percentage (MOTILALOFS Jun 2025: 21.22 for 21.22%), 2025-10-31 as a fraction
+    # (0.2122); the parser once multiplied both by 100, so MOTILALOFS showed 2122% (TODO 12, 28 Nov 2026).
+    for name in ('MOTILALOFS_2025Q2', 'ASIANPAINT_2026Q2', 'ADANIENT_2026Q2', 'COALINDIA_2026Q2'):
+        members, _ = parsers.parse_shp_members(xml(name))
+        cats = parsers.parse_shp_categories(xml(name))
+        assert members and all(0 <= m['pct_of_company'] <= 100 for m in members), name
+        assert sum(m['pct_of_company'] for m in members) == pytest.approx(cats['promoter_pct'], abs=0.01), name   # as the filing's promoter %
+    first, = [m for m in parsers.parse_shp_members(xml('MOTILALOFS_2025Q2'))[0] if m['shares'] == 127207260]
+    assert first['pct_of_company'] == 21.2185
+
+
+def test_a_filing_with_no_total_has_no_percentages_not_a_guess():
+    stripped = '\n'.join(l for l in xml('MOTILALOFS_2025Q2').splitlines() if 'ShareholdingPattern_ContextI' not in l)
+    members, _ = parsers.parse_shp_members(stripped)
+    assert members and all(m['pct_of_company'] is None for m in members)
+
+
 def test_member_rows_carry_name_section_shares_and_never_a_pan():
     members, _ = parsers.parse_shp_members(xml('ASIANPAINT_2026Q2'))
     first = members[0]
     assert first['member_name_filed'] == 'Dipika Amar Vakil' and first['sub_category'] == 'Individual or HUF'
-    assert first['shares'] == 12761340 and first['pct_of_company'] == 1.33
+    assert first['shares'] == 12761340 and first['pct_of_company'] == 1.3304   # shares / SEBI's base, 4 decimals (filed: 1.33)
     names = {m['member_name_filed'] for m in members}
     assert 'SBI Mutual Fund' not in names and 'Life Insurance Corporation of India' not in names  # public holders
     assert {'Trusts', 'Bodies Corporate', 'Non-resident or foreign individual'} <= {m['sub_category'] for m in members}

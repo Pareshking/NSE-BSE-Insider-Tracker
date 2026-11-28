@@ -542,16 +542,25 @@ def _words(section: str) -> str:
     return re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', section).capitalize()
 
 
+def _shp_pct_base(xml: str) -> float | None:
+    """SEBI's % base of a shareholding pattern: total shares less the shares a custodian holds against depository
+    receipts (Table IV C1). None when the file has no total. Every % in a filing is shares / this base."""
+    total = _fact(xml, 'NumberOfShares', _TOTAL_CTX)
+    return (total - (_fact(xml, 'NumberOfShares', 'CustodianOrDRHolder_ContextI') or 0.0)) if total else None
+
+
 def parse_shp_members(xml: str) -> tuple[list[dict], dict]:
     """(members, check) from a shareholding-pattern XBRL. Each member: order in
     the filing, name as filed, section, sub-category, shares, % of the
-    company, pledged shares. `check` compares the members' shares with the
+    company (shares / SEBI's % base, to 4 decimals: the filed % is a percentage in taxonomy 2025-05-31 and a fraction in
+    2025-10-31, so it is not read), pledged shares. `check` compares the members' shares with the
     promoter total of the same file: 'match', 'mismatch', or 'no_members'
     when the file names nobody (a company with no promoter group: 0 = 0 is
     'match')."""
     facts: dict[str, dict] = {}
     for tag, ctx, val in _FACT.findall(xml):
         facts.setdefault(ctx, {})[tag] = html.unescape(val).strip()
+    base = _shp_pct_base(xml)
     members = []
     for ctx, f in facts.items():
         m = _MEMBER_CTX.match(ctx)
@@ -562,15 +571,15 @@ def parse_shp_members(xml: str) -> tuple[list[dict], dict]:
         if 'TypeOfPromoterShareholding' not in f and section not in PROMOTER_SECTIONS:
             continue
         inst = facts.get(ctx[2:], {})
-        pct = _num(inst.get('ShareholdingAsAPercentageOfTotalNumberOfShares'))
+        shares = _num(inst.get('NumberOfShares'))
         filed_cat = f.get('CategoryOfOtherIndianShareholders') or f.get('CategoryOfOtherForeignShareholders')
         members.append({
             'member_no': int(m.group(2)),
             'member_name_filed': name,
             'section': section,
             'sub_category': filed_cat or PROMOTER_SECTIONS.get(section) or _words(section),
-            'shares': _num(inst.get('NumberOfShares')),
-            'pct_of_company': round(pct * 100, 4) if pct is not None else None,
+            'shares': shares,
+            'pct_of_company': round(shares / base * 100, 4) if shares is not None and base else None,
             'pledged_shares': _num(inst.get('NumberOfSharesEncumberedUnderPledged')),
         })
     order = list(PROMOTER_SECTIONS)
@@ -815,8 +824,7 @@ def parse_shp_public_holders(xml: str) -> tuple[list[dict], dict]:
     facts: dict[str, dict] = {}
     for tag, ctx, val in _FACT.findall(xml):
         facts.setdefault(ctx, {})[tag] = html.unescape(val).strip()
-    total = _fact(xml, 'NumberOfShares', _TOTAL_CTX)
-    base = (total - (_fact(xml, 'NumberOfShares', 'CustodianOrDRHolder_ContextI') or 0.0)) if total else None
+    base = _shp_pct_base(xml)
     holders, skipped, unmapped = [], 0, {}
     for ctx, f in facts.items():
         m = _MEMBER_CTX.match(ctx)
