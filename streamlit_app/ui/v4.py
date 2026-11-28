@@ -125,6 +125,19 @@ def deeper(items: list[tuple[str, str, str]], sec: str = '') -> None:
     st.html(deeper_html(items, sec))
 
 
+# ---- Footer ----------------------------------------------------------------------------------------------------------
+
+def footer_html(links: list[tuple[str, str]], note: str = '') -> str:
+    """The page foot: (path, label) links in one row, then one quiet line (what the data is, and that it is not advice). A div, not a
+    <footer>: the stylesheet hides Streamlit's own footer element."""
+    return ('<div class="v4-foot v4-wrap" role="contentinfo"><nav>' + ''.join(f'<a href="/{esc(p, quote=True)}" target="_self">{esc(t)}</a>' for p, t in links)
+            + '</nav>' + (f'<p>{esc(note)}</p>' if note else '') + '</div>')
+
+
+def footer(links: list[tuple[str, str]], note: str = '') -> None:
+    st.html(footer_html(links, note))
+
+
 # ---- Question section ------------------------------------------------------------------------------------------------
 
 def question_html(question: str, answer_html: str, why: str = '', anchor: str = '') -> str:

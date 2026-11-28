@@ -121,6 +121,17 @@ def fund_month(stock_month: pd.DataFrame | None, isin) -> dict | None:
             'exit': int(_num(r.get('houses_exit')) or 0), 'holding': int(_num(r.get('houses_holding')) or 0)}
 
 
+def house_label(key, names: dict | None = None) -> str:
+    """A fund house as the reader sees it: the name the collector knows it by, else its key made readable ("icici" -> "ICICI",
+    "aditya_birla_sun_life" -> "Aditya Birla Sun Life", owner 28 Nov 2026), never a raw lowercase key."""
+    from insiders_clean.securities import _ACRONYMS
+    name = (names or {}).get(key)
+    if name:
+        return str(name)
+    words = str(key).replace('_', ' ').replace('-', ' ').split()
+    return ' '.join(w.upper() if w.upper() in _ACRONYMS | {'HSBC', 'PGIM', 'NPS'} else w.capitalize() for w in words) or str(key)
+
+
 def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: dict | None = None,
                 limit: int = 8) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(houses, trend) for one stock from the houses' month-end portfolios (mf_changes: houses present in both months).
@@ -137,7 +148,7 @@ def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: di
     x = ch[ch['isin'] == isin].copy()
     if x.empty:
         return empty
-    x['house'] = x['amc'].map(lambda k: names.get(k) or str(k))
+    x['house'] = x['amc'].map(lambda k: house_label(k, names))
     x['shares'] = pd.to_numeric(x['shares'], errors='coerce').fillna(0.0)
     last = x['month'].max()
     now = x[x['month'] == last]
