@@ -158,3 +158,44 @@ def test_the_top_bar_overflow_button_is_a_hamburger_that_stays_readable_to_scree
     assert '[data-testid="stTopNavSection"]:not(:has(svg))::after' in css
     rule = css.split('[data-testid="stTopNavSection"]:not(:has(svg)) > span', 1)[1].split('}', 1)[0]
     assert 'clip-path' in rule and 'display: none' not in rule   # hidden visually, not removed from the accessibility tree
+
+
+def test_a_long_note_shows_its_first_sentences_and_keeps_the_rest_under_more():
+    # 28 Nov 2026 (owner: "do you need such long sentences?"): short first, the detail one click away, nothing dropped
+    from ui import v4
+    long = ('First sentence stays. Second one is short too. ' + 'A very long third sentence ' * 8 + 'ends here. Fourth.')
+    shown, rest = v4.split_more(long, limit=12)
+    assert shown == 'First sentence stays. Second one is short too.' and rest.endswith('Fourth.')
+    assert ' '.join([shown, rest]).split() == long.split()                          # every word is still on the page
+    html = v4.note_html(long, limit=12)
+    assert html.count('<p class="v4-why">') == 2 and '<details class="v4-more"><summary>More</summary>' in html
+    assert '<details' not in v4.note_html('Short. Also short.')                      # a short note has no disclosure
+    one, none = v4.split_more('One long sentence with no full stop inside it at all but many words ' * 3, limit=5)
+    assert none == '' and one.startswith('One long')                                  # never fewer than the first sentence
+    assert 'dt-foot' in v4.foot_html('<p class="dt-foot">' + long + '</p>') and '<details' in v4.foot_html('<p class="dt-foot">' + long + '</p>')
+    link = '<p class="dt-foot"><a href="/x">All →</a></p>'
+    assert v4.foot_html(link) == link
+
+
+def test_data_quality_reasons_are_short_labels():
+    # the labels of the "Removed" and "Held back" lists: a few words each (owner, 28 Nov 2026)
+    from screens import data_status
+    long = {k: v for k, v in data_status.REASONS.items() if len(v.split()) > 6}
+    assert not long, long
+
+
+def test_the_site_inventory_is_current_and_complete():
+    # 28 Nov 2026 (owner: "make an inventory of all the pages, section by section ... everything must be documented")
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(root / 'scripts' / 'site_inventory.py'), '--check'], capture_output=True, text=True)
+    assert r.returncode == 0, 'docs/SITE_INVENTORY.md is out of date: run python scripts/site_inventory.py'
+    doc = (root / 'docs' / 'SITE_INVENTORY.md').read_text(encoding='utf-8')
+    app = (root / 'streamlit_app' / 'app.py').read_text(encoding='utf-8')
+    import re
+    for url in re.findall(r"url_path='([a-z-]*)'", app):   # every registered page has its heading in the inventory
+        assert (f'`/{url}`' in doc) or url == '' or url.startswith('moved'), url
+    for part in ('## 1. Pages and sections', '## 2. Data held', '### 3a.', '### 3b.', '### 3c.', '### 3d.'):
+        assert part in doc, part

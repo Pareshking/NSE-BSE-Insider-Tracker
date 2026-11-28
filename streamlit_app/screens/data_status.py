@@ -9,22 +9,23 @@ from screens.ctx import load
 
 TABLES = {'insider_trades': 'Insider filings', 'deals': 'Bulk and block deals', 'securities': 'Securities'}
 REASONS = {
-    'repeat_filing': 'Same trade filed again', 'bse_same_filing_two_feeds': 'Same BSE filing in both BSE feeds', 'corrected_refiling': 'Replaced by a corrected filing',
+    'repeat_filing': 'Same trade filed again', 'bse_same_filing_two_feeds': 'Same BSE filing, two feeds', 'corrected_refiling': 'Replaced by a corrected filing',
     'superseded_by_revision': 'Replaced by a revision NSE marked', 'before_product_start': 'Traded before 08 Oct 2025',
-    'no_readable_transaction_date': 'No readable trade date', 'intraday_round_trip': 'Intraday round trip (bought and sold same day)',
-    'intraday_round_trip_across_exchanges': 'Intraday round trip across exchanges or feeds (bought and sold same day)',
-    'same_day_both_sides_netted': 'Same client bought and sold the same day: smaller side netted into the larger',
-    'same_deal_in_older_json_form': 'Same deal in the old feed format', 'same_trade_in_both_feeds': 'Same trade in bulk and block feeds',
-    'unrecognised_mode': 'Mode of acquisition not stated', 'unmatched_security': 'Company not found in NSE/BSE lists',
-    'holding_change_differs_from_quantity': "Holding change doesn't match shares traded",
-    'missing_or_zero_value': 'Market trade with no value', 'mode_contradicts_side': 'Mode says buy, type says sell',
-    'holding_jump_on_market_trade': 'Holding jumped 20x+ on a market trade', 'value_over_25pct_of_mcap': 'Value over 25% of market cap',
+    'no_readable_transaction_date': 'No readable trade date', 'intraday_round_trip': 'Bought and sold same day',
+    'intraday_round_trip_across_exchanges': 'Same-day round trip, two exchanges',
+    'same_day_both_sides_netted': 'Same-day buy and sell, netted',
+    'same_deal_in_older_json_form': 'Same deal, old feed format', 'same_trade_in_both_feeds': 'Same trade, bulk and block feeds',
+    'unrecognised_mode': 'Mode not stated', 'unmatched_security': 'Company not found',
+    'holding_change_differs_from_quantity': 'Holding ≠ shares traded',
+    'missing_or_zero_value': 'No value filed', 'mode_contradicts_side': 'Mode contradicts side',
+    'holding_jump_on_market_trade': 'Holding jumped 20x', 'value_over_25pct_of_mcap': 'Over 25% of market cap',
     'dates_out_of_order': 'Dates out of order', 'trade_date_in_future': 'Trade date in the future',
-    'holding_moves_against_side': 'Holding moves against the side (a buy that lowers it)',
-    'missing_quantity': 'Market trade with no shares filed', 'disclosed_before_trade': 'Disclosed before the trade ended',
-    'disclosure_dated_in_future': 'Disclosure dated in the future', 'value_off_by_power_of_ten': 'Value off by a power of ten (lakh, crore)',
-    'quantity_value_swapped': 'Shares and value swapped', 'price_far_outside_day_range': "Price far outside the day's range",
-    'price_outside_day_range': "Price a little outside the day's range",
+    'holding_moves_against_side': 'Holding moves against side',
+    'missing_quantity': 'No shares filed', 'disclosed_before_trade': 'Disclosed before the trade ended',
+    'disclosure_dated_in_future': 'Disclosure dated in the future', 'value_off_by_power_of_ten': 'Wrong unit (lakh, crore)',
+    'quantity_value_swapped': 'Shares and value swapped', 'price_far_outside_day_range': 'Price far off the day\'s range',
+    'price_outside_day_range': 'Price slightly off the range',
+    'value_repaired': 'Value put right',
 }
 PRICE_NOT_CHECKED = {'no_price': 'no shares or value', 'no_isin': 'no security', 'no_dates': 'no trade date',
                      'span_too_long': 'span over a month', 'before_price_layer': 'before our prices',
@@ -55,8 +56,10 @@ def _checks(it: dict, layer: dict) -> None:
         skipped = ', '.join(f'{c(m[k])} {v}' for k, v in PRICE_NOT_CHECKED.items() if m.get(k))
         span = f" (sessions {kit.day(layer.get('first'))} to {kit.day(layer.get('last'))})" if layer.get('last') else ''
         rows.append(f"<b>Implied price inside the day's range</b>{kit.esc(span)}. {c(m.get('inside', 0))} market trades "
-                    f"inside; held back: {c(m.get('power_of_ten', 0))} off by a power of ten, {c(m.get('swapped', 0))} "
-                    f"with shares and value swapped, {c(_sum(m, 'far_below', 'far_above'))} more than "
+                    f"inside; put right (the day's own prices confirm the correction, the filed value is kept): "
+                    f"{c(m.get('power_of_ten', 0))} off by a power of ten, {c(m.get('value_is_price', 0))} with one share's price as the value, "
+                    f"{c(m.get('swapped', 0))} with shares and value swapped; still held back: "
+                    f"{c(m.get('face_value', 0))} valued at face value, {c(_sum(m, 'far_below', 'far_above'))} more than "
                     f"{p['far_outside']:.0%} outside; marked only: {c(_sum(m, 'below', 'above'))} a little outside"
                     + (f'; not checked: {kit.esc(skipped)}.' if skipped else '.'))
     else:

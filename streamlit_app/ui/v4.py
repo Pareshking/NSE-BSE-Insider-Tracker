@@ -9,6 +9,7 @@ ending write it with st.html. Pages not yet rebuilt keep ui/ds.py, ui/kit.py and
 from __future__ import annotations
 
 import io
+import re
 
 import pandas as pd
 import streamlit as st
@@ -125,12 +126,73 @@ def deeper(items: list[tuple[str, str, str]], sec: str = '') -> None:
     st.html(deeper_html(items, sec))
 
 
+# ---- Footer ----------------------------------------------------------------------------------------------------------
+
+def footer_html(links: list[tuple[str, str]], note: str = '') -> str:
+    """The page foot: (path, label) links in one row, then one quiet line (what the data is, and that it is not advice). A div, not a
+    <footer>: the stylesheet hides Streamlit's own footer element."""
+    return ('<div class="v4-foot v4-wrap" role="contentinfo"><nav>' + ''.join(f'<a href="/{esc(p, quote=True)}" target="_self">{esc(t)}</a>' for p, t in links)
+            + '</nav>' + (f'<p>{esc(note)}</p>' if note else '') + '</div>')
+
+
+def footer(links: list[tuple[str, str]], note: str = '') -> None:
+    st.html(footer_html(links, note))
+
+
+# ---- Short text first, the rest one click away ----------------------------------------------------------------------------
+# (owner, 28 Nov 2026: "do you need such long sentences?"): a note shows its first sentence or two, at most `limit` words, and the
+# rest sits in a "More" disclosure, so a page reads at a glance and the detail is still there.
+
+_SENT = re.compile(r'(?<=[.!?])\s+(?=[A-Z0-9"\u201c(<])')
+_TAGS = re.compile(r'<[^>]+>')
+NOTE_WORDS = 28
+
+
+def split_more(text: str, limit: int = NOTE_WORDS) -> tuple[str, str]:
+    """(shown, rest): whole sentences up to `limit` words, never fewer than the first; rest is '' when it all fits. `text` may carry
+    inline tags (<b>, <a>), which are not counted."""
+    parts = _SENT.split(str(text).strip())
+    shown, words, i = [parts[0]], len(_TAGS.sub('', parts[0]).split()), 1
+    while i < len(parts):
+        w = len(_TAGS.sub('', parts[i]).split())
+        if words + w > limit:
+            break
+        shown.append(parts[i])
+        words, i = words + w, i + 1
+    return ' '.join(shown), ' '.join(parts[i:])
+
+
+def note_html(text_html: str, cls: str = 'v4-why', limit: int = NOTE_WORDS, label: str = 'More') -> str:
+    """A quiet note: its first sentences, then the rest under a "More" disclosure. `text_html` is trusted (escaped by the caller)."""
+    head_, rest = split_more(text_html, limit)
+    out = f'<p class="{esc(cls)}">{head_}</p>'
+    if rest:
+        out += f'<details class="v4-more"><summary>{esc(label)}</summary><p class="{esc(cls)}">{rest}</p></details>'
+    return out
+
+
+_FOOT = re.compile(r'^\s*<p class="dt-foot">(.*)</p>\s*$', re.S)
+
+
+def foot_html(body: str) -> str:
+    """A page footnote (`<p class="dt-foot">...</p>`, trusted) cut the same way: the first sentences, the rest under "More".
+    Anything that is not such a paragraph (a link line, a count) is left as it is."""
+    m = _FOOT.match(body)
+    if not m or len(_TAGS.sub('', m.group(1)).split()) <= 22:
+        return body
+    return note_html(m.group(1), cls='dt-foot', limit=22)
+
+
+def foot(body: str) -> None:
+    st.html(foot_html(body))
+
+
 # ---- Question section ------------------------------------------------------------------------------------------------
 
 def question_html(question: str, answer_html: str, why: str = '', anchor: str = '') -> str:
     """The question as a heading, the answer under it (trusted HTML, names escaped by the caller), then why and how in small type."""
     return (f'<h2 class="v4-q" id="{esc(anchor, quote=True)}">{esc(question)}</h2><p class="v4-a">{answer_html}</p>'
-            + (f'<p class="v4-why">{esc(why)}</p>' if why else ''))
+            + (note_html(esc(why)) if why else ''))
 
 
 def question(question_: str, answer_html: str, why: str = '', anchor: str = '') -> None:

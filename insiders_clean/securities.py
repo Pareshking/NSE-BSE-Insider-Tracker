@@ -33,6 +33,19 @@ _ACRONYMS = frozenset('SBI ICICI HDFC IDFC IDBI IIFL UTI LIC ITC DSP PPFAS HUF A
                       'HCL TCS UPL DLF JSW TVS GMR KEC KPIT NLC HAL BEL RVNL ITI'.split())
 
 
+_NAME_NOISE = re.compile(r'\b(limited|ltd|the|and|co|company|corporation|corp|pvt|private)\b|[^a-z0-9]+')
+
+
+def norm_name(name) -> str:
+    """A company name reduced to what identifies it: lower case, "&" read as "and", corporate words and punctuation dropped.
+    Empty (never matches) when fewer than six letters remain: a short name is too ambiguous."""
+    if is_missing(name):
+        return ''
+    s = _NAME_NOISE.sub(' ', str(name).lower().replace('&', ' and '))
+    s = ' '.join(s.split())
+    return s if len(s.replace(' ', '')) >= 6 else ''
+
+
 def display_name(name) -> str | None:
     """Short readable company name: corporate suffix dropped, and an
     all-capitals name put into title case. Mixed-case names from the
@@ -118,6 +131,7 @@ class SecurityMaster:
         self._sector_by_nse: dict[str, tuple] = {}
         self._sector_by_bse: dict[str, tuple] = {}
         self._prefix_cache: dict[str, str | None] = {}
+        self._name_index: dict | None = None
         self.bse_group_by_code: dict[str, str] = {}
         self.sme_isins: set[str] = set()
         self.main_board_isins: set[str] = set()
@@ -187,13 +201,26 @@ class SecurityMaster:
         if bse_mcap is not None:
             rec['bse_market_cap'] = bse_mcap
 
-    def resolve(self, exchange: str, symbol=None, isin=None) -> tuple[str | None, str]:
-        """(isin, how). `how` is one of: native_isin, symbol, code, prefix,
-        unmatched."""
+    def _by_name(self) -> dict:
+        """normalised company name -> ISIN, for names that belong to exactly one ISIN (built once)."""
+        if self._name_index is None:
+            seen: dict = {}
+            for isin, rec in self.records.items():
+                key = norm_name(rec.get('name'))
+                if key:
+                    seen.setdefault(key, set()).add(isin)
+            self._name_index = {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+        return self._name_index
+
+    def resolve(self, exchange: str, symbol=None, isin=None, name=None) -> tuple[str | None, str]:
+        """(isin, how). `how` is one of: native_isin, symbol, code, prefix, name, unmatched. `name` (the filing's company name) is
+        the last resort, taken only when it equals exactly one listed company's name once "Limited", "Ltd" and punctuation are
+        set aside (owner, 28 Nov 2026: holds are to be solved, not left); never a guess between several."""
         if isin and isinstance(isin, str) and isin.strip():
             return isin.strip(), 'native_isin'
+        hit_name = self._by_name().get(norm_name(name)) if not is_missing(name) else None
         if is_missing(symbol):
-            return None, 'unmatched'
+            return (hit_name, 'name') if hit_name else (None, 'unmatched')
         key = str(symbol).strip()
         if key.endswith('.0') and key[:-2].isdigit():
             key = key[:-2]
@@ -209,7 +236,7 @@ class SecurityMaster:
         prefix = self._unique_prefix(key.upper())
         if prefix:
             return prefix, 'prefix'
-        return None, 'unmatched'
+        return (hit_name, 'name') if hit_name else (None, 'unmatched')
 
     def _unique_prefix(self, sym: str) -> str | None:
         """NSE disclosure feeds sometimes use an older or longer symbol

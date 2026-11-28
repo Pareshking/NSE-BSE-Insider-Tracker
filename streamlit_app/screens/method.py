@@ -47,10 +47,8 @@ def sections() -> list[tuple[str, str, str, str]]:
          'The exchanges publish every row for free; a copy of their tables is worth nothing. What this site adds is leaving out what is not '
          'a decision, joining one person\'s trades into one story, and putting the price next to them.'),
         ('sources', 'Where does the data come from?',
-         'From the exchanges, the depository, the companies\' own filings and the fund houses\' own disclosures. The one outside list is an '
-         'exported company list, used for the industry of a company where the exchanges give none.',
-         'The table below names each source. Each page names the source of its own figures, and Data health shows the last fetch and the '
-         'rows removed for each.'),
+         'The exchanges, the depository, the companies\' filings and the fund houses\' own reports.',
+         'Each page names its own source. Data health shows each source\'s last fetch and what was removed. The one outside list is an exported company list, used only for the industry of a company the exchanges leave blank.'),
         ('window', 'How far back does it go?',
          f'Trades made public from {start}. Older filings are not shown, even where the exchange still has them.',
          'Everything fetched is kept as filed. Rows are filtered in a separate step, with a counted reason for each removal, so a figure '

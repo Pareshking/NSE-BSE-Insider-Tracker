@@ -336,7 +336,7 @@ def _insider_page(r: dates.Range, title: str):
         if line:
             st.html(f'<p class="qa-why">Measured on our filings: {esc(line)}.</p>')
         st.html(_insider_table(ctx, x, px, names, sort=sort))
-    st.html(f'<p class="dt-foot">Clubbed: <b>{clubbed}</b> smaller decisions under ₹{ideas.MIN_VALUE / 1e5:.0f} L or '
+    v4.foot(f'<p class="dt-foot">Clubbed: <b>{clubbed}</b> smaller decisions under ₹{ideas.MIN_VALUE / 1e5:.0f} L or '
             f'{ideas.MIN_PCT:g}% of the company. Pledges, inter-se transfers, ESOP and gifts are not trades and are not counted here. '
             '"Since" = last close against the average price paid, adjusted for splits. "First in 12 months": no promoter-group entity (for a director or KMP, the same person) traded this company on this side in the 12 months before; "routine": in 6 or more of those months. An amber "to / from" names the other side when the trade '
             'was one side of a matched bulk or block deal: a negotiated sale or purchase, not the open market; "placed with N buyers" when a promoter\'s sale went to several named buyers at one price that day. Holding Δ = shares traded against the promoter group\'s '
@@ -525,7 +525,7 @@ def situations():
                     ('acc', 'Acceptance', 'r'), ('win', 'Window', 'r'), ('left', 'Status', 'l')], rows)
             if rows else f'<p class="dt-empty">No tender offers open or closing {rng} (NSE tender list).{_unconfirmed("tenders")}</p>')
     if rows:
-        st.html('<p class="dt-foot">A buyback takes shares held on its record date: once the date has passed, shares bought now do not '
+        v4.foot('<p class="dt-foot">A buyback takes shares held on its record date: once the date has passed, shares bought now do not '
                 'take part, and the spread is not open to a new buyer. A delisting shows its floor until a price is accepted.</p>')
 
     # Rights issues (listing stage, allotted in the range): shares_listed is the pre-issue base (ratio checks: Ola 2:25, Century 3:8)
@@ -600,7 +600,7 @@ def situations():
                     ('close', 'Last close', 'r'), ('since', 'Since issue', 'r'), ('amt', 'Raised', 'r'), ('allot', 'Allotted', 'r')],
                    prows[:40]) if prows else f'<p class="dt-empty">No preferential allotments listed {rng}.</p>')
     if len(prows) > 40:
-        st.html(f'<p class="dt-foot">{len(prows) - 40} more preferential allotments in the period.</p>')
+        v4.foot(f'<p class="dt-foot">{len(prows) - 40} more preferential allotments in the period.</p>')
 
 
 # ---- Deals: matched pairs as one line ---------------------------------------------------------------------------------
@@ -735,7 +735,7 @@ def deals():
     st.html('<h2 class="dt-h2">Every deal <span>largest first · a block bought or sold by three or more clients at one price is one line</span></h2>')
     st.html(_deal_table(rows, names))
     note = '' if 'matched_pair' in ctx.deals else ' Matched pairs show as one line once the nightly clean has run with the new rule.'
-    st.html(f'<p class="dt-foot">A group transfer is a matched buyer and seller who are both the company\'s promoters; a negotiated cross is '
+    v4.foot(f'<p class="dt-foot">A group transfer is a matched buyer and seller who are both the company\'s promoters; a negotiated cross is '
             f'a matched pair that is not. {len(rows) - 80 if len(rows) > 80 else 0} more deals not shown.{note}</p>')
 
 
@@ -856,7 +856,7 @@ def stakes():
     _stake_glance(sa, r, names)
     st.html('<h2 class="dt-h2">Stake changes <span>SAST Reg 29 · inter-se transfers and moves under 0.1% clubbed</span></h2>')
     st.html(_table(SAST_COLS, rows[:80]) if rows else f'<p class="dt-empty">No SAST Reg 29 filings in the period.{_unconfirmed("sast")}</p>')
-    st.html(f'<p class="dt-foot">Clubbed: <b>{inter}</b> inter-se transfers within promoter groups, <b>{tiny}</b> moves under 0.1% of the company. '
+    v4.foot(f'<p class="dt-foot">Clubbed: <b>{inter}</b> inter-se transfers within promoter groups, <b>{tiny}</b> moves under 0.1% of the company. '
             'Stake: the figure before the arrow is derived (after less the move); NSE files the stake after and the move.</p>')
 
     try:
@@ -941,8 +941,7 @@ def data_health():
     rep = store.report() or {}
     tabs = rep.get('tables', {})
     _strip(ctx, [f'cleaning run of {kit.day(rep.get("run_date"))}' if rep.get('run_date') else 'no cleaning report'])
-    st.html(v4.head_html('', 'Data health', 'Each source: how many rows we hold, '
-                         'the latest date in it, and what the cleaning removed or held back. Amber: older than 3 days; red: older than 10.'))
+    st.html(v4.head_html('', 'Data health', 'Rows held, latest date and what cleaning removed, per source. Amber: over 3 days old. Red: over 10.'))
     rows = []
     for label, name, col, what in SOURCES:
         try:
@@ -967,7 +966,7 @@ def data_health():
                      'note': f'<span class="wrap">{esc(KNOWN.get(name, ""))}</span>'})
     st.html(_table([('src', 'Source', 'l'), ('rows', 'Rows', 'r'), ('last', 'Latest', 'r'), ('age', 'Age', 'l'),
                     ('rem', 'Removed', 'r'), ('flag', 'Held back', 'r'), ('note', 'Known limits', 'l')], rows))
-    st.html('<p class="dt-foot">Removed: exact copies, revisions replaced and rows outside the product window, each counted by reason. '
+    v4.foot('<p class="dt-foot">Removed: exact copies, revisions replaced and rows outside the product window, each counted by reason. '
             'Held back: kept but out of rankings until checked. Raw exchange responses are kept byte for byte under raw_v2/.</p>')
     _events_run(store.events_report())
 
@@ -989,11 +988,11 @@ def _events_run(ev: dict) -> None:
             listed = _chip(f'{got:,} of {tot:,} NSE lists', 'up' if got >= tot else 'dn')
         rows.append({'s': esc(name), 'f': _num(e.get('fetched'), '{:,.0f}'), 'c': _num(e.get('clean_rows'), '{:,.0f}'), 'x': listed})
     w = ev.get('window') or ['', '']
-    st.html(f'<p class="dt-foot">Run of {esc(str(ev.get("run_date") or "?"))}, window {esc(str(w[0]))} to {esc(str(w[-1]))}.</p>')
+    v4.foot(f'<p class="dt-foot">Run of {esc(str(ev.get("run_date") or "?"))}, window {esc(str(w[0]))} to {esc(str(w[-1]))}.</p>')
     st.html(_table([('s', 'Stream', 'l'), ('f', 'Fetched', 'r'), ('c', 'Rows kept', 'r'), ('x', 'Against the exchange', 'l')], rows)
             if rows else '<p class="dt-empty">The report has no streams.</p>')
     notes = [str(n) for n in ev.get('notes') or []]
-    st.html('<p class="dt-foot">' + ('<b>Notes:</b> ' + ' · '.join(esc(n) for n in notes[:12]) if notes else 'No failures or short listings noted.') + '</p>')
+    v4.foot('<p class="dt-foot">' + ('<b>Notes:</b> ' + ' · '.join(esc(n) for n in notes[:12]) if notes else 'No failures or short listings noted.') + '</p>')
 
 
 # ---- Results: one financial-year quarter, filtered by size and industry (screens/results.py, 19 Nov 2026) ----------
@@ -1026,8 +1025,7 @@ def calendar():
     _strip(ctx, [f'showing {esc(dates.label(rg, forward=True))}', 'board meetings on fund raising or buybacks', 'tender windows closing',
                  'lock-ins ending', 'record dates'])
     st.html(v4.head_html('', f'Calendar · {esc(dates.describe(rg))}',
-                         'Events that can move a stock, from the filings: meetings on fund raising or a buyback, offers closing, '
-                         'lock-ins ending, and record dates for buybacks, bonuses, splits and rights.'))
+                         'What can move a stock next: fund-raising and buyback meetings, offers closing, lock-ins ending, record dates.'))
     rows = []
     small_locks = 0
     if up is not None and not up.empty:
@@ -1060,7 +1058,7 @@ def calendar():
     st.html(_table([('day', 'Date', 'l'), ('away', '', 'l'), ('co', 'Company', 'l'), ('what', 'Event', 'l'),
                     ('detail', 'Detail', 'l'), ('size', 'Size', 'r')], out[:150]) if out else
             f'<p class="dt-empty">Nothing on the calendar, {esc(dates.describe(rg))}.</p>')
-    st.html('<p class="dt-foot">An ex-date is the first day a buyer no longer gets the benefit: buy before it. Dividends are left out.'
+    v4.foot('<p class="dt-foot">An ex-date is the first day a buyer no longer gets the benefit: buy before it. Dividends are left out.'
             + (f' {small_locks} lock-ins of under ₹1 Cr each counted, not listed.' if small_locks else '') + '</p>')
 
 
@@ -1100,7 +1098,7 @@ def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.
     st.html(f'<h2 class="dt-h2">Bulk and block deals <span>{span} · matched buyer and seller on one line · a block\'s buyers on one line</span></h2>' + bars.get('deals', ''))
     st.html(_deal_table(rows, names, limit=60, company_col=False, with_year=True))
     if churn or small or len(rows) > 60:
-        st.html(f'<p class="dt-foot">Clubbed: <b>{churn}</b> market-maker legs, <b>{small}</b> legs under ₹1 Cr'
+        v4.foot(f'<p class="dt-foot">Clubbed: <b>{churn}</b> market-maker legs, <b>{small}</b> legs under ₹1 Cr'
                 + (f'; {len(rows) - 60} older deals not shown' if len(rows) > 60 else '') + '.</p>')
 
     sa = ctx.sast
@@ -1115,7 +1113,7 @@ def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.
     st.html(_table([c for c in SAST_COLS if c[0] != 'co'], srows[:60]) if srows
             else f'<p class="dt-empty">No SAST Reg 29 filing for this company, {span}.</p>')
     if inter or tiny:
-        st.html(f'<p class="dt-foot">Clubbed: <b>{inter}</b> inter-se transfers, <b>{tiny}</b> moves under 0.1% of the company.</p>')
+        v4.foot(f'<p class="dt-foot">Clubbed: <b>{inter}</b> inter-se transfers, <b>{tiny}</b> moves under 0.1% of the company.</p>')
 
 
 # ---- Investors: every mutual fund and large investor, each a link (owner, 14 Nov 2026) ---------------------------------
@@ -1194,6 +1192,6 @@ def investors_directory():
                  'l': esc(kit.day(r['last'], with_year=True)) if pd.notna(r['last']) else '–'} for r in x.to_dict('records')]
         st.html(_table([('n', 'Investor', 'l'), ('b', 'Bought', 'r'), ('s', 'Sold', 'r'), ('net', 'Net', 'r'),
                         ('d', 'Deals', 'r ph'), ('c', 'Companies', 'r ph'), ('l', 'Last deal', 'r ph')], rows))
-    st.html('<p class="dt-foot">Bulk and block deals on NSE and BSE only: what an investor did in these deals, not its whole '
+    v4.foot('<p class="dt-foot">Bulk and block deals on NSE and BSE only: what an investor did in these deals, not its whole '
             'portfolio. The type is read from the name filed (a "Mutual Fund" in the name, a foreign vehicle form, an insurance '
             'company), so a fund filed under an unclear name sits in "Other funds". One investor under all its spellings.</p>')

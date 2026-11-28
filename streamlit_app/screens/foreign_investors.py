@@ -223,11 +223,10 @@ def _named_rows(df: pd.DataFrame, names: dict) -> list[dict]:
 def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: dict) -> None:
     q = rq['quarter'] if rq else None
     ch = fl.apply_isins(fx.named_changes(holders, q), *keep) if q is not None else pd.DataFrame()
-    why = ('Foreign portfolio investors the shareholding filing names as holding more than 1% of a company, the quarter ended '
-           f'{_q_text(q) if q is not None else "—"} against the company\'s quarter before, in points of the company. '
-           '"Crossed 1%": named now and not before (it may have held less than 1% earlier). "Under 1% or sold out": named '
-           'before and not now (the filing does not say which). A fund below 1% is not named at all. Only NSE-listed companies '
-           'with their holders read (BSE-only companies are not read yet).')
+    why = ('Foreign portfolio investors the shareholding filing names above 1% of a company, '
+           f'{_q_text(q) if q is not None else "—"} against the quarter before, in points of the company. '
+           '"Crossed 1%": named now, not before. "Under 1% or sold out": named before, not now; the filing does not say which. '
+           'A fund below 1% is never named. BSE-only companies are not read yet.')
     if ch is None or ch.empty:
         v4.question('Which named foreign investors moved?', 'No named foreign investor moved by '
             f'{fx.MIN_PTS:g} points or more' if q is not None else 'No quarter to compare yet', why, 'named')
@@ -280,11 +279,10 @@ def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) 
     days that had one. The 90 days before `ref` are searched for days."""
     d = fl.apply_isins(fl.deal_rows(ctx.deals, ref - pd.Timedelta(days=89), ref, types=types), *keep)
     days = sorted(pd.to_datetime(d['date']).dt.normalize().unique(), reverse=True) if d is not None and not d.empty else []
-    why = ('Each line is one deal leg the exchange published that day (NSE and BSE legs are separate executions), the client\'s name '
-           'as filed, with the rule that read it as foreign. Bulk: one client trading 0.5% or more of a company\'s shares in a day; '
-           'block: a single trade in the block window. Promoters and market makers are out. The type is read from the name: a '
-           'foreign investor trading through a name that does not show it (a global bank\'s dealing arm, a fund called only "... '
-           'Global Fund") is not here, so this is a floor.')
+    why = ('One line per deal leg the exchanges published that day, with the rule that read the client as foreign. '
+           'Bulk: one client trading 0.5% or more of a company in a day. Block: one trade in the block window. '
+           'Promoters and market makers are out. The type is read from the name, so an investor under a plain name is missing: '
+           'this is a floor.')
     if not days:
         v4.question('What did foreign investors trade each day in large deals?', 'No foreign investor deal in the last 90 days', why, 'daily')
         return
@@ -341,11 +339,10 @@ def _deals_section(ctx, keep: tuple, syms: dict) -> tuple | None:
                                     label_visibility='collapsed') or mtd
     start, end = spans[span]
     d = fl.apply_isins(fl.deal_rows(ctx.deals, start, end, types=types), *keep)
-    why = (f'Bulk and block deals of {start:%d %b} to {end:%d %b %Y} whose client\'s name reads as a foreign investor (a sovereign '
-           'or foreign pension fund, a global bank, or a foreign vehicle form such as PTE, Mauritius, SICAV or LLC; read from the '
-           'name, never confirmed), promoters and market makers out. Totals over the period above. Only trades large enough to be disclosed: a bulk deal is one client trading '
-           '0.5% or more of a company\'s shares in a day, a block deal a single trade in the block window. Most FPI trading is '
-           'neither, so this is a floor, not total FPI buying.')
+    why = (f'Bulk and block deals of {start:%d %b} to {end:%d %b %Y} where the client\'s name reads as a foreign investor; '
+           'promoters and market makers are out. The type is read from the name, never confirmed. '
+           'A bulk deal is one client trading 0.5% or more of a company in a day; a block deal is one trade in the block window. '
+           'Most FPI trading is neither, so this is a floor, not total FPI buying.')
     bs, bf = fl.deals_by_stock(d), fl.deals_by_fund(d)
     if bs.empty:
         v4.question('What did foreign investors trade in large deals, over the period?', 'No foreign investor deal in this period', why, 'deals')
@@ -381,8 +378,7 @@ def _coverage_section(ctx, flows: pd.DataFrame, start, end) -> None:
     cov = fx.coverage(flows, fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES),
                       fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES_WIDE), start, end)
     if cov is None:
-        v4.question(q, 'Not measurable yet', 'NSDL\'s gross FPI purchases for this period are not in the data (the market flows job reads '
-            'them a day after), so there is nothing to compare the deals with.', 'coverage')
+        v4.question(q, 'Not measurable yet', 'NSDL\'s gross FPI purchases for this period are not loaded yet (they arrive a day late), so there is nothing to compare with.', 'coverage')
         return
     s, w = cov['strict'], cov['wide']
     route = ('stock exchange route (IPOs and other primary allotments left out)' if cov['segment'] == 'equity_exchange'

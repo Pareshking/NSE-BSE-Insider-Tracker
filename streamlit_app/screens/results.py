@@ -426,7 +426,7 @@ def render():
               [Col('name', 'Company', 'co2'), Col('doubt', 'Why', wrap=True), Col('rev', 'Revenue', 'money'),
                Col('profit', 'Profit', 'money'), Col('profit_y', 'Year-ago profit', 'money')],
               limit=60, height=420, key=f'rs_held_{fy}_{q}', keep_empty=True)
-    st.html('<p class="dt-foot">One row per company and quarter, consolidated where both are filed. A dash: the year-ago '
+    v4.foot('<p class="dt-foot">One row per company and quarter, consolidated where both are filed. A dash: the year-ago '
             'quarter is not in our history, or the filing has no revenue line we read (marked "No revenue line"). Banks and '
             'insurers file under their own layouts: a bank\'s revenue is its total income (interest earned plus other '
             'income), a life insurer\'s its net premium, a general insurer\'s its net premium earned, each named under '

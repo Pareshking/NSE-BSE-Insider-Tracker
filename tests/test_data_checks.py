@@ -82,17 +82,21 @@ def test_price_inside_the_range_is_not_flagged(real_nse_rows, master, calendar, 
     assert k['flags'] == '' and k['marks'] == ''
 
 
-def test_value_filed_in_lakh_is_held_back_not_fixed(real_nse_rows, master, calendar, report):
+def test_value_filed_in_lakh_is_put_right_and_the_filed_value_kept(real_nse_rows, master, calendar, report):
+    # 28 Nov 2026 (owner: "lots of data is still held instead of finding solutions"): where the corrected price lands inside the
+    # day's range the unit error is put right; the filed value stays beside it and the repair is named and marked
     k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], buyValue='100')  # Rs.100 lakh
     assert k['price_check'] == 'power_of_ten'
-    assert 'value_off_by_power_of_ten' in k['flags'] and k['needs_review']
-    assert k['value'] == 100   # as filed: nothing is corrected by guessing
-    assert report.data['tables']['insider_trades']['data_checks']['price']['power_of_ten'] == {'5': 1}
+    assert k['value'] == 100 * 1e5 and k['value_filed'] == 100 and k['value_repair'] == 'power_of_ten:5'
+    assert 'value_off_by_power_of_ten' not in k['flags'] and 'value_repaired' in k['marks'] and k['price'] == 100
+    chk = report.data['tables']['insider_trades']['data_checks']['price']
+    assert chk['power_of_ten'] == {'5': 1} and chk['repaired'] == {'power_of_ten:5': 1}
 
 
-def test_quantity_and_value_swapped(real_nse_rows, master, calendar, report):
+def test_quantity_and_value_swapped_are_put_back(real_nse_rows, master, calendar, report):
     k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], buyQuantity='10000000', buyValue='100000')
-    assert k['price_check'] == 'swapped' and 'quantity_value_swapped' in k['flags']
+    assert k['price_check'] == 'swapped' and 'quantity_value_swapped' not in k['flags']
+    assert (k['quantity'], k['value'], k['value_filed'], k['value_repair']) == (100000, 10000000, 100000, 'swapped')
 
 
 def test_a_little_outside_is_marked_far_outside_is_held_back(real_nse_rows, master, calendar, report):
@@ -241,9 +245,45 @@ data_status.render()
     assert 'split, bonus or demerger, adjusted' in html and 'made by our adjustment' not in html
 
 
-def test_value_filed_as_price_and_face_value_are_named(real_nse_rows, master, calendar, report):
-    # From the 12 Oct diagnostic: the price of one share typed into the value field, and shares valued at face value
-    k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], buyValue='101', buyQuantity='1200')  # 1,200 shares 'worth' Rs.101: one share's price
-    assert k['price_check'] == 'value_is_price' and 'value_filed_as_price_per_share' in k['flags']
+def test_value_filed_as_price_is_put_right_and_face_value_is_still_held(real_nse_rows, master, calendar, report):
+    # From the 12 Oct diagnostic: the price of one share typed into the value field (put right: shares x that price), and shares
+    # valued at face value (no price to put in: still held)
+    k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], buyValue='101', buyQuantity='1200')  # one share's price
+    assert k['price_check'] == 'value_is_price' and 'value_filed_as_price_per_share' not in k['flags']
+    assert (k['value'], k['value_filed'], k['value_repair'], k['price']) == (121200, 101, 'value_is_price', 101)
     k = _one(real_nse_rows, master, calendar, report, _ranges(ZEE_AUG)[0], buyValue='1000000')  # Rs.10 a share, market trade
-    assert k['price_check'] == 'face_value' and 'valued_at_face_value' in k['flags']
+    assert k['price_check'] == 'face_value' and 'valued_at_face_value' in k['flags'] and k['value_repair'] is None or pd.isna(k['value_repair'])
+
+
+def test_repair_only_touches_market_trades_the_check_named():
+    from insiders_clean import day_range
+    chk = pd.Series(['power_of_ten', 'power_of_ten', 'value_is_price', 'swapped', 'inside', 'face_value'])
+    unit = pd.Series([5, -2, pd.NA, pd.NA, pd.NA, pd.NA], dtype='Int64')
+    out = day_range.repair(pd.Series([100, 12345, 50, 100000, 7, 9]), pd.Series([1000, 10, 20, 10000000, 3, 4]), chk, unit,
+                           [True, True, True, True, True, True])
+    assert list(out['how'].fillna('-')) == ['power_of_ten:5', 'power_of_ten:-2', 'value_is_price', 'swapped', '-', '-']
+    assert list(out['value'][:4]) == [100 * 1e5, 12345 * 1e-2, 1000.0, 10000000.0] and out['quantity'][3] == 100000
+    # a trade that is not a market trade is never touched, whatever the check says
+    out = day_range.repair(pd.Series([100]), pd.Series([1000]), pd.Series(['power_of_ten']), pd.Series([5], dtype='Int64'), [False])
+    assert out['how'].isna().all() and out['value'][0] == 100
+
+
+def test_a_company_the_symbol_cannot_find_is_found_by_its_unique_name():
+    # 28 Nov 2026 (owner: held data is to be solved): the last resort is an exact name, once "Limited" and punctuation are set aside,
+    # and only when it belongs to one listed company
+    from insiders_clean.securities import SecurityMaster, norm_name
+    nse = pd.DataFrame({'isin': ['INE000A01011', 'INE000B01011', 'INE000C01011'], 'nse_symbol': ['ALPHA', 'BETATWO', 'BETAONE'],
+                        'name': ['Alpha Industries Limited', 'Beta Corp Limited', 'Beta Corp. Ltd']})
+    m = SecurityMaster(nse_list=nse)
+    assert norm_name('Alpha Industries Ltd.') == norm_name('ALPHA INDUSTRIES LIMITED') == 'alpha industries'
+    assert m.resolve('nse', 'OLDSYM', name='ALPHA INDUSTRIES LTD') == ('INE000A01011', 'name')
+    assert m.resolve('nse', 'BETAXX', name='Beta Corp Limited') == (None, 'unmatched')      # two companies share that name: never a guess
+    assert m.resolve('nse', 'NOSUCH', name='Short') == (None, 'unmatched')                    # too short to identify anything
+    assert m.resolve('nse', 'ALPHA', name='Beta Corp Limited') == ('INE000A01011', 'symbol')  # the symbol still wins
+
+
+def test_plain_shares_are_the_companys_shares_and_other_instruments_are_not():
+    from insiders_clean.insider import _is_equity_type
+    st = pd.Series(['equity shares', 'shares', 'ordinary shares', 'stock', 'preference shares', 'convertible warrants',
+                    'any other instrument', 'adr', 'convertible debentures', 'units of mutual fund', 'fccb', 'futures'])
+    assert list(_is_equity_type(st)) == [True, True, True, True, False, False, False, False, False, False, False, False]

@@ -71,7 +71,7 @@ from screens import (
 from screens.ctx import load
 from screens.search import search_options
 from data import store
-from ui import kit, theme
+from ui import kit, theme, v4
 
 theme.inject()
 
@@ -206,9 +206,7 @@ inapp.apply_query()
 
 nav.run()
 
-# No footer line (owner, 22 Oct); the charts' credit, which their licence asks for, is on the Data quality page.
-GLOSSARY_PAGE = next(p for p in ALL_PAGES if p.url_path == 'glossary')
-METHOD_PAGE = next(p for p in ALL_PAGES if p.url_path == 'method')
-st.page_link(GLOSSARY_PAGE, label='Glossary: the words and units this site uses', icon=':material/menu_book:')
-st.page_link(METHOD_PAGE, label='Method: where the figures come from', icon=':material/rule:')
-st.page_link(DATA_PAGE, label='How clean is the data?', icon=':material/fact_check:')
+# The page foot (28 Nov 2026): the words and the method, the state of the data, and what the figures are. The charts' credit, which their
+# licence asks for, is on the Data quality page.
+v4.footer([('glossary', 'Glossary'), ('method', 'Method'), ('data-health', 'Data health'), ('data', 'How clean is the data?')],
+          'Public disclosures from NSE, BSE, NSDL, the companies and the fund houses, cleaned and sized here. A reading aid, not investment advice.')

@@ -64,12 +64,14 @@ def stats(cells: list[tuple]) -> None:
 
 
 def section(title: str, sub: str = '', href: str = '', link: str = '') -> None:
-    """Open a card: the title on the left, one link on the right; `sub` is kept as the title's hover text."""
+    """Open a card: the title on the left, one link on the right, and `sub` as the quiet line under it (the kit's "why", since 28 Nov
+    2026: it was hover text, which a phone never shows)."""
+    from ui import v4
     _t.n = getattr(_t, 'n', 0) + 1
     slug = re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')[:40]
     card = st.container(key=f'dscard_{_t.n}_{slug}')
     a = f'<a class="all" href="{esc(href, quote=True)}" target="_self">{esc(link or "See all")} →</a>' if href else ''
-    card.html(f'<div class="ds-ch"><h2 title="{esc(sub, quote=True)}">{esc(title)}</h2>{a}</div>')
+    card.html(f'<div class="ds-ch"><h2>{esc(title)}</h2>{a}</div>' + (v4.note_html(esc(sub)) if sub else ''))
     _t.card = card
 
 

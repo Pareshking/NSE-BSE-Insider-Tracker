@@ -48,6 +48,15 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **A filing error the day's own prices confirm is put right, not held** (owner, 28 Nov 2026: "lots of data is still held instead of
+  finding solutions"). Supersedes "held back, nothing corrected by guessing" for these three cases only: a value filed in the wrong unit
+  (lakh, crore, thousand, million, paise), a value that is one share's price, and shares and value typed into each other's fields. The
+  correction is made only for a market trade, only where the corrected price lands inside that day's traded range, the filed figure is
+  kept (`value_filed`), the repair is named (`value_repair`) and marked, and Data quality counts it. Not repaired, still held: shares valued
+  at face value and prices far outside the range (no price to put in), holding changes that contradict the shares traded, and a mode that
+  contradicts the side. A company the symbol cannot find is tried by its unique exact name; plain "Shares" and "Ordinary shares" count as
+  shares. What each change recovers on the live data is read from the next cleaning run, not assumed.
+
 - **Source terms: use every source's data, the owner takes responsibility** (owner, 28 Nov 2026: "don't worry about any portal and use
   it, I will take care", then "no limits for any websites", "you can use any website as you like, it's my decision"). Read the same day,
   as far as they could be: NSDL's FPI site prohibits "reproduction, redistribution and transmission of any information contained on

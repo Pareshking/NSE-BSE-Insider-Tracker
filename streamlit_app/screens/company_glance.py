@@ -121,6 +121,17 @@ def fund_month(stock_month: pd.DataFrame | None, isin) -> dict | None:
             'exit': int(_num(r.get('houses_exit')) or 0), 'holding': int(_num(r.get('houses_holding')) or 0)}
 
 
+def house_label(key, names: dict | None = None) -> str:
+    """A fund house as the reader sees it: the name the collector knows it by, else its key made readable ("icici" -> "ICICI",
+    "aditya_birla_sun_life" -> "Aditya Birla Sun Life", owner 28 Nov 2026), never a raw lowercase key."""
+    from insiders_clean.securities import _ACRONYMS
+    name = (names or {}).get(key)
+    if name:
+        return str(name)
+    words = str(key).replace('_', ' ').replace('-', ' ').split()
+    return ' '.join(w.upper() if w.upper() in _ACRONYMS | {'HSBC', 'PGIM', 'NPS'} else w.capitalize() for w in words) or str(key)
+
+
 def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: dict | None = None,
                 limit: int = 8) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(houses, trend) for one stock from the houses' month-end portfolios (mf_changes: houses present in both months).
@@ -137,7 +148,7 @@ def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: di
     x = ch[ch['isin'] == isin].copy()
     if x.empty:
         return empty
-    x['house'] = x['amc'].map(lambda k: names.get(k) or str(k))
+    x['house'] = x['amc'].map(lambda k: house_label(k, names))
     x['shares'] = pd.to_numeric(x['shares'], errors='coerce').fillna(0.0)
     last = x['month'].max()
     now = x[x['month'] == last]
@@ -230,6 +241,28 @@ def deal_flow(d: pd.DataFrame | None, ref, days: int = FLOW_DAYS) -> dict:
         out['top_buyer'] = str(v[b].groupby(who[b]).sum().idxmax())
     if s.any():
         out['top_seller'] = str(v[s].groupby(who[s]).sum().idxmax())
+    return out
+
+
+def since_filing(ins: dict, deals: dict, q_end, ref) -> list[tuple]:
+    """What happened after the latest quarter-end filing, from the sources that are not quarterly (28 Nov 2026, owner: "show latest
+    details, not last quarter"): tiles (label, value, context, tone) for insiders' open-market net, the promoters' own net and the
+    bulk and block deals, each over the days from `q_end` to `ref`. `ins` and `deals` are `insider_flow` and `deal_flow` over those
+    days. Empty when the quarter end is not before `ref`."""
+    q_end, ref = pd.Timestamp(q_end), pd.Timestamp(ref)
+    days = (ref - q_end).days
+    if days <= 0:
+        return []
+    span = f'{days} days since {q_end:%d %b %Y}'
+
+    def tone(v: float) -> str:
+        return 'up' if v > 0 else 'down' if v < 0 else ''
+    out = [('Insiders, open market', signed_cr(ins['net']) if ins['rows'] else 'No trades',
+            f'{ins["rows"]} decision{"s" * (ins["rows"] != 1)}, {span}' if ins['rows'] else f'none in the {span}', tone(ins['net'])),
+           ('Promoters alone', signed_cr(ins['promoter_net']) if ins['rows'] else '—', 'their own buys less sales', tone(ins['promoter_net'])),
+           ('Bulk and block deals', signed_cr(deals['net']) if deals['n'] else 'No deals',
+            f'{deals["n"]} deal{"s" * (deals["n"] != 1)} by real buyers and sellers, {span}' if deals['n'] else f'none in the {span}',
+            tone(deals['net']))]
     return out
 
 

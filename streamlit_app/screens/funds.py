@@ -79,6 +79,9 @@ def _houses_cell(r: dict, sc: dict | None) -> str:
             f'{hc} {"house" if hc == 1 else "houses"} · {int(s[1])} {"scheme" if int(s[1]) == 1 else "schemes"} cutting')
 
 
+from screens.company_glance import house_label  # noqa: E402
+
+
 def _house_names() -> tuple[dict, list]:
     """({house key: name} for every house the collector reads, [(name, why)] for the mutual fund houses it does not)."""
     try:
@@ -429,7 +432,7 @@ def render():
 
     names_by_key, not_collected = _house_names()
     house_keys = sorted(ch.loc[ch['month'].isin(win), 'amc'].unique()) if ch is not None and not ch.empty else []
-    hname = lambda k: names_by_key.get(k, k)  # noqa: E731
+    hname = lambda k: house_label(k, names_by_key)  # noqa: E731
     px, hold, names = moves.lookups(ctx)
     sec = ctx.securities
     syms = dict(zip(sec['isin'], sec['nse_symbol'])) if sec is not None and not sec.empty and 'nse_symbol' in sec else {}

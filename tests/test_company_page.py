@@ -72,7 +72,7 @@ def mf_rows():
 
 def test_fund_houses_holdings_and_trend_from_month_ends():
     houses, trend = cg.fund_houses(mf_rows(), 'X', total_shares=1000, names={'sbi': 'SBI'})
-    assert list(houses['house']) == ['SBI', 'hdfc', 'axis']           # pension managers apart; a house that sold out last
+    assert list(houses['house']) == ['SBI', 'HDFC', 'Axis']           # pension managers apart; a house that sold out last
     assert houses.loc[0, 'pct'] == 15.0 and houses.loc[0, 'change'] == 30.0
     sbi = trend[trend['house'] == 'SBI']
     assert list(sbi['month']) == ['2026-08', '2026-09', '2026-10'] and list(sbi['shares']) == [100.0, 120.0, 150.0]
@@ -215,3 +215,53 @@ def test_glance_charts_draw_only_with_data():
     assert charts.columns([{'label': 'Sep 26', 'value': None}]) == ''
     sp = charts.spark([1, 2, 3], tone='up')   # HTML columns: st.html drops SVG
     assert sp.startswith('<span class="cg-spark up"') and sp.count('<i class="q') == 3 and '<svg' not in sp
+
+
+def test_since_filing_counts_only_what_came_after_the_quarter_end():
+    # 28 Nov 2026 (owner: show the latest, not last quarter): trades and deals after the quarter-end filing, from non-quarterly sources
+    q_end = pd.Timestamp('2026-09-30')
+    gap = (REF - q_end).days     # 49
+    e = trades((5, 'BUY', 5e7, 'promoter', 'a', False), (40, 'SELL', 1e7, 'director', 'b', False),
+               (60, 'BUY', 9e9, 'promoter', 'c', False))     # the 60-day one is before the quarter end: not counted
+    d = pd.DataFrame([{'date': REF - pd.Timedelta(days=3), 'side': 'BUY', 'value': 8e7, 'client_name': 'X'},
+                      {'date': REF - pd.Timedelta(days=70), 'side': 'SELL', 'value': 5e9, 'client_name': 'Y'}])
+    tiles = cg.since_filing(cg.insider_flow(e, REF, gap), cg.deal_flow(d, REF, gap), q_end, REF)
+    labels = {t[0]: t for t in tiles}
+    assert labels['Insiders, open market'][1] == cg.signed_cr(4e7) and labels['Insiders, open market'][3] == 'up'
+    assert labels['Promoters alone'][1] == cg.signed_cr(5e7)
+    assert labels['Bulk and block deals'][1] == cg.signed_cr(8e7) and '1 deal ' in labels['Bulk and block deals'][2]
+    assert all('49 days since 30 Sep 2026' in t[2] for t in (labels['Insiders, open market'], labels['Bulk and block deals']))
+    # nothing after the filing: said, never a zero; and a quarter end that is not before the reference day gives no tiles
+    none = cg.since_filing(cg.insider_flow(pd.DataFrame(), REF, gap), cg.deal_flow(pd.DataFrame(), REF, gap), q_end, REF)
+    assert none[0][1] == 'No trades' and none[2][1] == 'No deals' and none[1][1] == '—'
+    assert cg.since_filing(cg.insider_flow(e, REF, 0), cg.deal_flow(d, REF, 0), REF, REF) == []
+
+
+def test_the_owners_section_draws_the_since_filing_tiles():
+    # 28 Nov 2026: the tiles sit under the ownership mix; drawn through the app so a markup slip shows
+    from streamlit.testing.v1 import AppTest
+    from test_ui_pages import APP_PATHS
+    at = AppTest.from_string(APP_PATHS + """
+import pandas as pd
+from ui import theme
+theme.inject()
+from screens import company, company_glance as cg
+mix = pd.DataFrame({'quarter': [pd.Timestamp('2026-09-30')] * 2, 'group': ['Promoter', 'FPI'], 'pct': [60.0, 20.0]})
+tiles = cg.since_filing(cg.insider_flow(pd.DataFrame(), pd.Timestamp('2026-11-18'), 49), cg.deal_flow(pd.DataFrame(), pd.Timestamp('2026-11-18'), 49),
+                        pd.Timestamp('2026-09-30'), pd.Timestamp('2026-11-18'))
+company._owners(mix, pd.DataFrame(), pd.DataFrame(), since=tiles)
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    html = ' '.join(e.proto.body for e in at.get('html'))
+    assert 'Since the Sep 2026 filing' in html and 'class="v4-tiles"' in html and 'No trades' in html and 'No deals' in html
+
+
+def test_a_fund_house_without_a_name_is_still_written_properly():
+    # 28 Nov 2026 (owner: "icici instead of ICICI"): the key made readable, acronyms in capitals, never a raw lowercase key
+    assert cg.house_label('icici', {}) == 'ICICI' and cg.house_label('hdfc') == 'HDFC' and cg.house_label('hsbc') == 'HSBC'
+    assert cg.house_label('aditya_birla_sun_life') == 'Aditya Birla Sun Life' and cg.house_label('old_bridge') == 'Old Bridge'
+    assert cg.house_label('icici', {'icici': 'ICICI Prudential'}) == 'ICICI Prudential'
+    houses, _ = cg.fund_houses(pd.DataFrame({'amc': ['icici'], 'month': ['2026-10'], 'isin': ['X'], 'shares': [5.0], 'prev_shares': [4.0],
+                                             'name': ['n']}), 'X', 100.0, {})
+    assert list(houses['house']) == ['ICICI']
