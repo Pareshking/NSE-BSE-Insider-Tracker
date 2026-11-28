@@ -1169,14 +1169,14 @@ def investors_directory():
                         'companies': g['isin'].nunique(), 'last': g['date'].max()}).reset_index()
     tab['gross'] = tab['bought'] + tab['sold']
     tab['net'] = tab['bought'] - tab['sold']
-    kpis = []
+    cells = []
     for title, types, floor in DIRECTORY[:3]:
         x = tab[tab['type'].isin(types)]
-        kpis.append(f'<div><span>{esc(title)}</span><b>{len(x)}</b><em>net {esc(kit.rupees(x["net"].sum(), signed=True))}</em></div>')
-    st.html('<div class="dt-kpis" style="margin-bottom:8px">' + ''.join(kpis) + '</div>')
+        cells.append((title, str(len(x)), f'net {kit.rupees(x["net"].sum(), signed=True)}'))
+    st.html(v4.tiles_html(cells))
     for title, types, floor in DIRECTORY:
         x = tab[tab['type'].isin(types) & tab['gross'].ge(floor)].sort_values('gross', ascending=False)
-        st.html(f'<h2 class="dt-h2">{esc(title)} <span>{len(x)} · largest first by value traded'
+        st.html(f'<h2 class="v4-q">{esc(title)} <span>{len(x)} · largest first by value traded'
                 + (f' · ₹{floor / 1e7:,.0f} Cr and up' if floor else '') + '</span></h2>')
         if x.empty:
             st.html('<p class="dt-empty">None in the period.</p>')
