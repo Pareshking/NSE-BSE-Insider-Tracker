@@ -201,8 +201,8 @@ def _events_page(key: str, title: str, question: str, kinds: set, note: str, ext
 
 def raises():
     _events_page('pg_raise', 'Raises and buybacks', 'Who is raising or returning money?', RAISE_KINDS,
-                 'Promoters paying up, cheap issues, QIPs, preferential issues to others, rights issues and tender buybacks, '
-                 'allotted or listed (an approval is not a raise). Shares issued are dilution: neutral unless the price says otherwise.')
+                 'Issues and buybacks that are allotted or listed: promoters paying up, QIPs, preferential and rights issues, tender buybacks. '
+                 'An approval is not a raise.')
 
 
 def risks():
@@ -247,8 +247,7 @@ def _ownership_chart(ctx, ev) -> None:
 
 def ownership():
     _events_page('pg_own', 'Big holders', 'Who crossed 5% or moved 2%?', STAKE_KINDS,
-                 'Outside holders crossing 5% or moving 2% or more (SAST filings), and mutual funds and foreign investors moving 1 point '
-                 'or more of a company in the latest quarter (shareholding filings, dated by the quarter).',
+                 'Holders crossing 5% or moving 2% (SAST filings), and funds moving a point or more in the latest quarter.',
                  [('Quarter-end shareholding filings, not trades this period', 'How did funds change their holdings?', HOLDER_KINDS)],
                  lead=_ownership_chart)
 

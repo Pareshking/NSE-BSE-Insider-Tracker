@@ -158,3 +158,27 @@ def test_the_top_bar_overflow_button_is_a_hamburger_that_stays_readable_to_scree
     assert '[data-testid="stTopNavSection"]:not(:has(svg))::after' in css
     rule = css.split('[data-testid="stTopNavSection"]:not(:has(svg)) > span', 1)[1].split('}', 1)[0]
     assert 'clip-path' in rule and 'display: none' not in rule   # hidden visually, not removed from the accessibility tree
+
+
+def test_a_long_note_shows_its_first_sentences_and_keeps_the_rest_under_more():
+    # 28 Nov 2026 (owner: "do you need such long sentences?"): short first, the detail one click away, nothing dropped
+    from ui import v4
+    long = ('First sentence stays. Second one is short too. ' + 'A very long third sentence ' * 8 + 'ends here. Fourth.')
+    shown, rest = v4.split_more(long, limit=12)
+    assert shown == 'First sentence stays. Second one is short too.' and rest.endswith('Fourth.')
+    assert ' '.join([shown, rest]).split() == long.split()                          # every word is still on the page
+    html = v4.note_html(long, limit=12)
+    assert html.count('<p class="v4-why">') == 2 and '<details class="v4-more"><summary>More</summary>' in html
+    assert '<details' not in v4.note_html('Short. Also short.')                      # a short note has no disclosure
+    one, none = v4.split_more('One long sentence with no full stop inside it at all but many words ' * 3, limit=5)
+    assert none == '' and one.startswith('One long')                                  # never fewer than the first sentence
+    assert 'dt-foot' in v4.foot_html('<p class="dt-foot">' + long + '</p>') and '<details' in v4.foot_html('<p class="dt-foot">' + long + '</p>')
+    link = '<p class="dt-foot"><a href="/x">All →</a></p>'
+    assert v4.foot_html(link) == link
+
+
+def test_data_quality_reasons_are_short_labels():
+    # the labels of the "Removed" and "Held back" lists: a few words each (owner, 28 Nov 2026)
+    from screens import data_status
+    long = {k: v for k, v in data_status.REASONS.items() if len(v.split()) > 6}
+    assert not long, long

@@ -736,8 +736,7 @@ def _agree_tile(ctx, ref, stock, names):
     span = f'{win["start"]:%d %b} to {win["end"]:%d %b}'
     if rows.empty:
         st.html(_q('Where does the smart money agree?', 'Nowhere yet',
-                   esc(f'No company where insiders bought (₹25 L or more, {span}) and mutual funds added at the '
-                       f'{_month(win["month"]) or "latest"} month-end, a big holder added (SAST) or a fund bought in a bulk or block deal.'
+                   esc(f'No company has insider buying (₹25 L or more, {span}) plus a fund, SAST or deal buyer.'
                        + ('' if win['month'] else ' Fund month-ends are not collected yet.')),
                    'agree', ('Exploratory: not measured', 'wn')))
         return

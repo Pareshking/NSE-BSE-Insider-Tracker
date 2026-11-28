@@ -575,7 +575,7 @@ def _growth(results: pd.DataFrame | None, isin) -> None:
                                   'sub': f'{r["margin"]:.1f}%' if r['margin'] is not None and r['margin'] == r['margin'] else ''}
                                  for r in g.to_dict('records')]))
     if g['derived'].any():
-        st.html('<p class="dt-foot">A half-year filing\'s quarter is its year to date less the quarter before (marked as derived in the data).</p>')
+        v4.foot('<p class="dt-foot">A half-year filing\'s quarter is its year to date less the quarter before (marked as derived in the data).</p>')
 
 
 def render():
