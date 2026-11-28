@@ -18,13 +18,13 @@ from ui.kit import esc
 # Section hues (ui/v4.css): not the buy, sell or warn colours, which only ever mean a sign or "look at this".
 SECTIONS = ('funds', 'foreign', 'deals', 'stakes')
 
-# Downloads (owner, 28 Nov 2026: "add CSV on every table now"). OFF until the sources' reuse terms are known: on 28 Nov only
-# AMFI's could be read ("personal and non-commercial use only"; no publishing, no storing a significant portion), and NSE,
-# BSE, NSDL and SEBI's pages did not load from the reader. Turning this on is this one line; AMFI-derived tables are
-# refused whatever the flag says (NO_DOWNLOAD_SOURCES).
-CSV_DOWNLOADS = False
+# Downloads (owner, 28 Nov 2026: "add CSV on every table now"). Held off at first because the sources' terms were not known; then
+# read as far as they could be (docs/DESIGN_V4.md) and the owner decided to use every source's data and take responsibility
+# ("don't worry about any portal and use it, I will take care"; "no limits for any websites"). ON, for every source. The set below
+# is an empty hook: a source named in it is refused a download whatever the flag says.
+CSV_DOWNLOADS = True
+NO_DOWNLOAD_SOURCES: frozenset = frozenset()
 LONG_VALUE = 14   # characters: a tile value longer than this is drawn as text, not as a numeral
-NO_DOWNLOAD_SOURCES = frozenset({'amfi'})
 
 
 def _sec(sec: str) -> str:

@@ -161,6 +161,40 @@ def test_read_as_names_the_rule_and_how_sure_it_is():
     assert fx.read_as({'client_type': 'fpi', 'client_type_rule': float('nan')}) == ''
 
 
+# ---- What a reader gets in a CSV -------------------------------------------------------------------------------------
+
+def test_the_csv_of_the_stock_lists_is_plain_values_with_the_column_names_as_shown():
+    mv = fx.movers(snap(), Q)
+    out = fx.export_movers(fx.lists(mv)['added'])
+    assert out.columns.tolist() == ['Company', 'Symbol', 'ISIN', 'FPI holding, %', 'Change, points',
+                                    'Estimate, Rs crore (points x market cap today)', 'Size', 'Quarter end']
+    r = out.iloc[0]
+    assert (r['Company'], r['Symbol'], r['ISIN'], r['Size'], r['Quarter end']) == ('Co A', 'AAA', 'A', 'Large', '2026-09-30')
+    assert r['FPI holding, %'] == 12.0 and r['Change, points'] == 1.5 and r['Estimate, Rs crore (points x market cap today)'] == 150.0
+    assert fx.export_movers(None).empty and fx.export_movers(pd.DataFrame()).columns.tolist() == out.columns.tolist()
+
+
+def test_the_csv_of_named_holders_says_what_each_change_means():
+    out = fx.export_named(fx.named_changes(holders(), Q), {'AAA': 'Co A'}).set_index(['Symbol', 'Foreign investor'])
+    assert out.loc[('AAA', 'Gic'), 'Status'] == 'Added' and out.loc[('AAA', 'Gic'), 'Change, points'] == pytest.approx(1.2)
+    assert out.loc[('AAA', 'Gone'), 'Status'] == 'Under 1% or sold out' and out.loc[('AAA', 'Gic'), 'Company'] == 'Co A'
+    assert out.loc[('AAA', 'Gic'), 'Quarter end'] == '2026-09-30' and out.loc[('AAA', 'Gic'), 'Previous quarter end'] == '2026-06-30'
+    assert fx.export_named(None).empty
+
+
+def test_the_csv_of_deals_has_the_side_the_value_and_why_the_client_reads_as_foreign():
+    rows = pd.DataFrame([{'date': '2026-11-24', '_v': 5e8, '_who': 'Big Buyer Fund', 'company': 'Co', 'nse_symbol': 'CO', 'feeds': 'bulk',
+                          'quantity': 100000, 'price': 500.0, 'pct_of_mcap': 0.1111, 'client_type': 'fpi',
+                          'client_type_rule': 'foreign vehicle form', 'client_type_confidence': 'medium'},
+                         {'date': '2026-11-24', '_v': -2e8, '_who': 'Other PTE', 'company': 'Co', 'nse_symbol': 'CO', 'feeds': 'block',
+                          'quantity': 40000, 'price': 500.0, 'pct_of_mcap': 0.04, 'client_type': 'fpi',
+                          'client_type_rule': 'global bank', 'client_type_confidence': 'medium'}])
+    out = fx.export_deals(rows)
+    assert out['Side'].tolist() == ['Bought', 'Sold'] and out['Deal'].tolist() == ['Bulk', 'Block'] and out['Value, Rs'].tolist() == [5e8, 2e8]
+    assert out['Read as foreign because'].tolist() == ['foreign vehicle form (medium)', 'global bank (medium)']
+    assert out['Date'].tolist() == ['2026-11-24'] * 2 and fx.export_deals(None).empty
+
+
 # ---- Coverage: the deals against NSDL's gross purchases ---------------------------------------------------------------
 
 def nsdl_rows():
@@ -267,6 +301,23 @@ def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
     assert 'What did foreign investors trade on 01 Oct 2026?' in h         # the day by day part, latest day with a deal
     assert 'foreign vehicle form (medium)' in h and 'Bought' in h
     assert 'could not be drawn' not in h
+
+
+def test_the_lists_carry_download_buttons_now_that_downloads_are_on(site, monkeypatch):
+    import streamlit as st
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(site))
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import foreign_investors
+foreign_investors.render()
+""", default_timeout=90)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    labels = [getattr(b.proto, 'label', '') for b in at.get('download_button')]
+    assert labels.count('Download CSV') >= 3                                           # added, trimmed, and the day's deals at least
 
 
 def test_the_wider_list_adds_unplaced_funds_and_says_why(site, monkeypatch):

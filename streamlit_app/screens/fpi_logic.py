@@ -244,3 +244,64 @@ def coverage(flows: pd.DataFrame | None, strict: pd.DataFrame | None, wide: pd.D
         t = _leg_totals(d, start, end)
         out[name] = {**t, 'pct_buy': t['bought_cr'] / gross_buy * 100 if gross_buy > 0 else None}
     return out
+
+
+# ---- What a reader gets in a CSV: the same rows as the table, plain values, the column names as shown ---------------------
+
+def _t(v) -> str:
+    return v if isinstance(v, str) else ''
+
+
+def export_movers(df: pd.DataFrame | None) -> pd.DataFrame:
+    """The stock lists (`lists`): company, symbol, ISIN, FPI holding %, change in points, the estimate in Rs crore, size, quarter end."""
+    cols = ['Company', 'Symbol', 'ISIN', 'FPI holding, %', 'Change, points', 'Estimate, Rs crore (points x market cap today)', 'Size',
+            'Quarter end']
+    if df is None or df.empty:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame({
+        'Company': df['company'].map(_t) if 'company' in df else '', 'Symbol': df['symbol'].map(_t), 'ISIN': df['isin'].map(_t),
+        'FPI holding, %': pd.to_numeric(df['fpi'], errors='coerce').round(4),
+        'Change, points': pd.to_numeric(df['fpi_change_pts'], errors='coerce').round(4),
+        'Estimate, Rs crore (points x market cap today)': pd.to_numeric(df['approx_cr'], errors='coerce').round(2),
+        'Size': df['mcap_bucket'].map(_t), 'Quarter end': pd.to_datetime(df['fpi_quarter'], errors='coerce').dt.strftime('%Y-%m-%d')
+    }).reset_index(drop=True)[cols]
+
+
+def export_named(df: pd.DataFrame | None, names: dict | None = None) -> pd.DataFrame:
+    """The named FPIs that moved (`named_changes`): investor, company, holding now and before, the change, and what it means."""
+    cols = ['Foreign investor', 'Company', 'Symbol', 'ISIN', 'Holds, %', 'Before, %', 'Change, points', 'Status', 'Quarter end',
+            'Previous quarter end']
+    if df is None or df.empty:
+        return pd.DataFrame(columns=cols)
+    word = {'new': 'Crossed 1%', 'added': 'Added', 'cut': 'Cut', 'exited': 'Under 1% or sold out'}
+    names = names or {}
+    return pd.DataFrame({
+        'Foreign investor': df['holder_name'].where(df['holder_name'].map(lambda v: isinstance(v, str) and v != ''), df['holder_key']),
+        'Company': df['symbol'].map(lambda v: names.get(v) if isinstance(names.get(v), str) else _t(v)), 'Symbol': df['symbol'].map(_t),
+        'ISIN': df['isin'].map(_t), 'Holds, %': pd.to_numeric(df['pct_of_company'], errors='coerce').round(4),
+        'Before, %': pd.to_numeric(df['prev_pct'], errors='coerce').round(4),
+        'Change, points': pd.to_numeric(df['pct_change'], errors='coerce').round(4), 'Status': df['change'].map(word),
+        'Quarter end': pd.to_datetime(df['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d'),
+        'Previous quarter end': pd.to_datetime(df['prev_quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')}).reset_index(drop=True)[cols]
+
+
+def export_deals(rows: pd.DataFrame | None) -> pd.DataFrame:
+    """Deal legs (`day_rows`, funds_logic.deal_rows): day, investor as named, company, side, bulk or block, shares, price, value."""
+    cols = ['Date', 'Investor (as named in the deal)', 'Company', 'Symbol', 'Side', 'Deal', 'Shares', 'Price, Rs', 'Value, Rs',
+            '% of company value', 'Read as foreign because']
+    if rows is None or rows.empty or '_v' not in rows:
+        return pd.DataFrame(columns=cols)
+    feed = {'bulk': 'Bulk', 'block': 'Block', 'block,bulk': 'Both feeds'}
+    who = rows['_who'] if '_who' in rows else rows.get('client_name')
+    return pd.DataFrame({
+        'Date': pd.to_datetime(rows['date'], errors='coerce').dt.strftime('%Y-%m-%d'),
+        'Investor (as named in the deal)': who.map(_t) if who is not None else '',
+        'Company': rows['company'].map(_t) if 'company' in rows else '',
+        'Symbol': rows['nse_symbol'].map(_t) if 'nse_symbol' in rows else '',
+        'Side': rows['_v'].map(lambda v: 'Bought' if v > 0 else 'Sold'),
+        'Deal': rows['feeds'].map(lambda v: feed.get(str(v), '')) if 'feeds' in rows else '',
+        'Shares': pd.to_numeric(rows['quantity'], errors='coerce') if 'quantity' in rows else None,
+        'Price, Rs': pd.to_numeric(rows['price'], errors='coerce').round(2) if 'price' in rows else None,
+        'Value, Rs': rows['_v'].abs().round(0),
+        '% of company value': pd.to_numeric(rows['pct_of_mcap'], errors='coerce').round(4) if 'pct_of_mcap' in rows else None,
+        'Read as foreign because': [read_as(r) for r in rows.to_dict('records')]}).reset_index(drop=True)[cols]

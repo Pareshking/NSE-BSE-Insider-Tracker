@@ -44,16 +44,21 @@ def test_jump_and_deeper_link_by_address_inside_the_app():
     assert 'href="/funds" target="_self"' in h and 'data-sec="funds"' in h and 'Go deeper' in h
 
 
-def test_csv_is_what_the_reader_sees_and_is_off_until_the_terms_are_known():
+def test_csv_is_what_the_reader_sees_and_follows_the_owners_decision():
+    # owner, 28 Nov 2026: every source's data may be used and downloaded; the owner takes responsibility
     df = pd.DataFrame({'Company': ['A, Ltd', 'B'], 'Change, points': [1.5, -0.8]})
     assert v4.csv_bytes(df).decode() == 'Company,"Change, points"\n"A, Ltd",1.5\nB,-0.8\n'
-    assert v4.CSV_DOWNLOADS is False and not v4.csv_allowed() and not v4.csv_button(df, 'x.csv', 'k')   # off by default: nothing is drawn
-
-
-def test_csv_refuses_a_source_whose_terms_forbid_it_even_when_the_flag_is_on(monkeypatch):
-    monkeypatch.setattr(v4, 'CSV_DOWNLOADS', True)
-    assert v4.csv_allowed(('nse', 'nsdl')) and not v4.csv_allowed(('NSE', 'AMFI'))       # AMFI: personal, non-commercial use only
+    assert v4.CSV_DOWNLOADS is True and v4.csv_allowed() and v4.csv_allowed(('nse', 'bse', 'nsdl', 'amfi', 'sebi'))
     assert not v4.csv_button(pd.DataFrame(), 'x.csv', 'k')                               # an empty table has no download
+
+
+def test_csv_can_be_switched_off_or_a_source_refused_by_the_hook(monkeypatch):
+    assert v4.NO_DOWNLOAD_SOURCES == frozenset()                                        # no source is refused
+    monkeypatch.setattr(v4, 'NO_DOWNLOAD_SOURCES', frozenset({'somesource'}))
+    assert not v4.csv_allowed(('NSE', 'SomeSource')) and v4.csv_allowed(('nse',))       # the hook still works if the owner ever wants it
+    monkeypatch.setattr(v4, 'CSV_DOWNLOADS', False)
+    assert not v4.csv_allowed() and not v4.csv_allowed(('nse',))
+    assert not v4.csv_button(pd.DataFrame({'a': [1]}), 'x.csv', 'k')                     # off: nothing is drawn
 
 
 def test_the_stylesheet_reads_tokens_only_and_is_loaded_last():
