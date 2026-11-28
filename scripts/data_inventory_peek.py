@@ -72,7 +72,9 @@ def bucket_sizes(r2) -> None:
 
 def main() -> None:
     r2 = r2_client()
-    bucket_sizes(r2)
+    import os
+    if os.environ.get('BUCKET', 'true') != 'false':
+        bucket_sizes(r2)
     ks = span(r2, 'F&O and every other UDiFF column (row 1)', 'prices/udiff_extra/')
     df = last_frame(r2, ks)
     if df is not None:
@@ -136,6 +138,17 @@ def main() -> None:
         print('    unmatched by year of broadcast:', pd.to_datetime(um['broadcast_date'], errors='coerce').dt.to_period('M').value_counts().sort_index().to_dict())
         mo = df[fl_.str.contains('unrecognised_mode')]
         print('    mode_raw of the unrecognised_mode rows:', mo['mode_raw'].astype(str).str.strip().value_counts().head(25).to_dict())
+        ao = ne[ne['security_type_raw'].astype(str).str.strip().str.lower().eq('any other instrument')]
+        print(f'    "Any other instrument": {len(ao):,} rows; by exchange {ao["exchange"].value_counts().to_dict()}; kind {ao["kind"].value_counts().head(8).to_dict()}')
+        print('    "Any other instrument" mode_raw:', ao['mode_raw'].astype(str).str.strip().value_counts().head(15).to_dict())
+        print('    "Any other instrument" transaction_type_raw:', ao['transaction_type_raw'].astype(str).str.strip().value_counts().head(8).to_dict() if 'transaction_type_raw' in ao else '?')
+        print('    "Any other instrument" person_role:', ao['person_role'].value_counts().head(6).to_dict(), '; is_market', int(ao['is_market'].astype(bool).sum()),
+              '; with value', int(ao['value'].gt(0).sum()), '; value sum Rs Cr', round(float(ao['value'].fillna(0).sum()) / 1e7, 1))
+        print('    "Any other instrument" top companies:', ao['company'].astype(str).value_counts().head(10).to_dict())
+        smp = ao.sort_values('value', ascending=False).head(14)
+        for r in smp.to_dict('records'):
+            print('      ', r.get('exchange'), '|', str(r.get('company'))[:28], '|', str(r.get('person_name'))[:26], '|', r.get('person_role'), '|', r.get('mode_raw'), '|',
+                  r.get('quantity'), '|', r.get('value'), '|', str(r.get('broadcast_date'))[:10])
         mv = df[fl_.str.contains('missing_or_zero_value')]
         print('    missing value by kind/mode:', mv['mode_raw'].astype(str).str.strip().value_counts().head(10).to_dict(), '; has price:', int(mv['price'].notna().sum()))
 
