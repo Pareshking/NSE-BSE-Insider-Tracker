@@ -20,7 +20,7 @@ from playwright.async_api import async_playwright
 PAGES = [('', 'dashboard'), ('today', 'today'), ('insiders', 'insiders'), ('deals', 'deals'), ('stakes', 'stakes'), ('situations', 'situations'),
          ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('data-health', 'data-health'),
          ('watchlist?watch=HAVELLS,JSL,HCLTECH,TITAN', 'watchlist'), ('raises', 'raises'), ('risks', 'risks'),
-         ('investors', 'investors'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('track-record', 'evidence'), ('filings-all', 'filings'), ('data', 'data'), ('market', 'old-market-address'),
+         ('investors', 'investors'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('glossary', 'glossary'), ('track-record', 'evidence'), ('filings-all', 'filings'), ('data', 'data'), ('market', 'old-market-address'),
          ('proto-today', 'old-proto-address'),
          # the shared date control (ui/dates.py): a preset, a Custom range and a past day, each from the address
          ('insiders?range=1m', 'insiders-1m'), ('deals?from=2026-10-01&to=2026-10-31', 'deals-custom'),

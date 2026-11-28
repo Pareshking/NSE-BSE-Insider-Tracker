@@ -60,6 +60,7 @@ from screens import (
     filings_all,
     foreign_investors,
     funds,
+    glossary,
     investors,
     more_pages,
     pages,
@@ -106,6 +107,8 @@ SECTIONS = {
         st.Page(company.render, title='Companies', icon=M('apartment'), url_path='company'),
         st.Page(proto.investors_directory, title='Investors', icon=M('account_balance'), url_path='investors'),
         st.Page(proto.data_health, title='Data health', icon=M('fact_check'), url_path='data-health'),
+        # Words and units explained once (owner, 28 Nov 2026: the redesign's glossary; docs/BENCHMARK_TIPSHEET.md)
+        st.Page(glossary.render, title='Glossary', icon=M('menu_book'), url_path='glossary'),
     ],
 }
 ALL_PAGES = [p for ps in SECTIONS.values() for p in ps]
@@ -202,4 +205,6 @@ inapp.apply_query()
 nav.run()
 
 # No footer line (owner, 22 Oct); the charts' credit, which their licence asks for, is on the Data quality page.
+GLOSSARY_PAGE = next(p for p in ALL_PAGES if p.url_path == 'glossary')
+st.page_link(GLOSSARY_PAGE, label='Glossary: the words and units this site uses', icon=':material/menu_book:')
 st.page_link(DATA_PAGE, label='How clean is the data?', icon=':material/fact_check:')

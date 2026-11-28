@@ -72,8 +72,11 @@ page gets its buttons as it moves onto the kit, from an `export_*` function that
 4. Batch 4 (28 Nov): the pages that drew their own head markup now use the kit's head, and where the head held tiles, its tiles: Today,
    Insiders, Situations, Deals, Stakes, Data health, Calendar, Investors, Results (`proto.py`, `results.py`). Left on their own markup: the company
    page's verdict head, `ds.section` cards, the Dashboard's tiles and charts, the Investors directory's per-type lists.
-5. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More): the parts below the head.
-6. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
+5. Batch 5 (28 Nov): the **Glossary** page (`screens/glossary.py`, under More and linked in the footer): 25 terms in five groups, each with a plain
+   definition, how this site uses it and where to see it; its numbers are the constants the pages apply (token buy, the clubbed bar, the SAST
+   thresholds, the evidence rule), tested so they cannot drift. The Investors directory's tiles and section headings are the kit's.
+6. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More): the parts below the head.
+7. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
 
 Done when: every page is on the kit and the one stylesheet, no page-specific CSS is left, each page has a before and after screenshot at
 desktop and phone width in its PR (Site preview), and the owner has signed off page by page.

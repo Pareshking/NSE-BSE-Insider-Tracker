@@ -78,3 +78,35 @@ def test_the_site_preview_waits_for_the_kits_head_too():
     sel = re.search(r"^HEAD_SELECTOR = '([^']+)'", src, flags=re.M).group(1)
     assert '.head h1' in sel and '.v4-head h1' in sel and 'wait_for_selector(HEAD_SELECTOR' in src
     assert re.search(r'class="v4-head[ "][^>]*>.*<h1>', v4.head_html('Funds', 'Headline'), flags=re.S)   # an h1 inside .v4-head
+
+
+def test_the_glossary_has_every_field_unique_ids_and_numbers_from_the_code():
+    # 28 Nov 2026: the glossary's numbers are the constants the pages apply, so it cannot drift from them
+    from screens import glossary
+    from insiders_clean import evidence, ideas, signals
+    terms = glossary._terms()
+    ids = [t['id'] for t in terms]
+    assert len(ids) == len(set(ids)) >= 20
+    assert all(t['term'] and t['plain'] and t['here'] and t['group'] for t in terms)
+    by = {t['id']: t for t in terms}
+    assert f'₹{signals.TOKEN_MAX_VALUE / 1e5:.0f} lakh' in by['token']['plain'] and f'{signals.TOKEN_MIN_MCAP / 1e7:,.0f} crore' in by['token']['plain']
+    assert str(evidence.MIN_CASES) in by['ev-few']['plain'] and f'₹{ideas.MIN_VALUE / 1e5:.0f} lakh' in by['clubbed']['here']
+    assert '5%, 10%, 15%, 20%, 25%, 50% and 75%' in by['sast']['here']
+    html = glossary.page_html(terms)
+    assert html.count('class="v4-term"') == len(terms) and 'On this page' in html and 'v4-head' in html
+    assert all(f'href="#{g}"' in html for g in ('who', 'trades-and-filings', 'holdings', 'money-time-and-size', 'evidence-labels'))
+
+
+def test_the_glossary_page_renders_in_the_app():
+    from streamlit.testing.v1 import AppTest
+    from test_ui_pages import APP_PATHS
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import glossary
+glossary.render()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    h = ' '.join(str(getattr(e, 'body', '')) for e in at.get('html'))
+    assert 'The words this site uses' in h and 'Lakh and crore' in h and 'Token buy' in h and 'id="sast"' in h
