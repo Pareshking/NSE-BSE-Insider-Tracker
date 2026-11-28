@@ -18,8 +18,8 @@
 .tbl tbody tr:hover td:first-child { background: var(--hover); }
 .tbl a { color: var(--ink); text-decoration: none; }
 .tbl a:hover { color: var(--accent-ink); text-decoration: underline; }
-td.co, td.who, td.tx { max-width: 250px; overflow: hidden; text-overflow: ellipsis; }
-td.co a, td.who a { display: block; overflow: hidden; text-overflow: ellipsis; } td.co a { font-weight: 600; }
+td.co, td.who, td.tx { max-width: 340px; white-space: normal; overflow-wrap: anywhere; }   /* a name wraps; it is never cut with an ellipsis (28 Nov 2026) */
+td.co a, td.who a { display: block; } td.co a { font-weight: 600; }
 td.co { min-width: 170px; } td.who { min-width: 150px; }
 .sub { flex-wrap: nowrap !important; overflow: hidden; }
 .sub { font-size: 11.5px; color: var(--ink-3); margin-top: 3px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
