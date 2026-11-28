@@ -58,6 +58,7 @@ from screens import (
     data_status,
     entity,
     filings_all,
+    foreign_investors,
     funds,
     investors,
     more_pages,
@@ -89,6 +90,9 @@ SECTIONS = {
         st.Page(proto.today, title='Today', icon=M('today'), url_path='today'),
         st.Page(proto.insiders, title='Insiders', icon=M('person'), url_path='insiders'),
         st.Page(funds.render, title='Funds', icon=M('account_balance_wallet'), url_path='funds'),
+        # Foreign investors beside Funds (owner, 28 Nov 2026: "what FII buying, like we did for Funds"): market flows, sectors,
+        # quarterly holdings and large deals; no month-end portfolio exists for FPIs (screens/foreign_investors.py)
+        st.Page(foreign_investors.render, title='Foreign investors', icon=M('public'), url_path='foreign-investors'),
         st.Page(proto.deals, title='Deals', icon=M('swap_horiz'), url_path='deals'),
         st.Page(proto.stakes, title='Stakes', icon=M('pie_chart'), url_path='stakes'),
         st.Page(proto.situations, title='Situations', icon=M('local_offer'), url_path='situations'),

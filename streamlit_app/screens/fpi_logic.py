@@ -1,0 +1,154 @@
+"""Foreign investors: the arithmetic behind screens/foreign_investors.py (pure functions, no Streamlit).
+
+What foreign portfolio investors (FPIs) did, from four sources that each have their own date and grain:
+  * market flows: NSDL's daily custodian figures and NSE's provisional day (market-wide, not by stock);
+  * NSDL's fortnightly net by sector (not by stock);
+  * the quarterly shareholding pattern: each company's FPI % at quarter end and its change from the quarter before
+    (the company snapshot), and the FPIs named as holding over 1% (public_holders);
+  * bulk and block deals whose client's name reads as a foreign investor (insiders_clean/participants.py).
+
+FPIs publish no holdings stock by stock between quarter ends, so nothing here pretends to a monthly per-stock view.
+"FPI" is SEBI's Category I and II foreign portfolio investors (`fpi` in the shareholding table). Foreign direct
+investment, foreign venture capital, foreign sovereign funds and overseas depositories (ADRs, GDRs) are `other_foreign`
+and are not counted here.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from insiders_clean import public_holders
+
+MIN_PTS = 0.10            # a change under this many points of the company is counted, not listed
+MIN_FILED_SHARE = 0.5     # the quarter compared is the latest one at least this share of companies have filed
+CHANGE_MAX_DAYS = 120     # as insiders_clean/snapshot.py: two quarters further apart than this are not "last quarter"
+CR = 1e7
+
+
+def reference_quarter(snap: pd.DataFrame | None, share: float = MIN_FILED_SHARE) -> dict | None:
+    """The quarter the page compares: the latest quarter end that at least `share` of the companies with an FPI figure
+    have filed (a company that has not filed it yet still shows an older quarter in the snapshot). `{'quarter',
+    'filed', 'total'}` (`filed`: companies whose latest FPI figure is from that quarter or a later one), None when no
+    company has an FPI figure."""
+    if snap is None or snap.empty or 'fpi_quarter' not in snap or 'fpi' not in snap:
+        return None
+    q = pd.to_datetime(snap.loc[pd.to_numeric(snap['fpi'], errors='coerce').notna(), 'fpi_quarter'], errors='coerce').dropna()
+    if q.empty:
+        return None
+    total = len(q)
+    for quarter in sorted(q.unique(), reverse=True):
+        filed = int((q >= quarter).sum())
+        if filed >= share * total:
+            return {'quarter': pd.Timestamp(quarter), 'filed': filed, 'total': total}
+    return {'quarter': pd.Timestamp(q.max()), 'filed': int((q >= q.max()).sum()), 'total': total}
+
+
+def movers(snap: pd.DataFrame | None, quarter) -> pd.DataFrame:
+    """One row per company whose latest FPI figure is from `quarter` and has a change from the quarter before:
+    `fpi`, `fpi_change_pts`, and `approx_cr` = the change in points of the company times today's market cap, in Rs
+    crore (an estimate: points are as filed, the market cap is today's, so a price move since the quarter end is in it;
+    blank without a market cap)."""
+    cols = ['isin', 'symbol', 'company', 'fpi', 'fpi_change_pts', 'fpi_quarter', 'market_cap', 'mcap_bucket', 'approx_cr']
+    if snap is None or snap.empty or quarter is None or not {'fpi', 'fpi_change_pts', 'fpi_quarter'} <= set(snap.columns):
+        return pd.DataFrame(columns=cols)
+    s = snap.assign(fpi_quarter=pd.to_datetime(snap['fpi_quarter'], errors='coerce'),
+                    fpi=pd.to_numeric(snap['fpi'], errors='coerce'),
+                    fpi_change_pts=pd.to_numeric(snap['fpi_change_pts'], errors='coerce'),
+                    market_cap=pd.to_numeric(snap.get('market_cap'), errors='coerce') if 'market_cap' in snap else float('nan'))
+    s = s[s['fpi_quarter'].eq(pd.Timestamp(quarter)) & s['fpi_change_pts'].notna()].copy()
+    s['approx_cr'] = s['fpi_change_pts'] / 100 * s['market_cap'] / CR
+    for c in cols:
+        if c not in s:
+            s[c] = None
+    return s[cols].reset_index(drop=True)
+
+
+def lists(mv: pd.DataFrame, min_pts: float = MIN_PTS) -> dict:
+    """The stocks FPIs added to (largest gain in points first) and trimmed (largest cut first), and the counts:
+    `added`, `trimmed`, `flat` (under `min_pts` either way), `small` (moved, but under the bar)."""
+    if mv is None or mv.empty:
+        e = pd.DataFrame()
+        return {'added': e, 'trimmed': e, 'n_added': 0, 'n_trimmed': 0, 'n_flat': 0, 'n_all': 0}
+    up = mv[mv['fpi_change_pts'] >= min_pts].sort_values('fpi_change_pts', ascending=False)
+    dn = mv[mv['fpi_change_pts'] <= -min_pts].sort_values('fpi_change_pts')
+    return {'added': up, 'trimmed': dn, 'n_added': len(up), 'n_trimmed': len(dn),
+            'n_flat': int(len(mv) - len(up) - len(dn)), 'n_all': len(mv)}
+
+
+def by_size(mv: pd.DataFrame, buckets=('Large', 'Mid', 'Small', 'Micro'), min_pts: float = MIN_PTS) -> pd.DataFrame:
+    """Per size bucket: companies compared, added, trimmed, and the estimated net rupees (crore, see `movers`) of those
+    that moved by `min_pts` or more. Buckets with no company are left out."""
+    cols = ['bucket', 'companies', 'added', 'trimmed', 'net_cr']
+    if mv is None or mv.empty:
+        return pd.DataFrame(columns=cols)
+    rows = []
+    for b in buckets:
+        x = mv[mv['mcap_bucket'].eq(b)]
+        if x.empty:
+            continue
+        moved = x[x['fpi_change_pts'].abs() >= min_pts]
+        rows.append({'bucket': b, 'companies': len(x), 'added': int((x['fpi_change_pts'] >= min_pts).sum()),
+                     'trimmed': int((x['fpi_change_pts'] <= -min_pts).sum()), 'net_cr': float(moved['approx_cr'].sum())})
+    return pd.DataFrame(rows, columns=cols)
+
+
+def sector_input(mv: pd.DataFrame, min_pts: float = MIN_PTS) -> pd.DataFrame:
+    """`mv` as the frame funds_logic.rollup takes (isin, net_cr): estimated rupees of the stocks that moved by `min_pts`
+    or more, so the sector roll-up of the Funds page serves here too."""
+    if mv is None or mv.empty:
+        return pd.DataFrame(columns=['isin', 'net_cr'])
+    x = mv[mv['fpi_change_pts'].abs() >= min_pts]
+    return x[['isin', 'approx_cr']].rename(columns={'approx_cr': 'net_cr'}).reset_index(drop=True)
+
+
+# ---- Named foreign portfolio investors over 1% ------------------------------------------------------------------
+
+def named_changes(holders: pd.DataFrame | None, quarter, min_pts: float = MIN_PTS) -> pd.DataFrame:
+    """FPIs named as holding over 1% of a company (`public_holders`, type `fpi`), each company's `quarter` against its
+    quarter before it (public_holders.changes), only where the two quarters are CHANGE_MAX_DAYS apart or less and the
+    move is `min_pts` points or more. `change`: new (named now, not before: crossed 1%), added, cut (by the change in
+    points of the company, not the share count), exited (named before, not now: under 1% or sold out, the filing does
+    not say which). Largest move first."""
+    cols = public_holders.CHANGE_COLUMNS
+    if holders is None or holders.empty or quarter is None or 'type' not in holders:
+        return pd.DataFrame(columns=cols)
+    # Changes are worked out over every holder first and cut to FPIs after: a company's latest and previous quarter are
+    # the quarters it has any named holder in, so a company with no FPI over 1% in one of them still compares (its FPIs
+    # read as `new` or `exited`) instead of its older quarter being taken for its latest.
+    ch = public_holders.changes(holders)
+    if ch.empty:
+        return ch
+    # public_holders.changes labels a holder that stayed on the list by its share count; a split or bonus between the two
+    # quarters changes the count and not the holding, so `added` and `cut` are read from the change in points instead
+    stayed = ch['change'].isin(['added', 'cut', 'same'])
+    ch = ch.assign(change=ch['change'].where(~stayed, ch['pct_change'].map(lambda p: 'added' if p > 0 else 'cut' if p < 0 else 'same')))
+    gap = (pd.to_datetime(ch['quarter_end']) - pd.to_datetime(ch['prev_quarter_end'])).dt.days
+    keep = (ch['type'].eq('fpi') & pd.to_datetime(ch['quarter_end']).eq(pd.Timestamp(quarter))
+            & ch['change'].isin(['new', 'added', 'cut', 'exited']) & gap.le(CHANGE_MAX_DAYS)
+            & ch['pct_change'].abs().ge(min_pts))
+    return ch[keep].reindex(ch.loc[keep, 'pct_change'].abs().sort_values(ascending=False).index).reset_index(drop=True)
+
+
+def by_holder(ch: pd.DataFrame) -> pd.DataFrame:
+    """Per named FPI: companies it added to or newly crossed 1% in (`up`), cut or dropped from the list of (`down`), the
+    largest move in points either way and the company it was in. Most companies moved first. Points are not summed
+    across companies: they are shares of different companies."""
+    cols = ['holder_key', 'holder', 'up', 'down', 'largest_pts', 'largest_symbol']
+    if ch is None or ch.empty:
+        return pd.DataFrame(columns=cols)
+    x = ch.assign(_up=ch['change'].isin(['new', 'added']), _a=ch['pct_change'].abs())
+    top = x.sort_values('_a', ascending=False).drop_duplicates('holder_key').set_index('holder_key')
+    g = x.groupby('holder_key')
+    out = pd.DataFrame({'holder': g['holder_name'].first(), 'up': g['_up'].sum().astype(int),
+                        'down': (g['_up'].count() - g['_up'].sum()).astype(int),
+                        'largest_pts': top['pct_change'], 'largest_symbol': top['symbol']}).reset_index()
+    out['_n'] = out['up'] + out['down']
+    return out.sort_values(['_n', 'holder'], ascending=[False, True]).drop(columns='_n').reset_index(drop=True)[cols]
+
+
+# ---- Market flows: monthly rows --------------------------------------------------------------------------------
+
+def fpi_months(months: pd.DataFrame | None, n: int = 6) -> pd.DataFrame:
+    """The last `n` rows of a `flow_months` frame, oldest first (month, net_cr, days, last)."""
+    if months is None or months.empty:
+        return pd.DataFrame(columns=['month', 'net_cr', 'days', 'last'])
+    return months.sort_values('month').tail(n).reset_index(drop=True)

@@ -1,0 +1,198 @@
+"""Foreign investors page: the arithmetic (streamlit_app/screens/fpi_logic.py) and the page on the real-data fixture."""
+from __future__ import annotations
+
+import shutil
+import sys
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+from test_ui_pages import APP_PATHS, data_dir  # noqa: F401
+
+from conftest import ROOT
+
+sys.path.insert(0, str(ROOT / 'streamlit_app'))
+from screens import fpi_logic as fx  # noqa: E402
+
+Q = pd.Timestamp('2026-09-30')
+OLD = pd.Timestamp('2026-06-30')
+
+
+def snap():
+    return pd.DataFrame([
+        {'isin': 'A', 'symbol': 'AAA', 'company': 'Co A', 'fpi': 12.0, 'fpi_change_pts': 1.50, 'fpi_quarter': Q, 'market_cap': 1e11, 'mcap_bucket': 'Large'},
+        {'isin': 'B', 'symbol': 'BBB', 'company': 'Co B', 'fpi': 5.0, 'fpi_change_pts': -0.80, 'fpi_quarter': Q, 'market_cap': 2e10, 'mcap_bucket': 'Mid'},
+        {'isin': 'C', 'symbol': 'CCC', 'company': 'Co C', 'fpi': 3.0, 'fpi_change_pts': 0.02, 'fpi_quarter': Q, 'market_cap': 5e9, 'mcap_bucket': 'Small'},
+        {'isin': 'D', 'symbol': 'DDD', 'company': 'Co D', 'fpi': 7.0, 'fpi_change_pts': 0.40, 'fpi_quarter': OLD, 'market_cap': 4e9, 'mcap_bucket': 'Small'},
+        {'isin': 'E', 'symbol': 'EEE', 'company': 'Co E', 'fpi': 2.0, 'fpi_change_pts': None, 'fpi_quarter': Q, 'market_cap': 9e9, 'mcap_bucket': 'Small'},
+        {'isin': 'F', 'symbol': 'FFF', 'company': 'Co F', 'fpi': None, 'fpi_change_pts': None, 'fpi_quarter': None, 'market_cap': 9e9, 'mcap_bucket': 'Micro'}])
+
+
+# ---- The quarter compared ------------------------------------------------------------------------------------------
+
+def test_the_quarter_compared_is_the_latest_most_companies_have_filed():
+    r = fx.reference_quarter(snap())
+    assert r['quarter'] == Q and r['filed'] == 4 and r['total'] == 5      # F has no FPI figure at all; D is still on June
+
+
+def test_a_barely_filed_new_quarter_is_not_the_one_compared():
+    new = pd.Timestamp('2026-12-31')
+    s = snap().assign(fpi_quarter=[new, Q, Q, Q, Q, None])               # one company of five has filed December
+    assert fx.reference_quarter(s)['quarter'] == Q
+    s = snap().assign(fpi_quarter=[new, new, new, Q, Q, None])           # three of five have
+    assert fx.reference_quarter(s)['quarter'] == new and fx.reference_quarter(s)['filed'] == 3
+
+
+def test_no_fpi_figure_means_no_quarter():
+    assert fx.reference_quarter(None) is None and fx.reference_quarter(pd.DataFrame()) is None
+    assert fx.reference_quarter(snap().assign(fpi=None)) is None
+
+
+# ---- Stocks --------------------------------------------------------------------------------------------------------
+
+def test_movers_are_the_reference_quarters_changes_with_an_estimate_in_crore():
+    mv = fx.movers(snap(), Q).set_index('isin')
+    assert set(mv.index) == {'A', 'B', 'C'}                               # D is June's, E has no change, F no figure
+    assert mv.loc['A', 'approx_cr'] == pytest.approx(1.5 / 100 * 1e11 / 1e7)   # 150 Cr
+    assert mv.loc['B', 'approx_cr'] == pytest.approx(-0.8 / 100 * 2e10 / 1e7)  # -16 Cr
+    assert fx.movers(None, Q).empty and fx.movers(snap(), None).empty
+
+
+def test_lists_split_adds_cuts_and_the_unmoved_by_the_bar():
+    v = fx.lists(fx.movers(snap(), Q))
+    assert v['added']['isin'].tolist() == ['A'] and v['trimmed']['isin'].tolist() == ['B']
+    assert (v['n_added'], v['n_trimmed'], v['n_flat'], v['n_all']) == (1, 1, 1, 3)   # C moved 0.02 points: counted, not listed
+
+
+def test_size_roll_up_counts_and_sums_only_what_moved_by_the_bar():
+    sz = fx.by_size(fx.movers(snap(), Q)).set_index('bucket')
+    assert sz.loc['Large', 'net_cr'] == pytest.approx(150.0) and sz.loc['Large', 'added'] == 1
+    assert sz.loc['Mid', 'net_cr'] == pytest.approx(-16.0) and sz.loc['Mid', 'trimmed'] == 1
+    assert sz.loc['Small', 'companies'] == 1 and sz.loc['Small', 'net_cr'] == 0 and 'Micro' not in sz.index
+
+
+def test_sector_input_feeds_the_funds_roll_up():
+    from screens import funds_logic as fl
+    ind = pd.DataFrame({'isin': ['A', 'B', 'C'], 'sector': ['Banks', 'IT', 'IT']})
+    ru = fl.rollup(fx.sector_input(fx.movers(snap(), Q)), ind, 'sector').set_index('label')
+    assert ru.loc['Banks', 'net_cr'] == pytest.approx(150.0) and ru.loc['IT', 'net_cr'] == pytest.approx(-16.0)
+
+
+# ---- Named foreign investors -----------------------------------------------------------------------------------------
+
+def holders():
+    def row(isin, q, key, pct, typ='fpi', shares=None):
+        return {'isin': isin, 'symbol': isin[:3], 'quarter_end': q, 'type': typ, 'holder_name': key.title(), 'holder_key': key,
+                'shares': shares if shares is not None else int(pct * 1_000_000), 'pct_of_company': pct}
+    prev, now = OLD, Q
+    return pd.DataFrame([
+        row('AAA1', prev, 'gic', 1.5), row('AAA1', now, 'gic', 2.7),              # added 1.2
+        row('AAA1', prev, 'norges', 3.0), row('AAA1', now, 'norges', 2.0),         # cut 1.0
+        row('AAA1', now, 'newco', 1.4),                                            # crossed 1%
+        row('AAA1', prev, 'gone', 1.6),                                            # fell off the list
+        row('AAA1', prev, 'sbi mf', 5.0, 'mf'), row('AAA1', now, 'sbi mf', 7.0, 'mf'),   # a mutual fund: never in this list
+        # company BBB: no FPI over 1% in June, one in September: the company still has a June quarter (a mutual fund)
+        row('BBB1', prev, 'hdfc mf', 4.0, 'mf'), row('BBB1', now, 'hdfc mf', 4.0, 'mf'), row('BBB1', now, 'gic', 1.1),
+        # company CCC filed June only: not the compared quarter
+        row('CCC1', prev, 'gic', 2.0)])
+
+
+def test_named_changes_compare_each_companys_two_quarters_and_keep_fpis_only():
+    ch = fx.named_changes(holders(), Q).set_index(['symbol', 'holder_key'])
+    assert ch.loc[('AAA', 'gic'), 'change'] == 'added' and ch.loc[('AAA', 'gic'), 'pct_change'] == pytest.approx(1.2)
+    assert ch.loc[('AAA', 'norges'), 'change'] == 'cut' and ch.loc[('AAA', 'norges'), 'pct_change'] == pytest.approx(-1.0)
+    assert ch.loc[('AAA', 'newco'), 'change'] == 'new' and ch.loc[('AAA', 'gone'), 'change'] == 'exited'
+    assert ('AAA', 'sbi mf') not in ch.index                                      # a mutual fund
+    assert ch.loc[('BBB', 'gic'), 'change'] == 'new'                              # no FPI before, but the company has a June quarter
+    assert 'CCC' not in set(ch.reset_index()['symbol'])                           # June is its latest: not the quarter compared
+
+
+def test_a_split_does_not_read_as_an_add_or_a_cut():
+    h = holders()
+    h.loc[(h['holder_key'] == 'gic') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'shares'] = 5_000_000   # 5-for-1: shares up
+    h.loc[(h['holder_key'] == 'gic') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'pct_of_company'] = 1.5  # holding unchanged
+    assert ('AAA', 'gic') not in set(map(tuple, fx.named_changes(h, Q)[['symbol', 'holder_key']].values))
+    h.loc[(h['holder_key'] == 'norges') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'shares'] = 9_000_000   # shares up, % down
+    assert fx.named_changes(h, Q).set_index(['symbol', 'holder_key']).loc[('AAA', 'norges'), 'change'] == 'cut'
+
+
+def test_named_changes_largest_move_first_and_empty_inputs():
+    ch = fx.named_changes(holders(), Q)
+    assert ch['pct_change'].abs().tolist() == sorted(ch['pct_change'].abs().tolist(), reverse=True)
+    assert fx.named_changes(None, Q).empty and fx.named_changes(holders(), None).empty
+
+
+def test_by_holder_counts_companies_up_and_down():
+    bh = fx.by_holder(fx.named_changes(holders(), Q)).set_index('holder_key')
+    assert (bh.loc['gic', 'up'], bh.loc['gic', 'down']) == (2, 0)                  # added in AAA, crossed 1% in BBB
+    assert bh.loc['gic', 'largest_pts'] == pytest.approx(1.2) and bh.loc['gic', 'largest_symbol'] == 'AAA'
+    assert (bh.loc['norges', 'up'], bh.loc['norges', 'down']) == (0, 1)
+    assert bh.index[0] == 'gic'                                                    # most companies moved first
+
+
+# ---- The page --------------------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope='module')
+def site(data_dir, tmp_path_factory):  # noqa: F811
+    root = tmp_path_factory.mktemp('fpi') / 'site'
+    shutil.copytree(data_dir, root)
+    cur = root / 'clean' / 'current'
+    (root / 'artifacts').mkdir(exist_ok=True)
+    sec = pd.read_parquet(cur / 'securities.parquet').dropna(subset=['isin', 'nse_symbol']).head(3)
+    a, b, c = sec['isin'].tolist()
+    sa, sb, sc = sec['nse_symbol'].tolist()
+    rows = [(a, sa, 12.0, 1.5, 'Large'), (b, sb, 5.0, -0.8, 'Mid'), (c, sc, 3.0, 0.02, 'Small')]
+    pd.DataFrame([{'isin': i, 'symbol': s, 'company': f'Co {s}', 'fpi': f, 'fpi_change_pts': d, 'fpi_quarter': Q,
+                   'market_cap': 1e11, 'mcap_bucket': k} for i, s, f, d, k in rows]).to_parquet(root / 'artifacts' / 'company_snapshot.parquet')
+    flows = [{'date': d, 'source': 'nsdl', 'segment': 'equity', 'category': 'fpi', 'net_cr': v}
+             for d, v in (('2026-10-03', 100.0), ('2026-11-04', -10.0), ('2026-11-18', -25.0))]
+    flows += [{'date': '2026-11-19', 'source': 'nse', 'segment': 'cash_nse_bse_msei', 'category': 'fpi', 'net_cr': 200.0}]
+    pd.DataFrame(flows).assign(date=lambda f: pd.to_datetime(f['date'])).to_parquet(cur / 'market_flows.parquet')
+    pd.DataFrame([{'fortnight_end': '2026-10-31', 'period_start': '2026-10-16', 'sector': s, 'net_equity_cr': v}
+                  for s, v in (('Banks', -300.0), ('IT', 120.0), ('Grand Total', -180.0))]).to_parquet(cur / 'fpi_sector_flows.parquet')
+    h = holders()
+    h = h[h['symbol'].eq('AAA')].assign(isin=a, symbol=sa)
+    h.to_parquet(cur / 'public_holders.parquet')
+    d = pd.read_parquet(cur / 'deals.parquet')            # the fixture's one buyer reads as a foreign investor
+    d.loc[d['side'].eq('BUY'), ['client_type', 'client_name']] = ['fpi', 'Big Buyer Fund PTE']
+    d.to_parquet(cur / 'deals.parquet')
+    return root
+
+
+def _run(monkeypatch, root, extra=''):
+    import streamlit as st
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(root))
+    at = AppTest.from_string(APP_PATHS + """
+from ui import theme
+theme.inject()
+from screens import foreign_investors
+foreign_investors.render()
+""" + extra, default_timeout=90)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    return ' '.join(str(getattr(e, 'body', '')) for e in at.get('html')) + ' '.join(m.value for m in at.markdown)
+
+
+def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
+    h = _run(monkeypatch, site)
+    for text in ('Is foreign money coming in?', 'Which sectors are foreign investors buying?',
+                 'In which stocks did foreign investors add the most, quarter to 30 Sep 2026?',
+                 'Which named foreign investors moved?', 'What did foreign investors trade in large deals?',
+                 'What does this page not show?', 'FPI net, Nov to date'):
+        assert text in h, text
+    assert 'FPIs sold' in h and 'FPIs bought' not in h                       # November so far: -10 and -25 Cr
+    assert '−₹35.00 Cr' in h and '+₹200.00 Cr' in h                          # NSDL month to date; NSE's one provisional day
+    assert '<b>1 · 1</b>' in h and '3 of 3' in h                             # Co A up, Co B down; C moved under the bar
+    assert 'Context, not a stock signal' in h and 'Not measured: a quarter-end change, not a trade' in h
+    assert '+1.50' in h and '-0.80' in h                                      # the changes, in points
+    assert 'Bought most: <b>Clean Max Enviro Energy Solutions</b>' in h and 'Big Buyer Fund' in h   # the deals part
+    assert 'could not be drawn' not in h
+
+
+def test_page_says_what_is_missing(data_dir, monkeypatch):  # noqa: F811
+    h = _run(monkeypatch, data_dir)
+    assert 'Not collected yet' in h
+    assert 'No foreign holding read yet' in h
+    assert 'FPI buying by stock between quarter ends' in h                   # the page still says where it stops
