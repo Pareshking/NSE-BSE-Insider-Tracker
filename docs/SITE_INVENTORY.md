@@ -598,3 +598,45 @@ Part 2: read their columns from `clean/current/*.parquet` (`pyarrow` schema) and
 A page is done when every box in Part 1 for it is ticked (on the kit and the one stylesheet), every row of 3a and 3b that is assigned to
 it has shipped or been declined in `docs/TODO.md` with a reason, and `scripts/site_inventory.py --check` passes. The owner decides which
 rows to build; each is an offer, not a plan.
+
+## 4. Build plan (decided 28 Nov 2026)
+
+Owner: "plan it so work gets done faster, after looking at what is required, what can go together". The plan follows the dependencies, not the
+order of the lists above.
+
+### 4a. What each row becomes
+
+| Row | Decision | Why |
+|---|---|---|
+| 11 SME flag | **Build with batch P** as one shared filter | Every list needs it; one change in the shared controls, not one per page |
+| 2 PR-zip lists (52-week highs, gainers) | **Compute from our own price layer instead**, in batch P | `prices_summary` already holds `high_52w` and `pct_off_high`; no new source or load. The raw PR-zip lists stay in the archive |
+| 14 Latest holding after the quarter filing | **Batch Q** (company page) | Same page and same "since the filing" strip as the insider and deal tiles |
+| 8 Audit opinion | **Batch Q**, as a red-flag row | One more check beside Pledge, Surveillance and Late filings |
+| 9 Tradability | **Batch Q** (a tile), then Risks in batch U | Data is already loaded (`ctx`) |
+| 13 Dividends | **Batch Q** (timeline rows) and **batch T** (Calendar) | In `actions` already; one view fits both |
+| 8 Results measures, 7 FPI AUC, 3 Index P/E | **Batch R** | Results page, Foreign investors page, Dashboard tiles; 3 extends `market_strip.json`, which exists |
+| 1 F&O open interest, 4 Announcements | **Slim assets (track S), then Q and T** | Too large to load whole (udiff_extra is 69 MB a month in memory): a nightly slim file per source, built once, read by two pages each |
+| 10 Fund coverage | **Batch T** (Data health) | Rule 8; tiny |
+| 5 Filing text, 6 Fund lines, 12 NSDL DII, 17 BSE-only holders | **Deferred** | 5 needs 4 first and a reader that is parked; 6 is large and nothing asks for it; 12 needs a new fetch for a figure NSE already gives; 17 is a collector change that waits for its count (TODO 12) |
+| 15, 16, 18 | **Declined** | Technical columns with no reader question |
+
+### 4b. Order, and what runs at the same time
+
+Step 0, today: merge #337, run **Clean only** (the value repairs go live), run **Data inventory peek** (`scripts/data_inventory_peek.py`, read-only):
+it measures every "check first" in one run (days held, columns filled, the held-back counts after the clean). Its output gates rows 1, 3, 4, 7, 8, 9, 13.
+
+| Track | Batch | Contents | Needs | Runs |
+|---|---|---|---|---|
+| Data | **S** slim assets | `precompute_slim`: `fo_oi_latest`, `announcements_recent`, P/E, P/B and yield in `market_strip.json`; one "Precompute slim assets" run | The peek | In parallel with P and Q (disjoint files) |
+| Pages | **P** | One trade-table component (Shares, Price, Value, % of company, as columns), used by Insiders and Today; the SME filter; insider buying at a 52-week high | Step 0 | First: the component is reused by about twelve pages, so it is built once |
+| Pages | **Q** | Company page: rows 14, 8, 9, 13, then the derivatives tile and announcements once S lands (until then "not loaded yet", never a guess) | P, part of S | Second: the highest-value page and it carries most rows |
+| Pages | **R** | Results (8), Foreign investors (7), Dashboard tiles and charts (3) | S for row 3 | After S |
+| Pages | **T** | Announcements page (4), Calendar dividends (13), Data health coverage (10), Data quality held counts | S | After S |
+| Pages | **U** | Deals, Stakes, Situations, Filings, Investors and the hidden pages on the component; Risks gets row 9 | P | Last: mostly applying what exists |
+
+### 4c. How each batch is worked
+
+One local branch of commits, **one push and one CI run per batch** (owner: club changes). Per page, before the screenshots: design critique,
+UX copy (no note over 28 words), accessibility review, and the table rule (no cell that packs shares, price and value into one sentence).
+Screenshots at desktop and phone width go to the owner; nothing merges before approval. The inventory's boxes are ticked in the same
+commit that moves the section, and `scripts/site_inventory.py --check` must pass.
