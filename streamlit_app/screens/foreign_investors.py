@@ -314,7 +314,8 @@ def _daily_deals(ctx, keep: tuple, syms: dict, ref: pd.Timestamp, types: tuple) 
                 'look the same.</p>')
 
 
-def _deals_section(ctx, keep: tuple, syms: dict) -> None:
+def _deals_section(ctx, keep: tuple, syms: dict) -> tuple | None:
+    """The daily part and the period totals; returns the period's (start, end) for the coverage section."""
     ref = pd.Timestamp(ctx.ref) if ctx.ref is not None else pd.Timestamp.today().normalize()
     if ctx.deals is None or ctx.deals.empty:
         _qa('What did foreign investors trade in large deals?', 'No bulk or block deals yet', '', 'daily')
@@ -342,7 +343,7 @@ def _deals_section(ctx, keep: tuple, syms: dict) -> None:
     bs, bf = fl.deals_by_stock(d), fl.deals_by_fund(d)
     if bs.empty:
         _qa('What did foreign investors trade in large deals, over the period?', 'No foreign investor deal in this period', why, 'deals')
-        return
+        return start, end
     b = bs[bs['net'] > 0].sort_values('net', ascending=False)
     s = bs[bs['net'] < 0].sort_values('net')
     ans = (f'Bought most: <b>{esc(str(b.iloc[0]["company"]))}</b> ({esc(_rs(b.iloc[0]["net"]))})' if len(b) else 'No net buying')
@@ -360,6 +361,54 @@ def _deals_section(ctx, keep: tuple, syms: dict) -> None:
     st.html('<p><b>By investor, as named in the deal</b></p>' + _table(FUND_COLS, [
         {'fund': esc(str(r['fund'])), 'bought': _rs(r['bought'], False), 'sold': _rs(r['sold'], False), 'net': f'<b>{_rs(r["net"])}</b>',
          'co': _company(r['largest'], syms.get(r['largest_isin']))} for r in bf.head(TOP).to_dict('records')]))
+
+    return start, end
+
+
+def _pct(v) -> str:
+    return f'{v:.1f}%' if v is not None else '—'
+
+
+def _coverage_section(ctx, flows: pd.DataFrame, start, end) -> None:
+    """How much of FPIs' gross buying on the exchanges the named large deals are, over the deals period above."""
+    q = 'How much of foreign buying do these large deals show?'
+    cov = fx.coverage(flows, fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES),
+                      fl.deal_rows(ctx.deals, start, end, types=fx.DEAL_TYPES_WIDE), start, end)
+    if cov is None:
+        _qa(q, 'Not measurable yet', 'NSDL\'s gross FPI purchases for this period are not in the data (the market flows job reads '
+            'them a day after), so there is nothing to compare the deals with.', 'coverage')
+        return
+    s, w = cov['strict'], cov['wide']
+    route = ('stock exchange route (IPOs and other primary allotments left out)' if cov['segment'] == 'equity_exchange'
+             else 'equity total (the exchange route is not held)')
+    span = f'{kit.day(cov["start"], with_year=False)} to {kit.day(cov["end"])}'
+    ans = (f'Named deals are <b>{esc(_pct(s["pct_buy"]))}</b> of FPI gross purchases' if s['pct_buy'] is not None
+           else 'No gross purchases to compare with')
+    if w['pct_buy'] is not None and w['bought_cr'] > s['bought_cr']:
+        ans += f' ({esc(_pct(w["pct_buy"]))} with the funds the name does not place)'
+    why = (f'FPI deal buying over {span} as a share of NSDL\'s FPI gross purchases for the same days, {route}, {kit.plural(cov["days"], "NSDL reporting day")}.'
+           ' Gross, not net: NSDL\'s net is what is left after sales, and a deal that one FPI sells to another '
+           'is a buy and a sell here. The two sides match to within a session at each end (NSDL reports a day later), and the '
+           'size and industry filters do not apply. The share is a floor: clients the name does not show as foreign are not in '
+           'the deals, while NSDL counts every FPI custody account, including the hedges of P-notes.')
+    _qa(q, ans + ' ' + _chip('Context, not a stock signal'), why, 'coverage')
+    cr = lambda v: _cr(v, signed=False)   # noqa: E731
+    rows = [
+        {'k': 'FPI gross purchases (NSDL)', 'a': f'<b>{esc(cr(cov["gross_buy_cr"]))}</b>', 'b': '', 'c': ''},
+        {'k': 'Bought in large deals, foreign by name', 'a': esc(cr(s['bought_cr'])), 'b': f'<b>{esc(_pct(s["pct_buy"]))}</b>',
+         'c': f'{kit.plural(s["legs"], "deal leg")}, bought and sold'},
+        {'k': 'Bought in large deals, plus funds the name does not place', 'a': esc(cr(w['bought_cr'])),
+         'b': f'<b>{esc(_pct(w["pct_buy"]))}</b>', 'c': kit.plural(w['legs'], 'deal leg')},
+        {'k': 'Not in a named large deal, foreign by name', 'a': esc(cr(max(cov['gross_buy_cr'] - s['bought_cr'], 0.0))),
+         'b': f'<b>{esc(_pct(100 - s["pct_buy"] if s["pct_buy"] is not None else None))}</b>',
+         'c': 'small slices, other names, other days'},
+        {'k': 'Net: NSDL, and deals foreign by name', 'a': esc(dash.crore(cov['net_cr'])), 'b': esc(dash.crore(s['net_cr'])), 'c': 'both net of sales'}]
+    st.html(_table([('k', 'Over the period', 'l'), ('a', '₹', 'r'), ('b', 'Share of gross purchases', 'r'), ('c', '', 'l')], rows))
+    if s['pct_buy'] is not None:
+        st.html(f'<p class="qa-why"><b>At ₹1,00,000 Cr of FPI buying</b> that share would be about '
+                f'<b>{esc(kit.rupees(s["pct_buy"] / 100 * 1e5 * 1e7))}</b> in named large deals (up to '
+                f'{esc(kit.rupees((w["pct_buy"] or s["pct_buy"]) / 100 * 1e5 * 1e7))} with the unplaced funds), and the rest in trades '
+                'too small to be disclosed, or by clients whose name does not show them as foreign.</p>')
 
 
 # ---- The page ------------------------------------------------------------------------------------------------------
@@ -406,7 +455,7 @@ def render():
         ('Filed that quarter', '—', 'no FPI holding read yet')
     ds.stats([first, second, third, fourth])
     st.html('<div class="qa-toc"><a href="#flows">Money in</a><a href="#sectors">Sectors</a><a href="#stocks">Stocks</a>'
-            '<a href="#size">By size</a><a href="#named">Named investors</a><a href="#daily">Deals by day</a><a href="#deals">Deals over a period</a>'
+            '<a href="#size">By size</a><a href="#named">Named investors</a><a href="#daily">Deals by day</a><a href="#deals">Deals over a period</a><a href="#coverage">How much they show</a>'
             '<a href="#complete">What this does not show</a></div>')
 
     _flows_section(flows, fpi)
@@ -424,7 +473,9 @@ def render():
     _stocks_section(rq, mv, ind, picks, filtered=any(k is not None for k in keep))
     names = dict(zip(snap['symbol'], snap['company'])) if snap is not None and not snap.empty and {'symbol', 'company'} <= set(snap.columns) else {}
     _named_section(store.table('public_holders'), rq, keep, names)
-    _deals_section(ctx, keep, syms)
+    rng = _deals_section(ctx, keep, syms)
+    if rng:
+        _coverage_section(ctx, flows, *rng)
 
     lines = ['<b>Who is counted:</b> foreign portfolio investors of SEBI Category I and II. Foreign direct investment, foreign '
              'venture capital, foreign sovereign funds and overseas depositories (ADRs, GDRs) are filed in other lines and are not '

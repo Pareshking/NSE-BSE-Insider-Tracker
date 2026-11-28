@@ -192,3 +192,55 @@ def read_as(row: dict) -> str:
     if row.get('client_type') == 'fund_other':
         return f'fund the name does not place as foreign or domestic ({conf or "low"})'
     return f'{rule} ({conf})' if rule and conf else rule or conf
+
+
+# ---- How much of foreign buying the named large deals show ------------------------------------------------------
+
+LAG = pd.Timedelta(days=1)   # NSDL reports a trading day on the next reporting date (the custodians' reports)
+
+
+def _leg_totals(d: pd.DataFrame | None, start, end) -> dict:
+    """Bought, sold and net of the deal legs of `d` (funds_logic.deal_rows) from `start` to `end` days, Rs crore."""
+    if d is None or d.empty or '_v' not in d:
+        return {'bought_cr': 0.0, 'sold_cr': 0.0, 'net_cr': 0.0, 'legs': 0}
+    day = pd.to_datetime(d['date'], errors='coerce').dt.normalize()
+    x = d[day.ge(pd.Timestamp(start).normalize()) & day.le(pd.Timestamp(end).normalize())]
+    b, s = float(x.loc[x['_v'] > 0, '_v'].sum()) / CR, float(-x.loc[x['_v'] < 0, '_v'].sum()) / CR
+    return {'bought_cr': b, 'sold_cr': s, 'net_cr': b - s, 'legs': len(x)}
+
+
+def coverage(flows: pd.DataFrame | None, strict: pd.DataFrame | None, wide: pd.DataFrame | None, start, end,
+             segments=('equity_exchange', 'equity')) -> dict | None:
+    """What share of FPIs' gross purchases on the exchanges the named deals are, over the same days.
+
+    Denominator: NSDL's FPI gross purchases, sales and net (`segments`: the stock exchange route where NSDL's routes are
+    held, so IPOs and other primary allotments are not in it, else the equity total), on its reporting dates after `start`
+    up to the day after the deals' last day. NSDL reports a trading day the next reporting date, so the window ends at the
+    latest of NSDL's dates less a day, and the two sides match to within a session at each end. Numerator: the deal legs
+    by clients read as foreign (`strict`, funds_logic.deal_rows with types `fpi`) and with funds the name does not place
+    (`wide`). None when NSDL has no row in the window. `pct_*` is None when gross purchases are zero."""
+    if flows is None or flows.empty or not {'date', 'source', 'segment', 'category', 'buy_cr'} <= set(flows.columns):
+        return None
+    f = flows[(flows['source'] == 'nsdl') & (flows['category'] == 'fpi')]
+    f = f.assign(date=pd.to_datetime(f['date'], errors='coerce').dt.normalize())
+    for seg in segments:
+        part = f[f['segment'] == seg].dropna(subset=['date'])
+        if not part.empty:
+            break
+    else:
+        return None
+    start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize()
+    end = min(end, part['date'].max() - LAG)
+    if end < start:
+        return None
+    n = part[(part['date'] > start) & (part['date'] <= end + LAG)]
+    if n.empty:
+        return None
+    gross_buy = float(pd.to_numeric(n['buy_cr'], errors='coerce').sum())
+    out = {'segment': seg, 'start': start, 'end': end, 'days': int(n['date'].nunique()), 'gross_buy_cr': gross_buy,
+           'gross_sell_cr': float(pd.to_numeric(n['sell_cr'], errors='coerce').sum()),
+           'net_cr': float(pd.to_numeric(n['net_cr'], errors='coerce').sum())}
+    for name, d in (('strict', strict), ('wide', wide)):
+        t = _leg_totals(d, start, end)
+        out[name] = {**t, 'pct_buy': t['bought_cr'] / gross_buy * 100 if gross_buy > 0 else None}
+    return out

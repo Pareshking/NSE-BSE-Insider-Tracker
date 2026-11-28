@@ -161,6 +161,46 @@ def test_read_as_names_the_rule_and_how_sure_it_is():
     assert fx.read_as({'client_type': 'fpi', 'client_type_rule': float('nan')}) == ''
 
 
+# ---- Coverage: the deals against NSDL's gross purchases ---------------------------------------------------------------
+
+def nsdl_rows():
+    rows = []
+    for d, b, sl in (('2026-11-03', 1000.0, 800.0), ('2026-11-04', 2000.0, 1500.0), ('2026-11-05', 3000.0, 2000.0)):
+        rows.append({'date': d, 'source': 'nsdl', 'segment': 'equity_exchange', 'category': 'fpi', 'buy_cr': b, 'sell_cr': sl, 'net_cr': b - sl})
+        rows.append({'date': d, 'source': 'nsdl', 'segment': 'equity', 'category': 'fpi', 'buy_cr': b * 2, 'sell_cr': sl * 2, 'net_cr': (b - sl) * 2})
+    return pd.DataFrame(rows).assign(date=lambda f: pd.to_datetime(f['date']))
+
+
+def legs(*pairs):
+    return pd.DataFrame([{'date': d, '_v': v} for d, v in pairs])
+
+
+def test_coverage_is_deal_buying_over_nsdl_gross_purchases_on_matching_days():
+    strict = legs(('2026-11-03', 5e9), ('2026-11-04', -1e9), ('2026-11-05', 9e9))   # the 5th is reported on the 6th: not yet in
+    wide = pd.concat([strict, legs(('2026-11-03', 2.5e9))], ignore_index=True)
+    c = fx.coverage(nsdl_rows(), strict, wide, '2026-11-02', '2026-11-10')
+    assert c['segment'] == 'equity_exchange' and c['end'] == pd.Timestamp('2026-11-04') and c['days'] == 3
+    assert c['gross_buy_cr'] == pytest.approx(6000.0) and c['net_cr'] == pytest.approx(1700.0)   # the exchange route, not the equity total
+    assert c['strict']['bought_cr'] == pytest.approx(500.0) and c['strict']['sold_cr'] == pytest.approx(100.0)
+    assert c['strict']['net_cr'] == pytest.approx(400.0) and c['strict']['pct_buy'] == pytest.approx(500 / 6000 * 100)
+    assert c['wide']['bought_cr'] == pytest.approx(750.0) and c['wide']['pct_buy'] == pytest.approx(12.5)
+
+
+def test_coverage_falls_back_to_the_equity_total_and_says_when_it_cannot_be_measured():
+    nsdl = nsdl_rows()
+    c = fx.coverage(nsdl[nsdl['segment'].eq('equity')], legs(('2026-11-03', 5e9)), None, '2026-11-02', '2026-11-10')
+    assert c['segment'] == 'equity' and c['gross_buy_cr'] == pytest.approx(12000.0) and c['wide']['bought_cr'] == 0
+    assert fx.coverage(None, None, None, '2026-11-02', '2026-11-10') is None
+    assert fx.coverage(nsdl.drop(columns='buy_cr'), None, None, '2026-11-02', '2026-11-10') is None
+    assert fx.coverage(nsdl, None, None, '2026-12-01', '2026-12-10') is None             # a period NSDL has not reported yet
+    assert fx.coverage(nsdl, legs(('2026-11-03', 5e9)), None, '2026-11-02', '2026-11-10')['strict']['pct_buy'] == pytest.approx(500 / 6000 * 100)
+
+
+def test_no_gross_purchases_gives_no_share_not_a_division_by_zero():
+    z = nsdl_rows().assign(buy_cr=0.0)
+    assert fx.coverage(z, legs(('2026-11-03', 5e9)), None, '2026-11-02', '2026-11-10')['strict']['pct_buy'] is None
+
+
 # ---- The page --------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope='module')
@@ -175,8 +215,8 @@ def site(data_dir, tmp_path_factory):  # noqa: F811
     rows = [(a, sa, 12.0, 1.5, 'Large'), (b, sb, 5.0, -0.8, 'Mid'), (c, sc, 3.0, 0.02, 'Small')]
     pd.DataFrame([{'isin': i, 'symbol': s, 'company': f'Co {s}', 'fpi': f, 'fpi_change_pts': d, 'fpi_quarter': Q,
                    'market_cap': 1e11, 'mcap_bucket': k} for i, s, f, d, k in rows]).to_parquet(root / 'artifacts' / 'company_snapshot.parquet')
-    flows = [{'date': d, 'source': 'nsdl', 'segment': 'equity', 'category': 'fpi', 'net_cr': v}
-             for d, v in (('2026-10-03', 100.0), ('2026-11-04', -10.0), ('2026-11-18', -25.0))]
+    flows = [{'date': d, 'source': 'nsdl', 'segment': 'equity', 'category': 'fpi', 'net_cr': v, 'buy_cr': 1000.0, 'sell_cr': 1000.0 - v}
+             for d, v in (('2026-10-02', 600.0), ('2026-10-03', 100.0), ('2026-11-04', -10.0), ('2026-11-18', -25.0))]
     flows += [{'date': '2026-11-19', 'source': 'nse', 'segment': 'cash_nse_bse_msei', 'category': 'fpi', 'net_cr': 200.0}]
     pd.DataFrame(flows).assign(date=lambda f: pd.to_datetime(f['date'])).to_parquet(cur / 'market_flows.parquet')
     pd.DataFrame([{'fortnight_end': '2026-10-31', 'period_start': '2026-10-16', 'sector': s, 'net_equity_cr': v}
@@ -220,6 +260,10 @@ def test_page_answers_each_question_from_the_data_it_has(site, monkeypatch):
     assert 'Context, not a stock signal' in h and 'Not measured: a quarter-end change, not a trade' in h
     assert '+1.50' in h and '-0.80' in h                                      # the changes, in points
     assert 'Bought most: <b>Clean Max Enviro Energy Solutions</b>' in h and 'Big Buyer Fund' in h   # the deals part
+    assert 'How much of foreign buying do these large deals show?' in h
+    assert 'Named deals are <b>1.0%</b> of FPI gross purchases' in h        # 10 Cr bought in deals / 1,000 Cr NSDL gross, 2 Oct
+    assert 'At ₹1,00,000 Cr of FPI buying' in h and 'about <b>₹1,000 Cr</b>' in h   # 1.0% of a lakh crore is a thousand crore
+    assert '1 NSDL reporting day.' in h and '1 deal leg,' in h
     assert 'What did foreign investors trade on 01 Oct 2026?' in h         # the day by day part, latest day with a deal
     assert 'foreign vehicle form (medium)' in h and 'Bought' in h
     assert 'could not be drawn' not in h
