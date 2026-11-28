@@ -26,6 +26,7 @@
 .v4-tile .l { font-size: var(--fs-small); color: var(--ink-2); }
 .v4-tile .n { font-family: var(--display); font-size: var(--fs-v4-numeral); line-height: 1.1; letter-spacing: -0.01em; margin: 6px 0 4px; color: var(--ink); }
 .v4-tile .n.up { color: var(--buy); } .v4-tile .n.down { color: var(--sell); }
+.v4-tile .n.txt { font-size: var(--fs-answer); line-height: 1.2; }
 .v4-tile .s { font-size: var(--fs-small); color: var(--ink-3); line-height: 1.4; }
 @media (max-width: 720px) { .v4-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .v4-tile .n { font-size: var(--fs-v4-numeral-phone); }
   .v4-tile + .v4-tile { padding-left: 14px; } .v4-tile:nth-child(2n+1) { border-left: 0; padding-left: 0; } .v4-tile { border-bottom: 1px solid var(--line); } }
@@ -58,3 +59,18 @@
 .v4-deeper a b { display: block; font-weight: var(--fw-strong); margin-bottom: 2px; }
 .v4-deeper a span { font-size: var(--fs-small); color: var(--ink-3); }
 .v4-deeper a:hover b { color: var(--accent); }
+
+/* KPI grid: readings flush on hairlines; each carries its change, a sparkline and its evidence status in quiet type */
+.v4-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 var(--gap-6); border-top: 1px solid var(--rule-strong); margin: var(--gap-5) 0; }
+.v4-kpi { display: block; padding: 16px 0 14px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; min-width: 0; }
+a.v4-kpi:hover .n { color: var(--accent); }
+.v4-kpi .l { font-size: var(--fs-small); color: var(--ink-2); }
+.v4-kpi .n { font-family: var(--display); font-size: var(--fs-v4-numeral); line-height: 1.1; letter-spacing: -0.01em; margin: 6px 0 6px; color: var(--ink); }
+.v4-kpi .n.up { color: var(--buy); } .v4-kpi .n.down { color: var(--sell); }
+.v4-kpi.missing .n { color: var(--ink-4); }
+.v4-kpi .s { font-size: var(--fs-small); color: var(--ink-3); line-height: 1.45; }
+.v4-kpi .f { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap-3); margin-top: 10px; min-height: 22px; }
+.v4-kpi .ev { font-size: var(--fs-label); color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+.v4-kpi .ev::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); margin-right: 6px; }
+.v4-kpi .ev.up::before { background: var(--buy); } .v4-kpi .ev.dn::before { background: var(--sell); }
+@media (max-width: 720px) { .v4-kpis { grid-template-columns: 1fr; } .v4-kpi .n { font-size: var(--fs-v4-numeral-phone); } }

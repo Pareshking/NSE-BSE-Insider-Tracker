@@ -35,9 +35,8 @@ from insiders_clean.mf_holdings import SHORT_SHARE
 from screens import funds_logic as fl
 from screens import moves
 from screens.ctx import load, need_data
-from screens.proto import _company, _more, _names_list, _num, _qa, _strip, _table
-from ui import charts, kit
-from ui import ds
+from screens.proto import _company, _names_list, _num
+from ui import charts, kit, v4
 from ui.kit import esc
 
 TOP = 15
@@ -157,7 +156,7 @@ def _house_table(hr: pd.DataFrame, syms, names, size, tot) -> str:
                      'pct': _num(r['net'] / t * 100 if t and t > 0 else None, '{:+.2f}%'),
                      'sh': esc(kit.shares(r['end'])) if r['end'] > 0 else _num(None),
                      'size': esc(size.get(r['isin']) or '') or _num(None)})
-    return _table(HOUSE_COLS, rows)
+    return v4.table_html(HOUSE_COLS, rows)
 
 
 def _coverage_text(c: dict | None) -> tuple[str, str]:
@@ -217,7 +216,7 @@ def _deals_section(ctx, win, keep, syms, names) -> None:
            'trading 0.5% or more of a company\'s shares in a day, a block deal a single trade in the block window, each named. '
            'Most fund trading is neither, so this is not all fund buying; the month-end portfolios below are.')
     if bs.empty:
-        _qa('This month so far: what did funds buy and sell in bulk and block deals?', 'No fund deal in this period', why, 'deals')
+        v4.question('This month so far: what did funds buy and sell in bulk and block deals?', 'No fund deal in this period', why, 'deals')
         return
     b = bs[bs['net'] > 0]
     s = bs[bs['net'] < 0]
@@ -225,15 +224,15 @@ def _deals_section(ctx, win, keep, syms, names) -> None:
            if len(b) else 'No net buying')
     if len(s):
         ans += f'; sold most: {esc(str(s.sort_values("net").iloc[0]["company"]))}'
-    _qa('This month so far: what did funds buy and sell in bulk and block deals?', ans, why, 'deals')
+    v4.question('This month so far: what did funds buy and sell in bulk and block deals?', ans, why, 'deals')
     rows = []
     for r in bs.head(TOP).to_dict('records'):
         rows.append({'co': _company(names.get(r['isin']) or r['company'], syms.get(r['isin'])),
                      'net': f'<b>{_rs(r["net"])}</b>', 'mutual_fund': _rs(r['mutual_fund']), 'insurer': _rs(r['insurer']),
                      'fpi': _rs(r['fpi']), 'other': _rs(r['pension'] + r['pms_aif'] + r['fund_other']),
                      'who': esc(', '.join(map(str, r['top_buyers'][:3]))) + (f' +{r["buyers"] - 3} more' if r['buyers'] > 3 else '')})
-    st.html(_table(DEAL_COLS, rows))
-    st.html('<p><b>The funds, by name</b></p>' + _table(FUND_COLS, [
+    st.html(v4.table_html(DEAL_COLS, rows))
+    st.html('<p><b>The funds, by name</b></p>' + v4.table_html(FUND_COLS, [
         {'fund': esc(str(r['fund'])), 'type': esc(participants.TYPES.get(r['type'], r['type'])), 'bought': _rs(r['bought'], False),
          'sold': _rs(r['sold'], False), 'net': f'<b>{_rs(r["net"])}</b>',
          'co': _company(names.get(r['largest_isin']) or r['largest'], syms.get(r['largest_isin']))}
@@ -250,7 +249,7 @@ def _positioning_section(ch, stock, win, month, hname, size, sector, mf_ms) -> N
            'not why: earnings, a market view and redemptions all look the same here. Cash, TREPS and receivables are not read '
            '(the collector keeps equity lines only), so the change in a house\'s cash is not shown.')
     if pos.empty:
-        _qa('How is each house positioning?', 'Not enough months to compare', why, 'positioning')
+        v4.question('How is each house positioning?', 'Not enough months to compare', why, 'positioning')
         return
     pos = pos.sort_values('flow_pct', ascending=False, na_position='last')
     up, dn = pos[pos['broad'].eq('broad add')], pos[pos['broad'].eq('broad trim')]
@@ -259,7 +258,7 @@ def _positioning_section(ch, stock, win, month, hname, size, sector, mf_ms) -> N
         ans.append(f'Broad trims: {esc(_names_list([hname(k) for k in dn["amc"]], 3))}')
     if len(up):
         ans.append(f'broad adds: {esc(_names_list([hname(k) for k in up["amc"]], 3))}')
-    _qa('How is each house positioning?', '; '.join(ans) or f'No house moved {fl.BROAD_SHARE:.0%} of its positions the same way', why,
+    v4.question('How is each house positioning?', '; '.join(ans) or f'No house moved {fl.BROAD_SHARE:.0%} of its positions the same way', why,
         'positioning')
     rows = []
     for r in pos.to_dict('records'):
@@ -274,7 +273,7 @@ def _positioning_section(ch, stock, win, month, hname, size, sector, mf_ms) -> N
             'sec': esc(', '.join(f'{k} {v:+.1f}' for k, v in r['sector_shift'] if abs(v) >= 0.05)) or _num(None),
             'top': (f'{r["top10_before"]:.0f} → {r["top10_after"]:.0f}%' if kit._finite(r['top10_before']) is not None
                     and kit._finite(r['top10_after']) is not None else _num(None))})
-    st.html(_table(POS_COLS, rows))
+    st.html(v4.table_html(POS_COLS, rows))
     last12 = fl.window(mf_ms, month, 12)
     hm = fl.house_positioning(ch, stock, None, None, ms=last12)
     if len(last12) > 1 and not hm.empty:
@@ -297,7 +296,7 @@ def _scheme_table(st_: pd.DataFrame, snames: dict, hname) -> str:
                      'val': f'<b>{esc(_cr(r["net_cr"]))}</b>' if kit._finite(r.get('net_cr')) is not None else _num(None),
                      'bs': f'{esc(_cr(r["bought_cr"], False))} · {esc(_cr(-r["sold_cr"], False))}',
                      'moves': f'+{r["adding"]} · −{r["cutting"]} · {r["new"]} new · {r["exits"]} out'})
-    return _table(SCHEME_COLS, rows)
+    return v4.table_html(SCHEME_COLS, rows)
 
 
 def _schemes_section(sr: pd.DataFrame, snames: dict, hname, period: str, n_houses: int) -> None:
@@ -308,7 +307,7 @@ def _schemes_section(sr: pd.DataFrame, snames: dict, hname, period: str, n_house
            'the scheme is in the house\'s file at one month-end only (a new scheme, a merger, or a name changed), so every '
            'stock reads as new or sold out.')
     if sr is None or sr.empty:
-        _qa('Which schemes bought and sold?', 'Not read scheme by scheme yet',
+        v4.question('Which schemes bought and sold?', 'Not read scheme by scheme yet',
             'The scheme table (mf_scheme_moves) has no rows for this period: it is written by the "Mutual fund portfolios" '
             'run, and month-ends collected before it existed are added by its schemes option.', 'schemes')
         return
@@ -321,7 +320,7 @@ def _schemes_section(sr: pd.DataFrame, snames: dict, hname, period: str, n_house
     if len(dn):
         lead += (f'; sold most: <b>{esc(_scheme_label(dn.iloc[0]["amc"], dn.iloc[0]["scheme_key"], snames))}</b> '
                  f'({esc(hname(dn.iloc[0]["amc"]))}, {esc(_cr(dn.iloc[0]["net_cr"]))})')
-    _qa('Which schemes bought and sold?', lead,
+    v4.question('Which schemes bought and sold?', lead,
         f'{len(tt):,} active schemes of {n_read} houses moved in {period}'
         + (f' ({n_houses - n_read} of the {n_houses} houses compared are not read scheme by scheme for it)' if n_read < n_houses else '')
         + f'. {why}', 'schemes')
@@ -356,7 +355,7 @@ def _house_schemes(sr: pd.DataFrame, one: str, snames: dict, syms, names, size, 
                          'pct': _num(r['net'] / t * 100 if t and t > 0 else None, '{:+.3f}%'),
                          'sh': esc(kit.shares(r['end'])) if r['end'] > 0 else _num(None),
                          'size': esc(size.get(r['isin']) or '') or _num(None)})
-        return _table(SCHEME_STOCK_COLS, rows)
+        return v4.table_html(SCHEME_STOCK_COLS, rows)
     st.html(f'<p class="qa-why"><b>{esc(_scheme_label(one, pick, snames))}</b>: added to {len(xb):,} stocks for '
             f'{esc(_cr(xb["net_cr"].sum()))}, cut {len(xs):,} for {esc(_cr(xs["net_cr"].sum()))}; '
             f'{int(x["status"].eq("new").sum())} new, {int(x["status"].eq("exit").sum())} sold out.</p>')
@@ -390,7 +389,7 @@ def _scheme_check(month: str, hname) -> str:
            f'A house is flagged when we read under {SHORT_SHARE:.0%} of AMFI\'s count.' if has_amfi else
            'AMFI\'s scheme list for this month-end is not read yet, so only what we read is shown; no count is compared.')
     return (f'<p class="qa-why"><b>Schemes read, {esc(_label(month))}:</b> {len(c)} houses; '
-            f'{len(flagged)} flagged. {esc(src)}</p>' + _table(CHECK_COLS, rows))
+            f'{len(flagged)} flagged. {esc(src)}</p>' + v4.table_html(CHECK_COLS, rows))
 
 
 def render():
@@ -401,12 +400,13 @@ def render():
     stock, ch = fl.by_kind(stock_all, 'mf'), fl.by_kind(ch_all, 'mf')        # the page's lists: mutual funds
     nps_stock, nps_ch = fl.by_kind(stock_all, 'pension'), fl.by_kind(ch_all, 'pension')
     ms = fl.months(stock_all)
-    _strip(ctx, ['fund houses\' month-end portfolios', 'bulk and block deals for the month so far', 'PMS and AIFs file no holdings'])
+    lead = f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'Data date unknown'
+    sources = ' · fund houses\' month-end portfolios · bulk and block deals for the month so far · PMS and AIFs file no holdings'
     if not ms or ch_all is None or ch_all.empty:
-        ds.head('Funds', 'What did fund managers buy and sell this month?',
-                ['The fund houses\' month-end portfolios are not collected yet. Until they are, fund buying shows only in '
-                 'bulk and block deals (Investor flows) and 5% crossings (Stakes).'])
-        st.html(_more('investor-flows', 'Fund trades in bulk and block deals'))
+        v4.head('Funds', 'What did fund managers buy and sell this month?',
+                'The fund houses\' month-end portfolios are not collected yet. Until they are, fund buying shows only in '
+                'bulk and block deals (Investor flows) and 5% crossings (Stakes).', lead + sources, sec='funds')
+        v4.deeper([('investor-flows', 'Investor flows', 'Fund trades in bulk and block deals')], sec='funds')
         return
     mf_ms = fl.months(ch) or ms
     n_by = fl.houses_by_month(ch)
@@ -417,6 +417,7 @@ def render():
         n = n_by.get(m, 0)
         return f'{_label(m)} · {n} houses' + (' · still coming in' if n < fl.COMPLETE_SHARE * top_n else '')
 
+    head_slot = st.empty()   # the page head sits above the filters; what it says depends on them, so it is filled in below
     with st.container(key='fd_bar', horizontal=True, vertical_alignment='bottom', gap='small'):
         month = st.selectbox('Month-end', mf_ms, index=mf_ms.index(dflt) if dflt in mf_ms else 0, format_func=month_text,
                              key='fd_month', width=280)
@@ -472,29 +473,28 @@ def render():
     head = (f'Fund managers bought most of <b>{esc(_names(v["bought"][~v["bought"]["isin"].isin(first)], names, 3))}</b>'
             if tb else 'No net buying')
     head += f' and sold most of <b>{esc(_names(v["sold"], names, 2))}</b>' if ts else ''
-    ds.head(f'Funds · {"month-end " if len(win) == 1 else ""}{period} · {n_houses} fund houses compared'
-            + (f' · {"; ".join(filt)}' if filt else ''), head,
-            ['A house is compared when it is collected at both month-ends; houses not in are named at the foot of the page.'])
+    head_slot.html(v4.head_html('Funds', head, 'A house is compared when it is collected at both month-ends; houses not in are named at the foot of the page.',
+            lead + f' · {"month-end " if len(win) == 1 else ""}{esc(period)} · {n_houses} fund houses compared'
+            + (f' · {esc("; ".join(filt))}' if filt else '') + sources, sec='funds'))
 
     qm = fl.quarter_month(mf_ms, month)
     cov = fl.coverage_live(ch, stock, ctx.shareholding, qm)
     cov_v, cov_line = _coverage_text(cov)
-    ds.stats([('Net buying' if k['net_cr'] >= 0 else 'Net selling', _cr(k['net_cr']),
+    v4.tiles([('Net buying' if k['net_cr'] >= 0 else 'Net selling', _cr(k['net_cr']),
                ('active schemes' if not passive else 'every scheme, index funds too') + ', listed before the period',
                'up' if k['net_cr'] >= 0 else 'down'),
               ('Stocks bought · sold', f'{k["bought"]:,} · {k["sold"]:,}', 'net, any amount'),
               ('New entries · exits', f'{k["new_positions"]:,} · {k["exit_positions"]:,}',
                f'positions, in {k["new_stocks"]:,} and {k["exit_stocks"]:,} stocks'),
               ('Coverage', cov_v, f'by value, {_short(cov["month"])} quarter end' if cov else 'measured at quarter ends')])
-    ds.stats([('Most bought', _nm(tb, names) if tb else '—', _cr(tb['net_cr']) if tb else 'none', 'up' if tb else ''),
+    v4.tiles([('Most bought', _nm(tb, names) if tb else '—', _cr(tb['net_cr']) if tb else 'none', 'up' if tb else ''),
               ('Most sold', _nm(ts, names) if ts else '—', _cr(ts['net_cr']) if ts else 'none', 'down' if ts else ''),
               ('First held by any house', f'{len(new_listed):,}', _cr(new_listed['net_cr'].sum()) + ' (new listings and first buys)')])
-    st.html('<div class="qa-toc"><a href="#deals">This month so far</a><a href="#bought">Bought most</a><a href="#sold">Sold most</a>'
-            '<a href="#schemes">Schemes</a><a href="#pct">By share of the company</a><a href="#size">By size</a><a href="#new">New entries</a>'
-            '<a href="#exits">Complete exits</a><a href="#sectors">By sector</a><a href="#positioning">Each house</a>'
-            '<a href="#house">One house</a>'
-            + ('<a href="#nps">NPS pension funds</a>' if nps_ch is not None and not nps_ch.empty and nps_ch['month'].isin(win).any() else '')
-            + '<a href="#complete">Is this complete?</a></div>')
+    v4.jump([('deals', 'This month so far'), ('bought', 'Bought most'), ('sold', 'Sold most'), ('schemes', 'Schemes'),
+             ('pct', 'By share of the company'), ('size', 'By size'), ('new', 'New entries'), ('exits', 'Complete exits'),
+             ('sectors', 'By sector'), ('positioning', 'Each house'), ('house', 'One house')]
+            + ([('nps', 'NPS pension funds')] if nps_ch is not None and not nps_ch.empty and nps_ch['month'].isin(win).any() else [])
+            + [('complete', 'Is this complete?')])
 
     _deals_section(ctx, win, keep, syms, names)
 
@@ -502,72 +502,72 @@ def render():
            if not passive else 'Shares every scheme held, index funds and ETFs included, at each month-end\'s filed price')
     b = v['bought'][~v['bought']['isin'].isin(first)]
     s_ = v['sold']
-    _qa(f'What did fund managers buy most in {period}?',
+    v4.question(f'What did fund managers buy most in {period}?',
         _names(b, names, 3) if len(b) else f'No stock bought for ₹{MIN_NET_CR:.0f} Cr or more',
         f'{len(b):,} stocks bought for ₹{MIN_NET_CR:.0f} Cr or more, {_cr(b["net_cr"].sum())} in all. {how}. '
         'Stocks no house held before are apart, below.', 'bought')
     if len(b):
-        st.html(_table(COLS, _rows(b, syms, names, size, sc=scc)))
-    _qa('What did they sell most?', _names(s_, names, 3) if len(s_) else f'No stock sold for ₹{MIN_NET_CR:.0f} Cr or more',
+        st.html(v4.table_html(COLS, _rows(b, syms, names, size, sc=scc)))
+    v4.question('What did they sell most?', _names(s_, names, 3) if len(s_) else f'No stock sold for ₹{MIN_NET_CR:.0f} Cr or more',
         f'{len(s_):,} stocks sold for ₹{MIN_NET_CR:.0f} Cr or more, {_cr(s_["net_cr"].sum())} in all.', 'sold')
     if len(s_):
-        st.html(_table(COLS, _rows(s_, syms, names, size, sc=scc)))
+        st.html(v4.table_html(COLS, _rows(s_, syms, names, size, sc=scc)))
     _schemes_section(sr, snames, hname, period, len(houses) if houses else n_by.get(month, 0))
     if len(new_listed):
-        _qa('What did houses take that no house held before?', _names(new_listed, names, 3),
+        v4.question('What did houses take that no house held before?', _names(new_listed, names, 3),
             f'{len(new_listed):,} stocks no collected house held at any earlier month-end, {_cr(new_listed["net_cr"].sum())} '
             'in all: a new listing (shares allotted in its IPO, to anchor or other investors) or a first purchase of a stock '
             'listed earlier. Kept out of the lists and figures above, which are trading in listed stocks.', 'ipo')
-        st.html(_table(COLS, _rows(new_listed, syms, names, size, first=first, sc=scc)))
+        st.html(v4.table_html(COLS, _rows(new_listed, syms, names, size, first=first, sc=scc)))
 
     # By share of the company: where small and mid caps show
     pb, ps = fl.by_pct(sw, 'buy'), fl.by_pct(sw, 'sell')
-    _qa('Where did funds buy the largest share of the company?', _names(pb, names, 3) if len(pb) else 'None',
+    v4.question('Where did funds buy the largest share of the company?', _names(pb, names, 3) if len(pb) else 'None',
         'Net shares bought as a % of the company\'s shares (its latest shareholding filing), then houses adding, then rupees. '
         'Rupees always put the largest companies first; this puts the bets that are large for the company first.', 'pct')
     if len(pb):
-        st.html(_table(PCT_COLS, _rows(pb, syms, names, size, first=first, sc=scc)))
+        st.html(v4.table_html(PCT_COLS, _rows(pb, syms, names, size, first=first, sc=scc)))
     if len(ps):
-        st.html('<p><b>Sold the largest share of the company</b></p>' + _table(PCT_COLS, _rows(ps, syms, names, size, first=first, sc=scc)))
+        st.html('<p><b>Sold the largest share of the company</b></p>' + v4.table_html(PCT_COLS, _rows(ps, syms, names, size, first=first, sc=scc)))
 
     # By size
     br = fl.bucket_rollup(sw, size)
     if not br.empty:
         bb = br[br['bucket'].isin(SIZES)]
         best = bb.sort_values('net_cr', ascending=False).iloc[0] if len(bb) else None
-        _qa('Large, mid, small or micro: where did the money go?',
+        v4.question('Large, mid, small or micro: where did the money go?',
             f'Most into {esc(best["bucket"].lower())} caps ({esc(_cr(best["net_cr"]))})' if best is not None and best['net_cr'] > 0
             else 'Net selling in every size', 'Net rupees and stocks bought and sold per size (market cap rank on the latest '
             'day: top 100 Large, 101-250 Mid, 251-500 Small, the rest Micro). Each tab ranks by share of the company.', 'size')
-        st.html(_table(BUCKET_COLS, [{'b': esc(r['bucket']), 'net': f'<b>{esc(_cr(r["net_cr"]))}</b>',
+        st.html(v4.table_html(BUCKET_COLS, [{'b': esc(r['bucket']), 'net': f'<b>{esc(_cr(r["net_cr"]))}</b>',
                                       'n': f'{r["bought"]:,} · {r["sold"]:,}'} for r in br.to_dict('records')]))
         tabs = st.tabs(SIZES)
         for t, bucket in zip(tabs, SIZES):
             with t:
                 sub = sw[sw['isin'].map(size).eq(bucket)]
                 tb_, ts_ = fl.by_pct(sub, 'buy'), fl.by_pct(sub, 'sell')
-                st.html('<p><b>Bought</b></p>' + (_table(PCT_COLS, _rows(tb_, syms, names, size, first=first, sc=scc)) if len(tb_)
+                st.html('<p><b>Bought</b></p>' + (v4.table_html(PCT_COLS, _rows(tb_, syms, names, size, first=first, sc=scc)) if len(tb_)
                         else _empty(f'No {bucket.lower()} cap bought.')))
-                st.html('<p><b>Sold</b></p>' + (_table(PCT_COLS, _rows(ts_, syms, names, size, first=first, sc=scc)) if len(ts_)
+                st.html('<p><b>Sold</b></p>' + (v4.table_html(PCT_COLS, _rows(ts_, syms, names, size, first=first, sc=scc)) if len(ts_)
                         else _empty(f'No {bucket.lower()} cap sold.')))
 
     nw, ex = v['new'], v['exits']
-    _qa('Where did houses open a new position?', _names(nw, names, 3) if len(nw) else 'None in this period',
+    v4.question('Where did houses open a new position?', _names(nw, names, 3) if len(nw) else 'None in this period',
         f'{int(hr["status"].eq("new").sum()):,} new positions in {len(nw):,} stocks: a house that held none at the start'
         f'{" of the period" if len(win) > 1 else " (the month-end before)"} and holds some now. Most houses first.', 'new')
     if len(nw):
-        st.html(_table(NEW_COLS, _rows(nw, syms, names, size, 'new', first=first, sc=scc)))
-    _qa('Where did houses sell out completely?', _names(ex, names, 3) if len(ex) else 'None in this period',
+        st.html(v4.table_html(NEW_COLS, _rows(nw, syms, names, size, 'new', first=first, sc=scc)))
+    v4.question('Where did houses sell out completely?', _names(ex, names, 3) if len(ex) else 'None in this period',
         f'{k["exit_positions"]:,} positions closed in {len(ex):,} stocks: a house that held it at the start and holds none now. '
         'Most houses first.', 'exits')
     if len(ex):
-        st.html(_table(EXIT_COLS, _rows(ex, syms, names, size, 'exit', sc=scc)))
+        st.html(v4.table_html(EXIT_COLS, _rows(ex, syms, names, size, 'exit', sc=scc)))
 
     # Industry roll-up
     lvl = fl.next_level(ind, picks)
     ru = fl.rollup(sw, ind, lvl)
     if lvl is None or ru.empty:
-        _qa('Where did the money go, by sector?', 'No classification to group by',
+        v4.question('Where did the money go, by sector?', 'No classification to group by',
             'The industry table has no rows yet and the security master has no sector for these stocks.', 'sectors')
     else:
         word = fl.LEVEL_LABEL[lvl].lower()
@@ -576,7 +576,7 @@ def render():
         if worst['net_cr'] < 0:
             ans += f'; most out of <b>{esc(worst["label"])}</b> ({esc(_cr(worst["net_cr"]))})'
         uncl = ru.loc[ru['label'].eq(fl.UNCLASSIFIED), 'stocks']
-        _qa(f'Where did the money go, by {word}?', ans,
+        v4.question(f'Where did the money go, by {word}?', ans,
             f'Net rupees per {word}, the filters above applied'
             + (f'; {int(uncl.iloc[0])} stocks have no {word} and are one bar, "{fl.UNCLASSIFIED}"' if len(uncl) else '') + '.',
             'sectors')
@@ -587,7 +587,7 @@ def render():
     _positioning_section(ch, stock, win, month, hname, size, sector, mf_ms)
 
     # One house
-    _qa('What did one fund house do?', 'Pick a house', 'Every stock the house bought or sold in the period, by rupees, '
+    v4.question('What did one fund house do?', 'Pick a house', 'Every stock the house bought or sold in the period, by rupees, '
         'the size and industry filters applied.', 'house')
     if house_keys:
         one = st.selectbox('Fund house', house_keys, format_func=hname, key='fd_house', width=320,
@@ -610,14 +610,14 @@ def render():
         nh = fl.apply_isins(fl.house_rows(nps_ch, nps_stock, nps_win, None, passive), listed, *keep)
         pv = fl.lists(fl.stock_window(nh, tot))
         mgrs = int(nps_ch.loc[nps_ch['month'].isin(nps_win), 'amc'].nunique())
-        _qa('What did NPS pension funds add and cut?',
+        v4.question('What did NPS pension funds add and cut?',
             f'Added most: {_names(pv["bought"], names, 2)}' if len(pv['bought']) else 'No stock added for ₹1 Cr or more',
             f'{mgrs} NPS pension fund managers, every scheme (E, C, G, government, APY ...), {_period_label(nps_win)}. '
             'PFRDA\'s investment rules keep NPS equity to large listed companies and the schemes largely follow '
             'the index: read this as where pension money went, not as stock picks. Not in the lists above.', 'nps')
-        st.html('<p><b>Added most</b></p>' + (_table(COLS, _rows(pv['bought'], syms, names, size)) if len(pv['bought']) else
+        st.html('<p><b>Added most</b></p>' + (v4.table_html(COLS, _rows(pv['bought'], syms, names, size)) if len(pv['bought']) else
                 _empty('No stock added for ₹1 Cr or more.')))
-        st.html('<p><b>Cut most</b></p>' + (_table(COLS, _rows(pv['sold'], syms, names, size)) if len(pv['sold']) else
+        st.html('<p><b>Cut most</b></p>' + (v4.table_html(COLS, _rows(pv['sold'], syms, names, size)) if len(pv['sold']) else
                 _empty('No stock cut for ₹1 Cr or more.')))
 
     # Is this complete?
@@ -626,7 +626,7 @@ def render():
     mh = fl.missing_houses(in_month, mf_cat, not_collected)
     gone = '; '.join(f'{nm} ({why})' for nm, why in mh['not_collected'])
     absent = ', '.join(nm for nm, _ in mh['absent'])
-    _qa('Is this complete?', f'{len(in_month)} of {len(mf_cat)} mutual fund houses collected are compared for {_label(month)}',
+    v4.question('Is this complete?', f'{len(in_month)} of {len(mf_cat)} mutual fund houses collected are compared for {_label(month)}',
         cov_line, 'complete')
     lines = []
     if gone:
@@ -646,5 +646,5 @@ def render():
                  'holdings stock by stock; they show only in bulk and block deals and 5% crossings.')
     st.html(''.join(f'<p class="qa-why">{x}</p>' for x in lines))
     st.html(_scheme_check(month, hname))
-    st.html(_more('investor-flows', 'Fund trades in bulk and block deals'))
-    st.html(_more('ownership', 'Quarterly fund holdings, every fund (shareholding filings)'))
+    v4.deeper([('investor-flows', 'Investor flows', 'Fund trades in bulk and block deals'),
+               ('ownership', 'Holders', 'Quarterly fund holdings, every fund (shareholding filings)')], sec='funds')

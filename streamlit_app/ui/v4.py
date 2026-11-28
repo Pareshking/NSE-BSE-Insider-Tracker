@@ -23,6 +23,7 @@ SECTIONS = ('funds', 'foreign', 'deals', 'stakes')
 # BSE, NSDL and SEBI's pages did not load from the reader. Turning this on is this one line; AMFI-derived tables are
 # refused whatever the flag says (NO_DOWNLOAD_SOURCES).
 CSV_DOWNLOADS = False
+LONG_VALUE = 14   # characters: a tile value longer than this is drawn as text, not as a numeral
 NO_DOWNLOAD_SOURCES = frozenset({'amfi'})
 
 
@@ -52,13 +53,44 @@ def tiles_html(cells: list[tuple]) -> str:
     out = []
     for c in cells:
         tone = c[3] if len(c) > 3 and c[3] in ('up', 'down') else ''
-        out.append(f'<div class="v4-tile"><div class="l">{esc(c[0])}</div><div class="n {tone}">{esc(str(c[1]))}</div>'
+        txt = ' txt' if len(str(c[1])) > LONG_VALUE else ''   # a name or a phrase is not a numeral: smaller type
+        out.append(f'<div class="v4-tile"><div class="l">{esc(c[0])}</div><div class="n {tone}{txt}">{esc(str(c[1]))}</div>'
                    f'<div class="s">{esc(c[2])}</div></div>')
     return '<div class="v4-tiles">' + ''.join(out) + '</div>'
 
 
 def tiles(cells: list[tuple]) -> None:
     st.html(tiles_html(cells))
+
+
+# ---- KPI grid (a tile that carries its change, a sparkline and its evidence status) -------------------------------------
+
+def kpi_html(label: str, value_html: str, tone: str, sub_html: str, delta_html: str = '', spark_html: str = '',
+             evidence: tuple[str, str] = ('', ''), href: str = '') -> str:
+    """One reading: the label, a serif numeral (`tone` 'up' or 'down' colours it for its sign only), the line under it, the change
+    against the period before, a sparkline, and the evidence status in quiet type (`evidence`: (text, tone 'up'|'dn'|''), the
+    rule of docs/PRODUCT.md). `value_html`, `sub_html`, `delta_html` and `spark_html` are trusted HTML built by the caller."""
+    tone = tone if tone in ('up', 'down') else ''
+    ev_text, ev_tone = evidence
+    foot = ((spark_html or '') + (f'<span class="ev {esc(ev_tone)}">{esc(ev_text)}</span>' if ev_text else ''))
+    inner = (f'<div class="l">{esc(label)}</div><div class="n {tone}">{value_html}</div><div class="s">{sub_html}</div>{delta_html}'
+             + (f'<div class="f">{foot}</div>' if foot else ''))
+    if href:
+        return f'<a class="v4-kpi" href="{esc(href, quote=True)}" target="_self">{inner}</a>'
+    return f'<div class="v4-kpi">{inner}</div>'
+
+
+def kpi_missing_html(label: str, why: str) -> str:
+    """A reading the data does not have yet: a dash and the reason, never a zero."""
+    return f'<div class="v4-kpi missing"><div class="l">{esc(label)}</div><div class="n">—</div><div class="s">{esc(why)}</div></div>'
+
+
+def kpis_html(cards: list[str]) -> str:
+    return '<div class="v4-kpis">' + ''.join(cards) + '</div>'
+
+
+def kpis(cards: list[str]) -> None:
+    st.html(kpis_html(cards))
 
 
 # ---- Navigation inside the page and between pages --------------------------------------------------------------------

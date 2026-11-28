@@ -38,7 +38,7 @@ never the buy, sell or warn colours. Light theme only for now; tokens are named 
 
 ## Components (`ui/v4.py`)
 
-`head`, `tiles`, `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button`. Not yet built: segmented tabs with counts, a
+`head`, `tiles`, `kpis` (a tile with its change, sparkline and evidence line), `jump`, `deeper`, `question`, `table`, `chip`, `block_html`, `csv_button`. Not yet built: segmented tabs with counts, a
 sortable table with show-all, key-date tile, empty state, heatmap table, the global header (top bar, section strip, search), the glossary
 page. Each is built when the first page that needs it moves.
 
@@ -52,9 +52,12 @@ whatever the flag says (`NO_DOWNLOAD_SOURCES`). Turning it on is one line, after
 ## Order of the rebuild and where it stands
 
 1. Kit and pilot: **Foreign investors** (done 28 Nov).
-2. Dashboard, Today, Funds, Insiders, Deals, Stakes, Situations (the top bar).
-3. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More).
-4. The global header (top bar, section strip, search, the data strip), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
+2. Batch 2 (28 Nov): **Dashboard** head, jump bar and the reading grid on `v4.kpis` (the rest of the Dashboard's sections still use their own
+   markup); **Funds** head, tiles, question sections and tables, with the head moved above the filters; the search box's placeholder.
+   Still to do on these two: the Dashboard's section tiles and charts, Funds' filter bar.
+3. Today, Insiders, Deals, Stakes, Situations (the top bar).
+4. Results, Calendar, Filings, Companies, Investors, Data health, the company page (More).
+5. The global header (top bar, section strip, search, the counts line), then delete the five old stylesheets and `ds.py` / `proto.py` styling.
 
 Done when: every page is on the kit and the one stylesheet, no page-specific CSS is left, each page has a before and after screenshot at
 desktop and phone width in its PR (Site preview), and the owner has signed off page by page.

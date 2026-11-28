@@ -273,10 +273,10 @@ dashboard.render()
 
 def test_dashboard_renders_every_tile_on_real_data(site, monkeypatch):
     h = _run(monkeypatch, site)
-    for text in ('dash-grid', 'Insider net buying', 'FPI net, equity', 'DII net, cash market', 'Mutual funds, net active buying',
+    for text in ('v4-kpis', 'v4-head', 'On this page', 'Insider net buying', 'FPI net, equity', 'DII net, cash market', 'Mutual funds, net active buying',
                  'Bulk and block deals', 'Holders crossing a threshold', 'Is foreign or domestic money coming in?',
                  'Where does the smart money agree?', 'What are fund managers buying?', 'Where are foreign investors putting money?',
-                 'What is coming up this week?', 'dash-ev'):
+                 'What is coming up this week?', 'class="ev'):
         assert text in h, text
     assert 'could not be drawn' not in h
 
