@@ -9,9 +9,11 @@ draws), on the prices as printed (`raw_move`) and as adjusted for splits and bon
   Added after IIFL Finance (19 Nov 2026, insiders_clean/adjust.py SIDE_SERIES); should stay at zero.
 - `scheme_not_adjusted`: the adjusted line moves 40% or more and a demerger, scheme of arrangement, amalgamation or
   capital reduction is filed for it in the same window (NSE 'Demerger', BSE 'Spin Off' / 'Scheme of Arrangement' /
-  'Reduction of Capital'; kept since 20 Nov 2026, SCHEME_PURPOSES). Its factor is applied only where the exchange
-  reset the base price on the ex-date (adjust.py `action_base_price`); in the product window it never did (VEDL
-  30 Apr 2026), and no ratio is read from the move, so the line keeps the fall.
+  'Reduction of Capital'; kept since 20 Nov 2026, SCHEME_PURPOSES). A filed demerger is adjusted since the owner's
+  directive of 20 Nov 2026 (#314): at the exchange's own base price where it reset it on the ex-date (adjust.py
+  `action_base_price`), else at the ex-date close over the previous close (`action_close`); the exchange reset none
+  in the product window (VEDL 30 Apr 2026). This status therefore names a filed scheme whose line still falls 40% or
+  more after both, so the fall stays on the line and nothing is read from the move beyond that rule.
 - `action_not_adjusted`: the adjusted line moves 40% or more and a corporate action is filed for the ISIN with an
   ex-date after the previous print and on or before this one, matched by ISIN or NSE symbol (rights, dividend,
   buyback, or a bonus or split whose factor did not match: adjust.py applies splits, bonuses and filed demergers).
