@@ -250,5 +250,5 @@ def test_any_other_instrument_is_dropped_for_esop_and_reit_units_only(master, ca
             dict(nse('D Holder', 6_000, 1e7, '2026-09-01', '2026-09-01', app='4'), secType='Equity Shares')]
     out = run(master, calendar, report, rows).set_index('person_name')
     assert 'A Staff' not in out.index and 'B Sponsor' not in out.index
-    assert 'C Holder' in out.index and 'not_equity_shares' in out.loc['C Holder', 'flags']      # an unknown instrument stays, flagged
+    assert 'C Holder' in out.index and 'not_equity_shares' not in out.loc['C Holder', 'flags']   # what is left of it is equity filed under a generic type
     assert 'D Holder' in out.index
