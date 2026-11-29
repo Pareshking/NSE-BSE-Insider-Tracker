@@ -810,3 +810,16 @@ The clean table still holds **3,050 ESOP rows** and 5,493 filings by designated 
 No figure on any page moves (the rows were already out of every ranking and total); the clean table falls to about 25,300 rows; "Held back for a look" on Data quality is empty and "Removed" lists the reasons. **Effects to know:** the Filings page's "Held back" pill and the company page's "Staff trade" filter have nothing left to show (the code stays, to be removed with their pages); the Zee promoter warrants of the real-filing fixtures are dropped, so those tests build their fixtures unfiltered.
 
 My recommendations for the rest, taken: keep gifts (965), inter-se (1,017), pledges (886 + 660 + 224), allotments (545), preferential (465), conversions (351), other (245), schemes (176) and off-market (1,829): the Filings page and the group-transfer and pledge logic read them. **R2: nothing deleted** (about 100 MB plausibly unneeded, irreversible, below the free tier as I recall it).
+
+### 4k. Live after #340 (Clean only on 202e9da, peek run 46231961970, 29 Nov 2026)
+
+| | Before the drop (after #339) | **After #340** |
+|---|---|---|
+| Insider rows in the clean table | 29,752 | **25,404** |
+| Rows needing review / flags | 1,358 / 12 kinds | **0 / none** |
+| Company not found | 396 | 0 (those rows are removed, not matched): security match is `code` 15,259, `symbol` 10,144, `prefix` 1 |
+| Values put right (`value_repair`) | 341 | 340 (`value_is_price` 293, `power_of_ten` 47; one dropped with its filing) |
+| ESOP rows | 3,050 | **0** |
+
+The clean table now holds, by kind: market 18,400; off-market 1,669; inter-se 1,008; gift 946; pledge create 866, revoke 551, invoke 224; allotment 421; conversion 302; preferential 288; other 223; scheme 163; holding only 133; transmission 105. Filings by designated persons that remain: 3,705 (market and off-market trades, not ESOP exercises).
+The rows removed are in the archive as filed, and counted by reason on Data quality ("Removed": `held_<flag>` and `esop_exercise`).
