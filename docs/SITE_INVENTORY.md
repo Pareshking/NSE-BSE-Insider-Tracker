@@ -775,3 +775,15 @@ Cloudflare R2's free tier as I recall it (10 GB; to be checked on the account's 
 (5) nothing else: the raw layer stays. Say which, and I will check the code for readers first and delete only the ones that pass.
 
 Note for the owner: REIT and InvIT sponsor sell-downs (Brookfield, Blackstone, CDPQ in this read) are real, large and public, but a different asset class from the equity this site is about. If a REIT and InvIT page is wanted, the rows are in the archive and can be read again; they are not in the clean table. Separately, ESOP exercises filed as equity (mode "ESOS" or "ESOP") by designated persons remain in the clean table as staff trades (the company page's "Staff trade" filter); whether to drop those too is open, and the next peek counts them (`kind` over all rows).
+
+### 4h. After #338 reached the live tables (Clean only run 46226570670, peek run 46227029904, 29 Nov 2026)
+
+| | Before | After |
+|---|---|---|
+| Insider rows in the clean table | 30,881 | **29,752** (1,129 fewer: 290 ADR/GDR/FCCB, debenture, unit and derivative filings, 839 ESOP exercises and REIT/InvIT units filed as "any other instrument") |
+| BSE rows, NSE rows | 18,437, 12,444 | 17,583, 12,169 |
+| "Any other instrument" left | 992 | **153** (BSE 111, NSE 42; 101 market sales and purchases, 37 off-market, 5 inter-se): the roles are 86 designated persons, 41 promoters, 23 promoter group |
+| Mode not recognised | 155 | 0 (148 are now "mode not filed" and 7 mapped) |
+| Company not found | 579 | 396 (BSE 228, NSE 168): the Jan 2026 JBCHEPHARM block fell from 308 to 296 |
+
+**A mistake caught by reading the rows.** The 153 left are mostly **equity filed under the generic type**, not noise: Dr. Reddy's KMP Erez Israeli sold 460,276 shares (Rs 61.8 Cr) on 4 Nov 2026, filed on NSE and BSE as "Any other instrument", and Wipro, Infosys and Natco designated persons and promoters sold shares the same way. Flagged "not shares" they were kept out of the rankings, which lost a real KMP sale. Fixed: after the ESOP and REIT/InvIT drops, "any other instrument" is read as shares (it is no longer flagged); the two InvIT-like rows that remain (`Capital Infra Trus`) are too few to chase.

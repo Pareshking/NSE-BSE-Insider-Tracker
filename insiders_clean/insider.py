@@ -816,7 +816,10 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # Only equity shares are the company's shares: what is left (warrants, preference shares, "any other instrument") is kept, flagged, and
     # shown on Data quality as out by design, never counted as buying or selling.
     st = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
-    flag(pd.Series(st.ne('') & ~_is_equity_type(st), index=df.index), 'not_equity_shares')
+    # "Any other instrument" is not flagged: once the ESOP exercises and the REIT/InvIT units are dropped above, what is left of it (153
+    # rows on the live data, 28 Nov 2026) is mostly equity filed under a generic type: 101 market sales and purchases at listed companies, among them
+    # Dr. Reddy's KMP selling 460,276 shares (Rs 61.8 Cr) on NSE and BSE alike. Flagging them kept real decisions out of the rankings.
+    flag(pd.Series(st.ne('') & ~_is_equity_type(st) & st.ne('any other instrument'), index=df.index), 'not_equity_shares')
     flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')
     flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
     flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
