@@ -61,6 +61,10 @@ _MODE_RULES = [
     (r'pledge|encumb', 'pledge_create'),
     (r'esop|esos|employee|stock option|sweat', 'esop'),
     (r'gift', 'gift'),
+    # Read on the live filings (28 Nov 2026): a non-disposal undertaking is an encumbrance (SAST Reg 31), and a beneficiary taking shares
+    # from a trust is a transfer, not a market trade
+    (r'non[\s-]*disposal|\bndu\b', 'pledge_create'),
+    (r'beneficiar\w*\s*(from|of)?\s*trust', 'transmission'),
     (r'inter[\s-]*se', 'inter_se'),
     (r'scheme|amalgamat|merger|demerger|arrangement', 'scheme'),
     (r'conver|warrant', 'conversion'),
@@ -322,6 +326,8 @@ def holding_check(df: pd.DataFrame) -> pd.Series:
 
 
 _OTHER_INSTRUMENT = r'warrant|debenture|preference|preferential|\badr\b|\bgdr\b|fccb|convertible|derivative|future|option|\bunits?\b|bond|\bncd\b|any other|rights? entitlement|\bpartly'
+_USELESS_INSTRUMENT = r'\badr\b|\bgdr\b|fccb|debenture|\bunits?\b|derivative|\bfutures?\b|\boptions?\b|\bbonds?\b|\bncd\b|government\s*sec|\bg-?sec\b'
+_TRUST_NAME = r'\b(reit|invit|trust)\b|real estate investment|infrastructure investment'
 _PLAIN_SHARES = r'\bshares?\b|\bstocks?\b|\bordinary\b|\bcommon\b'
 
 
@@ -756,6 +762,20 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     refiled = _refiled_with_other_holdings(order[~dup], key_cols)
     report.removed('insider_trades', 'refiled_with_other_holdings', df.loc[refiled, 'source_id'])
     keep.loc[refiled] = False
+    # Instruments that are no signal about the company's own stock are no part of the clean tables (owner, 28 Nov 2026: "drop it if not
+    # useful ... so we do not store them"): ADR/GDR/FCCB, debentures, units, derivatives, government securities (290 of 30,881 filings on
+    # the live data). Counted by reason on Data quality; the archive keeps the filing as filed, so a change of mind is a re-read, not a
+    # re-fetch. Warrants and preferential offers stay: a promoter paying for warrants is an investing decision (the Zee allotment).
+    st_type = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
+    useless = _true(st_type.str.contains(_USELESS_INSTRUMENT, regex=True) & ~_is_equity_type(st_type))
+    # "Any other instrument" (992 filings on the live data, read 28 Nov 2026) is a catch-all filed by BSE (911) more than NSE: 715 are ESOP
+    # exercises of designated persons (Wipro, Infosys) and about 165 are units of REITs and InvITs (Mindspace, Embassy, Knowledge Realty,
+    # Altius, Maple, Cube Highways, Nexus Select): not decisions, and not shares of a company. Those two groups go; the rest stay flagged.
+    co_name = df['company'].astype('string').fillna(df['company_raw'].astype('string')).fillna('')
+    other = st_type.eq('any other instrument')
+    useless |= _true(other & (df['kind'].eq('esop') | co_name.str.contains(_TRUST_NAME, case=False, regex=True)))
+    report.removed('insider_trades', 'instrument_not_shares', df.loc[useless & keep.to_numpy(), 'source_id'])
+    keep = keep & ~useless
     df = df[keep].copy()
     group_transfer = _promoter_group_transfers(df)
     df.loc[group_transfer, 'kind'] = 'inter_se'
@@ -793,12 +813,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             flags[i].append(name)
 
     flag(df['isin'].isna(), 'unmatched_security')
-    # Only equity shares are the company's shares: a trade in ADRs/GDRs/FCCBs, warrants, derivatives, debentures or
-    # 'any other instrument' is held back (audit 22 Oct: 30 eligible NSE rows filed as ADR/GDR/FCCB, 12 as any other
-    # instrument, 2 as convertible debentures; BSE 25 as any other instrument). Blank: taken as shares, as filed before.
+    # Only equity shares are the company's shares: what is left (warrants, preference shares, "any other instrument") is kept, flagged, and
+    # shown on Data quality as out by design, never counted as buying or selling.
     st = df['security_type_raw'].astype('string').str.strip().str.lower().fillna('')
     flag(pd.Series(st.ne('') & ~_is_equity_type(st), index=df.index), 'not_equity_shares')
-    flag(df['kind'].isin(['unrecognised', 'missing']), 'unrecognised_mode')
+    flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')
+    flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
     flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
     flag(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW), 'holding_jump_on_market_trade')

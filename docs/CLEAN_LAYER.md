@@ -309,7 +309,7 @@ Insider trades (`insiders_clean/insider.py`):
   company -> exchange, each within 2 trading sessions. BSE rows from the
   nightly page capture don't (rows from BSE's insider CSV do); those rows don't
   carry the intimation date, so only NSE rows get both checks.
-- **Held back for a look** (`needs_review`): unmatched security (a company the symbol cannot find is now tried by its unique exact name, `security_match = name`, never a guess between several), unknown
+- **Held back for a look** (`needs_review`): (a filing about something that is not the company's shares, `not_equity_shares`, is flagged the same way but shown on Data quality as out by design; a blank mode is `mode_not_filed`, an unreadable one `unrecognised_mode`) unmatched security (a company the symbol cannot find is now tried by its unique exact name, `security_match = name`, never a guess between several), unknown
   mode, value over 25% of market cap, a market trade that multiplies the
   holding more than 20x, zero value or no shares on a market trade, mode
   contradicting side, and the data checks below.

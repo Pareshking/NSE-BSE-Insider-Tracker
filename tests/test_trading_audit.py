@@ -161,13 +161,16 @@ def test_a_promoter_buy_against_an_outsiders_sale_stays_a_buy(master, calendar, 
     assert out['is_market'].all()
 
 
-def test_a_market_trade_in_adrs_or_warrants_is_held_back(master, calendar, report, code):
-    # NSE secType 'ADR/GDR/FCCB' (220 archive rows, 30 eligible) and BSE 'Any other instrument': not the company's shares.
+def test_adrs_are_dropped_and_counted_while_warrants_stay_flagged(master, calendar, report, code):
+    # Owner, 28 Nov 2026: drop what is no use. ADR/GDR/FCCB, debentures, units, derivatives are not kept in the clean table (counted by
+    # reason; the archive keeps them); a promoter's warrants stay, flagged as not shares (the Zee preferential allotment is one)
     rows = [dict(nse('A Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='1'), secType='ADR/GDR/FCCB'),
-            dict(nse('B Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Equity Shares')]
+            dict(nse('B Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Equity Shares'),
+            dict(nse('C Promoter', 10_000, 1e7, '2026-09-01', '2026-09-01', app='3'), secType='Warrant')]
     out = run(master, calendar, report, rows).set_index('person_name')
-    assert 'not_equity_shares' in out.loc['A Promoter', 'flags'] and out.loc['A Promoter', 'security_type_raw'] == 'ADR/GDR/FCCB'
-    assert out.loc['B Promoter', 'flags'] == ''
+    assert sorted(out.index) == ['B Promoter', 'C Promoter']
+    assert 'not_equity_shares' in out.loc['C Promoter', 'flags'] and out.loc['B Promoter', 'flags'] == ''
+    assert report.data['tables']['insider_trades']['removed']['instrument_not_shares']['count'] == 1
     assert signals.eligible(out.reset_index())['person_name'].tolist() == ['B Promoter']
 
 
@@ -237,3 +240,15 @@ def test_a_promoters_block_sale_is_the_promoter_not_funds_selling():
     # A PIT promoter market trade in the period already says it: no second line from the deal.
     pit = pd.DataFrame([{'isin': 'INE068V01023', 'person_role': 'promoter', 'is_market': True, 'broadcast_date': '2026-09-06'}])
     assert ideas.promoter_deal_events(marked, pit, REF, sh=SH).empty
+
+
+def test_any_other_instrument_is_dropped_for_esop_and_reit_units_only(master, calendar, report, code):
+    # Read on the live data (28 Nov 2026): 715 of the 992 "Any other instrument" rows are ESOP exercises, about 165 are REIT / InvIT units
+    rows = [dict(nse('A Staff', 5_000, 1e6, '2026-09-01', '2026-09-01', app='1'), secType='Any other instrument', modeOfAcquisition='ESOP'),
+            dict(nse('B Sponsor', 9_000, 1e7, '2026-09-01', '2026-09-01', app='2'), secType='Any other instrument', symbol='NOSUCHREIT', companyName='Acme Infrastructure Trust'),
+            dict(nse('C Holder', 7_000, 1e7, '2026-09-01', '2026-09-01', app='3'), secType='Any other instrument'),
+            dict(nse('D Holder', 6_000, 1e7, '2026-09-01', '2026-09-01', app='4'), secType='Equity Shares')]
+    out = run(master, calendar, report, rows).set_index('person_name')
+    assert 'A Staff' not in out.index and 'B Sponsor' not in out.index
+    assert 'C Holder' in out.index and 'not_equity_shares' in out.loc['C Holder', 'flags']      # an unknown instrument stays, flagged
+    assert 'D Holder' in out.index

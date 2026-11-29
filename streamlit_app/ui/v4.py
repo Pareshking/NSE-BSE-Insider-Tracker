@@ -228,6 +228,118 @@ def block_html(title: str, what: str = '', read: str = '', source: str = '') -> 
     return top, bottom
 
 
+# ---- Sections the benchmark builds every page from (28 Nov 2026: "when the page redesign comes, have those sections ready") --------
+# A stat that carries its context, a chart block with its caption pair and controls, a key date, an empty state with its reason, a
+# usual-range band, a workings block, a heatmap and tabs with counts. Pure builders (testable); a page assembles them, never draws its own.
+
+def range_status(history: list[float], current: float, unit: str = 'days', low: float = 0.10, high: float = 0.90) -> tuple[str, str]:
+    """Where `current` sits against `history` (the earlier values, current not included): (words, tone). Honest about a short history:
+    under 8 points it says so and places nothing. Tone is 'up'/'down' only for a record, never for "inside"."""
+    h = sorted(float(x) for x in history if x is not None and x == x)
+    n = len(h)
+    if current is None or current != current:
+        return ('no value', '')
+    if n < 8:
+        return (f'too little history to place ({n} {unit} held)', '')
+    if current >= h[-1]:
+        return (f'highest in the {n} {unit} held', 'up')
+    if current <= h[0]:
+        return (f'lowest in the {n} {unit} held', 'down')
+    lo, hi = h[int(low * (n - 1))], h[int(round(high * (n - 1)))]
+    if current > hi:
+        return ('above its usual range', '')
+    if current < lo:
+        return ('below its usual range', '')
+    return ('inside its usual range', '')
+
+
+def stat_html(label: str, value_html: str, tone: str = '', prior: tuple[str, str] | None = None, status: tuple[str, str] | None = None,
+              why_no_context: str = '', spark_html: str = '', href: str = '') -> str:
+    """A tile that is never a bare number (benchmark principle 2): the figure, the same figure for the period before (`prior` =
+    (period label, value)), and its place in its usual range (`status`, from `range_status`). With neither, `why_no_context` must say why,
+    and the tile shows that line, so a missing comparison is stated, never silent."""
+    if not (prior or status) and not why_no_context:
+        raise ValueError('a stat needs a prior period, a usual-range status, or the reason it has neither')
+    sub = (f'{esc(prior[0])}: <b>{esc(prior[1])}</b>' if prior else esc(why_no_context))
+    return kpi_html(label, value_html, tone, sub, '', spark_html, status or ('', ''), href)
+
+
+def key_date_html(label: str, date_text: str, days_to: int | None, context: str = '', href: str = '') -> str:
+    """A calendar tile: what, when, and how far ("in 3 days", "today", "2 days ago")."""
+    when = ('' if days_to is None else 'today' if days_to == 0 else f'in {days_to} day{"s" * (days_to != 1)}' if days_to > 0
+            else f'{-days_to} day{"s" * (days_to != -1)} ago')
+    inner = (f'<div class="l">{esc(label)}</div><div class="n txt">{esc(date_text)}</div><div class="s">{esc(when)}'
+             + (f' · {esc(context)}' if context else '') + '</div>')
+    return (f'<a class="v4-tile" href="{esc(href, quote=True)}" target="_self">{inner}</a>' if href else f'<div class="v4-tile">{inner}</div>')
+
+
+def empty_html(what: str, why: str, next_step: str = '') -> str:
+    """No data: what is missing and why, never a blank or a zero (rule 7)."""
+    return (f'<div class="v4-empty"><b>{esc(what)}</b><span>{esc(why)}</span>' + (f'<span class="next">{esc(next_step)}</span>' if next_step else '') + '</div>')
+
+
+def band_html(value: float, lo: float, hi: float, usual: tuple[float, float] | None = None, fmt: str = '{:,.1f}', label: str = '') -> str:
+    """A value on a lo..hi line, with its usual range shaded (the benchmark's band under a flow figure and its pledge bands)."""
+    span = (hi - lo) or 1.0
+    pos = max(0.0, min(100.0, (value - lo) / span * 100))
+    shade = ''
+    if usual:
+        a, b = (max(0.0, min(100.0, (u - lo) / span * 100)) for u in usual)
+        shade = f'<i class="usual" style="left:{a:.1f}%;width:{max(b - a, 0):.1f}%"></i>'
+    return (f'<div class="v4-band" role="img" aria-label="{esc(label or "value in its range")}: {esc(fmt.format(value))}, range {esc(fmt.format(lo))} to '
+            f'{esc(fmt.format(hi))}">{shade}<b style="left:{pos:.1f}%"></b><span class="lo">{esc(fmt.format(lo))}</span>'
+            f'<span class="hi">{esc(fmt.format(hi))}</span></div>')
+
+
+def workings_html(method: str, data: str, read_with: str = '') -> str:
+    """The "workings" block under a figure: how it is made, what data, what to read it with. Closed by default."""
+    rows = [('Method', method), ('Data', data)] + ([('Read with', read_with)] if read_with else [])
+    return ('<details class="v4-more v4-work"><summary>Workings</summary>'
+            + ''.join(f'<p class="v4-why"><b>{esc(k)}.</b> {esc(v)}</p>' for k, v in rows) + '</details>')
+
+
+def chart_block_html(title: str, what: str, read: str, source: str, chart_html: str, table_html_: str = '', method_href: str = '') -> str:
+    """A chart with its caption pair, a source line, a method link and the table behind it (a chart is never alone: benchmark "do not
+    take" list, charts that are empty without script)."""
+    top, bottom = block_html(title, what, read, source)
+    tab = (f'<details class="v4-more v4-tab"><summary>Table</summary>{table_html_}</details>' if table_html_ else '')
+    link = (f'<p class="v4-src"><a href="{esc(method_href, quote=True)}" target="_self">Method →</a></p>' if method_href else '')
+    return f'<section class="v4-chart">{top}{chart_html}{bottom}{tab}{link}</section>'
+
+
+def heat_html(row_labels: list[str], col_labels: list[str], values: list[list[float | None]], fmt: str = '{:+,.0f}', unit: str = '') -> str:
+    """A heatmap table: rows by columns, each cell shaded by its size and signed by its sign (the shade is the sign's colour at an
+    intensity, never a third scale); a dash for no value."""
+    flat = [abs(v) for r in values for v in r if v is not None and v == v]
+    top = max(flat) if flat else 1.0
+    head_ = ''.join(f'<th>{esc(c)}</th>' for c in col_labels)
+    body = ''
+    for lbl, r in zip(row_labels, values):
+        cells = ''
+        for v in r:
+            if v is None or v != v:
+                cells += '<td class="na">—</td>'
+                continue
+            k = min(int(abs(v) / top * 4), 4) if top else 0   # 0..4 steps
+            cells += f'<td class="h{k} {"up" if v > 0 else "dn" if v < 0 else ""}">{esc(fmt.format(v))}{esc(unit)}</td>'
+        body += f'<tr><th>{esc(lbl)}</th>{cells}</tr>'
+    return f'<div class="dt-wrap"><table class="dt v4-heat"><thead><tr><th></th>{head_}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def tabs_with_counts(label: str, counts: dict[str, int], key: str, default: str | None = None) -> str | None:
+    """Segmented tabs with counts ("Mutual funds · 12"); returns the chosen name. Tabs with no rows are still shown, with 0."""
+    names = list(counts)
+    if not names:
+        return None
+    return st.segmented_control(label, names, default=default if default in names else names[0], key=key, required=True,
+                                format_func=lambda n: f'{n} · {counts[n]:,}', label_visibility='collapsed')
+
+
+def sort_note(shown: int, total: int, sorted_by: str) -> str:
+    """"12 shown of 340, sorted by value": the line above a list (benchmark principle 4)."""
+    return f'<p class="v4-why">{shown:,} shown of {total:,}, sorted by {esc(sorted_by)}.</p>'
+
+
 # ---- CSV -------------------------------------------------------------------------------------------------------------
 
 def csv_bytes(df: pd.DataFrame) -> bytes:

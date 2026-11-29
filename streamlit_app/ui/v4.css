@@ -134,3 +134,24 @@ a.v4-tile { display: block; color: inherit; text-decoration: none; } a.v4-tile:h
 .v4-more[open] > summary::after { content: " \2212"; }
 .v4-more > summary:hover { color: var(--ink); }
 .v4-more > p { margin-top: 6px; }
+
+/* ---- Benchmark sections: empty state, band, workings, chart block, heatmap ---- */
+.v4-empty { border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); padding: var(--gap-3) 0; display: grid; gap: 4px; max-width: 46em; }
+.v4-empty b { font-weight: var(--fw-medium); color: var(--ink); }
+.v4-empty span { font-size: var(--fs-small); color: var(--ink-3); line-height: 1.5; }
+.v4-empty .next { color: var(--ink-2); }
+.v4-band { position: relative; height: 6px; background: var(--line); border-radius: var(--radius-pill); margin: 22px 0 26px; max-width: 28em; }
+.v4-band .usual { position: absolute; top: 0; bottom: 0; background: var(--line-strong); border-radius: var(--radius-pill); }
+.v4-band b { position: absolute; top: -4px; width: 4px; height: 14px; background: var(--ink); border-radius: 2px; transform: translateX(-2px); }
+.v4-band .lo, .v4-band .hi { position: absolute; top: 12px; font-size: var(--fs-label); color: var(--ink-3); }
+.v4-band .lo { left: 0; } .v4-band .hi { right: 0; }
+.v4-work > summary::after, .v4-tab > summary::after { content: " +"; }
+.v4-work[open] > summary::after, .v4-tab[open] > summary::after { content: " \2212"; }
+.v4-chart { margin: 0 0 var(--gap-5); }
+.v4-heat th, .v4-heat td { text-align: right; font-variant-numeric: tabular-nums; }
+.v4-heat th:first-child { text-align: left; }
+.v4-heat td.na { color: var(--ink-4); }
+.v4-heat td.up.h1 { background: var(--buy-tint); } .v4-heat td.up.h2 { background: var(--buy-tint); font-weight: var(--fw-medium); }
+.v4-heat td.up.h3, .v4-heat td.up.h4 { background: var(--buy-tint); color: var(--buy); font-weight: var(--fw-strong); }
+.v4-heat td.dn.h1 { background: var(--sell-tint); } .v4-heat td.dn.h2 { background: var(--sell-tint); font-weight: var(--fw-medium); }
+.v4-heat td.dn.h3, .v4-heat td.dn.h4 { background: var(--sell-tint); color: var(--sell); font-weight: var(--fw-strong); }

@@ -15,7 +15,7 @@ REASONS = {
     'intraday_round_trip_across_exchanges': 'Same-day round trip, two exchanges',
     'same_day_both_sides_netted': 'Same-day buy and sell, netted',
     'same_deal_in_older_json_form': 'Same deal, old feed format', 'same_trade_in_both_feeds': 'Same trade, bulk and block feeds',
-    'unrecognised_mode': 'Mode not stated', 'unmatched_security': 'Company not found',
+    'unrecognised_mode': 'Mode not recognised', 'mode_not_filed': 'Mode not filed', 'not_equity_shares': 'Other instruments, not shares', 'instrument_not_shares': 'ADRs, debentures, units: not kept', 'unmatched_security': 'Company not found',
     'holding_change_differs_from_quantity': 'Holding ≠ shares traded',
     'missing_or_zero_value': 'No value filed', 'mode_contradicts_side': 'Mode contradicts side',
     'holding_jump_on_market_trade': 'Holding jumped 20x', 'value_over_25pct_of_mcap': 'Over 25% of market cap',
@@ -27,6 +27,7 @@ REASONS = {
     'price_outside_day_range': 'Price slightly off the range',
     'value_repaired': 'Value put right',
 }
+BY_DESIGN = ('not_equity_shares',)   # flagged rows that are out by design, not held for a look
 PRICE_NOT_CHECKED = {'no_price': 'no shares or value', 'no_isin': 'no security', 'no_dates': 'no trade date',
                      'span_too_long': 'span over a month', 'before_price_layer': 'before our prices',
                      'after_price_layer': 'after our last price day', 'no_print': 'no trade printed'}
@@ -147,9 +148,18 @@ def render():
                 st.html(f'<div class="bl-h">{kit.esc(TABLES.get(table, table))}</div>' + kit.bar_list(items))
     with c2, kit.card('Held back for a look', 'flagged', 'kept, but out of rankings and totals'):
         for table, v in t.items():
-            items = [(REASONS.get(f, f.replace('_', ' ').capitalize()), n, 'warn') for f, n in v.get('flagged', {}).items()]
+            items = [(REASONS.get(f, f.replace('_', ' ').capitalize()), n, 'warn') for f, n in v.get('flagged', {}).items() if f not in BY_DESIGN]
             if items:
                 st.html(f'<div class="bl-h">{kit.esc(TABLES.get(table, table))}</div>' + kit.bar_list(items))
+    # Not a doubt about the filing: the filing is about something that is not the company's shares (owner, 28 Nov 2026: the biggest
+    # "held back" count, 1,600 of 2,600, was never a problem to solve). Kept and shown in Filings, never counted as buying or selling.
+    by_design = {table: {f: n for f, n in v.get('flagged', {}).items() if f in BY_DESIGN} for table, v in t.items()}
+    if any(by_design.values()):
+        with kit.card('Kept out by design', 'not shares', 'warrants, debentures, ADRs and other instruments'):
+            for table, d in by_design.items():
+                items = [(REASONS.get(f, f), n, 'mute') for f, n in d.items()]
+                if items:
+                    st.html(f'<div class="bl-h">{kit.esc(TABLES.get(table, table))}</div>' + kit.bar_list(items))
     _checks(it, rep.get('price_layer') or {})
     _price_jumps(store.price_jumps())
     if rep.get('notes'):
