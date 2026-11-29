@@ -787,3 +787,26 @@ Note for the owner: REIT and InvIT sponsor sell-downs (Brookfield, Blackstone, C
 | Company not found | 579 | 396 (BSE 228, NSE 168): the Jan 2026 JBCHEPHARM block fell from 308 to 296 |
 
 **A mistake caught by reading the rows.** The 153 left are mostly **equity filed under the generic type**, not noise: Dr. Reddy's KMP Erez Israeli sold 460,276 shares (Rs 61.8 Cr) on 4 Nov 2026, filed on NSE and BSE as "Any other instrument", and Wipro, Infosys and Natco designated persons and promoters sold shares the same way. Flagged "not shares" they were kept out of the rankings, which lost a real KMP sale. Fixed: after the ESOP and REIT/InvIT drops, "any other instrument" is read as shares (it is no longer flagged); the two InvIT-like rows that remain (`Capital Infra Trus`) are too few to chase.
+
+### 4i. Live after #339 (Clean only on c5a30ae, peek run 46228415728, 29 Nov 2026)
+
+| | Start of the work (28 Nov) | After #337 repairs | After #338 | **After #339** |
+|---|---|---|---|---|
+| Insider rows needing review | 2,965 | 2,625 | not read | **1,358** (54% fewer than at the start) |
+| Insider rows in the clean table | 30,881 | 30,881 | 29,752 | 29,752 |
+| Values put right | 0 | 349 | | 341 (some of the 349 were then dropped as non-share filings) |
+| Not equity shares, flagged | 1,600 | 1,600 | 1,600 → dropped 290 | **318** (warrants 315, preference shares 3: kept, a promoter's warrants are an investing decision) |
+| "Any other instrument" flagged | 992 | 992 | 153 | **0** (ESOP and REIT/InvIT units dropped, the rest read as the shares they are) |
+| Company not found | 581 | 579 | 396 | 396 (296 are JBCHEPHARM in Jan 2026) |
+| Mode not recognised | 155 | 155 | 0 | 0 (140 now "mode not filed") |
+| Price far outside the range | 141 | 143 | | 131 |
+
+What is left in the 1,358: company not found 396, warrants and preference shares 318, mode not filed 140, price far outside 131, no value filed 126, holding jumped 20x 71, over 25% of market cap 70, holding differs from shares 54, mode contradicts side 43, face value 27, a few date flags.
+The clean table still holds **3,050 ESOP rows** and 5,493 filings by designated persons (kind over all rows: market 18,848, esop 3,050, off-market 1,829, inter-se 1,017, gift 965, pledge create 886, pledge revoke 660, allotment 545, preferential 465, conversion 351, other 245, pledge invoke 224, scheme 176): whether ESOP exercises filed as equity are dropped too is the owner's call (they are the "Staff trade" filter on the company page).
+
+### 4j. The 1,358 and the ESOP rows dropped (owner, 29 Nov 2026: "drop 1,358 remaining items, rest with your recommendation")
+
+`clean_insider(drop_held=True)` (on in `pipeline.run`, off in the page tests' fixtures) removes, after copies are paired and pledges netted (so what stood in the rankings does not change): every row with a flag (about 1,358) and every ESOP exercise (about 3,050), counted by first reason as `held_<flag>` and `esop_exercise`.
+No figure on any page moves (the rows were already out of every ranking and total); the clean table falls to about 25,300 rows; "Held back for a look" on Data quality is empty and "Removed" lists the reasons. **Effects to know:** the Filings page's "Held back" pill and the company page's "Staff trade" filter have nothing left to show (the code stays, to be removed with their pages); the Zee promoter warrants of the real-filing fixtures are dropped, so those tests build their fixtures unfiltered.
+
+My recommendations for the rest, taken: keep gifts (965), inter-se (1,017), pledges (886 + 660 + 224), allotments (545), preferential (465), conversions (351), other (245), schemes (176) and off-market (1,829): the Filings page and the group-transfer and pledge logic read them. **R2: nothing deleted** (about 100 MB plausibly unneeded, irreversible, below the free tier as I recall it).

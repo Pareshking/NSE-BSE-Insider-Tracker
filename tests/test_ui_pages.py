@@ -37,7 +37,8 @@ def data_dir(tmp_path_factory, real_nse_rows):
                          RUN_DATE, seed_state(), vr_master=vr,
                          nse_lists=[pd.read_csv(FIXTURES / 'nse_equity_sample.csv', dtype=str)],
                          market_cap_rows=BSE_ROWS + [{'symbol': 'HCLTECH', 'market_cap': 4.0e12, 'source': 'pr_zip'},
-                                                     {'symbol': 'ZEEL', 'market_cap': 6.9e10, 'source': 'pr_zip'}])
+                                                     {'symbol': 'ZEEL', 'market_cap': 6.9e10, 'source': 'pr_zip'}],
+                         drop_held=False)   # the pages' handling of held-back and ESOP rows is tested on the unfiltered table (production drops them, 29 Nov 2026)
     ev = FIXTURES / 'nse_events'
     load = lambda n: json.loads((ev / n).read_text(encoding='utf-8'))
     # Trading window: a results meeting three days before the first open-market buy, through the real join.

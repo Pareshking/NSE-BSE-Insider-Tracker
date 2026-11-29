@@ -569,7 +569,8 @@ def same_trade_two_names(df: pd.DataFrame, limit: int = 20) -> dict:
 
 def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, report, run_date,
                   price_ranges: pd.DataFrame | None = None,
-                  market_cap_daily: pd.DataFrame | None = None, bse_caps: tuple | None = None) -> pd.DataFrame:
+                  market_cap_daily: pd.DataFrame | None = None, bse_caps: tuple | None = None,
+                  drop_held: bool = False) -> pd.DataFrame:
     """canonical insider rows (both exchanges, native columns included,
     an `exchange` column) -> clean insider_trades. `price_ranges`
     (insiders_clean.day_range.load) feeds the price check; without it the
@@ -869,7 +870,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df['flags'] = [','.join(f) for f in flags]
     df['marks'] = [','.join(m) for m in marks]
     df['needs_review'] = df['flags'] != ''
-    report.flagged('insider_trades', flags)
+    if not drop_held:
+        report.flagged('insider_trades', flags)
     report.marked('insider_trades', marks)
     only = df['kind'].eq('holding_only')
     t['data_checks'] = {
@@ -951,6 +953,18 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             'company_to_exchange_sessions', 'company_filed_late', 'trade_to_public_sessions',
             'pledge_day_net', 'pledge_rollover',
             'source_url', 'flags', 'marks', 'needs_review']
+    if drop_held:
+        # Owner, 29 Nov 2026: "drop the 1,358 remaining items" and, on the recommendation, the ESOP exercises. A row held for a look (any flag)
+        # or an ESOP exercise is no part of the clean table: counted by its first reason (Data quality, Removed), kept as filed in the
+        # archive, so a change of mind is a re-read. These rows were already out of every ranking and total (`needs_review`, not a
+        # decision), so no figure on a page moves; the table gets smaller and the Held back list stays empty.
+        first = df['flags'].astype(str).str.split(',').str[0]
+        esop = df['kind'].eq('esop') & df['flags'].astype(str).eq('')
+        held = df['flags'].astype(str).ne('')
+        for reason in sorted(set(first[held])):
+            report.removed('insider_trades', f'held_{reason}', df.loc[held & first.eq(reason), 'source_id'])
+        report.removed('insider_trades', 'esop_exercise', df.loc[esop, 'source_id'])
+        df = df[~(held | esop)]
     out = df[cols].reset_index(drop=True)
     t['output_rows'] += len(out)
     t['by_exchange'] = out['exchange'].value_counts().to_dict()

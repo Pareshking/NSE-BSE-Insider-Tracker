@@ -48,6 +48,15 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **Held filings and ESOP exercises are not kept in the clean tables** (owner, 29 Nov 2026: "drop the 1,358 remaining items, rest with your
+  recommendation"). A filing flagged for any reason (`needs_review`: company not found, warrants and preference shares, mode not filed, a price
+  far outside the day's range, no value, a holding that contradicts the shares, ...) and an ESOP exercise are no part of `insider_trades`; each
+  is counted by its first reason under Removed on Data quality (`held_<flag>`, `esop_exercise`), and the archive keeps it as filed, so a change of
+  mind is a re-read. These rows were already out of every ranking and total, so no figure on a page moves. Recommendations taken for the rest:
+  gifts, inter-se transfers, pledges, allotments, preferential offers and other non-market filings stay (the Filings page and the pledge and
+  group-transfer logic read them); **nothing is deleted from R2**: the bucket's plausibly unneeded part is about 100 MB (`docs/SITE_INVENTORY.md`
+  part 6), the deletion cannot be undone, and the storage cost is below R2's free tier as I recall it (to be checked on the account's plan).
+
 - **A filing error the day's own prices confirm is put right, not held** (owner, 28 Nov 2026: "lots of data is still held instead of
   finding solutions"). Supersedes "held back, nothing corrected by guessing" for these three cases only: a value filed in the wrong unit
   (lakh, crore, thousand, million, paise), a value that is one share's price, and shares and value typed into each other's fields. The

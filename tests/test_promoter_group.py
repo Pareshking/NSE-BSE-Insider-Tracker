@@ -261,7 +261,7 @@ def test_pipeline_links_real_filings_to_the_real_member_list(real_nse_rows):
     vr = pd.read_csv(ROOT / 'reference_data' / 'security_master_20260901.csv', dtype=str, keep_default_na=False)
     tables, rep = run({('nse', 'insider_trading'): canonical('nse', 'insider_trading', real_nse_rows)}, RUN_DATE,
                       seed_state(), vr_master=vr, nse_lists=[pd.read_csv(FIXTURES / 'nse_equity_sample.csv', dtype=str)],
-                      market_cap_rows=BSE_ROWS, promoter_group=zeel)
+                      market_cap_rows=BSE_ROWS, promoter_group=zeel, drop_held=False)   # the real Zee rows are warrants: kept for this check
     t = tables['insider_trades']
     z = t[(t['nse_symbol'] == 'ZEEL') & t['person_role'].isin(['promoter', 'promoter_group'])]
     assert len(z) and (z['promoter_group_id'] == 'group:INE256A01028').all()
