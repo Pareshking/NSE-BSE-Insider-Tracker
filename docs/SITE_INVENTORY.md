@@ -803,3 +803,10 @@ Note for the owner: REIT and InvIT sponsor sell-downs (Brookfield, Blackstone, C
 
 What is left in the 1,358: company not found 396, warrants and preference shares 318, mode not filed 140, price far outside 131, no value filed 126, holding jumped 20x 71, over 25% of market cap 70, holding differs from shares 54, mode contradicts side 43, face value 27, a few date flags.
 The clean table still holds **3,050 ESOP rows** and 5,493 filings by designated persons (kind over all rows: market 18,848, esop 3,050, off-market 1,829, inter-se 1,017, gift 965, pledge create 886, pledge revoke 660, allotment 545, preferential 465, conversion 351, other 245, pledge invoke 224, scheme 176): whether ESOP exercises filed as equity are dropped too is the owner's call (they are the "Staff trade" filter on the company page).
+
+### 4j. The 1,358 and the ESOP rows dropped (owner, 29 Nov 2026: "drop 1,358 remaining items, rest with your recommendation")
+
+`clean_insider(drop_held=True)` (on in `pipeline.run`, off in the page tests' fixtures) removes, after copies are paired and pledges netted (so what stood in the rankings does not change): every row with a flag (about 1,358) and every ESOP exercise (about 3,050), counted by first reason as `held_<flag>` and `esop_exercise`.
+No figure on any page moves (the rows were already out of every ranking and total); the clean table falls to about 25,300 rows; "Held back for a look" on Data quality is empty and "Removed" lists the reasons. **Effects to know:** the Filings page's "Held back" pill and the company page's "Staff trade" filter have nothing left to show (the code stays, to be removed with their pages); the Zee promoter warrants of the real-filing fixtures are dropped, so those tests build their fixtures unfiltered.
+
+My recommendations for the rest, taken: keep gifts (965), inter-se (1,017), pledges (886 + 660 + 224), allotments (545), preferential (465), conversions (351), other (245), schemes (176) and off-market (1,829): the Filings page and the group-transfer and pledge logic read them. **R2: nothing deleted** (about 100 MB plausibly unneeded, irreversible, below the free tier as I recall it).

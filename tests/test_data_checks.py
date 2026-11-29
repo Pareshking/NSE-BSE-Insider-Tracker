@@ -308,3 +308,22 @@ def test_which_instruments_are_dropped_and_which_kept():
                     'any other instrument', 'preference shares', 'equity shares', 'shares'])
     drop = st.str.contains(_USELESS_INSTRUMENT, regex=True) & ~_is_equity_type(st)
     assert list(drop) == [True, True, True, True, True, True, False, False, False, False, False, False]
+
+
+def test_the_pipeline_drops_held_and_esop_rows_and_counts_them(real_nse_rows, master, calendar, report):
+    # Owner, 29 Nov 2026: "drop the 1,358 remaining items" and the ESOP exercises. A held row (any flag) or an ESOP exercise is not in the clean
+    # table; counted by reason; with drop_held off (the page tests) they stay.
+    from insiders_clean.insider import clean_insider
+    from insiders_clean.report import Report
+    rows = [dict(_base(real_nse_rows), acqfromDt='2026-08-20', acqtoDt='2026-08-20', intimDt='2026-08-21', broadcastDt='24-Aug-2026 18:01:00',
+                 beforeSharesNo='6942048', afterSharesNo=str(6942048 + q), buyQuantity=str(q), buyValue=str(q * 100), appId=a, acqName=n, **ch)
+            for a, q, n, ch in (('1', 100000, 'Person One', {}), ('2', 110000, 'Person Two', {'modeOfAcquisition': ''}),
+                                ('3', 120000, 'Person Three', {'modeOfAcquisition': 'ESOS'}))]
+    raw = canonical('nse', 'insider_trading', rows)
+    kept = clean_insider(raw, master, calendar, Report(RUN_DATE), RUN_DATE, price_ranges=_ranges(ZEE_AUG)[0], drop_held=False)
+    rep = Report(RUN_DATE)
+    dropped = clean_insider(raw, master, calendar, rep, RUN_DATE, price_ranges=_ranges(ZEE_AUG)[0], drop_held=True)
+    assert len(kept) == 3 and len(dropped) == 1 and dropped['flags'].iloc[0] == '' and dropped['kind'].iloc[0] != 'esop'
+    removed = rep.data['tables']['insider_trades']['removed']
+    assert removed['held_mode_not_filed']['count'] == 1 and removed['esop_exercise']['count'] == 1
+    assert 'flagged' not in rep.data['tables']['insider_trades'] or not rep.data['tables']['insider_trades']['flagged']

@@ -218,7 +218,7 @@ def test_clean_runs_on_rows_round_tripped_through_the_archive(real_nse_rows):
     arch, _ = archive.merge(arch, canonical('nse', 'insider_trading', rows[15:]), '2026-10-06')
     assert pd.api.types.is_string_dtype(arch['canonical_isin']) and arch['canonical_isin'].isna().any()
     arch = pd.concat([arch, arch.head(1).astype(object)], ignore_index=True)  # object + string mix
-    tables, _ = run({('nse', 'insider_trading'): arch}, '2026-10-07', seed_state())
+    tables, _ = run({('nse', 'insider_trading'): arch}, '2026-10-07', seed_state(), drop_held=False)   # the round trip is checked on the unfiltered rows
     t = tables['insider_trades']
     assert not t['person_id'].astype(str).str.contains('<na>|na$', regex=True).any()
     assert '<NA>' not in set(t['mode_raw'].dropna())

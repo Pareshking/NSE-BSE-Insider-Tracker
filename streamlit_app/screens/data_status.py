@@ -15,7 +15,7 @@ REASONS = {
     'intraday_round_trip_across_exchanges': 'Same-day round trip, two exchanges',
     'same_day_both_sides_netted': 'Same-day buy and sell, netted',
     'same_deal_in_older_json_form': 'Same deal, old feed format', 'same_trade_in_both_feeds': 'Same trade, bulk and block feeds',
-    'unrecognised_mode': 'Mode not recognised', 'mode_not_filed': 'Mode not filed', 'not_equity_shares': 'Other instruments, not shares', 'instrument_not_shares': 'ADRs, debentures, units: not kept', 'unmatched_security': 'Company not found',
+    'unrecognised_mode': 'Mode not recognised', 'mode_not_filed': 'Mode not filed', 'not_equity_shares': 'Other instruments, not shares', 'instrument_not_shares': 'ADRs, debentures, units: not kept', 'esop_exercise': 'ESOP exercise (not a decision)', 'unmatched_security': 'Company not found',
     'holding_change_differs_from_quantity': 'Holding ≠ shares traded',
     'missing_or_zero_value': 'No value filed', 'mode_contradicts_side': 'Mode contradicts side',
     'holding_jump_on_market_trade': 'Holding jumped 20x', 'value_over_25pct_of_mcap': 'Over 25% of market cap',
@@ -31,6 +31,13 @@ BY_DESIGN = ('not_equity_shares',)   # flagged rows that are out by design, not 
 PRICE_NOT_CHECKED = {'no_price': 'no shares or value', 'no_isin': 'no security', 'no_dates': 'no trade date',
                      'span_too_long': 'span over a month', 'before_price_layer': 'before our prices',
                      'after_price_layer': 'after our last price day', 'no_print': 'no trade printed'}
+
+
+def _reason(r: str) -> str:
+    """A removal reason as the reader sees it. `held_<flag>` is a filing dropped for that flag (29 Nov 2026)."""
+    if r.startswith('held_'):
+        return REASONS.get(r[5:], r[5:].replace('_', ' ').capitalize())
+    return REASONS.get(r, r.replace('_', ' ').capitalize())
 
 
 def _sum(d: dict, *keys) -> int:
@@ -143,7 +150,7 @@ def render():
     c1, c2 = st.columns(2)
     with c1, kit.card('Removed', 'removed', 'copies or out of the window, counted'):
         for table, v in t.items():
-            items = [(REASONS.get(r, r.replace('_', ' ').capitalize()), x['count'], '') for r, x in v.get('removed', {}).items()]
+            items = [(_reason(r), x['count'], '') for r, x in v.get('removed', {}).items()]
             if items:
                 st.html(f'<div class="bl-h">{kit.esc(TABLES.get(table, table))}</div>' + kit.bar_list(items))
     with c2, kit.card('Held back for a look', 'flagged', 'kept, but out of rankings and totals'):
