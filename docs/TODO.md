@@ -7,6 +7,36 @@ same day something is promised, started or finished. Pages follow the data:
 The earlier body of this file (every dated section to 20 Nov 2026, with run numbers) is kept word for word in
 `docs/TODO_DONE.md`. Rewritten 21 Nov 2026 from `main` at 3b6f6fd (#321).
 
+## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
+
+The site was a day behind: GitHub started neither Monday 7 Dec's nightly nor its backup, nor the watchdog's morning
+slots; it was started by hand at 05:08 UTC and Precompute finished at 05:50. Measured 1 Nov - 8 Dec: the repo's
+scheduled runs started a median 4-6 h late (p90 about 10 h), half the watchdog's slots never started, and the
+site's data landed 10-23 h after due in the first week of December (6 h in early November). Fixed here:
+
+- Watchdog runs hourly and whenever another nightly finishes (`workflow_run`), so it no longer rides only on the
+  cron queue it guards; it also watches Announcement collection and restarts a missed Precompute; at most 4 failed full
+  runs (2 for Precompute) per slot before it stops restarting and warns.
+- A guard-skipped run (green in seconds) no longer counts as the night's work. Both schedule slots of the nightly and
+  NSE events use one guard (`nightly_watchdog.py --guard`), keyed on the slot time, not "a success in the last 12 h".
+  Crons moved off :00. Manual runs with a target date are named as backfills and do not count as the nightly.
+- The alarm goes red when a continue-on-error step that writes the site's tables failed (the clean step above all).
+- Top bar: "Nightly update late: last ran ..." when the clean run is older than the last weekday slot + 14 h.
+- Push triggers on 20 workflows for old session/audit branches removed (they ran branch code with the R2 write key).
+  `announcement-reader` lost its workflow-wide `actions: write`; missing job timeouts added; `nse-validation` and five
+  NSE scripts no longer default to 2026-08-31.
+
+Open, the owner's to decide or do:
+
+| # | Item | Why |
+|---|---|---|
+| a | **External trigger** for the nightly (a cron service calling GitHub's workflow dispatch API with a fine-grained token, Actions: write on this repo only) | the only start that does not depend on GitHub's scheduler |
+| b | **Read-only R2 token** for the peeks, probes, audits and PR jobs (48 of 58 workflows hold the write key) | a PR from a branch of this repo runs its own code with the write key |
+| c | **`mf-portfolios-own` on a self-hosted runner in a public repo**, in the `r2-archive-writes` group: with the machine off, it waits up to 24 h holding the group, and the nightly waiting behind it can be replaced | move it to its own group, or gate it on the machine being online |
+| d | **Delete the obsolete probe workflows** (about 25: AI probes, peeks, one-off benchmarks; listed in the 8 Dec audit) | fewer jobs holding secrets; they stay in git history |
+| e | Announcement reader's `collect()` writes `archive/announcements/` outside the `announcement-collect` group; storage-trim deletes what `filing-text.yml` writes each Sunday | both parked/by hand today; fix before either is used again |
+| f | Site caches stack to about 20-30 min (some views 1 h) after a write; `clean/current/` tables are written one by one, not as a set | acceptable for a nightly site; named so nobody chases a 30-minute lag |
+
 ## Foreign investors page, 28 Nov 2026 (merged, #329)
 
 Owner asked for a page on FII buying like Funds. There is no FPI month-end portfolio, so it is built from what exists

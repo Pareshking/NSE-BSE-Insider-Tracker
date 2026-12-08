@@ -12,11 +12,6 @@ on:
         description: 'shareholding,issues,buybacks,actions,results,universe,meetings'
         required: false
         default: ''
-  push:
-    branches: [audit/corporate-data]
-    paths:
-      - 'scripts/corporate_peek.py'
-      - '.github/workflows/corporate-peek.yml'
 
 permissions:
   contents: read

@@ -53,12 +53,11 @@ on:
         required: false
         default: '0'
   schedule:
-    - cron: '0 16 * * 1-6'  # 21:30 IST, Monday-Saturday
-    - cron: '30 19 * * 1-6'  # 01:00 IST: backup, runs only when tonight's run did not succeed
+    - cron: '7 16 * * 1-6'  # 21:37 IST, Monday-Saturday (off the busy :00 minute)
+    - cron: '37 19 * * 1-6'  # 01:07 IST: backup, runs only when tonight's run did not do the work
 
 permissions:
   contents: read
-  actions: write   # only for the catch-up chain below
 
 concurrency:
   group: nse-events
@@ -66,30 +65,35 @@ concurrency:
 
 jobs:
   guard:
-    # The backup schedule runs only when no scheduled run of this workflow succeeded in the last 10 hours
-    # (GitHub starts scheduled runs late, or drops them: 21 and 22 Oct 2026). Every other start runs as asked.
+    # A scheduled run (either slot) skips when a full run already did the work since the last 16:00 UTC slot, or
+    # another run of this workflow is queued or running (scripts/nightly_watchdog.py --guard, 8 Dec 2026; before, the
+    # backup alone was guarded, by "a scheduled success in the last 10 hours", and a skipped run counted as done).
+    # Manual starts always run as asked.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       run: ${{ steps.g.outputs.run }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule'
       - id: g
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
         run: |
-          if [ "$EVENT" != "schedule" ] || [ "$CRON" != "30 19 * * 1-6" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          since=$(date -u -d '10 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow nse-events.yml --event schedule --status success --created ">=$since" --json databaseId --jq length || echo 0)
-          # Tonight's run started late and still running (or waiting for the group) is no failure either: a second
-          # full run behind it would only repeat it.
-          busy=$(gh run list -R "$GITHUB_REPOSITORY" --workflow nse-events.yml --event schedule --created ">=$since" --json databaseId,status --jq "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length" || echo 0)
-          if [ "${n:-0}" -gt 0 ] || [ "${busy:-0}" -gt 0 ]; then echo "run=false" >> "$GITHUB_OUTPUT"; echo "tonight's run succeeded or is running: backup skipped"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$EVENT" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 -u scripts/nightly_watchdog.py --guard nse-events.yml
 
   collect:
     needs: guard
     if: ${{ needs.guard.outputs.run == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # only for the catch-up chain below
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

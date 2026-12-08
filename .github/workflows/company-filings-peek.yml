@@ -9,11 +9,6 @@ on:
         description: 'Comma-separated ISINs'
         required: true
         default: 'INE467B01029,INE860A01027,INE075A01022'
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/company_filings_peek.py'
-      - '.github/workflows/company-filings-peek.yml'
 
 permissions:
   contents: read

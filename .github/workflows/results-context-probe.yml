@@ -3,11 +3,6 @@ name: Results context probe (read-only)
 # Sample of clean/current/results.parquet before the context engine sums four quarters (scripts/results_context_probe.py).
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/results_context_probe.py'
-      - '.github/workflows/results-context-probe.yml'
 
 permissions:
   contents: read

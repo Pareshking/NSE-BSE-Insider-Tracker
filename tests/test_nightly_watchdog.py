@@ -47,3 +47,56 @@ def test_a_run_red_only_from_the_data_alarm_is_not_restarted():
     assert w.decide([crashed], due) == 'start'
     unknown = {**alarm, 'failed_steps': None}
     assert w.decide([unknown], due) == 'start'
+
+
+def test_a_run_its_guard_skipped_did_not_do_the_night():
+    # Before 8 Dec 2026 a backup run whose guard skipped the work was green in seconds and counted as the night's run
+    due = datetime(2026, 12, 7, 18, tzinfo=UTC)
+    skipped = {'event': 'schedule', 'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-08T01:00:00Z',
+               'worked': False}
+    assert w.decide([skipped], due) == 'start'
+    assert w.decide([{**skipped, 'worked': True}], due) == 'ok'
+
+
+def test_the_guard_does_not_wait_for_itself():
+    due = datetime(2026, 12, 7, 18, tzinfo=UTC)
+    me = {'databaseId': 7, 'event': 'schedule', 'status': 'in_progress', 'conclusion': None,
+          'createdAt': '2026-12-08T03:00:00Z'}
+    assert w.decide([me], due, self_id=7) == 'start'
+    other = {**me, 'databaseId': 8, 'status': 'queued'}
+    assert w.decide([me, other], due, self_id=7) == 'busy'
+
+
+def test_repeated_crashes_stop_restarting():
+    due = datetime(2026, 12, 3, 18, tzinfo=UTC)
+    crash = {'event': 'schedule', 'status': 'completed', 'conclusion': 'failure', 'createdAt': '2026-12-03T19:25:00Z',
+             'failed_steps': ['NSE Insider', 'Alarm: data not written']}
+    assert w.decide([crash] * (w.MAX_STARTS - 1), due) == 'start'
+    assert w.decide([crash] * w.MAX_STARTS, due) == 'gave-up'
+
+
+def test_a_backfill_of_the_nightly_workflow_is_not_the_nightly():
+    due = datetime(2026, 12, 7, 18, tzinfo=UTC)
+    backfill = {'event': 'workflow_dispatch', 'status': 'completed', 'conclusion': 'success',
+                'createdAt': '2026-12-08T02:00:00Z', 'displayTitle': 'R2 Storage Write (NSE + BSE) backfill 2026-11-30'}
+    name = w.WATCHED['r2-storage.yml'][2]
+    assert w.decide([backfill], due, name) == 'start'
+    assert w.decide([{**backfill, 'displayTitle': name}], due, name) == 'ok'
+
+
+def test_precompute_is_owed_after_a_newer_nightly():
+    nightly = [{'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-08T05:08:00Z'}]
+    old = {'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-05T04:16:00Z'}
+    assert w.precompute_state(nightly, [old]) == 'start'      # dropped or replaced in the group
+    new = {**old, 'createdAt': '2026-12-08T05:30:00Z'}
+    assert w.precompute_state(nightly, [new, old]) == 'ok'
+    assert w.precompute_state(nightly, [{**new, 'conclusion': 'failure'}, old]) == 'start'
+    assert w.precompute_state(nightly, [{**new, 'status': 'queued'}]) == 'busy'
+    assert w.precompute_state([], [old]) == 'ok'
+
+
+def test_a_failing_precompute_is_not_restarted_in_a_loop():
+    nightly = [{'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-08T05:08:00Z'}]
+    fail = {'status': 'completed', 'conclusion': 'failure', 'createdAt': '2026-12-08T05:30:00Z'}
+    assert w.precompute_state(nightly, [fail]) == 'start'
+    assert w.precompute_state(nightly, [fail] * w.PRECOMPUTE_TRIES) == 'gave-up'

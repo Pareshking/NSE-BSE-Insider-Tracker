@@ -6,7 +6,10 @@ reported success. This runs as the last step of that workflow, after every colle
 so nothing is held back; it fails the run (a red run and GitHub's failure email) when:
 
   - a dataset in the manifest r2_writer wrote (artifacts/r2_manifest.json) was not written, with its reason;
-  - the BSE events step (artifacts/bse_events.log) printed a note saying something failed.
+  - the BSE events step (artifacts/bse_events.log) printed a note saying something failed;
+  - a step that writes the site's tables (clean step, prices, tradability, BSE, market flows) failed. Those steps are
+    continue-on-error, so before 8 Dec 2026 a failed clean step left the run green and the site on yesterday's tables.
+    The workflow passes their outcomes in STEP_OUTCOMES ("Name=outcome; Name=outcome").
 
 The watchdog (scripts/nightly_watchdog.py) does not restart a run whose only failed step is this one: the data that
 could be fetched was written; starting again would ask the exchanges for the same thing.
@@ -25,8 +28,18 @@ STEP_NAME = 'Alarm: data not written'
 NOTE = re.compile(r'note:\s*(.+?failed.*)$', re.IGNORECASE)
 
 
-def problems(manifest: dict | None, bse_log: str | None) -> list[str]:
+def failed_steps(outcomes: str | None) -> list[str]:
+    """Steps whose outcome is failure, from 'Name=outcome; Name=outcome' (skipped and success are fine)."""
     out = []
+    for part in (outcomes or '').split(';'):
+        name, _, outcome = part.strip().rpartition('=')
+        if name and outcome.strip() == 'failure':
+            out.append(f'{name.strip()} step failed: its site tables were not refreshed')
+    return out
+
+
+def problems(manifest: dict | None, bse_log: str | None, outcomes: str | None = None) -> list[str]:
+    out = failed_steps(outcomes)
     if manifest is None:
         out.append('no manifest: r2_writer did not finish, nothing is known about what was written')
     else:
@@ -49,7 +62,7 @@ def main(argv: list[str]) -> int:
     lpath = Path(argv[1] if len(argv) > 1 else 'artifacts/bse_events.log')
     manifest = json.loads(mpath.read_text()) if mpath.exists() else None
     bse_log = lpath.read_text(errors='replace') if lpath.exists() else None
-    found = problems(manifest, bse_log)
+    found = problems(manifest, bse_log, os.environ.get('STEP_OUTCOMES'))
     lines = [f'- {p}' for p in found] or ['- every dataset written; no failed note']
     print('\n'.join(lines))
     summary = os.environ.get('GITHUB_STEP_SUMMARY')

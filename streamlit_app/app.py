@@ -72,6 +72,7 @@ from screens import (
 from screens.ctx import load
 from screens.search import search_options
 from data import store
+from insiders_clean.freshness import update_late  # noqa: E402
 from ui import kit, theme, v4
 
 theme.inject()
@@ -185,6 +186,10 @@ if not ctx.trades.empty:
               f'<span><b>{int(mkt.sum()):,}</b> on the market</span>',
               f'<span><b>{n_deals:,}</b> {deals_word}</span>']
     parts.insert(0, f'Data to <b>{kit.day(ctx.ref)}</b>' if ctx.ref is not None else 'No clean data yet')
+    # 8 Dec 2026: "Data to" is the newest filing, never compared with the clock, so a dropped nightly looked current.
+    ran = (ctx.latest or {}).get('date')
+    if ctx.ref is not None and update_late(ran):
+        parts.insert(1, f'<em class="down">Nightly update late: last ran {kit.day(ran)}</em>')
     # One row under the top bar, as on screener.in: the data line on the left, a company search on the right.
     left, right = st.columns([4, 3], vertical_alignment='center', gap='small')
     with left:

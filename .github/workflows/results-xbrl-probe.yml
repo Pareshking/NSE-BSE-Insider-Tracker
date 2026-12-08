@@ -9,11 +9,6 @@ on:
         description: "empty = the current integrated-filing feed; OLD = candidate sources for results before Feb 2026 (TODO D1)"
         required: false
         default: ''
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/results_xbrl_probe.py'
-      - '.github/workflows/results-xbrl-probe.yml'
 
 permissions:
   contents: read

@@ -1,4 +1,7 @@
 name: R2 Storage Write (NSE + BSE)
+# The nightly watchdog and the guard count a manual run as the nightly only under this exact name: a run with a
+# target date is a backfill of that day, not tonight's run.
+run-name: ${{ inputs.target_date && format('R2 Storage Write (NSE + BSE) backfill {0}', inputs.target_date) || 'R2 Storage Write (NSE + BSE)' }}
 
 on:
   workflow_dispatch:
@@ -23,12 +26,12 @@ on:
         default: '90'
   schedule:
     # 18:00 UTC = after both NSE and BSE end-of-day disclosures are published.
-    - cron: '0 18 * * 1-5'
-    - cron: '0 23 * * 1-5'  # 04:30 IST: backup, runs only when tonight's run did not succeed
+    # Off the :00 minute, when GitHub's scheduler is busiest and drops most.
+    - cron: '7 18 * * 1-5'
+    - cron: '7 23 * * 1-5'  # 04:37 IST: backup, runs only when tonight's run did not do the work
 
 permissions:
   contents: read
-  actions: write   # only to start Precompute slim assets at the end
 
 # Shared with the history backfill: both write archive/ partitions, so they
 # never run at the same time; whichever starts second waits. (GitHub keeps one
@@ -39,30 +42,37 @@ concurrency:
 
 jobs:
   guard:
-    # The backup schedule runs only when no scheduled run of this workflow succeeded in the last 12 hours
-    # (GitHub starts scheduled runs late, or drops them: 21 and 22 Oct 2026). Every other start runs as asked.
+    # A scheduled run (either slot) skips when a full run already did the work since the last 18:00 UTC slot, or
+    # another run of this workflow is queued or running (scripts/nightly_watchdog.py --guard). GitHub starts this
+    # repo's crons hours late (median 4-6 h, Nov-Dec 2026) or drops them; the watchdog starts dropped ones. Before 8 Dec
+    # the backup alone was guarded, by "a scheduled success in the last 12 hours": a run 20 hours late from the night
+    # before could make tonight's backup skip, and the skipped run (green) then counted as tonight's work.
+    # Manual starts always run as asked.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       run: ${{ steps.g.outputs.run }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule'
       - id: g
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
         run: |
-          if [ "$EVENT" != "schedule" ] || [ "$CRON" != "0 23 * * 1-5" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow r2-storage.yml --event schedule --status success --created ">=$since" --json databaseId --jq length || echo 0)
-          # Tonight's run started late and still running (or waiting for the group) is no failure either: a second
-          # full run behind it would only repeat it.
-          busy=$(gh run list -R "$GITHUB_REPOSITORY" --workflow r2-storage.yml --event schedule --created ">=$since" --json databaseId,status --jq "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length" || echo 0)
-          if [ "${n:-0}" -gt 0 ] || [ "${busy:-0}" -gt 0 ]; then echo "run=false" >> "$GITHUB_OUTPUT"; echo "tonight's run succeeded or is running: backup skipped"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$EVENT" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 -u scripts/nightly_watchdog.py --guard r2-storage.yml
 
   acquire-validate-store:
     needs: guard
     if: ${{ needs.guard.outputs.run == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # only to start Precompute slim assets at the end
     timeout-minutes: 75
     env:
       LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
@@ -181,6 +191,7 @@ jobs:
       # skipped, so a missed night is filled by the next. Before the
       # tradability step, the clean step's price check and Precompute, which read them.
       - name: Prices (last 10 days, resumable)
+        id: prices
         if: always()
         continue-on-error: true
         env:
@@ -194,6 +205,7 @@ jobs:
       # (scripts/nse_surveillance.py). Its raw answers are captured for the
       # raw step below. Flags only; it can never fail the collection. ---
       - name: NSE surveillance and tradability flags
+        id: tradability
         if: always()
         continue-on-error: true
         env:
@@ -252,6 +264,7 @@ jobs:
       # Before the clean step, which reads bse_meetings (results dates of
       # BSE-only companies) and bse_promoter_group. Neither can fail the run.
       - name: BSE insider and deals, last 10 days
+        id: bse_deals
         if: always()
         continue-on-error: true
         env:
@@ -262,6 +275,7 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: python -u scripts/bse_history_backfill.py --dataset all --recent 10
       - name: BSE SAST, corporate actions, board meetings and shareholding, last 30 days
+        id: bse_events
         if: always()
         continue-on-error: true
         # About 170 BSE calls (150 shareholding XBRLs at most, 4 side by side: XBRL_WORKERS); a stall cannot hold up the clean step.
@@ -287,6 +301,7 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: python scripts/update_calendar.py
       - name: Archive and clean
+        id: clean
         if: always()
         continue-on-error: true
         env:
@@ -302,6 +317,7 @@ jobs:
       # and fpi_sector_flows.parquet. A context line only: after everything else, its own capture folder and
       # raw flush, and neither step can fail the nightly. ---
       - name: Market flows (FPI, DII, mutual funds)
+        id: market_flows
         if: always()
         continue-on-error: true
         timeout-minutes: 10
@@ -347,9 +363,20 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run precompute-slim.yml --ref "${{ github.ref_name }}"
+        # Always main's Precompute: a manual run from a test branch must not put branch code on the site's tables.
+        run: gh workflow run precompute-slim.yml --ref "${{ github.event.repository.default_branch }}"
       # 18 Nov 2026: four NSE datasets were skipped every night for days while this run was green. Last, so nothing
       # above is held back; red when a dataset was not written or the BSE step noted a failure (scripts/nightly_alarm.py).
+      # 8 Dec 2026: the steps that write the site's tables are continue-on-error (one failing must not stop the rest),
+      # so a failed clean step left the run green and the site on yesterday's tables. Their outcomes go to the alarm.
       - name: 'Alarm: data not written'
         if: always()
+        env:
+          STEP_OUTCOMES: >-
+            Prices=${{ steps.prices.outcome }};
+            Tradability flags=${{ steps.tradability.outcome }};
+            BSE insider and deals=${{ steps.bse_deals.outcome }};
+            BSE events=${{ steps.bse_events.outcome }};
+            Archive and clean=${{ steps.clean.outcome }};
+            Market flows=${{ steps.market_flows.outcome }}
         run: python scripts/nightly_alarm.py

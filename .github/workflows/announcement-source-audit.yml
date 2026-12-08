@@ -4,11 +4,6 @@ name: Announcement source audit (read-only)
 # (scripts/announcement_source_audit.py). Lists and reads R2 only; no model, no exchange call, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/announcement_source_audit.py'
-      - '.github/workflows/announcement-source-audit.yml'
 
 permissions:
   contents: read

@@ -4,11 +4,6 @@ name: R2 size report (read-only)
 # Reads R2 only; no model, no exchange call, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/r2_size_report.py'
-      - '.github/workflows/r2-size-report.yml'
 
 permissions:
   contents: read

@@ -4,11 +4,6 @@ name: Archive gaps report (read-only)
 # Reads R2 only; no model, no exchange call, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/archive_gaps_report.py'
-      - '.github/workflows/archive-gaps-report.yml'
 
 permissions:
   contents: read

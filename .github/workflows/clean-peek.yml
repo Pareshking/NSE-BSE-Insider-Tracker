@@ -8,11 +8,6 @@ on:
         description: 'Comma-separated NSE symbols'
         required: true
         default: 'AEQUS,SICALLOG,HCLTECH'
-  push:
-    branches: [audit/investor-22oct]
-    paths:
-      - 'scripts/clean_peek.py'
-      - '.github/workflows/clean-peek.yml'
 
 permissions:
   contents: read

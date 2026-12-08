@@ -36,7 +36,7 @@ from raw_capture import capture as _raw_capture  # exact bytes, before parsing
 
 BASE     = 'https://www.nseindia.in'
 LIST_URL = f'{BASE}/api/corporates-pit-gg?index=equities'
-TARGET   = date.fromisoformat(os.getenv('TARGET_DATE', '2026-08-31'))
+TARGET   = date.fromisoformat(os.getenv('TARGET_DATE') or date.today().isoformat())
 LOOKBACK = int(os.getenv('LOOKBACK_DAYS', '90'))
 OUT      = Path('artifacts/nse_insider')
 OUT.mkdir(parents=True, exist_ok=True)

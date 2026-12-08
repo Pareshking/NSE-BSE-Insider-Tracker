@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       target_date:
-        description: 'NSE end date (YYYY-MM-DD)'
+        description: 'NSE end date (YYYY-MM-DD); blank = today (UTC)'
         required: false
-        default: '2026-08-31'
+        default: ''
       lookback_days:
         description: 'Historical validation window'
         required: false
@@ -35,37 +35,37 @@ jobs:
       - name: NSE Insider
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_insider.py
       - name: NSE Bulk
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_bulk.py
       - name: NSE Block
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_block.py
       - name: NSE Rights
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_rights.py
       - name: NSE Preferential
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_preferential.py
       - name: NSE evidence validation
         if: always()
         env:
-          TARGET_DATE: ${{ inputs.target_date || '2026-08-31' }}
+          TARGET_DATE: ${{ inputs.target_date }}
           LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
         run: python scripts/nse_validate.py
       - name: Upload NSE evidence

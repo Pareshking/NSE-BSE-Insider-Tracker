@@ -4,11 +4,6 @@ name: Attachment link probe (read-only)
 # Reads R2 and requests the first bytes of sampled filing links; no model, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/attachment_link_probe.py'
-      - '.github/workflows/attachment-link-probe.yml'
 
 permissions:
   contents: read

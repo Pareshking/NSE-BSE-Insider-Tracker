@@ -95,9 +95,9 @@ on:
       - 'collectors/nse_events/**'
       - '.github/workflows/announcement-reader.yml'
 
+# actions: write only on the `next` job (it starts the next run of the chain); the `read` job also runs PR code.
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   # One production pipeline; experiments on PRs/branches remain isolated.

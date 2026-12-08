@@ -4,11 +4,6 @@ name: Concall probe (read-only)
 # Reads R2 only; no model, no exchange call, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/concall_probe.py'
-      - '.github/workflows/concall-probe.yml'
 
 permissions:
   contents: read

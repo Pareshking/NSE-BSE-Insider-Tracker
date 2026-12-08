@@ -4,11 +4,6 @@ name: Site memory report (read-only)
 # (scripts/site_memory_report.py). Lists and reads only; writes nothing to R2.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/site_memory_report.py'
-      - '.github/workflows/site-memory-report.yml'
 
 permissions:
   contents: read
