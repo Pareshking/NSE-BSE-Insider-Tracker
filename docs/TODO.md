@@ -30,10 +30,10 @@ Open, the owner's to decide or do:
 
 | # | Item | Why |
 |---|---|---|
-| a | **External trigger** for the nightly (a cron service calling GitHub's workflow dispatch API with a fine-grained token, Actions: write on this repo only) | the only start that does not depend on GitHub's scheduler |
-| b | **Read-only R2 token** for the peeks, probes, audits and PR jobs (48 of 58 workflows hold the write key) | a PR from a branch of this repo runs its own code with the write key |
-| c | **`mf-portfolios-own` on a self-hosted runner in a public repo**, in the `r2-archive-writes` group: with the machine off, it waits up to 24 h holding the group, and the nightly waiting behind it can be replaced | move it to its own group, or gate it on the machine being online |
-| d | **Delete the obsolete probe workflows** (about 25: AI probes, peeks, one-off benchmarks; listed in the 8 Dec audit) | fewer jobs holding secrets; they stay in git history |
+| a | **External trigger**: owner, 8 Dec 2026: none. The nightly relies on GitHub's schedule plus the hourly and event-driven watchdog | - |
+| b | **Read-only R2 token**: owner, 8 Dec 2026: keep the one key. After the deletions it is held by the nightly writers, by-hand tools and Site preview (PRs from this repo's branches only) | revisit if a PR job ever runs code from outside the owner |
+| c | ~~`mf-portfolios-own` on a self-hosted runner~~ **Done 8 Dec 2026 (owner: no self-hosted runner)**: workflow and `docs/OWN_RUNNER.md` deleted. The runner was never set up, so its first scheduled run (11 Dec) would have waited 24 h holding `r2-archive-writes`, every day to 16 Dec | - |
+| d | ~~Delete the obsolete probe workflows~~ **Done 8 Dec 2026 (owner: yes)**: 25 deleted (AI, OCR, text and attachment probes, one-off peeks, samples and reports, `nse-validation`, `r2-connectivity-test`). Kept as by-hand data-audit tools: `clean-peek`, `corporate-peek`, `trading-audit`, `chain-stats`, `card-audit`. Their scripts stay in `scripts/` | - |
 | e | Announcement reader's `collect()` writes `archive/announcements/` outside the `announcement-collect` group; storage-trim deletes what `filing-text.yml` writes each Sunday | both parked/by hand today; fix before either is used again |
 | f | Site caches stack to about 20-30 min (some views 1 h) after a write; `clean/current/` tables are written one by one, not as a set | acceptable for a nightly site; named so nobody chases a 30-minute lag |
 
@@ -72,8 +72,7 @@ non-equity lines should be found stored; what stays is the rows of skipped sheet
   Situations in the bar; Results, Calendar, Filings, Companies, Investors, Data health under More; the company page is a
   decision page. Page-to-table map: `docs/DATA_TO_PAGES.md`, "The site on 21 Nov 2026".
 - **Storage**: R2 bucket 2.29 GB on 21 Nov 2026 (2.44 GB on 20 Nov before zstd and gzip of `.xls`/`.txt`, #307).
-- **Runners**: everything runs on GitHub's hosted runners except `mf-portfolios-own.yml` (label `mf`), which waits
-  for the owner's own machine (`docs/OWN_RUNNER.md`).
+- **Runners**: everything runs on GitHub's hosted runners (no self-hosted runner: owner, 8 Dec 2026).
 
 ## Done 19-21 Nov 2026 (merged to main)
 
@@ -134,7 +133,7 @@ Done when: merged, and a Raw coverage audit run after them shows no dataset with
 | 2 | **Results rebuild after #321**: `clean/current/results.parquet` is rebuilt by the NSE events run; until then the 55 companies stay without a revenue line on the site | after the next NSE events run, `clean_peek RESULTS_BASIS` shows the Sep 2026 quarter's companies without a revenue line, each named |
 | 3 | **Raw coverage: 45 datasets with gaps, 31 not checked, 2 with no parser** (#320). The three branches above cover part of it | every dataset fully captured, or its gap named here with the reason; the 31 checked (whole, not sampled) |
 | 4 | **867 NSE-only companies at two industry levels**: NSE's quote API refuses GitHub's runners (`docs/DATA_DICTIONARY.md`, Industry classification). 40 companies have no class at all | they have NSE's four levels (a machine NSE answers, such as the own runner), or each is named with why not |
-| 5 | **Own runner** for Angel One, WhiteOak, Edelweiss, Bajaj (and Union, from India): owner sets it up (`docs/OWN_RUNNER.md`) | the first "Mutual fund portfolios (own runner)" run collects them |
+| 5 | **Angel One, WhiteOak, Edelweiss, Bajaj not collected**: they refuse GitHub's runners by address, and there is no self-hosted runner (owner, 8 Dec 2026) | collected from a source GitHub's runners can reach, or named as not collected |
 | 6 | **Fund houses not collected**: Kotak (Radware CAPTCHA), Navi (Cloudflare challenge), Union (outside India refused); access requests in `docs/MF_ACCESS_REQUESTS.md` are the owner's to send. NPS: UTI and Max Life (expired certificates), HDFC Pension (Akamai), Kotak (bot check), Tata (list never loads headless); Aditya Birla's October link answered 404 on its own site | each collected or its reason re-checked monthly |
 | 7 | **HDFC 2025-12 scheme rows**: a `--schemes --house hdfc` run reports what differs (`differs`) | that run's report is read |
 | 8 | **Dispatches named in the merged PRs: ran, reports not read.** Confirmed from the Actions run history on 28 Nov 2026 (the runs exist and ended in success; their inputs and reports were not read): Market flows backfill (run 1, 19 Nov 10:14 UTC, 8 min, #283's head); Mutual fund portfolios (runs 7-11, 20-21 Nov, on #304, #306, #308, #318 and #325 heads; two earlier runs on `main` and `mf-icici` were cancelled); Price backfill (run 8, 20 Nov 01:14 UTC, 3 min, after run 7 was cancelled); R2 Storage Write (run 87, 18 Nov 16:08 UTC, 35 min, #274's head, the nseindia.in fix). Not shown by the run list: which months, houses and dates each took, and that Precompute slim assets followed the price backfill | each run's log or report read and its counts noted here |
