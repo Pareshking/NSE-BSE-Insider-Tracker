@@ -1,13 +1,14 @@
 """The announcement reader: today's useful NSE and BSE filings read by a model, every value checked.
 
-    python scripts/announcement_reader.py                 # collect today's filings, read the new ones, write R2
+    python scripts/announcement_reader.py                 # read today's new filings from the archive, write the reads
     python scripts/announcement_reader.py --dry-run --max 3   # read three, print, write nothing
 
 Runs in GitHub Actions through the day (workflow Announcement reader); the site never calls a model, it
 reads clean/current/announcement_reads.parquet. docs/ANNOUNCEMENT_READER.md has the decisions behind it.
 
-1. Collect: yesterday's and today's NSE main-board and BSE filings into raw_v2/ and the archive; NSE SME is out of scope,
-   as the nightly collectors do (their count reports are left to the nightly run).
+1. Load: yesterday's and today's NSE and BSE filings from archive/announcements/, as Announcement collection stored
+   them. The reader makes no exchange request and writes nothing under archive/announcements/ or raw_v2/ (owner, 8 Dec
+   2026); NSE SME is out of scope.
 2. Choose: filings of today and yesterday, newest first, in a reading group (not routine, not concalls),
    with a PDF or ZIP. Read once: a filing already in the reads archive is skipped; the same filing on the
    other exchange (same ISIN, within six hours, subjects alike; the two copies are different files) and a
@@ -69,8 +70,6 @@ HISTORY_KEY = 'clean/current/announcement_reads_history.parquet'   # reads older
 HISTORY_FROM = date(2025, 10, 8)   # product window start (insiders_clean/pipeline.py)
 SHOWN_STATUSES = ('read', 'same_file', 'same_text')
 READ_DAYS = 60
-COLLECT_DAYS = 2              # yesterday too: a filing made public after the nightly collection (22:45) and
-                              # before midnight is read the same night; BSE stops at its first known page
 MIN_MCAP = 500 * 1e7          # Strictly more than Rs 500 Cr; use the latest verified weekly snapshot
 SAME_FILING_HOURS = 6
 SAME_FILING_WORDS = 0.4       # share of the shorter subject's words found in the other
@@ -3544,190 +3543,26 @@ def summary_markdown(counts: dict, rows: list[dict], notes: dict, use: dict, set
 
 
 def collect(r2, today: date, dry_run: bool, notes: list):
-    """Today's filings of both exchanges. Live: into raw and the archive, then read back from it."""
-    from collectors.bse import announcements as bann
-    from collectors.bse.client import BSEClient
-    from collectors.nse_events import announcements as nann
-    from collectors.nse_events.client import Blocked, NSEClient
-    yesterday = today - timedelta(days=1)
-    if dry_run:
-        nse = NSEClient()
-        frames = []
-        nse_blocked = False
-        for market in nann.FEEDS:
-            try:
-                frames.append(nann.parse(nse.announcements(yesterday, today, market), market))
-            except Blocked as exc:
-                notes.append(f'NSE {market}: {type(exc).__name__}: {exc}; stopped further NSE requests'[:200])
-                nse_blocked = True
-                break
-            except Exception as exc:  # noqa: BLE001
-                notes.append(f'NSE {market}: {type(exc).__name__}: {exc}'[:200])
-        # Exercise the dedicated NSE XBRL-announcements feed in dry-runs as well as production.
-        # Its client timeout is bounded to 10 seconds/one attempt; failures never block PDF reads.
-        # Respect NSE's hard-stop rule on 401/403/429; never probe another endpoint after a block.
-        if not nse_blocked:
-            for market in nann.FEEDS:
-                for feed_type in ('announcements', 'para-a', 'para-b', 'award'):
-                    try:
-                        xbrl_rows = nse.xbrl_announcements(
-                            yesterday, today, market, feed_type=feed_type)
-                        frames.append(nann.parse_xbrl(xbrl_rows, market))
-                    except Blocked as exc:
-                        notes.append(
-                            f'NSE XBRL {market}/{feed_type}: {type(exc).__name__}: {exc}; stopped further NSE requests'[:200])
-                        nse_blocked = True
-                        break
-                    except Exception as exc:  # noqa: BLE001
-                        notes.append(f'NSE XBRL {market}/{feed_type}: {type(exc).__name__}: {exc}'[:200])
-                if nse_blocked:
-                    break
-        bse, bframes = BSEClient(), []
-        try:
-            for day in (today, yesterday):
-                bframes.append(bann.parse(bann.fetch_day(bse, day)[0]))
-        except Exception as exc:  # noqa: BLE001
-            notes.append(f'BSE: {type(exc).__name__}: {exc}'[:200])
-        finally:
-            bse.close()
-        nse_rows = pd.concat(frames, ignore_index=True) if frames else None
-        # The same structured filing may be advertised by more than one XBRL feed.
-        # parse_xbrl deliberately derives a stable event ID from the filing itself,
-        # not the feed name; collapse those repeated observations before companion
-        # matching so one XML cannot make an otherwise unique match look ambiguous.
-        if nse_rows is not None and not nse_rows.empty and 'event_id' in nse_rows:
-            nse_rows = nse_rows.drop_duplicates('event_id', keep='last').reset_index(drop=True)
-        bse_rows = pd.concat(bframes, ignore_index=True) if bframes else None
-        return nse_rows, bse_rows
-    from insiders_clean.raw_store import RawStore
-    from r2_writer import BUCKET
-    try:
-        nann.run(r2, NSEClient(), today, days=COLLECT_DAYS, raw=RawStore(r2, bucket=BUCKET, collector='nse_announcements'),
-                 write_report=False)
-    except Exception as exc:  # noqa: BLE001 -- the archive may still hold earlier filings
-        notes.append(f'NSE collect: {type(exc).__name__}: {exc}'[:200])
-    bse = BSEClient(raw=RawStore(r2, collector='bse_announcements'))
-    try:
-        bse_report = bann.run(r2, bse, today, days=COLLECT_DAYS, write_report=False, incremental=True)   # stops at known pages
-        # run() records per-day Blocked/Failed/short-page problems in its report rather than raising;
-        # surface those warnings in the live run summary instead of silently using a partial archive.
-        for warning in bse_report.get('notes', []):
-            notes.append(f'BSE collect: {warning}'[:200])
-        if not bse_report.get('days') and not bse_report.get('notes'):
-            notes.append('BSE collect: no day was successfully collected')
-    except Exception as exc:  # noqa: BLE001
-        notes.append(f'BSE collect: {type(exc).__name__}: {exc}'[:200])
-    finally:
-        bse.close()
-    return load_archive(r2, nann.PREFIX, today), load_archive(r2, bann.PREFIX, today)
+    """Today's and yesterday's filings of both exchanges, read from the announcement archive. Nothing else.
 
-
-
-def collect_integrated_companions(selected: pd.DataFrame | None, r2, today: date,
-                                  dry_run: bool, notes: list, max_requests: int = 8) -> pd.DataFrame | None:
-    """Fetch separate NSE integrated XBRL only for eligible live filings selected to read.
-
-    This is deliberately not a historical crawler: the selected rows have already passed
-    the SME, recent-market-cap (> Rs 500 Cr), date, category, and duplicate gates.
+    Owner, 8 Dec 2026: the reader neither collects nor writes source data. It used to run the NSE and BSE
+    announcement collectors itself (live: into raw_v2/ and archive/announcements/, outside the
+    `announcement-collect` lock, so the two could overwrite each other's month files; dry run: still asking the
+    exchanges), and to fetch NSE's integrated filings into the same archive. Announcement collection
+    (announcement-collect.yml, nightly, NSE XBRL feeds and integrated filings included) is now the only writer of
+    archive/announcements/ and of the announcement raw; the reader sees what it stored. No exchange request is made
+    here, in a live run or a dry run. `dry_run` is kept for the callers; both modes read the same way.
     """
-    if selected is None or selected.empty:
-        return None
-    import re
+    from collectors.bse import announcements as bann
     from collectors.nse_events import announcements as nann
-    from collectors.nse_events.client import Blocked, NSEClient
+    if r2 is None:
+        notes.append('no R2: the announcement archive cannot be read, so there is nothing to choose from')
+        return None, None
+    nse, bse = load_archive(r2, nann.PREFIX, today), load_archive(r2, bann.PREFIX, today)
+    if (nse is None or nse.empty) and (bse is None or bse.empty):
+        notes.append('announcement archive has no filings for this window: Announcement collection has not stored them yet')
+    return nse, bse
 
-    financial_re = re.compile(
-        r'financial results?|results? for (?:the )?(?:quarter|period|year)|'
-        r'(?:quarterly|half.year) results?|audited financial|unaudited financial',
-        re.IGNORECASE)
-    governance_re = re.compile(
-        r'corporate governance|integrated filing.{0,20}governance|secretarial compliance|'
-        r'regulation\s*13\s*\(\s*3\s*\)|regulation\s*27\s*\(\s*2\s*\)',
-        re.IGNORECASE)
-    requests_by_symbol: dict[str, set[str]] = {}
-    for row in selected.to_dict('records'):
-        if str(row.get('exchange') or '').upper() != 'NSE':
-            continue
-        symbol = str(row.get('symbol') or '').strip().upper()
-        if not symbol:
-            continue
-        text = f"{row.get('subject') or ''} {row.get('detail') or ''}"
-        types = set()
-        if financial_re.search(text):
-            types.add('financials')
-        if governance_re.search(text):
-            types.add('governance')
-        if types:
-            requests_by_symbol.setdefault(symbol, set()).update(types)
-    if not requests_by_symbol:
-        return None
-
-    client = NSEClient()
-    raw = None
-    if not dry_run and r2 is not None:
-        from insiders_clean.raw_store import RawStore
-        raw = RawStore(r2, bucket=__import__('r2_writer').BUCKET,
-                       collector='nse_integrated_filings')
-
-    companions = []
-    blocked = False
-    requests_made = 0
-    wanted_dates = {today.isoformat(), (today - timedelta(days=1)).isoformat()}
-    try:
-        for symbol, types in sorted(requests_by_symbol.items()):
-            if requests_made >= max(0, max_requests):
-                notes.append(f'NSE integrated companion request cap reached ({max_requests}); remaining symbol/feed pairs deferred')
-                break
-            for filing_type in sorted(types):
-                if requests_made >= max(0, max_requests):
-                    break
-                requests_made += 1
-                raw_write_error = []
-                if raw is not None:
-                    def hook(url, resp, symbol=symbol, filing_type=filing_type):
-                        try:
-                            raw.put('nse', 'announcements_integrated', resp.content, url=url,
-                                    status=resp.status_code, content_type=resp.headers.get('Content-Type'),
-                                    covers={'symbol': symbol, 'filing_type': filing_type,
-                                            'live_window': sorted(wanted_dates)})
-                        except Exception as exc:  # raw capture failure must not be silently downgraded
-                            raw_write_error.append(exc)
-                            raise
-                    client.on_response = hook
-                try:
-                    source_rows = (client.integrated_filing_financials(symbol=symbol)
-                                   if filing_type == 'financials'
-                                   else client.corporate_governance(symbol))
-                    parsed = nann.parse_integrated_xbrl(source_rows, filing_type)
-                    if not parsed.empty:
-                        parsed = parsed[parsed['broadcast_date'].isin(wanted_dates)]
-                        if not parsed.empty:
-                            companions.append(parsed)
-                except Blocked as exc:
-                    if raw_write_error:
-                        raise raw_write_error[0]
-                    notes.append(f'NSE integrated {filing_type}/{symbol}: {type(exc).__name__}: {exc}; stopped further NSE requests'[:220])
-                    blocked = True
-                    break
-                except Exception as exc:  # noqa: BLE001 -- optional companion feed never blocks PDF reading
-                    if raw_write_error:
-                        raise raw_write_error[0]
-                    notes.append(f'NSE integrated {filing_type}/{symbol}: {type(exc).__name__}: {exc}; PDF path retained'[:220])
-            if blocked:
-                break
-    finally:
-        client.on_response = None
-        client.s.close()
-    if not companions:
-        return None
-    result = pd.concat(companions, ignore_index=True).drop_duplicates('event_id', keep='last')
-    if not dry_run and r2 is not None:
-        # Preserve exact source responses before adding normalized rows to the shared archive.
-        added, partitions = nann.merge_into_archive(r2, result, today.isoformat())
-        notes.append(f'NSE integrated companion archive: {len(result)} current-window XML rows, {added} new, {len(partitions)} partitions')
-    notes.append(f'NSE integrated companion audit: queried {requests_made} symbol/feed pairs (cap {max_requests}); '
-                 f'{len(result)} direct XML rows in the live window')
-    return result
 
 def in_history_window(now=None):
     """True from 22:30 to 09:00 IST, the hours the owner reserved for old announcements."""
@@ -3794,7 +3629,7 @@ def main(argv=None):
         # Still collect and archive filings when keys are missing or every configured model is
         # temporarily unavailable. No model calls will occur; eligible filings remain pending for
         # the next cycle instead of making the collector exit before saving today's source data.
-        setup.append('No AI lane has a configured key/model; source collection continues and AI reads remain pending.')
+        setup.append('No AI lane has a configured key/model; AI reads remain pending.')
         log(setup[-1])
     r2 = None
     try:
@@ -3844,7 +3679,7 @@ def read_and_save(args, today: date, setup: list[str], clients: dict, lanes: dic
     out_of_quota = not getattr(args, 'replay', None) and lanes_exhausted(lanes)
     if out_of_quota:
         log('All AI quota is used for today (every model at its daily share or blocked): no model work this run; '
-            'filings are still collected and saved, the chain waits an hour')
+            'the chain waits an hour')
     if getattr(args, 'replay', None):
         # Engineering loop: read the same filings again (a fixed golden set), save nothing, so a framework change is
         # judged on the cards that were audited. Same text, same company memory (earlier events only), new rules.
@@ -3862,19 +3697,7 @@ def read_and_save(args, today: date, setup: list[str], clients: dict, lanes: dic
         done = load_archive(r2, READS_PREFIX, today) if r2 is not None else None
         current_candidates = candidates(nse, bse, master)
         to_read, status_rows, counts = choose(current_candidates, done, today)
-        # Only now, after eligibility and duplicate gates, query NSE's separate
-        # Integrated Filing APIs for live issuers whose selected filing makes them relevant.
-        # Bound endpoint traffic to the rows this run can realistically process.
-        # The normal live slot is intentionally capped at eight selected filings unless
-        # the operator explicitly supplies --max; quota-deferred runs make no companion calls.
-        integrated_limit = args.max if args.max is not None else 8
-        integrated_targets = to_read.head(max(0, integrated_limit)) if not out_of_quota else to_read.iloc[0:0]
-        integrated = collect_integrated_companions(integrated_targets, r2, today, args.dry_run, setup,
-                                                   max_requests=max(0, integrated_limit))
-        if integrated is not None and not integrated.empty:
-            nse = pd.concat([nse, integrated], ignore_index=True) if nse is not None else integrated
-            current_candidates = candidates(nse, bse, master)
-            to_read, status_rows, counts = choose(current_candidates, done, today)
+        # NSE's integrated filings are collected by Announcement collection; the reader makes no exchange request.
 
     if out_of_quota:
         to_read = to_read.iloc[0:0]   # nothing is sent to a model; the next run with quota reads them

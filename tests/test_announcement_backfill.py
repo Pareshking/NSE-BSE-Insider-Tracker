@@ -30,7 +30,7 @@ def test_unified_history_completion_does_not_depend_on_nightly_collector(monkeyp
     monkeypatch.setattr(backfill, 'historical_day_collected', lambda *_: True)
     monkeypatch.setattr(backfill, 'recent_history_coverage_verified',
                         lambda *_: pytest.fail('unified pipeline must not depend on a separate nightly workflow'))
-    assert backfill.advance_pipeline_history_collection(r2, today, state, []) is True
+    assert backfill.pipeline_history_collected(r2, today, state, []) is True
     assert state['collection_complete'] is True
     assert state['collection_cutoff'] == '2026-10-14'
 
@@ -149,103 +149,6 @@ def test_historical_day_checkpoint_requires_verified_both_exchange_scope():
     assert backfill.historical_day_collected(r2, day)
 
 
-def test_historical_collection_fetches_both_exchanges_and_writes_verified_daily_checkpoint(monkeypatch):
-    r2 = FakeR2()
-    day = date(2026, 1, 2)
-    today = datetime.now(backfill.IST).date().isoformat()
-    import clean_writer
-
-    commands = []
-
-    def fake_run(command, check, env):
-        commands.append(command)
-        assert check is True
-        assert command[command.index('--from') + 1] == day.isoformat()
-        assert command[command.index('--to') + 1] == day.isoformat()
-        if 'collectors.nse_events.announcements' in command:
-            clean_writer.put(r2, f'clean/reports/announcements/{today}.json', json.dumps({
-                'window': [day.isoformat(), day.isoformat()],
-                'calls': [
-                    {'market': 'equities', 'from': day.isoformat(), 'to': day.isoformat(), 'rows': 3},
-                    {'market': 'sme', 'from': day.isoformat(), 'to': day.isoformat(), 'rows': 1},
-                ],
-                'notes': [],
-            }).encode(), 'application/json')
-        elif 'collectors.bse.announcements' in command:
-            clean_writer.put(r2, f'clean/reports/announcements_bse/{today}.json', json.dumps({
-                'window': [day.isoformat(), day.isoformat()],
-                'days': [{'day': day.isoformat(), 'bse_count': 2, 'unique': 2, 'pages': 1, 'short': False}],
-                'notes': [], 'bse_calls': 1, 'via': 'requests',
-            }).encode(), 'application/json')
-        else:
-            raise AssertionError(f'Unexpected historical collector command: {command}')
-        return None
-
-    monkeypatch.setattr(backfill.subprocess, 'run', fake_run)
-    backfill.collect_historical_day(r2, day)
-
-    assert len(commands) == 2
-    assert 'collectors.nse_events.announcements' in commands[0]
-    assert 'collectors.bse.announcements' in commands[1]
-    assert backfill.historical_day_collected(r2, day)
-    marker = json.loads(r2.objects[f'{backfill.COLLECTION_DAY_PREFIX}{day.isoformat()}.json'])
-    assert marker['status'] == 'collection_verified'
-    assert marker['scope'] == ['NSE', 'BSE']
-    assert marker['verification']['bse_rows_reported'] == 2
-    assert marker['verification']['bse_rows_fetched_unique'] == 2
-    assert marker['verification']['bse_skipped'] is False
-
-
-def test_historical_collection_refuses_short_bse_page_coverage(monkeypatch):
-    r2 = FakeR2()
-    day = date(2026, 1, 2)
-    today = datetime.now(backfill.IST).date().isoformat()
-    import clean_writer
-
-    def fake_run(command, check, env):
-        if 'collectors.nse_events.announcements' in command:
-            clean_writer.put(r2, f'clean/reports/announcements/{today}.json', json.dumps({
-                'window': [day.isoformat(), day.isoformat()],
-                'calls': [
-                    {'market': 'equities', 'from': day.isoformat(), 'to': day.isoformat(), 'rows': 3},
-                    {'market': 'sme', 'from': day.isoformat(), 'to': day.isoformat(), 'rows': 1},
-                ],
-                'notes': [],
-            }).encode(), 'application/json')
-        else:
-            clean_writer.put(r2, f'clean/reports/announcements_bse/{today}.json', json.dumps({
-                'window': [day.isoformat(), day.isoformat()],
-                'days': [{'day': day.isoformat(), 'bse_count': 10, 'unique': 5, 'pages': 1, 'short': True}],
-                'notes': [],
-            }).encode(), 'application/json')
-
-    monkeypatch.setattr(backfill.subprocess, 'run', fake_run)
-    import pytest
-    with pytest.raises(RuntimeError, match='BSE page coverage incomplete'):
-        backfill.collect_historical_day(r2, day)
-    assert f'{backfill.COLLECTION_DAY_PREFIX}{day.isoformat()}.json' not in r2.objects
-
-
-def test_historical_collection_refuses_missing_sme_coverage(monkeypatch):
-    r2 = FakeR2()
-    day = date(2026, 1, 2)
-    today = datetime.now(backfill.IST).date().isoformat()
-    import clean_writer
-
-    def fake_run(command, check, env):
-        clean_writer.put(r2, f'clean/reports/announcements/{today}.json', json.dumps({
-            'window': [day.isoformat(), day.isoformat()],
-            'calls': [{'market': 'equities', 'from': day.isoformat(), 'to': day.isoformat(), 'rows': 3}],
-            'notes': [],
-        }).encode(), 'application/json')
-
-    monkeypatch.setattr(backfill.subprocess, 'run', fake_run)
-    import pytest
-    with pytest.raises(RuntimeError, match='sme feed did not certify'):
-        backfill.collect_historical_day(r2, day)
-    assert f'{backfill.COLLECTION_DAY_PREFIX}{day.isoformat()}.json' not in r2.objects
-
-
 def test_ai_day_checkpoint_requires_verified_collection_and_terminal_status():
     r2 = FakeR2()
     day = date(2026, 1, 2)
@@ -334,58 +237,6 @@ def test_targeted_history_filter_only_keeps_target_isins_and_inclusive_dates():
     assert set(selected['isin']) == {'INE-TARGET'}
 
 
-def test_unified_pipeline_collection_cursor_advances_one_verified_day_per_run(monkeypatch):
-    r2 = FakeR2()
-    import clean_writer
-
-    monkeypatch.setattr(clean_writer, 'get', lambda client, key: client.objects.get(key))
-    monkeypatch.setattr(clean_writer, 'put', lambda client, key, body, content_type=None:
-                        client.objects.__setitem__(key, body if isinstance(body, bytes) else str(body).encode()))
-    collected = set()
-    monkeypatch.setattr(backfill, 'historical_day_collected',
-                        lambda client, day: day.isoformat() in collected)
-
-    def collect_one(client, day):
-        collected.add(day.isoformat())
-
-    monkeypatch.setattr(backfill, 'collect_historical_day', collect_one)
-    monkeypatch.setattr(backfill, 'recent_history_coverage_verified', lambda client, today: (True, ''))
-    today = date(2026, 1, 3)  # cutoff is yesterday (Jan 2): one historical date per call
-    state = backfill.read_pipeline_state(r2)
-    assert backfill.advance_pipeline_history_collection(r2, today, state, []) is False
-    state = backfill.read_pipeline_state(r2)
-    assert state['collection_next_date'] == '2026-01-02'
-    assert collected == {'2026-01-01'}
-
-    assert backfill.advance_pipeline_history_collection(r2, today, state, []) is True
-    state = backfill.read_pipeline_state(r2)
-    assert state['collection_next_date'] == '2026-01-03'
-    assert state['collection_complete'] is True
-    assert collected == {'2026-01-01', '2026-01-02'}
-
-
-def test_unified_pipeline_collection_failure_keeps_cursor_for_retry(monkeypatch):
-    r2 = FakeR2()
-    import clean_writer
-
-    monkeypatch.setattr(clean_writer, 'get', lambda client, key: client.objects.get(key))
-    monkeypatch.setattr(clean_writer, 'put', lambda client, key, body, content_type=None:
-                        client.objects.__setitem__(key, body if isinstance(body, bytes) else str(body).encode()))
-    monkeypatch.setattr(backfill, 'historical_day_collected', lambda client, day: False)
-
-    def fail_collection(client, day):
-        raise RuntimeError('BSE report unavailable')
-
-    monkeypatch.setattr(backfill, 'collect_historical_day', fail_collection)
-    notes = []
-    state = backfill.read_pipeline_state(r2)
-    assert backfill.advance_pipeline_history_collection(r2, date(2026, 1, 5), state, notes) is False
-    saved = backfill.read_pipeline_state(r2)
-    assert saved['collection_next_date'] == '2026-01-01'
-    assert saved['collection_last_error'].endswith('BSE report unavailable')
-    assert notes and 'historical source collection 2026-01-01' in notes[0]
-
-
 def test_recent_history_coverage_requires_verified_nse_feeds_and_complete_bse_pages(monkeypatch):
     r2 = FakeR2()
     import clean_writer
@@ -421,7 +272,7 @@ def test_unified_pipeline_keeps_company_queue_until_history_is_fully_collected(m
     monkeypatch.setattr(clean_writer, 'get', lambda client, key: client.objects.get(key))
     monkeypatch.setattr(clean_writer, 'put', lambda client, key, body, content_type=None:
                         client.objects.__setitem__(key, body if isinstance(body, bytes) else str(body).encode()))
-    monkeypatch.setattr(backfill, 'advance_pipeline_history_collection', lambda *args, **kwargs: False)
+    monkeypatch.setattr(backfill, 'pipeline_history_collected', lambda *args, **kwargs: False)
     monkeypatch.setattr(backfill, 'run_targeted_company_backfill',
                         lambda client, isins, *args, **kwargs:
                         {'companies': len(isins), 'historical_candidates': 0, 'read': 0, 'remaining': 0})
@@ -430,7 +281,7 @@ def test_unified_pipeline_keeps_company_queue_until_history_is_fully_collected(m
     state = backfill.read_pipeline_state(r2)
     assert state['target_isins'] == ['INE-TARGET']
 
-    monkeypatch.setattr(backfill, 'advance_pipeline_history_collection', lambda *args, **kwargs: True)
+    monkeypatch.setattr(backfill, 'pipeline_history_collected', lambda *args, **kwargs: True)
     backfill.unified_company_history_stage(r2, set(), today, None, {}, {}, [])
     state = backfill.read_pipeline_state(r2)
     assert state['target_isins'] == []
@@ -509,3 +360,49 @@ def test_history_leaves_out_the_catch_all_subjects_only():
     out = backfill.worth_reading_in_history(df)
     assert list(out['event_id']) == ['b', 'c', 'e']
     assert backfill.worth_reading_in_history(pd.DataFrame()).empty
+
+
+def _pipeline_r2(monkeypatch):
+    r2 = FakeR2()
+    import clean_writer
+    monkeypatch.setattr(clean_writer, 'get', lambda client, key: client.objects.get(key))
+    monkeypatch.setattr(clean_writer, 'put', lambda client, key, body, content_type=None:
+                        client.objects.__setitem__(key, body if isinstance(body, bytes) else str(body).encode()))
+    return r2
+
+
+def test_history_cursor_moves_only_over_dates_announcement_collection_verified(monkeypatch):
+    # Owner, 8 Dec 2026: the reader does not collect; it waits at the first date without a verified marker
+    r2 = _pipeline_r2(monkeypatch)
+    verified = {'2026-01-01'}
+    monkeypatch.setattr(backfill, 'historical_day_collected', lambda client, day: day.isoformat() in verified)
+    today = date(2026, 1, 4)   # cutoff is 3 Jan
+    notes = []
+    state = backfill.read_pipeline_state(r2)
+    assert backfill.pipeline_history_collected(r2, today, state, notes) is False
+    saved = backfill.read_pipeline_state(r2)
+    assert saved['collection_next_date'] == '2026-01-02'
+    assert 'the reader does not collect' in notes[0]
+    verified |= {'2026-01-02', '2026-01-03'}
+    assert backfill.pipeline_history_collected(r2, today, backfill.read_pipeline_state(r2), []) is True
+    assert backfill.read_pipeline_state(r2)['collection_next_date'] == '2026-01-04'
+
+
+def test_the_history_stage_never_collects(monkeypatch):
+    r2 = _pipeline_r2(monkeypatch)
+    import collectors.bse.client as bse_client
+    import collectors.nse_events.client as nse_client
+    import subprocess
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError('the reader must not collect announcements')
+
+    for mod, name in ((nse_client, 'NSEClient'), (bse_client, 'BSEClient'), (subprocess, 'run')):
+        monkeypatch.setattr(mod, name, forbidden)
+    monkeypatch.setattr(backfill, 'historical_day_collected', lambda client, day: False)
+    monkeypatch.setattr(backfill, 'run_targeted_company_backfill',
+                        lambda client, isins, *args, **kwargs: {'companies': len(isins), 'read': 0, 'remaining': 1})
+    setup = []
+    backfill.unified_company_history_stage(r2, {'INE-TARGET'}, date(2026, 10, 14), None, {}, {}, setup)
+    assert any('the reader does not collect' in n for n in setup)
+    assert not hasattr(backfill, 'collect_historical_day')

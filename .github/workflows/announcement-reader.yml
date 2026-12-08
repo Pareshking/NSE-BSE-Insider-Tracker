@@ -6,10 +6,12 @@ name: Unified announcement pipeline
 # Company history (old announcements) runs only 22:30-09:00 IST, after the live queue is clear; by day the chain reads live filings only. TO STOP: cancel the running run, or run it by hand with chain=false; nothing else starts it.
 # (Supervised mode of 16 Oct, kept in docs/BLUEPRINT_TODO.md 12.22: no schedule, no self-dispatch.)
 
-# One serialized workflow handles current NSE/BSE announcements and targeted company history.
-# Historical AI reads are triggered only by eligible companies with current announcements; source collection
-# advances by one verified date per run through yesterday. This replaces the separate announcement collector
-# and backfill workflows. Current cards are never held hostage by historical or model-quota failures.
+# READS ONLY (owner, 8 Dec 2026): the reader neither collects nor writes source data. It reads the filings that
+# Announcement collection (announcement-collect.yml) stored in archive/announcements/, makes no NSE or BSE announcement
+# request, and writes nothing under archive/announcements/ or raw_v2/. Its own output is the reads archive, cards and
+# usage reports. (Until 8 Dec it ran the collectors itself, live and for history, outside the collector's lock.)
+# Historical AI reads are triggered only by eligible companies with current announcements, over dates the collector
+# verified. Current cards are never held hostage by historical or model-quota failures.
 on:
   # Explicit recovery trigger: touching this token starts the production reader once.
   push:
@@ -204,7 +206,7 @@ jobs:
         run: |
           now=$(date +%s); started=${STARTED:-$now}
           if [ "$RESULT" = "success" ]; then gap=600; else gap=1800; fi
-          # every model out of quota for the day: look again in an hour (source collection continues, no model work)
+          # every model out of quota for the day: look again in an hour (no model work)
           if [ "$EXHAUSTED" = "1" ]; then gap=3600; fi
           # history finished (hard stop 18 Oct 2026) and nothing to do between live passes: half an hour, inside the 60-minute live windows
           if [ "$HISTORY_DONE" = "1" ]; then gap=1800; fi

@@ -1,5 +1,13 @@
 # Announcement reader: state and plan (updated 19 Oct 2026)
 
+> **8 Dec 2026, owner: the reader neither collects nor writes source data.** `collect()` only reads
+> `archive/announcements/` (live and dry runs alike, no NSE or BSE announcement request); the NSE integrated-filing
+> fetch is gone (Announcement collection fetches those feeds); the company-history stage no longer collects missing
+> dates (`pipeline_history_collected` is read-only and waits at the first date without a verified collection marker).
+> The notes below about the reader collecting describe the system before this date. Consequence: the reader sees a
+> filing only after the nightly Announcement collection (17:15 UTC) stores it; history dates without a verified marker
+> are not read until Announcement collection writes one (it does not yet: see `docs/TODO.md`, item e).
+
 > **Current rollout status (19 Oct):** NSE SME is excluded at source collection; BSE SME-group rows and archived NSE SME rows are excluded before candidate processing. Only companies with a verified market cap **strictly above ₹500 crore** from a snapshot no more than seven days old can reach AI reading. The latest successful PR dry-run used the 16 Oct 2026 snapshot, excluded 7 BSE SME rows, rejected 26 rows at or below ₹500 crore and 5 with unverified market cap, and produced 3 read cards. One XBRL companion (CAMLINFINE) was linked using strict issuer/date/subject checks. The run's provider usage ledger reconciled successfully. Production AI reading remains paused; a green dry-run alone does not authorize reactivation.
 
 
