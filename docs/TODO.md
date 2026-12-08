@@ -14,8 +14,8 @@ slots; it was started by hand at 05:08 UTC and Precompute finished at 05:50. Mea
 scheduled runs started a median 4-6 h late (p90 about 10 h), half the watchdog's slots never started, and the
 site's data landed 10-23 h after due in the first week of December (6 h in early November). Fixed here:
 
-- Watchdog runs hourly and whenever another nightly finishes (`workflow_run`), so it no longer rides only on the
-  cron queue it guards; it also watches Announcement collection and restarts a missed Precompute; at most 4 failed full
+- Watchdog runs hourly and as the last job of NSE events, Announcement collection, Industry and Precompute, so it no
+  longer rides only on the cron queue it guards (a `workflow_run` trigger, tried first, never fired in this repo); it also watches Announcement collection and restarts a missed Precompute; at most 4 failed full
   runs (2 for Precompute) per slot before it stops restarting and warns.
 - A guard-skipped run (green in seconds) no longer counts as the night's work. Both schedule slots of the nightly and
   NSE events use one guard (`nightly_watchdog.py --guard`), keyed on the slot time, not "a success in the last 12 h".

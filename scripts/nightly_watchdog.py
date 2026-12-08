@@ -5,8 +5,8 @@ On 16 Nov 2026 GitHub started neither R2 Storage Write (18:00 UTC) nor its 23:00
 and the site stayed on 13 Nov data until it was started by hand. GitHub's scheduler only got worse from there: from 1
 Nov to 8 Dec 2026 the repo's scheduled runs started a median 4-6 hours late (p90 about 10, worst 22), and half of this
 watchdog's own slots never started at all, so the site's data landed 10-23 hours after it was due in the first week
-of December. A safety net on the same scheduler fails with it, so the watchdog now also runs when any other nightly
-workflow finishes (`workflow_run` in nightly-watchdog.yml), whichever GitHub does start first.
+of December. A safety net on the same scheduler fails with it, so the watchdog also runs as the last job of the other
+nightly workflows, whichever GitHub does start first (`workflow_run` was tried and does not fire in this repo).
 
 For each nightly workflow it finds the last time the workflow was due, allowing `GRACE_HOURS` for GitHub's late
 starts, and:
@@ -44,7 +44,8 @@ GRACE_HOURS = 4
 # 3-4 Dec 2026: NSE Insider failed five full runs in a row (two of them started here); the sixth wrote the night. Four
 # failures since the slot is where a restart stops looking like GitHub's dropped schedule; the schedule still fires.
 MAX_STARTS = 4
-GUARD_JOB = 'guard'
+# Jobs that do no work of their own: the guard, and the watchdog run as a workflow's last job.
+NOT_WORK_JOBS = ('guard', 'watchdog')
 # workflow file -> (weekdays due, Monday 0; hour UTC; run name of a full manual run)
 WATCHED = {
     'r2-storage.yml': ((0, 1, 2, 3, 4), 18, 'R2 Storage Write (NSE + BSE)'),
@@ -117,7 +118,7 @@ def runs_since(repo: str, wf: str, due: datetime) -> list[dict]:
             continue
         jobs = json.loads(gh('run', 'view', str(r['databaseId']), '-R', repo, '--json', 'jobs')).get('jobs', [])
         r['failed_steps'] = [st.get('name') for j in jobs for st in j.get('steps', []) if st.get('conclusion') == 'failure']
-        work = [j for j in jobs if j.get('name') != GUARD_JOB]
+        work = [j for j in jobs if j.get('name') not in NOT_WORK_JOBS]
         r['worked'] = any(j.get('conclusion') not in ('skipped', None, '') for j in work) if work else None
     return runs
 

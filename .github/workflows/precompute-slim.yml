@@ -35,3 +35,25 @@ jobs:
         run: |
           echo '### Slim assets (aggregate)' >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(slim|marks):' slim.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+
+  # The nightly watchdog (scripts/nightly_watchdog.py), run here as this workflow's last job (8 Dec 2026). Its own
+  # cron is hours late or dropped like every schedule in this repo, and `workflow_run` does not fire here (Industry
+  # finished at 13:40 on 8 Dec and started no watchdog; Precompute's old workflow_run trigger never fired after 9 Oct).
+  # A job that runs starts a dropped nightly directly, the way R2 Storage Write starts Precompute. This workflow's
+  # own run is still in progress here, so it counts as busy and is never restarted by its own check.
+  watchdog:
+    needs: [slim]
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a dropped nightly run
+        # Never turns this workflow's run red: a red run here would read as this workflow failing.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/nightly_watchdog.py

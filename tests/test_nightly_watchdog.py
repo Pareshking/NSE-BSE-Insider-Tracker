@@ -100,3 +100,36 @@ def test_a_failing_precompute_is_not_restarted_in_a_loop():
     fail = {'status': 'completed', 'conclusion': 'failure', 'createdAt': '2026-12-08T05:30:00Z'}
     assert w.precompute_state(nightly, [fail]) == 'start'
     assert w.precompute_state(nightly, [fail] * w.PRECOMPUTE_TRIES) == 'gave-up'
+
+
+def test_the_watchdog_job_inside_a_workflow_is_not_work(monkeypatch):
+    # 8 Dec 2026: the watchdog runs as the last job of other workflows; a run whose guard skipped the work must still
+    # read as not having worked, although its watchdog job succeeded
+    import json as _json
+    jobs = {'jobs': [{'name': 'guard', 'conclusion': 'success', 'steps': []},
+                     {'name': 'collect', 'conclusion': 'skipped', 'steps': []},
+                     {'name': 'watchdog', 'conclusion': 'success', 'steps': []}]}
+    runs = [{'databaseId': 1, 'event': 'schedule', 'status': 'completed', 'conclusion': 'success',
+             'createdAt': '2026-12-08T20:00:00Z', 'displayTitle': 'NSE Corporate Events (daily)'}]
+
+    def fake_gh(*args):
+        return _json.dumps(runs) if args[:2] == ('run', 'list') else _json.dumps(jobs)
+
+    monkeypatch.setattr(w, 'gh', fake_gh)
+    got = w.runs_since('o/r', 'nse-events.yml', datetime(2026, 12, 8, 16, tzinfo=UTC))
+    assert got[0]['worked'] is False
+    assert w.decide(got, datetime(2026, 12, 8, 16, tzinfo=UTC), 'NSE Corporate Events (all)') == 'start'
+
+
+def test_every_nightly_workflow_ends_with_the_watchdog():
+    import yaml
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
+    for wf in ('nse-events.yml', 'announcement-collect.yml', 'industry.yml', 'precompute-slim.yml'):
+        jobs = yaml.safe_load((root / wf).read_text())['jobs']
+        job = jobs['watchdog']
+        assert set(job['needs']) == set(jobs) - {'watchdog'}, wf
+        assert job['permissions']['actions'] == 'write', wf
+        assert 'concurrency' not in job, wf           # a cancelled waiting job would turn the whole run cancelled
+        step = job['steps'][-1]
+        assert step['run'].endswith('scripts/nightly_watchdog.py') and step['continue-on-error'] is True, wf
