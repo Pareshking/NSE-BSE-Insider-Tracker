@@ -7,6 +7,7 @@ import json
 import re
 import threading
 import zipfile
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 import announcement_reader as ar
@@ -805,76 +806,6 @@ def test_the_live_reader_asks_for_the_split_categories_and_still_knows_the_old_o
     assert 'deal_or_dispute' not in p and p.index('- legal_regulatory') < p.index('- routine')
     assert ar.validate({'category': 'acquisition'}, 'DOC')[0] == 'acquisition'
     assert ar.validate({'category': 'deal_or_dispute'}, 'DOC')[0] == 'deal_or_dispute'   # older reads
-
-
-def test_dry_run_collect_queries_all_four_nse_xbrl_feeds(monkeypatch):
-    import collectors.bse.announcements as bann
-    import collectors.bse.client as bse_client
-    import collectors.nse_events.client as nse_client
-
-    calls = []
-
-    class NSE:
-        def announcements(self, start, end, index='equities'):
-            return []
-
-        def xbrl_announcements(self, start, end, index='equities', symbol=None, feed_type='announcements'):
-            calls.append((index, feed_type))
-            if feed_type in ('announcements', 'para-b'):
-                # NSE can expose the same appId and exact XML URL in more than one feed.
-                return [{'appId': '100779', 'symbol': 'CAMLINFINE', 'companyName': 'Camlin Fine Sciences Limited',
-                         'subject': 'Change in Directors/KMP/SMP/Auditor/RTA',
-                         'broadcastDateTime': '18-10-2026 10:59:38',
-                         'attachment': 'https://nsearchives.nseindia.com/corporate/xbrl/CIM_11353_WebXMLFile_20261018_105938126.xml'}]
-            return []
-
-    class BSE:
-        def close(self):
-            pass
-
-    monkeypatch.setattr(nse_client, 'NSEClient', NSE)
-    monkeypatch.setattr(bse_client, 'BSEClient', BSE)
-    monkeypatch.setattr(bann, 'fetch_day', lambda client, day: ([], {}))
-    monkeypatch.setattr(bann, 'parse', lambda rows: pd.DataFrame())
-
-    notes = []
-    nse, bse = ar.collect(object(), date(2026, 10, 19), True, notes)
-    assert {feed for market, feed in calls if market == 'equities'} == {
-        'announcements', 'para-a', 'para-b', 'award'
-    }
-    assert nse is not None and any(str(event_id).startswith('nse:xbrl:equities:100779:') for event_id in nse['event_id'])
-    assert nse['event_id'].is_unique  # same XML from two feed types must not create duplicate companions
-    assert nse['event_id'].astype(str).str.startswith('nse:xbrl:').sum() == 1
-    assert bse is not None and bse.empty
-
-
-def test_live_collect_surfaces_bse_report_warnings(monkeypatch):
-    import collectors.bse.announcements as bann
-    import collectors.bse.client as bse_client
-    import collectors.nse_events.announcements as nann
-    import collectors.nse_events.client as nse_client
-    import insiders_clean.raw_store as raw_store
-
-    class Client:
-        def __init__(self, *args, **kwargs):
-            pass
-        def close(self):
-            pass
-
-    monkeypatch.setattr(nann, 'run', lambda *args, **kwargs: {})
-    monkeypatch.setattr(bann, 'run', lambda *args, **kwargs: {
-        'days': [{'day': '2026-10-14'}],
-        'notes': ['BSE refused (HTTP 403); stopped, what was fetched is kept'],
-    })
-    monkeypatch.setattr(bse_client, 'BSEClient', Client)
-    monkeypatch.setattr(nse_client, 'NSEClient', Client)
-    monkeypatch.setattr(raw_store, 'RawStore', lambda *args, **kwargs: object())
-    monkeypatch.setattr(ar, 'load_archive', lambda *args, **kwargs: pd.DataFrame())
-
-    notes = []
-    ar.collect(object(), date(2026, 10, 14), False, notes)
-    assert any('BSE collect: BSE refused' in note for note in notes)
-
 
 
 def test_usage_can_record_only_attempts_since_a_batch_offset():
@@ -2778,56 +2709,6 @@ def test_candidates_pair_integrated_governance_only_with_unique_explicit_governa
     assert out.loc['pdf:governance', 'xbrl_source_event_id'] == 'nse:xbrl:equities:APP-GOV:abcdef1234'
 
 
-def test_integrated_companion_fetch_is_limited_to_selected_live_issuers_and_dates(monkeypatch):
-    import collectors.nse_events.client as nse_client
-
-    calls = []
-
-    class FakeSession:
-        def close(self):
-            pass
-
-    class FakeNSE:
-        def __init__(self):
-            self.s = FakeSession()
-            self.on_response = None
-
-        def integrated_filing_financials(self, symbol=None, quarter_end_date=None):
-            calls.append(('financials', symbol))
-            return [
-                {'appId': 'IOC-FIN', 'symbol': symbol, 'companyName': 'Indian Oil Corporation Limited',
-                 'broadcastDateTime': '19-Oct-2026 10:00:00',
-                 'xbrl': 'https://nsearchives.nseindia.com/corporate/xbrl/IOC_financials.xml'},
-                {'appId': 'IOC-OLD', 'symbol': symbol, 'companyName': 'Indian Oil Corporation Limited',
-                 'broadcastDateTime': '17-Oct-2026 10:00:00',
-                 'xbrl': 'https://nsearchives.nseindia.com/corporate/xbrl/IOC_old.xml'},
-            ]
-
-        def corporate_governance(self, symbol):
-            calls.append(('governance', symbol))
-            return [{'appId': 'IOC-GOV', 'symbol': symbol, 'companyName': 'Indian Oil Corporation Limited',
-                     'broadcastDateTime': '19-Oct-2026 10:30:00',
-                     'xbrl': 'https://nsearchives.nseindia.com/corporate/xbrl/IOC_governance.xml'}]
-
-    monkeypatch.setattr(nse_client, 'NSEClient', FakeNSE)
-    selected = pd.DataFrame([
-        {'exchange': 'NSE', 'symbol': 'IOC', 'subject': 'Financial Results',
-         'detail': 'Unaudited financial results for the quarter'},
-        {'exchange': 'NSE', 'symbol': 'IOC', 'subject': 'Corporate Governance Compliance',
-         'detail': 'Regulation 27(2) filing'},
-        {'exchange': 'BSE', 'symbol': 'ABC', 'subject': 'Financial Results',
-         'detail': 'This row must not cause an NSE API lookup'},
-    ])
-    notes = []
-    result = ar.collect_integrated_companions(selected, None, date(2026, 10, 19), True, notes)
-    assert set(calls) == {('financials', 'IOC'), ('governance', 'IOC')}
-    assert result is not None
-    assert {event_id.split(':')[3] for event_id in result['event_id']} == {'IOC-FIN', 'IOC-GOV'}
-    assert set(result['broadcast_date']) == {'2026-10-19'}
-    assert any('2 direct XML rows' in note for note in notes)
-
-
-
 def test_candidates_do_not_pair_integrated_governance_on_issuer_date_alone():
     rows = pd.DataFrame([
         {'event_id': 'pdf:board', 'symbol': 'IOC', 'isin': 'INE242A01010',
@@ -2844,43 +2725,6 @@ def test_candidates_do_not_pair_integrated_governance_on_issuer_date_alone():
     out = ar.candidates(rows, pd.DataFrame(), None).set_index('event_id')
     assert out.loc['pdf:board', 'content_url'].endswith('IOC_board.pdf')
     assert pd.isna(out.loc['pdf:board', 'xbrl_source_event_id'])
-
-
-
-def test_integrated_companion_fetch_honors_nse_rate_limit_hard_stop(monkeypatch):
-    import collectors.nse_events.client as nse_client
-
-    calls = []
-
-    class FakeSession:
-        def close(self):
-            pass
-
-    class FakeNSE:
-        def __init__(self):
-            self.s = FakeSession()
-            self.on_response = None
-
-        def integrated_filing_financials(self, symbol=None, quarter_end_date=None):
-            calls.append(('financials', symbol))
-            raise nse_client.Blocked('429 rate limited')
-
-        def corporate_governance(self, symbol):
-            calls.append(('governance', symbol))
-            return []
-
-    monkeypatch.setattr(nse_client, 'NSEClient', FakeNSE)
-    selected = pd.DataFrame([
-        {'exchange': 'NSE', 'symbol': 'IOC', 'subject': 'Financial Results',
-         'detail': 'Unaudited financial results for the quarter'},
-        {'exchange': 'NSE', 'symbol': 'IOC', 'subject': 'Corporate Governance Compliance',
-         'detail': 'Regulation 27(2) filing'},
-    ])
-    notes = []
-    result = ar.collect_integrated_companions(selected, None, date(2026, 10, 19), True, notes)
-    assert result is None
-    assert calls == [('financials', 'IOC')]
-    assert any('stopped further NSE requests' in note for note in notes)
 
 
 
@@ -2925,3 +2769,57 @@ def test_lane_stops_trying_models_when_per_filing_budget_is_exhausted(monkeypatc
     with pytest.raises(RuntimeError, match='per-filing model budget'):
         lane.read('financial filing text')
     assert client.asked == ['first']
+
+
+def _no_exchange_and_no_writes(monkeypatch):
+    """Owner, 8 Dec 2026: the reader neither collects nor writes source data. Any exchange client, collector run,
+    raw store or archive merge fails the test."""
+    import collectors.bse.announcements as bann
+    import collectors.bse.client as bse_client
+    import collectors.nse_events.announcements as nann
+    import collectors.nse_events.client as nse_client
+    import insiders_clean.raw_store as raw_store
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError('the reader must not collect or write announcements')
+
+    for mod, name in ((nse_client, 'NSEClient'), (bse_client, 'BSEClient'), (raw_store, 'RawStore'), (nann, 'run'),
+                      (bann, 'run'), (nann, 'merge_into_archive'), (bann, 'fetch_day')):
+        monkeypatch.setattr(mod, name, forbidden)
+
+
+@pytest.mark.parametrize('dry_run', [True, False])
+def test_collect_only_reads_the_archive(monkeypatch, dry_run):
+    _no_exchange_and_no_writes(monkeypatch)
+    import collectors.bse.announcements as bann
+    import collectors.nse_events.announcements as nann
+    read = []
+
+    def load(r2, prefix, today):
+        read.append(prefix)
+        return pd.DataFrame({'event_id': [prefix]})
+
+    monkeypatch.setattr(ar, 'load_archive', load)
+    notes = []
+    nse, bse = ar.collect(object(), date(2026, 12, 8), dry_run, notes)
+    assert read == [nann.PREFIX, bann.PREFIX]
+    assert list(nse['event_id']) == [nann.PREFIX] and list(bse['event_id']) == [bann.PREFIX]
+    assert notes == []
+
+
+def test_collect_without_r2_or_archive_says_so(monkeypatch):
+    _no_exchange_and_no_writes(monkeypatch)
+    notes = []
+    assert ar.collect(None, date(2026, 12, 8), True, notes) == (None, None)
+    assert 'no R2' in notes[0]
+    monkeypatch.setattr(ar, 'load_archive', lambda *a, **k: None)
+    notes = []
+    assert ar.collect(object(), date(2026, 12, 8), False, notes) == (None, None)
+    assert 'has not stored them yet' in notes[0]
+
+
+def test_the_reader_has_no_collecting_code():
+    src = (Path(ar.__file__)).read_text()
+    for name in ('NSEClient(', 'BSEClient(', 'RawStore(', 'merge_into_archive(', 'nann.run(', 'bann.run(',
+                 'fetch_day(', 'collect_integrated_companions'):
+        assert name not in src, name

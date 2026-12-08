@@ -14,7 +14,6 @@ import os
 import re
 import sys
 import time
-import subprocess
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -123,87 +122,6 @@ def completed_collection_months(r2, start: date, end: date) -> list[str]:
         if not token:
             raise RuntimeError(f'R2 listing truncated without a continuation token: {COLLECTION_PREFIX}')
     return sorted(set(months))
-
-
-def collect_historical_day(r2, day: date) -> None:
-    """Collect exactly one historical date from both exchanges and certify both reports."""
-    from clean_writer import get, put
-
-    date_text = day.isoformat()
-    env = os.environ.copy()
-    subprocess.run([sys.executable, '-m', 'collectors.nse_events.announcements',
-                    '--from', date_text, '--to', date_text], check=True, env=env)
-
-    # A successful process exit is not proof of coverage: validate the exact
-    # execution-date report and both NSE feeds before allowing BSE collection.
-    report_date = datetime.now(IST).date().isoformat()
-    raw = get(r2, f'clean/reports/announcements/{report_date}.json')
-    if not raw:
-        raise RuntimeError(f'Missing NSE collection report for historical date {date_text}')
-    try:
-        nse_report = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError(f'Invalid NSE collection report for historical date {date_text}') from exc
-    if nse_report.get('window') != [date_text, date_text]:
-        raise RuntimeError(f'Wrong NSE report window for {date_text}: {nse_report.get("window")}')
-    if nse_report.get('notes'):
-        raise RuntimeError(f'NSE collection report has unresolved notes for {date_text}: {nse_report["notes"]}')
-    nse_calls = nse_report.get('calls', [])
-    for market in ('equities', 'sme'):
-        if not any(call.get('market') == market and call.get('from') == date_text
-                   and call.get('to') == date_text for call in nse_calls):
-            raise RuntimeError(f'NSE {market} feed did not certify {date_text}')
-
-    subprocess.run([sys.executable, '-m', 'collectors.bse.announcements',
-                    '--from', date_text, '--to', date_text], check=True, env=env)
-    raw = get(r2, f'clean/reports/announcements_bse/{report_date}.json')
-    if not raw:
-        raise RuntimeError(f'Missing BSE collection report for historical date {date_text}')
-    try:
-        bse_report = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError(f'Invalid BSE collection report for historical date {date_text}') from exc
-    if bse_report.get('window') != [date_text, date_text]:
-        raise RuntimeError(f'Wrong BSE report window for {date_text}: {bse_report.get("window")}')
-    if bse_report.get('notes'):
-        raise RuntimeError(f'BSE collection report has unresolved notes for {date_text}: {bse_report["notes"]}')
-    bse_days = bse_report.get('days', [])
-    if len(bse_days) != 1 or bse_days[0].get('day') != date_text:
-        raise RuntimeError(f'BSE feed did not certify exactly {date_text}: {bse_days}')
-    bse_day = bse_days[0]
-    if bse_day.get('bse_count') is None:
-        raise RuntimeError(f'BSE count missing for historical date {date_text}')
-    if bse_day.get('short') or int(bse_day.get('unique') or 0) != int(bse_day['bse_count']):
-        raise RuntimeError(
-            f'BSE page coverage incomplete for {date_text}: '
-            f"reported={bse_day.get('bse_count')}, fetched_unique={bse_day.get('unique')}, "
-            f"short={bse_day.get('short')}")
-
-    marker = {
-        'date': date_text,
-        'from': date_text,
-        'to': date_text,
-        'completed_at': datetime.now(timezone.utc).isoformat(),
-        'workflow_run_id': os.environ.get('GITHUB_RUN_ID'),
-        'status': 'collection_verified',
-        'scope': ['NSE', 'BSE'],
-        'verification': {
-            'nse_report_date': report_date,
-            'nse_report_window': nse_report['window'],
-            'nse_feed_calls': len(nse_calls),
-            'bse_report_date': report_date,
-            'bse_report_window': bse_report['window'],
-            'bse_rows_reported': int(bse_day['bse_count']),
-            'bse_rows_fetched_unique': int(bse_day.get('unique') or 0),
-            'bse_pages': int(bse_day.get('pages') or 0),
-            'exchanges_verified': ['NSE', 'BSE'],
-            'bse_skipped': False,
-            'reports_checked': True,
-        },
-    }
-    put(r2, f'{COLLECTION_DAY_PREFIX}{date_text}.json',
-        json.dumps(marker, separators=(',', ':')).encode(), 'application/json')
-    print(f'Collected and verified NSE + BSE history for {date_text}.', flush=True)
 
 
 def historical_day_collected(r2, day: date) -> bool:
@@ -550,11 +468,13 @@ def recent_history_coverage_verified(r2, today: date) -> tuple[bool, str]:
     return True, ''
 
 
-def advance_pipeline_history_collection(r2, today: date, state: dict, notes: list[str]) -> bool:
-    """Collect one historical date per unified run; this is source collection, never market-wide AI reading.
+def pipeline_history_collected(r2, today: date, state: dict, notes: list[str]) -> bool:
+    """Whether every historical date through yesterday has a verified NSE + BSE collection marker. Read-only.
 
-    A date cursor advances only after the existing two-exchange verifier certifies NSE + BSE. Failures
-    are checkpointed and surfaced but do not prevent current announcements from being read.
+    Owner, 8 Dec 2026: the reader neither collects nor writes source data. This used to collect the next missing date
+    itself (both exchange collectors, run from inside the reader workflow, outside the `announcement-collect` lock).
+    Now it only moves the cursor over dates whose verified marker exists and stops at the first one without: history
+    reading waits there until that date is collected by Announcement collection.
     """
     cutoff = min(today - timedelta(days=1), HISTORY_END)  # certify through yesterday, never past the hard stop
     try:
@@ -565,37 +485,17 @@ def advance_pipeline_history_collection(r2, today: date, state: dict, notes: lis
         pointer = START_DEFAULT
     while pointer <= cutoff and historical_day_collected(r2, pointer):
         pointer += timedelta(days=1)
-    if pointer > cutoff:
-        # Every date from 2026-01-01 through yesterday has its own verified NSE+BSE marker.
-        # No separate nightly collector or report is required to declare the archive complete.
-        state.update(collection_next_date=pointer.isoformat(), collection_complete=True,
-                     collection_cutoff=cutoff.isoformat(), collection_last_error=None,
-                     recent_coverage_error=None)
-        save_pipeline_state(r2, state)
-        return True
-
-    state.update(collection_complete=False, collection_next_date=pointer.isoformat(),
-                 collection_cutoff=cutoff.isoformat(), collection_attempted_date=pointer.isoformat())
-    save_pipeline_state(r2, state)
-    try:
-        collect_historical_day(r2, pointer)
-        if not historical_day_collected(r2, pointer):
-            raise RuntimeError('collector returned without a verified NSE+BSE checkpoint')
-    except Exception as exc:  # noqa: BLE001 -- keep the current-day reader available
-        message = f'historical source collection {pointer}: {type(exc).__name__}: {exc}'[:500]
+    complete = pointer > cutoff
+    state.update(collection_next_date=pointer.isoformat(), collection_complete=complete,
+                 collection_cutoff=cutoff.isoformat())
+    if complete:
+        state.update(collection_last_error=None, recent_coverage_error=None)
+    else:
+        message = (f'historical source not collected from {pointer}: no verified NSE + BSE marker; the reader does not '
+                   f'collect, history reading waits for Announcement collection')
         state['collection_last_error'] = message
-        save_pipeline_state(r2, state)
         notes.append(message)
-        return False
-
-    next_day = pointer + timedelta(days=1)
-    complete = next_day > cutoff
-    state.update(collection_next_date=next_day.isoformat(), collection_last_error=None,
-                 collection_last_success=pointer.isoformat(), collection_complete=complete,
-                 recent_coverage_error=None)
     save_pipeline_state(r2, state)
-    print(f'Unified pipeline: verified historical source collection for {pointer}; next={next_day}; '
-          f'full_range_complete={complete}.', flush=True)
     return complete
 
 
@@ -772,7 +672,7 @@ def read_history_by_date(r2, today: date, master, lanes: dict, setup: list[str],
 def unified_company_history_stage(r2, current_isins: set[str], today: date, master, lanes: dict,
                                   clients: dict, setup: list[str], *, batch_size: int = 8,
                                   batch_minutes: float = 2.0, dry_run: bool = False, by_date_cap: int = 0) -> dict:
-    """Queue today's announcing companies, advance source collection, then AI-read only queued companies."""
+    """Queue today's announcing companies, check source collection (read-only), then AI-read only queued companies."""
     if dry_run or r2 is None:
         return {'companies': 0, 'historical_candidates': 0, 'read': 0, 'remaining': None}
     state = read_pipeline_state(r2)
@@ -787,8 +687,8 @@ def unified_company_history_stage(r2, current_isins: set[str], today: date, mast
     state['last_current_date'] = today.isoformat()
     save_pipeline_state(r2, state)
 
-    # Keep the historical source archive progressing inside this same workflow; no separate night worker.
-    complete = advance_pipeline_history_collection(r2, today, state, setup)
+    # The reader does not collect (owner, 8 Dec 2026): only dates Announcement collection stored and verified count.
+    complete = pipeline_history_collected(r2, today, state, setup)
     state = read_pipeline_state(r2)
     result = run_targeted_company_backfill(r2, queue, today, master, lanes, clients, setup,
                                            batch_size=batch_size, batch_minutes=batch_minutes, dry_run=False)
@@ -1032,10 +932,13 @@ def run_continuous(start: date, end: date, batch_size: int, batch_minutes: float
 
     day_text = day.isoformat()
     if not historical_day_collected(r2, day):
-        print(f'Historical worker selected {day_text}: collecting this date only.', flush=True)
-        collect_historical_day(r2, day)
-    else:
-        print(f'Historical worker selected {day_text}: verified collection checkpoint exists.', flush=True)
+        # The reader does not collect (owner, 8 Dec 2026): wait for Announcement collection to store this date.
+        state.update(status='waiting_for_collection', next_history_date=day_text)
+        save_state(r2, state)
+        print(f'Historical worker selected {day_text}: no verified collection marker; not collected here, waiting.',
+              flush=True)
+        return 0
+    print(f'Historical worker selected {day_text}: verified collection checkpoint exists.', flush=True)
 
     before_batches = int(state.get('completed_batches', 0))
     run_backfill(day, day, batch_size, batch_minutes, max_batches=max_batches,
