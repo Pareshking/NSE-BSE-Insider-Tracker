@@ -4,12 +4,6 @@ name: AI health check (one tiny request per model)
 # and rate-limit headers (scripts/ai_health_check.py). No filings, no R2. Manual run.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/ai_health_check.py'
-      - 'scripts/ai_health_candidates.txt'
-      - '.github/workflows/ai-health-check.yml'
 
 permissions:
   contents: read

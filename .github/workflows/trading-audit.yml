@@ -8,11 +8,6 @@ on:
         description: 'Comma list: insider,dups,roles,price,deals,sast,pledge,today (empty = all)'
         required: false
         default: ''
-  push:
-    branches: [audit/trading-data]
-    paths:
-      - 'scripts/trading_audit.py'
-      - '.github/workflows/trading-audit.yml'
 
 permissions:
   contents: read

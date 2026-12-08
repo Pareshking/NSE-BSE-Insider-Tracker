@@ -4,11 +4,6 @@ name: BSE attachment cutoff probe (read-only)
 # Reads R2 and requests the first bytes of sampled filing links; no model, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/bse_attachment_cutoff_probe.py'
-      - '.github/workflows/bse-attachment-cutoff-probe.yml'
 
 permissions:
   contents: read

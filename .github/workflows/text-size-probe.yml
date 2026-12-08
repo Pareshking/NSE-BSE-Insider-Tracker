@@ -4,11 +4,6 @@ name: Text size probe (read-only)
 # Reads R2 and downloads sampled filings; no model, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/text_size_probe.py'
-      - '.github/workflows/text-size-probe.yml'
 
 permissions:
   contents: read

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json,os,hashlib
 from pathlib import Path
-TARGET=os.environ.get('TARGET_DATE','2026-08-31');LOOKBACK=int(os.environ.get('LOOKBACK_DAYS','90'));OUT=Path('artifacts/nse_validation');OUT.mkdir(parents=True,exist_ok=True)
+TARGET=os.environ.get('TARGET_DATE') or __import__('datetime').date.today().isoformat();LOOKBACK=int(os.environ.get('LOOKBACK_DAYS','90'));OUT=Path('artifacts/nse_validation');OUT.mkdir(parents=True,exist_ok=True)
 def load(p):return json.loads(Path(p).read_text()) if Path(p).exists() else None
 def key(ds,r):
  if ds in ('bulk','block'):return tuple(str(r.get(k,'')) for k in ('BD_DT_DATE','BD_SYMBOL','BD_CLIENT_NAME','BD_BUY_SELL','BD_QTY_TRD','BD_TP_WATP'))

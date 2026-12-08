@@ -26,7 +26,7 @@ from nse_deals_csv import is_csv, rows_from_csv
 
 BASE    = 'https://www.nseindia.in'
 PAGE    = f'{BASE}/report-detail/display-bulk-and-block-deals'
-TARGET  = date.fromisoformat(os.getenv('TARGET_DATE', '2026-08-31'))
+TARGET  = date.fromisoformat(os.getenv('TARGET_DATE') or date.today().isoformat())
 LOOKBACK = int(os.getenv('LOOKBACK_DAYS', '90'))
 OUT     = Path('artifacts/nse_bulk')
 OUT.mkdir(parents=True, exist_ok=True)

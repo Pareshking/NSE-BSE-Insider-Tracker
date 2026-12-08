@@ -4,11 +4,6 @@ name: Clean text probe (read-only)
 # Reads R2 only (the text cache and the archive); no download, no model, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/clean_text_probe.py'
-      - '.github/workflows/clean-text-probe.yml'
 
 permissions:
   contents: read

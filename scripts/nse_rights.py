@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 from raw_capture import capture as _raw_capture  # exact bytes, before parsing
 
-TARGET=date.fromisoformat(os.getenv('TARGET_DATE','2026-08-31')); LOOKBACK=int(os.getenv('LOOKBACK_DAYS','90')); URL='https://www.nseindia.in/companies-listing/corporate-filings-RI'; OUT=Path('artifacts/nse_validation/rights'); OUT.mkdir(parents=True,exist_ok=True)
+TARGET=date.fromisoformat(os.getenv('TARGET_DATE') or date.today().isoformat()); LOOKBACK=int(os.getenv('LOOKBACK_DAYS','90')); URL='https://www.nseindia.in/companies-listing/corporate-filings-RI'; OUT=Path('artifacts/nse_validation/rights'); OUT.mkdir(parents=True,exist_ok=True)
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/139 Safari/537.36'
 APIS=['https://www.nseindia.in/api/corporate-further-issues-ri?index=FIRIIP','https://www.nseindia.in/api/corporate-further-issues-ri?index=FIRILS']
 

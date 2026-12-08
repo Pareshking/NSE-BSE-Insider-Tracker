@@ -1,13 +1,23 @@
 name: Nightly watchdog
 
 # scripts/nightly_watchdog.py. 16 Nov 2026: GitHub started neither R2 Storage Write nor its backup, and the site stayed
-# on 13 Nov data. Three times each morning (one is enough if GitHub drops the others) it starts a nightly run that has
-# not succeeded since it was due and is not waiting.
+# on 13 Nov data. It starts a nightly run that has not done the work since it was due and is not waiting, and
+# Precompute when the newest nightly is newer than the newest Precompute.
+#
+# 8 Dec 2026: GitHub's scheduler had been starting this repo's crons a median 4-6 hours late and dropping half of
+# this watchdog's own slots, so a safety net on cron alone failed with what it guards. Two ways in now, whichever GitHub
+# starts first: every hour (off the busy :00 minute), and whenever another nightly workflow finishes (workflow_run
+# is an event, not the cron queue). A check is a few API calls; with nothing to do it starts nothing.
 on:
   schedule:
-    - cron: '37 1 * * *'   # 07:07 IST
-    - cron: '37 4 * * *'   # 10:07 IST
-    - cron: '37 7 * * *'   # 13:07 IST
+    - cron: '37 * * * *'
+  workflow_run:
+    workflows:
+      - 'NSE Corporate Events (daily)'
+      - 'Announcement collection (no AI)'
+      - 'Industry classification (NSE + BSE, four levels)'
+      - 'Precompute slim assets'
+    types: [completed]
   workflow_dispatch:
 
 permissions:

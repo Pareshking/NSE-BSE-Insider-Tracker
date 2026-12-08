@@ -11,7 +11,7 @@ from raw_capture import capture as _raw_capture  # exact bytes, before parsing
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 
-TARGET=date.fromisoformat(os.getenv('TARGET_DATE','2026-08-31')); LOOKBACK=int(os.getenv('LOOKBACK_DAYS','90')); URL='https://www.nseindia.in/companies-listing/corporate-filings-PREF'; OUT=Path('artifacts/nse_validation/preferential'); OUT.mkdir(parents=True,exist_ok=True)
+TARGET=date.fromisoformat(os.getenv('TARGET_DATE') or date.today().isoformat()); LOOKBACK=int(os.getenv('LOOKBACK_DAYS','90')); URL='https://www.nseindia.in/companies-listing/corporate-filings-PREF'; OUT=Path('artifacts/nse_validation/preferential'); OUT.mkdir(parents=True,exist_ok=True)
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/139 Safari/537.36'
 APIS=['https://www.nseindia.in/api/corporate-further-issues-pref?index=FIPREFIP','https://www.nseindia.in/api/corporate-further-issues-pref?index=FIPREFLS']
 

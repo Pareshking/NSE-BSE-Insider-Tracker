@@ -3,11 +3,6 @@ name: Chain stats (read-only)
 # What is in each clean table, for the data chain audit (scripts/chain_stats.py). Reads R2 only; no exchange call, no write.
 on:
   workflow_dispatch:
-  push:
-    branches: [audit/data-chain]
-    paths:
-      - 'scripts/chain_stats.py'
-      - '.github/workflows/chain-stats.yml'
 
 permissions:
   contents: read

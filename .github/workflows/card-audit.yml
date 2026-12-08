@@ -25,11 +25,6 @@ on:
         description: 'Characters of filing text shown at the start and round each quote (default 3000; 40000 = the whole filing)'
         required: false
         default: '3000'
-  push:
-    branches: [ccr-0caa4ce9-bh3n2s]
-    paths:
-      - 'scripts/card_audit.py'
-      - '.github/workflows/card-audit.yml'
 
 permissions:
   contents: read

@@ -1,4 +1,6 @@
 name: Announcement collection (no AI)
+# The nightly watchdog counts a manual run as the nightly only under this name: a run with dates is history.
+run-name: ${{ inputs.from && format('Announcement collection (history {0} to {1})', inputs.from, inputs.to || 'today') || 'Announcement collection (nightly)' }}
 
 # Every NSE and BSE announcement into raw_v2/ and archive/announcements/, with the daily count reports. No model
 # reads anything here and nothing here depends on the reader workflow: collecting must never stop because reading
@@ -23,7 +25,7 @@ on:
         type: choice
         options: [both, nse, bse]
   schedule:
-    - cron: '15 17 * * *'  # 22:45 IST every day (filings are broadcast on weekends too)
+    - cron: '15 17 * * *'  # 22:45 IST every day (the watchdog starts it when GitHub drops it) (filings are broadcast on weekends too)
 
 permissions:
   contents: read
