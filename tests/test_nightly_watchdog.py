@@ -122,14 +122,18 @@ def test_the_watchdog_job_inside_a_workflow_is_not_work(monkeypatch):
 
 
 def test_every_nightly_workflow_ends_with_the_watchdog():
-    import yaml
+    # Plain text, no PyYAML (not installed in CI): the watchdog job is the last block of each file.
+    import re
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
     for wf in ('nse-events.yml', 'announcement-collect.yml', 'industry.yml', 'precompute-slim.yml'):
-        jobs = yaml.safe_load((root / wf).read_text())['jobs']
-        job = jobs['watchdog']
-        assert set(job['needs']) == set(jobs) - {'watchdog'}, wf
-        assert job['permissions']['actions'] == 'write', wf
-        assert 'concurrency' not in job, wf           # a cancelled waiting job would turn the whole run cancelled
-        step = job['steps'][-1]
-        assert step['run'].endswith('scripts/nightly_watchdog.py') and step['continue-on-error'] is True, wf
+        text = (root / wf).read_text(encoding='utf-8')
+        top_jobs = re.findall(r'(?m)^  ([a-z][a-z0-9_-]*):\s*$', text[text.index('\njobs:'):])
+        assert top_jobs[-1] == 'watchdog', wf
+        job = text[text.index('\n  watchdog:'):]
+        needs = re.search(r'needs: \[([^\]]*)\]', job).group(1)
+        assert {n.strip() for n in needs.split(',')} == set(top_jobs[:-1]), wf
+        assert "github.event_name != 'pull_request'" in job and "github.ref == 'refs/heads/main'" in job, wf
+        assert 'actions: write' in job, wf
+        assert 'concurrency:' not in job, wf          # a cancelled waiting job would turn the whole run cancelled
+        assert 'continue-on-error: true' in job and job.rstrip().endswith('scripts/nightly_watchdog.py'), wf
