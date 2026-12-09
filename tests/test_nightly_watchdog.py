@@ -100,3 +100,40 @@ def test_a_failing_precompute_is_not_restarted_in_a_loop():
     fail = {'status': 'completed', 'conclusion': 'failure', 'createdAt': '2026-12-08T05:30:00Z'}
     assert w.precompute_state(nightly, [fail]) == 'start'
     assert w.precompute_state(nightly, [fail] * w.PRECOMPUTE_TRIES) == 'gave-up'
+
+
+def test_the_watchdog_job_inside_a_workflow_is_not_work(monkeypatch):
+    # 8 Dec 2026: the watchdog runs as the last job of other workflows; a run whose guard skipped the work must still
+    # read as not having worked, although its watchdog job succeeded
+    import json as _json
+    jobs = {'jobs': [{'name': 'guard', 'conclusion': 'success', 'steps': []},
+                     {'name': 'collect', 'conclusion': 'skipped', 'steps': []},
+                     {'name': 'watchdog', 'conclusion': 'success', 'steps': []}]}
+    runs = [{'databaseId': 1, 'event': 'schedule', 'status': 'completed', 'conclusion': 'success',
+             'createdAt': '2026-12-08T20:00:00Z', 'displayTitle': 'NSE Corporate Events (daily)'}]
+
+    def fake_gh(*args):
+        return _json.dumps(runs) if args[:2] == ('run', 'list') else _json.dumps(jobs)
+
+    monkeypatch.setattr(w, 'gh', fake_gh)
+    got = w.runs_since('o/r', 'nse-events.yml', datetime(2026, 12, 8, 16, tzinfo=UTC))
+    assert got[0]['worked'] is False
+    assert w.decide(got, datetime(2026, 12, 8, 16, tzinfo=UTC), 'NSE Corporate Events (all)') == 'start'
+
+
+def test_every_nightly_workflow_ends_with_the_watchdog():
+    # Plain text, no PyYAML (not installed in CI): the watchdog job is the last block of each file.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
+    for wf in ('nse-events.yml', 'announcement-collect.yml', 'industry.yml', 'precompute-slim.yml'):
+        text = (root / wf).read_text(encoding='utf-8')
+        top_jobs = re.findall(r'(?m)^  ([a-z][a-z0-9_-]*):\s*$', text[text.index('\njobs:'):])
+        assert top_jobs[-1] == 'watchdog', wf
+        job = text[text.index('\n  watchdog:'):]
+        needs = re.search(r'needs: \[([^\]]*)\]', job).group(1)
+        assert {n.strip() for n in needs.split(',')} == set(top_jobs[:-1]), wf
+        assert "github.event_name != 'pull_request'" in job and "github.ref == 'refs/heads/main'" in job, wf
+        assert 'actions: write' in job, wf
+        assert 'concurrency:' not in job, wf          # a cancelled waiting job would turn the whole run cancelled
+        assert 'continue-on-error: true' in job and job.rstrip().endswith('scripts/nightly_watchdog.py'), wf

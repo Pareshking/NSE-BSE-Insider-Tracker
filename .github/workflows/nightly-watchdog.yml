@@ -5,9 +5,10 @@ name: Nightly watchdog
 # Precompute when the newest nightly is newer than the newest Precompute.
 #
 # 8 Dec 2026: GitHub's scheduler had been starting this repo's crons a median 4-6 hours late and dropping half of
-# this watchdog's own slots, so a safety net on cron alone failed with what it guards. Two ways in now, whichever GitHub
-# starts first: every hour (off the busy :00 minute), and whenever another nightly workflow finishes (workflow_run
-# is an event, not the cron queue). A check is a few API calls; with nothing to do it starts nothing.
+# this watchdog's own slots, so a safety net on cron alone failed with what it guards. Three ways in, whichever GitHub
+# starts first: every hour (off the busy :00 minute); when another nightly workflow finishes (`workflow_run`: it fired
+# after NSE events at 02:00 UTC on 9 Dec and restarted the dropped nightly, but did not fire after Industry on 8 Dec,
+# so it is not relied on alone); and as the last job of those workflows, which starts a run directly.
 on:
   schedule:
     - cron: '37 * * * *'

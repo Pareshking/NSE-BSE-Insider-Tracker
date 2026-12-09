@@ -190,3 +190,25 @@ jobs:
           else
             echo "catch-up finished or stopped"
           fi
+
+  # The nightly watchdog (scripts/nightly_watchdog.py), also run here as this workflow's last job (8 Dec 2026). Its
+  # own cron is hours late or dropped like every schedule in this repo, and its `workflow_run` trigger fires only
+  # sometimes (not after Industry at 13:40 on 8 Dec; yes after NSE events at 02:00 on 9 Dec). A job that runs starts a
+  # dropped nightly directly, the way R2 Storage Write starts Precompute. This workflow's own run is still in progress
+  # here, so it counts as busy and is never restarted by its own check.
+  watchdog:
+    needs: [guard, collect]
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a dropped nightly run
+        # Never turns this workflow's run red: a red run here would read as this workflow failing.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/nightly_watchdog.py
