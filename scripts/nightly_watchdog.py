@@ -6,7 +6,7 @@ and the site stayed on 13 Nov data until it was started by hand. GitHub's schedu
 Nov to 8 Dec 2026 the repo's scheduled runs started a median 4-6 hours late (p90 about 10, worst 22), and half of this
 watchdog's own slots never started at all, so the site's data landed 10-23 hours after it was due in the first week
 of December. A safety net on the same scheduler fails with it, so the watchdog also runs as the last job of the other
-nightly workflows, whichever GitHub does start first (`workflow_run` was tried and does not fire in this repo).
+nightly workflows and when one finishes (`workflow_run`, which fires only sometimes here), whichever comes first.
 
 For each nightly workflow it finds the last time the workflow was due, allowing `GRACE_HOURS` for GitHub's late
 starts, and:
