@@ -329,7 +329,7 @@ def heatmap(df: pd.DataFrame, x: str = 'month_label', y: str = 'house', value: s
     (the tooltip keeps the true value): the Funds page's house × month net buying as a % of the house's equity."""
     if df is None or df.empty:
         return None
-    d = df.dropna(subset=[value])
+    d = df[[x, y, value]].dropna(subset=[value])   # only what is drawn: Streamlit sends the whole frame to the browser
     if d.empty:
         return None
     rows = d[y].nunique()
