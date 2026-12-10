@@ -5,4 +5,4 @@
 streamlit==1.67.0
 boto3>=1.35,<2
 pandas>=2.2,<3
-pyarrow>=17,<27
+pyarrow>=17,<25  # Streamlit Cloud replaces 26.x with 24.0.0 at deploy (it flags a segfault, apache/arrow#50471); pinned to what runs
