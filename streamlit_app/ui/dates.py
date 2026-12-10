@@ -259,7 +259,7 @@ def range_picker(key: str, lo, hi, default: str = '1w', forward: bool = False, p
         st.segmented_control('Period', opts, format_func=names.get, key=pk, required=True, label_visibility='collapsed')
         code = st.session_state.get(pk) or default
         if code == CUSTOM:
-            v = st.date_input('Dates', value=tuple(st.session_state[rk]), min_value=lo, max_value=hi, key=rk, format='DD/MM/YYYY', label_visibility='collapsed',
+            v = st.date_input('Dates', min_value=lo, max_value=hi, key=rk, format='DD/MM/YYYY', label_visibility='collapsed',
                               width=230, help=f'Any range from {fmt(lo)} to {fmt(hi)}: the data held for this page')
             v = tuple(v) if isinstance(v, (tuple, list)) else (v,)
             a = v[0] if v else lo
@@ -287,8 +287,9 @@ def day_picker(key: str, lo, hi, caption: str | None = None) -> date:
         saved = st.session_state.get(sk)
         st.session_state[dk] = saved if isinstance(saved, date) else hi
     st.session_state[dk] = clamp(st.session_state[dk], st.session_state[dk], lo, hi)[0]
+    # The value comes from st.session_state[dk] alone: passing value= as well makes Streamlit warn on every run.
     with st.container(key=f'dr_{key}', horizontal=True, vertical_alignment='center', gap='small'):
-        d = st.date_input('Day', value=st.session_state[dk], min_value=lo, max_value=hi, key=dk, format='DD/MM/YYYY', label_visibility='collapsed',
+        d = st.date_input('Day', min_value=lo, max_value=hi, key=dk, format='DD/MM/YYYY', label_visibility='collapsed',
                           width=150, help=f'Any day from {fmt(lo)} to {fmt(hi)}; the latest is {fmt(hi)}')
         d = d if isinstance(d, date) else hi
         if caption:
