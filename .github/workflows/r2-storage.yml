@@ -27,6 +27,9 @@ on:
   schedule:
     # 18:00 UTC = after both NSE and BSE end-of-day disclosures are published.
     # Off the :00 minute, when GitHub's scheduler is busiest and drops most.
+    # 11 Dec 2026: an early slot too. GitHub started this repo's crons 12-14 h late on 9-10 Dec; the early run lands
+    # by IST morning when that happens, and takes the day so far when it does not (the 18:07 run then does the rest).
+    - cron: '37 10 * * 1-5'  # 16:07 IST
     - cron: '7 18 * * 1-5'
     - cron: '7 23 * * 1-5'  # 04:37 IST: backup, runs only when tonight's run did not do the work
 

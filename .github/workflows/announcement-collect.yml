@@ -25,6 +25,7 @@ on:
         type: choice
         options: [both, nse, bse]
   schedule:
+    - cron: '15 11 * * *'  # 16:45 IST: early slot (11 Dec 2026: GitHub started crons 12-14 h late); the 3-day window takes the rest at 17:15
     - cron: '15 17 * * *'  # 22:45 IST every day (the watchdog starts it when GitHub drops it) (filings are broadcast on weekends too)
 
 permissions:

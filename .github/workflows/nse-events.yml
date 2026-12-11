@@ -53,6 +53,7 @@ on:
         required: false
         default: '0'
   schedule:
+    - cron: '7 10 * * 1-6'  # 15:37 IST: early slot (11 Dec 2026: GitHub started crons 12-14 h late), lands by IST morning when late
     - cron: '7 16 * * 1-6'  # 21:37 IST, Monday-Saturday (off the busy :00 minute)
     - cron: '37 19 * * 1-6'  # 01:07 IST: backup, runs only when tonight's run did not do the work
 

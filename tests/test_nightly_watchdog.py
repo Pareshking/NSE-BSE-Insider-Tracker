@@ -137,3 +137,31 @@ def test_every_nightly_workflow_ends_with_the_watchdog():
         assert 'actions: write' in job, wf
         assert 'concurrency:' not in job, wf          # a cancelled waiting job would turn the whole run cancelled
         assert 'continue-on-error: true' in job and job.rstrip().endswith('scripts/nightly_watchdog.py'), wf
+
+
+def test_two_slots_a_day_each_is_due():
+    days, hours = w.WATCHED['r2-storage.yml'][:2]
+    assert hours == (10, 18)
+    # Thu 10 Dec 2026 12:00 UTC, no grace (the guard): the early 10:00 slot is the latest
+    assert w.last_due(datetime(2026, 12, 10, 12, tzinfo=UTC), days, hours, 0) == datetime(2026, 12, 10, 10, tzinfo=UTC)
+    # 20:00: the evening slot
+    assert w.last_due(datetime(2026, 12, 10, 20, tzinfo=UTC), days, hours, 0) == datetime(2026, 12, 10, 18, tzinfo=UTC)
+    # Fri 11 Dec 01:00 with the watchdog's 4 h grace: Thursday's evening slot
+    assert w.last_due(datetime(2026, 12, 11, 1, tzinfo=UTC), days, hours) == datetime(2026, 12, 10, 18, tzinfo=UTC)
+    # Sat 12 Dec 12:00: weekdays only, so Friday's evening slot
+    assert w.last_due(datetime(2026, 12, 12, 12, tzinfo=UTC), days, hours, 0) == datetime(2026, 12, 11, 18, tzinfo=UTC)
+
+
+def test_early_run_on_time_then_evening_run_does_the_rest():
+    early = {'event': 'schedule', 'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-10T10:40:00Z'}
+    # the 18:07 run: the early run was before the evening slot, so it works again (the day's later filings)
+    assert w.decide([early], datetime(2026, 12, 10, 18, tzinfo=UTC)) == 'start'
+
+
+def test_late_early_run_makes_the_late_evening_run_skip():
+    # 9-10 Dec 2026: both slots started 12-14 h late. The early slot's run (01:00 next day) did the work after the
+    # evening slot, so the evening slot's run (08:00 next day) skips: one run of the night, not two.
+    early = {'event': 'schedule', 'status': 'completed', 'conclusion': 'success', 'createdAt': '2026-12-11T01:00:00Z'}
+    due = w.last_due(datetime(2026, 12, 11, 8, tzinfo=UTC), *w.WATCHED['r2-storage.yml'][:2], grace_hours=0)
+    assert due == datetime(2026, 12, 10, 18, tzinfo=UTC)
+    assert w.decide([early], due) == 'ok'
