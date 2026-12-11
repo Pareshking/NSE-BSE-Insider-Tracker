@@ -46,23 +46,32 @@ GRACE_HOURS = 4
 MAX_STARTS = 4
 # Jobs that do no work of their own: the guard, and the watchdog run as a workflow's last job.
 NOT_WORK_JOBS = ('guard', 'watchdog')
-# workflow file -> (weekdays due, Monday 0; hour UTC; run name of a full manual run)
+# workflow file -> (weekdays due, Monday 0; slot hours UTC; run name of a full manual run)
+# 11 Dec 2026 (owner): an early slot each day besides the evening one. On 9 and 10 Dec GitHub started every scheduled
+# run 12-14 hours late, so the evening slot landed the next midday IST; an early slot that is as late lands by about
+# 06:00-07:00 IST. When GitHub is on time the early run takes the day so far and the evening run the rest: every
+# collector re-reads a window of days (90 for insider, bulk and block; 10 for prices and BSE; 3 for announcements),
+# so nothing taken early is left short. Each slot is its own due time: the evening run does the work again after an
+# early run of the same day, and a late run of either slot skips when a run since the latest slot did the work.
 WATCHED = {
-    'r2-storage.yml': ((0, 1, 2, 3, 4), 18, 'R2 Storage Write (NSE + BSE)'),
-    'nse-events.yml': ((0, 1, 2, 3, 4, 5), 16, 'NSE Corporate Events (all)'),
-    'announcement-collect.yml': ((0, 1, 2, 3, 4, 5, 6), 17, 'Announcement collection (nightly)'),
+    'r2-storage.yml': ((0, 1, 2, 3, 4), (10, 18), 'R2 Storage Write (NSE + BSE)'),
+    'nse-events.yml': ((0, 1, 2, 3, 4, 5), (10, 16), 'NSE Corporate Events (all)'),
+    'announcement-collect.yml': ((0, 1, 2, 3, 4, 5, 6), (11, 17), 'Announcement collection (nightly)'),
 }
 
 
-def last_due(now: datetime, weekdays, hour: int, grace_hours: int = GRACE_HOURS) -> datetime:
-    """The latest due time at least `grace_hours` before now."""
+def last_due(now: datetime, weekdays, hours, grace_hours: int = GRACE_HOURS) -> datetime:
+    """The latest due time, of any of the slot `hours` (one int or several), at least `grace_hours` before now."""
     limit = now - timedelta(hours=grace_hours)
-    d = limit.replace(hour=hour, minute=0, second=0, microsecond=0)
-    if d > limit:
-        d -= timedelta(days=1)
-    while d.weekday() not in weekdays:
-        d -= timedelta(days=1)
-    return d
+    due = []
+    for hour in ((hours,) if isinstance(hours, int) else hours):
+        d = limit.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if d > limit:
+            d -= timedelta(days=1)
+        while d.weekday() not in weekdays:
+            d -= timedelta(days=1)
+        due.append(d)
+    return max(due)
 
 
 def _created(r: dict) -> datetime:
@@ -151,8 +160,8 @@ def guard(wf: str) -> int:
     out = os.environ.get('GITHUB_OUTPUT')
     run = 'true'
     try:
-        days, hour, full_name = WATCHED[wf]
-        due = last_due(datetime.now(timezone.utc), days, hour, grace_hours=0)
+        days, hours, full_name = WATCHED[wf]
+        due = last_due(datetime.now(timezone.utc), days, hours, grace_hours=0)
         self_id = int(os.environ.get('GITHUB_RUN_ID') or 0) or None
         state = decide(runs_since(os.environ['GITHUB_REPOSITORY'], wf, due), due, full_name, self_id)
         run = 'false' if state in ('ok', 'busy') else 'true'
@@ -172,8 +181,8 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     repo = os.environ['GITHUB_REPOSITORY']
     lines = []
-    for wf, (days, hour, full_name) in WATCHED.items():
-        due = last_due(now, days, hour)
+    for wf, (days, hours, full_name) in WATCHED.items():
+        due = last_due(now, days, hours)
         state = decide(runs_since(repo, wf, due), due, full_name)
         if state == 'start':
             gh('workflow', 'run', wf, '-R', repo)

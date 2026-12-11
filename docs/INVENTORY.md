@@ -9,9 +9,9 @@ Conventions used below:
   `https://api.bseindia.com/BseIndiaAPI/api/` (`collectors/bse/client.py:66`).
 - **Raw**: every response is kept write-once at `raw_v2/{source}/{dataset}/blobs/{sha[:2]}/{sha}.{ext}` with a fetch
   record under `fetches/{date}/` (`insiders_clean/raw_store.py`).
-- **Schedules** (UTC → IST): NIGHTLY = `r2-storage.yml` `7 18 * * 1-5` (23:37 IST Mon–Fri, backup 04:37 IST);
-  NSE-EV = `nse-events.yml` `7 16 * * 1-6` (21:37 IST Mon–Sat, backup 01:07); ANN = `announcement-collect.yml`
-  `15 17 * * *` (22:45 IST daily); MF = `mf-portfolios.yml` `17 4 11-16 * *` (09:47 IST, 11th–16th);
+- **Schedules** (UTC → IST): NIGHTLY = `r2-storage.yml` `37 10` and `7 18 * * 1-5` (16:07 and 23:37 IST Mon–Fri, backup 04:37 IST);
+  NSE-EV = `nse-events.yml` `7 10` and `7 16 * * 1-6` (15:37 and 21:37 IST Mon–Sat, backup 01:07); ANN = `announcement-collect.yml`
+  `15 11` and `15 17 * * *` (16:45 and 22:45 IST daily); early slots since 11 Dec 2026 (GitHub 12-14 h late); MF = `mf-portfolios.yml` `17 4 11-16 * *` (09:47 IST, 11th–16th);
   INDUSTRY = `industry.yml` `43 2 * * *` (08:13 IST). `nightly-watchdog.yml` (hourly, and when another nightly finishes) re-runs a dropped NIGHTLY/NSE-EV/ANN and a missed Precompute.
 - Clean tables keep rows from the product start **8 Oct 2025** (`insiders_clean/pipeline.py:25`); archives may
   hold older rows that came inside a filing.

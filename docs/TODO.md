@@ -7,6 +7,19 @@ same day something is promised, started or finished. Pages follow the data:
 The earlier body of this file (every dated section to 20 Nov 2026, with run numbers) is kept word for word in
 `docs/TODO_DONE.md`. Rewritten 21 Nov 2026 from `main` at 3b6f6fd (#321).
 
+## Early schedule slots, 11 Dec 2026 (owner)
+
+On 9 and 10 Dec GitHub started every scheduled run in this repo 12-14 hours late (the nightly due 18:07 UTC started
+07:33 next day; Industry due 02:43 started 17:15), and the hourly watchdog was just as late, so nothing caught it; the
+nightly was started by hand at 04:16 UTC on 10 Dec. Owner: schedule earlier so a run that is that late still lands by
+IST morning. Each nightly workflow now has an early slot as well as the evening one: R2 Storage Write 10:37 UTC (16:07
+IST), NSE events 10:07 (15:37), Announcement collection 11:15 (16:45). When GitHub is on time the early run takes the
+day so far and the evening run the rest (every collector re-reads a window of days, so nothing taken early stays
+short); when both are late, the first to start does the work and the other skips (the guard reads both slots,
+`scripts/nightly_watchdog.py` `WATCHED`). Announcement collection has no guard: a second run re-reads its 3 days and
+merges by event_id. Industry (02:43 UTC, changes slowly) is unchanged. If GitHub drops a whole night rather than
+delaying it, only a trigger outside GitHub helps (item a below).
+
 ## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
 
 The site was a day behind: GitHub started neither Monday 7 Dec's nightly nor its backup, nor the watchdog's morning
