@@ -85,10 +85,11 @@ reader can't get by scrolling the exchange pages:
   #315-#318, after the BSE speed test of PR #313, 20 Nov). A host that is slow to answer but not slow to allow (BSE:
   3.5 s an answer one at a time, 0.13 s four at a time, 40 of 40 answered) is asked by at most 4 clients side by side, each with its own session and a 1-2 s pause;
   the first refusal (401/403/429) stops them all for the run, with no retry around it. NSE is never asked in
-  parallel. Our own bucket (R2) and separate sites (one fund house each) are not covered by the limit: raw flush runs
+  parallel, with one exception: filing text downloads from NSE's archive host, up to 4 at once (owner, 11 Dec 2026,
+  knowing that downloads are about 2% of that run's time and that the host also serves the price files). Our own bucket (R2) and separate sites (one fund house each) are not covered by the limit: raw flush runs
   16 at a time, fund houses side by side with each house's own requests sequential (#317). In code:
   `scripts/industry.py` `BSE_WORKERS`, `collectors/bse/events.py` `XBRL_WORKERS`, `scripts/filing_text_extract.py`
-  `PER_HOST` (TODO 10: it does not exempt NSE's archive host).
+  `PER_HOST` (NSE's archive host included, by the exception above).
 
 - **Filed demergers are adjusted at the ex-date close** (owner directive, 20 Nov 2026; it reverses "splits and bonuses
   only" for demergers): a demerger filed on NSE (`Demerger`) or BSE (`Spin Off`) is applied to the price line at the
@@ -256,9 +257,14 @@ signal lab matters most.
 - US only so far: cluster buying (Alldredge & Blank 2019).
 - Avoid flags: preferential allotments below market (-8.6% around the
   event, same Indian study); pledges as a crash-risk filter (Kalia 2024).
-- Weak or negative: copying bulk-deal "ace investors" (Rajvanshi, IIM
-  Calcutta WP 863); routine/ESOP/gift trades; SME-board promoter buying
-  (manipulation concerns).
+- Weak or negative: routine/ESOP/gift trades; SME-board promoter buying
+  (manipulation concerns). Bulk deals: prices move before and on the deal
+  day, with signs of front-running (Rajvanshi, IIM Calcutta WP 863, 2021;
+  Rajvanshi & Paul, Managerial Finance 2022), so the move is largely gone by
+  the time a deal is public; the paper does not study copying named
+  investors, and no study we hold measures returns from copying holders
+  over 1% (corrected 11 Dec 2026: this line used to cite WP 863 for "copying
+  ace investors").
 - Practical: about 0.25% per round trip in costs at a zero-brokerage
   broker; exclude ASM/GSM and 5%-band stocks; spread across many small
   positions held 3-12 months.
