@@ -760,9 +760,9 @@ This is a list to decide from, never a deletion: raw is write-once (`CLAUDE.md` 
 | `raw_v2/nse`, `raw_v2/bse` | 38,882 + 48,359 | 251.2 + 241.9 | 18.4% | Every exchange response as received | **Raw, write-once.** Re-reads (the promoter-group re-read, the repairs) start here |
 | `raw_v2/exchange_files` | 3,631 | 233.4 | 8.7% | NSE PR zips and bhavcopy files | Raw. `storage_trim price_zips` deletes a zip only once its day is in `archive/nse_pr` (it left the schedule on 21 Nov, #323): **the one item already decided as deletable once archived** |
 | `archive/nse_events`, `archive/bse_events`, `archive/announcements`, `archive/mf_*`, `archive/nse_pr`, `archive/canonical`, ... | about 2,300 | about 530 | about 20% | The permanent, merged copy of each dataset | **Yes** (the layer clean is rebuilt from) |
-| `prices/daily`, `prices/udiff_extra`, `marketcap/daily`, `indices/daily`, `reference/*` | 215 | about 260 | about 10% | Price layer and reference lists | **Yes**: the site and clean read them. `prices/udiff_extra` (18 MB) holds only cash-market columns that no page reads |
+| `prices/daily`, `prices/udiff_extra`, `marketcap/daily`, `indices/daily`, `reference/*` | 215 | about 260 | about 10% | Price layer and reference lists | **Yes**: the site and clean read them. `prices/udiff_extra` (18 MB) holds the bhavcopy columns nothing else keeps: no page reads them, but once a price zip is trimmed they can be the only copy (owner, 21 Nov: every line of every raw file reaches the database) |
 | `clean/current`, `clean/reports`, `artifacts` | 1,272 | 74 | 2.8% | What the site reads | **Yes** |
-| `raw/nse`, `raw/bse`, `canonical/nse`, `canonical/bse` | 208 + 220 + 208 + 220 | 10.5 + 7.2 + 34.4 + 25.3 | 2.9% | The layout before `raw_v2` and `archive/` (8 Oct 2026) | **Probably not**: superseded by `raw_v2` and `archive/canonical`; to be checked that nothing still reads them (77 MB) |
+| `raw/nse`, `raw/bse`, `canonical/nse`, `canonical/bse` | 208 + 220 + 208 + 220 | 10.5 + 7.2 + 34.4 + 25.3 | 2.9% | The nightly write's own per-day files | **Yes, live** (corrected 11 Dec 2026; this row used to call them the old layout): `scripts/r2_writer.py` writes both every night and `scripts/clean_writer.py` reads `canonical/` to build the clean tables |
 | `archive/company_memory`, `archive/announcement_reads`, `archive/management_said`, `archive/announcement_backfill` | 1,361 + 10 + 162 + 65 | 4.9 + 5.5 + 1.0 + 0 | 0.4% | The parked AI reader's cards and notes | **Parked, not dead**: the reader is off since 15 Nov; deleting it ends that route |
 | `cache/nse_insider`, `staging/industry`, `archive/_backfill`, `manifests/*`, `ledger/*` | small | under 4 | 0.1% | Caches, run manifests, the forward record | Keep: `ledger/forward` is the never-edited forward record |
 
@@ -773,6 +773,12 @@ Cloudflare R2's free tier as I recall it (10 GB; to be checked on the account's 
 **Decisions for the owner** (each one an irreversible delete if made): (1) the old `raw/` and `canonical/` layout, 77 MB, once a search of the code shows nothing reads it;
 (2) `prices/udiff_extra`, 18 MB, held for a use (open interest) that is not in it; (3) the parked reader's files, 11 MB; (4) `raw_v2/exchange_files` zips once archived, 233 MB, already decided;
 (5) nothing else: the raw layer stays. Say which, and I will check the code for readers first and delete only the ones that pass.
+
+**Decided 11 Dec 2026 (owner: "with your recommendations"): nothing is deleted.** The code check found (1) live, not old: `raw/` and
+`canonical/` are written and read every night, so deleting them would break the clean step; (2) can be the only copy of those columns,
+so it stays under the every-line rule; (3) stays because the reader is parked, not closed. (4) is unchanged: storage trim deletes a price
+zip only once its day is archived. At about 2.7 GB the bucket is within R2's free 10 GB a month, then $0.015 per GB-month
+(Cloudflare's R2 pricing page, read 11 Dec 2026), so deleting 106 MB would save under a tenth of a cent a month.
 
 Note for the owner: REIT and InvIT sponsor sell-downs (Brookfield, Blackstone, CDPQ in this read) are real, large and public, but a different asset class from the equity this site is about. If a REIT and InvIT page is wanted, the rows are in the archive and can be read again; they are not in the clean table. Separately, ESOP exercises filed as equity (mode "ESOS" or "ESOP") by designated persons remain in the clean table as staff trades (the company page's "Staff trade" filter); whether to drop those too is open, and the next peek counts them (`kind` over all rows).
 

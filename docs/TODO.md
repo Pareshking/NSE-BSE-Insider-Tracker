@@ -7,6 +7,18 @@ same day something is promised, started or finished. Pages follow the data:
 The earlier body of this file (every dated section to 20 Nov 2026, with run numbers) is kept word for word in
 `docs/TODO_DONE.md`. Rewritten 21 Nov 2026 from `main` at 3b6f6fd (#321).
 
+## Owner's decisions, 11 Dec 2026 (one at a time, with research)
+
+1. External trigger for the nightly: **parked** (site-sync item a below).
+2. ESOP exercises: **stay dropped** (the exercise-then-sale idea kept as a lead under Parked).
+3. Filing text to NSE: **keep up to 4 at once** (item 10).
+4. BSE-only holders over 1%: **built** (#347; the catch-up run is item 12's next step).
+5. Year-on-year before Apr 2025: **not done** (item 16).
+6. Unused data: **the 28 Nov plan stands** (`docs/SITE_INVENTORY.md` 4a); "insider buying at a 52-week high" ships as not measured.
+7. R2 deletions: **nothing deleted**; the inventory's claim that `raw/` and `canonical/` were the old layout was wrong, corrected
+   (`docs/SITE_INVENTORY.md` part 6).
+8. Fund-house access requests: the owner's to send (item 6).
+
 ## Early schedule slots, 11 Dec 2026 (owner)
 
 On 9 and 10 Dec GitHub started every scheduled run in this repo 12-14 hours late (the nightly due 18:07 UTC started
