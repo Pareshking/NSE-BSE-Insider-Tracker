@@ -54,7 +54,12 @@ repeated history runs catch up. The newest submission of a company's quarter
 is read and older ones are marked `superseded`. Members go to a write-once
 batch under archive/bse_events/promoter_group/ and
 clean/current/bse_promoter_group.parquet is rebuilt from all batches (the
-clean step links insider filings through it, as through NSE's list).
+clean step links insider filings through it, as through NSE's list). The
+public shareholders over 1% of the same filings go to write-once batches under
+archive/bse_events/public_holders/ and clean/current/bse_public_holders.parquet
+(NSE's columns, insiders_clean/public_holders.py). --holders-from-raw reads them
+from the XBRLs already kept in raw_v2 (filings read before 11 Dec 2026), with no
+BSE call; with --dry-run it only counts.
 
 --dataset takes one stream, a comma list (`meetings,shareholding`) or `all`.
 """
@@ -79,7 +84,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from collectors.bse import parsers
 from collectors.bse.client import BSEClient, Blocked, Failed
 from collectors.nse_events import parsers as nse_parsers
-from insiders_clean import archive, bse_events, promoter_group
+from insiders_clean import archive, bse_events, promoter_group, public_holders
 
 STREAMS = ('sast', 'actions', 'meetings', 'shareholding')
 DATE_COLUMN = {'sast': 'trade_date_to', 'actions': 'ex_date', 'meetings': 'meeting_date', 'shareholding': 'quarter_end'}
@@ -103,6 +108,11 @@ MAX_XBRL_PER_RUN = 150                      # ~5 s each one at a time: about 13 
 XBRL_WORKERS = 4
 XBRL_WORKER_PACE = (1.0, 2.0)
 GROUP_BATCHES = 'archive/bse_events/promoter_group/'
+# Public shareholders over 1% (Tables III and IV) of BSE-only companies, from the same inline XBRL, read with NSE's
+# parser (owner, 11 Dec 2026: build it, reference data only, never a ranking or a signal). Write-once batches here;
+# clean/current/bse_public_holders.parquet rebuilt from all of them; the site shows them beside NSE's public_holders.
+HOLDER_BATCHES = 'archive/bse_events/public_holders/'
+SHP_XBRL_RAW = 'raw_v2/bse/shareholding_xbrl/fetches/'
 NSE_SHAREHOLDING = 'clean/current/shareholding.parquet'
 # Columns read from a filing's XBRL, as NSE's collector reads them (collectors/nse_events/run_daily.py): pledges and
 # totals, the member list's summary, the holding %s, and ownership by investor type (run_daily.CATEGORY_COLS).
@@ -330,7 +340,8 @@ def fetch_xbrls(bse, todo: list, workers: int | None = None, client_factory=None
 
 def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | None, stats: dict,
                       max_xbrl: int, members: list, run_date: str,
-                      nse_isins: frozenset = frozenset(), workers: int | None = None) -> tuple[pd.DataFrame, bool]:
+                      nse_isins: frozenset = frozenset(), workers: int | None = None,
+                      holders: list | None = None) -> tuple[pd.DataFrame, bool]:
     """(rows with their XBRL facts, refused). Facts already parsed are carried
     over; archive rows still `pending` are retried even when tonight's list no
     longer holds them (unless NSE's shareholding table has the company by
@@ -430,6 +441,8 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
         rows.at[i, 'members_check'] = check['check']
         members.append(promoter_group.member_rows(found, rows.loc[i].to_dict(), check['check'],
                                                   hashlib.sha256(body).hexdigest(), run_date))
+        if holders is not None:
+            add_holders(holders, facts, rows.loc[i].to_dict(), hashlib.sha256(body).hexdigest(), run_date, stats)
     for c in SHP_NUMBERS + category_values:
         rows[c] = pd.to_numeric(rows[c], errors='coerce')
     for c in category_cols[:3]:
@@ -440,6 +453,108 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
     stats.update(xbrl_fetched=fetched, xbrl_status={k: int(v) for k, v in status.value_counts().items()},
                  categories_status={k: int(v) for k, v in cstatus.value_counts().items()})
     return rows, blocked
+
+
+def add_holders(holders: list, facts: str, filing: dict, sha: str | None, run_date: str, stats: dict) -> None:
+    """The public holders over 1% of one filing's facts (parsers.ixbrl_facts), as rows with the filing's identity,
+    appended to `holders`; the parse check counted in stats['public_holders_parse'], never fatal (as NSE's)."""
+    counts = stats.setdefault('public_holders_parse', {})
+    try:
+        found, check = nse_parsers.parse_shp_public_holders(facts)
+    except Exception as exc:  # noqa: BLE001 -- one bad filing must not cost the rest
+        key = f'failed: {type(exc).__name__}'
+        counts[key] = counts.get(key, 0) + 1
+        return
+    counts[check['check']] = counts.get(check['check'], 0) + 1
+    for section, n in check['unmapped'].items():   # named in a section the parser does not read: said, not guessed
+        u = stats.setdefault('public_holders_unmapped', {})
+        u[section] = u.get(section, 0) + n
+    holders.append(public_holders.holder_rows(found, filing, check['check'], sha, run_date))
+
+
+def holders_from_raw(store, stats: dict, run_date: str, workers: int = 16) -> list:
+    """Public holders of every archived filing read here (xbrl_status ok, not left to NSE) whose XBRL is kept in
+    raw_v2/bse/shareholding_xbrl/: no BSE call. A fetch record is matched to the filing by its URL (the newest
+    record of a URL); its blob is un-gzipped and its SHA-256 checked against the record before it is read.
+    Counts in stats['holders_from_raw']."""
+    arch = store.whole('shareholding')
+    counts = {'filings_read_here': 0, 'with_raw': 0, 'raw_missing': 0, 'raw_hash_mismatch': 0, 'no_raw_record': 0}
+    stats['holders_from_raw'] = counts
+    if arch is None or arch.empty:
+        return []
+    ok = arch['xbrl_status'].astype('string').eq('ok').fillna(False) & ~_left(arch)
+    todo = arch[ok & arch['xbrl_url'].notna()].drop_duplicates('event_id')
+    counts['filings_read_here'] = int(len(todo))
+    keys = [k for k in store.cw.list_keys(store.r2, SHP_XBRL_RAW) if k.endswith('.json')]
+    with ThreadPoolExecutor(workers) as ex:
+        records = list(ex.map(lambda k: json.loads(store.cw.get(store.r2, k) or b'{}'), keys))
+    newest: dict[str, dict] = {}
+    for rec in records:
+        url = rec.get('url')
+        if url and rec.get('blob_key') and str(rec.get('fetched_at_utc', '')) >= str(newest.get(url, {}).get('fetched_at_utc', '')):
+            newest[url] = rec
+    counts['raw_records'] = len(keys)
+
+    def body_of(rec):
+        import gzip
+
+        from insiders_clean import raw_store
+        blob = store.cw.get_blob(store.r2, rec['blob_key'])
+        if blob is None:
+            return 'raw_missing', None
+        params = rec.get('params') or {}
+        data = gzip.decompress(blob) if params.get('stored_as') == 'gzip' else blob
+        want = params.get('sha256_as_sent')
+        if want and raw_store.sha256_hex(data) != want:
+            return 'raw_hash_mismatch', None
+        return 'ok', data
+
+    rows = [r for r in todo.to_dict('records')]
+    have = [r for r in rows if r['xbrl_url'] in newest]
+    counts['no_raw_record'] = len(rows) - len(have)
+    with ThreadPoolExecutor(workers) as ex:
+        bodies = list(ex.map(lambda r: body_of(newest[r['xbrl_url']]), have))
+    holders: list = []
+    for r, (state, body) in zip(have, bodies):
+        if state != 'ok':
+            counts[state] += 1
+            continue
+        counts['with_raw'] += 1
+        add_holders(holders, parsers.ixbrl_facts(body.decode('utf-8', errors='replace')), r,
+                    (newest[r['xbrl_url']].get('params') or {}).get('sha256_as_sent'), run_date, stats)
+    frames = [h for h in holders if h is not None and not h.empty]
+    counts['holders_found'] = int(sum(len(h) for h in frames))
+    counts['companies_with_a_holder'] = int(pd.concat(frames)['symbol'].nunique()) if frames else 0
+    return holders
+
+
+def write_public_holders(store, batch: list, master, now: datetime, nse_isins: frozenset = frozenset()) -> dict:
+    """Public holders parsed tonight -> a new write-once batch file, then clean/current/bse_public_holders.parquet
+    rebuilt from every batch: one holder list per company and quarter (public_holders.clean_holders), the identity
+    from the security master as for the promoter group, and a company NSE's shareholding table now holds left out
+    (NSE's filing wins, as for the shareholding table itself)."""
+    frames = [b for b in batch if b is not None and not b.empty]
+    entry = {'filings_parsed': len(batch), 'holders_parsed': int(sum(len(b) for b in frames))}
+    if frames:
+        key = f'{HOLDER_BATCHES}batch={now:%Y-%m-%dT%H%M%S}.parquet'
+        if store.cw.get(store.r2, key) is None:
+            store.cw.put_parquet(store.r2, key, pd.concat(frames, ignore_index=True))
+            entry['batch_written'] = key
+    keys = sorted(k for k in store.cw.list_keys(store.r2, HOLDER_BATCHES) if k.endswith('.parquet'))
+    if not keys:
+        return entry
+    table, counts = public_holders.clean_holders([store.cw.read_parquet(store.r2, k) for k in keys])
+    entry.update(batches=len(keys), **counts)
+    if not table.empty:
+        table = bse_events.add_identity(table.assign(bse_code=table['symbol'].astype(str)), master)
+        on_nse = table['isin'].isin(nse_isins)
+        entry['left_to_nse'] = int(on_nse.sum())
+        table = table[~on_nse].reset_index(drop=True)
+        table['isin'] = table['isin'].astype('string')
+        table['exchange'] = 'bse'
+        store.cw.put_parquet(store.r2, 'clean/current/bse_public_holders.parquet', table)
+        entry['rows_written'] = int(len(table))
+    return entry
 
 
 def listed_from_raw(store) -> tuple[pd.DataFrame, dict]:
@@ -489,7 +604,8 @@ def listed_from_raw(store) -> tuple[pd.DataFrame, dict]:
 
 
 def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats: dict, run_date: str,
-                 members: list, nse_isins: frozenset = frozenset(), from_raw: bool = False) -> tuple[pd.DataFrame, bool]:
+                 members: list, nse_isins: frozenset = frozenset(), from_raw: bool = False,
+                 holders: list | None = None) -> tuple[pd.DataFrame, bool]:
     """BSE's filings list for the period `flag`, BSE-only companies kept (with
     a master; a dry run keeps all), their XBRL read. (rows, refused). A
     company is left to NSE's collector when its ISIN is in NSE's shareholding
@@ -530,7 +646,7 @@ def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats:
         listing.loc[skip, 'left_to_nse'] = LEFT_IN_TABLE if nse_isins else LEFT_NSE_SYMBOL
         stats['archived_left_to_nse'] = int(skip.sum())
     stats['fetched'] = len(listing) - stats.get('archived_left_to_nse', 0)
-    return shareholding_xbrl(bse, listing, known, stats, max_xbrl, members, run_date, nse_isins)
+    return shareholding_xbrl(bse, listing, known, stats, max_xbrl, members, run_date, nse_isins, holders=holders)
 
 
 def write_promoter_group(store, batch: list, master, now: datetime) -> dict:
@@ -596,7 +712,8 @@ EMPTY_NOTE_DAYS = 7   # a nightly window this long with no row is said in the no
 
 def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start: date | None = None,
         end: date | None = None, days: int = NIGHTLY_DAYS, redo: bool = False, master=None, log=print,
-        max_xbrl: int = MAX_XBRL_PER_RUN, now: datetime | None = None, shp_from_raw: bool = False) -> dict:
+        max_xbrl: int = MAX_XBRL_PER_RUN, now: datetime | None = None, shp_from_raw: bool = False,
+        holders_from_raw_only: bool = False) -> dict:
     """History when `start` is given (month by month, resumable), else the
     nightly window. `store` None = dry run (fetch and count only).
     `shp_from_raw`: shareholding's filings come from the lists kept in raw_v2
@@ -618,7 +735,7 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
         stats = report['streams'].setdefault(stream, {'chunks_done': 0, 'chunks_skipped_done': 0, 'added': 0, 'errors': []})
         if stream == 'shareholding':
             blocked = run_shareholding(store, bse, get_master, history, max_xbrl, stats, report, run_date, now, blocked,
-                                       shp_from_raw)
+                                       shp_from_raw, holders_from_raw_only)
             continue
         progress = (store.json(progress_key(stream)) if store and history else None) or {'stream': stream, 'chunks': {}}
         done = {} if redo or not history else progress['chunks']
@@ -676,10 +793,24 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
 
 
 def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats: dict, report: dict,
-                     run_date: str, now: datetime | None, blocked: bool, from_raw: bool = False) -> bool:
+                     run_date: str, now: datetime | None, blocked: bool, from_raw: bool = False,
+                     holders_from_raw_only: bool = False) -> bool:
     """The shareholding stream (see the module notes). Returns whether BSE
-    has refused this run."""
+    has refused this run. `holders_from_raw_only`: no BSE call and no
+    shareholding change; the public holders of the filings already read, from
+    their kept XBRLs (holders_from_raw), then the holders table rebuilt."""
     members: list = []
+    holders: list = []
+    if holders_from_raw_only:
+        if store is None:
+            return blocked
+        nse_body = store.cw.get(store.r2, NSE_SHAREHOLDING)
+        nse_isins = frozenset() if not nse_body else frozenset(
+            pd.read_parquet(io.BytesIO(nse_body), columns=['isin'])['isin'].dropna().astype(str))
+        holders = holders_from_raw(store, stats, run_date)
+        report['public_holders'] = write_public_holders(store, holders, get_master(),
+                                                        now or datetime.now(timezone.utc), nse_isins)
+        return blocked
     nse_body = store.cw.get(store.r2, NSE_SHAREHOLDING) if store is not None else None
     nse = pd.read_parquet(io.BytesIO(nse_body)) if nse_body else None
     if store is not None and nse is None:
@@ -688,7 +819,8 @@ def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats
     if not blocked:
         try:
             rows, blocked = shareholding(store, bse, get_master(), SHP_FLAG_HISTORY if history else SHP_FLAG_NIGHTLY,
-                                         max_xbrl, stats, run_date, members, nse_isins, from_raw and store is not None)
+                                         max_xbrl, stats, run_date, members, nse_isins, from_raw and store is not None,
+                                         holders=holders)
         except Blocked as exc:
             blocked, rows = True, None
             stats['stopped_at'] = {'chunk': 'filings list', 'reason': str(exc)}
@@ -718,6 +850,14 @@ def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats
         report['promoter_group'] = write_promoter_group(store, members, get_master(), now or datetime.now(timezone.utc))
     except Exception as exc:  # noqa: BLE001
         report['notes'].append(f'promoter_group: failed ({type(exc).__name__}: {exc})')
+    try:  # nor the promoter group's
+        report['public_holders'] = write_public_holders(store, holders, get_master(),
+                                                        now or datetime.now(timezone.utc), nse_isins)
+    except Exception as exc:  # noqa: BLE001
+        report['notes'].append(f'public_holders: failed ({type(exc).__name__}: {exc})')
+    if stats.get('public_holders_unmapped'):
+        report['notes'].append('public_holders: named holders in sections not read: ' + ', '.join(
+            f'{k} ({v})' for k, v in stats['public_holders_unmapped'].items()))
     return blocked
 
 
@@ -748,6 +888,24 @@ def shp_from_raw_dry_run(store, print=print) -> int:
     return 0
 
 
+def holders_from_raw_main(store, dry_run: bool, run_date: str, print=print) -> int:
+    """--holders-from-raw: the catch-up for filings read before their holders were (11 Dec 2026). Dry run: counted
+    only (the count the owner asked for on 28 Nov: BSE-only companies naming a holder over 1%). No BSE call either
+    way."""
+    stats: dict = {}
+    if dry_run:
+        holders_from_raw(store, stats, run_date)
+        print(f'  public holders from raw (dry run): {json.dumps(stats, default=str)}')
+        return 0
+    report = {'run_date': run_date, 'mode': 'holders_from_raw', 'streams': {'shareholding': stats}, 'notes': [], 'bse_calls': 0}
+    run_shareholding(store, None, lambda: _master(store, run_date, report['notes']), False, 0, stats, report,
+                     run_date, None, False, holders_from_raw_only=True)
+    print(f'  public holders from raw: {json.dumps(stats, default=str)}')
+    print(f'  written: {json.dumps(report.get("public_holders"), default=str)}')
+    store.put_json(f'clean/reports/bse_events/{run_date}-holders.json', report)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--days', type=int, default=NIGHTLY_DAYS, help='nightly window (ignored with --from)')
@@ -761,9 +919,17 @@ def main(argv=None):
     ap.add_argument('--shp-from-raw', action='store_true',
                     help='shareholding: archive every filing of the lists kept in raw_v2 that the archive lacks '
                          '(no list call; XBRLs up to --max-xbrl, 0 = no BSE call at all)')
+    ap.add_argument('--holders-from-raw', action='store_true',
+                    help='shareholding: public holders over 1%% of the filings already read, from the XBRLs kept in '
+                         'raw_v2 (no BSE call); with --dry-run only counted')
     args = ap.parse_args(argv)
     today = datetime.now(IST).date()
     streams = args.dataset
+    if args.holders_from_raw:
+        if streams != ('shareholding',):
+            ap.error('--holders-from-raw needs --dataset shareholding')
+        from r2_writer import r2_client
+        return holders_from_raw_main(Store(r2_client()), args.dry_run, today.isoformat())
     store, raw = None, None
     if args.shp_from_raw and args.dry_run and streams == ('shareholding',):   # read-only: what the backfill
         # would add, nothing written

@@ -21,6 +21,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/shareholding.parquet` | One company x quarter | NSE `/api/corporate-share-holdings-master` + each filing's XBRL | Daily |
 | `clean/current/promoter_group.parquet` | One company x quarter x promoter-group member | The same shareholding XBRL (Table II) | Daily (NSE Corporate Events) |
 | `clean/current/public_holders.parquet` | One company x quarter x public shareholder named over 1% | The same shareholding XBRL (Tables III and IV) | Daily (NSE Corporate Events) |
+| `clean/current/bse_public_holders.parquet` | The same, for BSE-only companies (`public_holders`' columns plus `exchange` = `bse`) | BSE's inline XBRL of each `bse_shareholding` filing | Nightly (R2 Storage Write) |
 | `clean/current/tradability.parquet` | One ISIN (NSE equity series, or on an NSE surveillance list) | NSE `/api/reportASM`, `/api/reportGSM`, `/api/reportESM`, `sec_list.csv`, NSE bhavcopy | Nightly (R2 Storage Write; also Tradability flags) |
 | `clean/current/tenders.parquet` | One tender offer (buyback, takeover, delisting) | NSE `/api/liveTenderPast-issues` + `liveTenderActive-issues` | Daily |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
@@ -285,7 +286,15 @@ institutions, Table IV non-institutions). From the same shareholding XBRL as `pr
 (`parsers.parse_shp_public_holders`, `insiders_clean/public_holders.py`). One row per holder named in one company's
 filing for one quarter; a revised filing replaces the original, a later parse of the same filing replaces the earlier.
 Parsed rows go first to `archive/nse_events/public_holders/batch=<run time>.parquet` (never rewritten); this table is
-rebuilt from all batches. No PAN (NSE masks it). Only NSE filings so far (not `bse_shareholding`).
+rebuilt from all batches. No PAN (NSE masks it).
+
+BSE-only companies (11 Dec 2026, owner: reference data only, never a ranking or a signal): the same parser reads each
+`bse_shareholding` filing's inline XBRL (`collectors/bse/events.py`, as the promoter group); batches under
+`archive/bse_events/public_holders/`, table `clean/current/bse_public_holders.parquet`, keyed like every BSE table
+(`symbol` the NSE symbol where the company has one, else the BSE code). A company NSE's `shareholding` holds is left
+out (NSE's filing wins), so no company is in both tables; the site reads the two as one (`streamlit_app/data/store.py`
+`WITH`). Filings read before 11 Dec are caught up from the XBRLs kept in raw_v2, with no BSE call: BSE history backfill,
+dataset `shareholding`, `holders_from_raw` true (dry run first: it only counts).
 
 In the XBRL each holder is `D_<Section>_Context<n>` (`NameOfTheShareholder`) with `<Section>_Context<n>`
 (`NumberOfShares`). Sections read, each seen in real filings (123 of Sep 2026, 5 of Jun 2026): `MutualFundsOrUTI`,

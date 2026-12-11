@@ -29,6 +29,10 @@ TABLES = ('insider_trades', 'deals', 'securities', 'sast', 'actions', 'meetings'
 TABLES += ('preferential_allottees', 'preferential_lockins', 'qip', 'qip_allottees')   # insiders_clean/issues.py
 TABLES += ('promoter_group',)   # members of each promoter group, from the shareholding XBRL
 TABLES += ('public_holders',)   # public shareholders over 1%, from the same XBRL (insiders_clean/public_holders.py)
+# Tables read as one with another of the same columns, written by a different collector: BSE-only companies' public
+# holders over 1% (collectors/bse/events.py, 11 Dec 2026) are read with NSE's. Stacked, nothing else: the BSE table
+# holds only companies NSE's shareholding table does not, so no company is in both.
+WITH = {'public_holders': ('bse_public_holders',)}
 TABLES += ('results',)   # NSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
 TABLES += ('encumbrances',)   # SAST Reg 31 (collectors/nse_events): the lender on a promoter's pledge row
 TABLES += ('universe',)   # companies of Rs 100 Cr and up (insiders_clean/universe.py): every other table is cut to it
@@ -73,7 +77,7 @@ def _read(key: str) -> bytes | None:
 PREFETCH = tuple(f'clean/current/{t}.parquet' for t in (
     'universe', 'insider_trades', 'deals', 'securities', 'sast', 'bse_sast', 'actions', 'bse_actions', 'meetings',
     'shareholding', 'bse_shareholding', 'preferential', 'rights', 'results', 'buybacks', 'tradability', 'qip', 'promoter_group',
-    'public_holders', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
+    'public_holders', 'bse_public_holders', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
         'prices_summary_slim.parquet', 'price_history.parquet', 'track_summary.parquet',
         'track_events.parquet', 'forward_outcomes.parquet', 'basket_positions.parquet', 'basket_nav.parquet')) + (
     'clean/latest.json',)
@@ -163,15 +167,23 @@ def _parquet(name: str, cut: bool = True) -> pd.DataFrame:
     """A clean table with the columns pages use, cut to the study universe: a
     company under Rs 100 Cr (or a row with no ISIN) never reaches a page, nor
     the site's memory. Tables without an ISIN column are left whole."""
-    body = _read(f'clean/current/{name}.parquet')
-    if not body:
+    frames = [f for f in (_columns(name, part) for part in (name, *WITH.get(name, ()))) if f is not None]
+    if not frames:
         return pd.DataFrame()
-    names = [c for c in pq.read_schema(io.BytesIO(body)).names if not c.startswith('__index_level_')]
-    keep = [c for c in names if (c not in UNUSED or (name, c) in LINKS) and (name not in ONLY or c in ONLY[name])]
-    df = pd.read_parquet(io.BytesIO(body), columns=keep)
+    df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
     uni = universe_isins() if cut and name != 'universe' and 'isin' in df else None
     df = df[df['isin'].isin(uni)].reset_index(drop=True) if uni is not None else df
     return _latest_only(df, *LATEST[name], n=LATEST_N.get(name, 1)) if name in LATEST else df
+
+
+def _columns(name: str, part: str) -> pd.DataFrame | None:
+    """clean/current/{part}.parquet with the columns pages use of table `name` (None when it is not there)."""
+    body = _read(f'clean/current/{part}.parquet')
+    if not body:
+        return None
+    names = [c for c in pq.read_schema(io.BytesIO(body)).names if not c.startswith('__index_level_')]
+    keep = [c for c in names if (c not in UNUSED or (name, c) in LINKS) and (name not in ONLY or c in ONLY[name])]
+    return pd.read_parquet(io.BytesIO(body), columns=keep)
 
 
 def _latest_only(df: pd.DataFrame, by: str, when: str, n: int = 1) -> pd.DataFrame:
