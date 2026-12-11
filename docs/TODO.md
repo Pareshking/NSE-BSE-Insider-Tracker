@@ -158,7 +158,7 @@ Done when: merged, and a Raw coverage audit run after them shows no dataset with
 | 13 | **Two directors, same rupees and %** (Vectras Enprocon): read `tables.insider_trades.same_trade_two_names` and the rows' `app_id` (`clean_peek TRADES:<code>`) | removed only if it is one filing |
 | 14 | **NSDL's DII pages** (`DIIGenerateReport.aspx`) not read | read, or a reason |
 | 15 | **ICDR minimum by VWAP** for issues that do not file it: needs each issue's relevant date, which no source we collect carries | a source with the relevant date |
-| 16 | **Year-on-year before Apr 2025**: the older `corporates-financial-results` feed (pre-integrated XBRL, quarters Mar 2023 - Dec 2024) has no collector | owner decides |
+| 16 | ~~Year-on-year before Apr 2025~~ **Decided 11 Dec 2026 (owner: do nothing)**: no collector for the older `corporates-financial-results` feed and no integrated-filing backfill to Jan 2025. The company page already says when a quarter has no year-ago figure. The gap closes by itself: integrated filing began with the Dec 2024 quarter (SEBI circular of 31 Dec 2024), so each new quarter pushes one affected quarter out of the 8-quarter chart, none left by the Sep 2027 results | - |
 | 17 | **Forward record of the Worth-a-look shortlist** (started 12 Nov 2026) | three months of picks measured |
 | 18 | **Named-investor aliases** (`insiders_clean/investor_aliases.csv`) grow as names are checked | ongoing |
 | 19 | **BSE**: rights terms not collected; BSE's recent SAST feed is thin for an unknown reason | collected; cause found |
