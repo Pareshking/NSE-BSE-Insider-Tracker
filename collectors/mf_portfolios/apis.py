@@ -60,17 +60,24 @@ def uti(month: str) -> list[tuple[str, str]]:
     return [(d.get('name') or '', d.get('url') or d.get('doc') or '') for d in (r.json().get('rows') or [])]
 
 
-def mirae(month: str, page_size: int = 500) -> list[tuple[str, str]]:
+_MIRAE_PAGES: dict = {}   # (page, size) -> rows, kept for the run: each month re-reads the list from its newest page
+
+
+def mirae(month: str, page_size: int = 100) -> list[tuple[str, str]]:
     """www.miraeassetmf.co.in/downloads/portfolio, Monthly Portfolio tab: one workbook per scheme, newest first,
-    read page by page until the month is passed (titles name the month-end) or the list ends."""
+    read page by page until the month is passed (titles name the month-end) or the list ends. Pages of 100: a page
+    of 500 took 34-150 s and ran past the 60 s timeout on every month before November (12 Dec 2026); 100 take ~25 s."""
     y, m = _ym(month)
-    s = _session('https://www.miraeassetmf.co.in/downloads/portfolio')
+    s = None
     out: list[tuple[str, str]] = []
-    for pg in range(1, 50):
-        r = s.post('https://www.miraeassetmf.co.in/AjaxService/GetDownloadsData', timeout=60,
-                   json={'request': {'modulename': 'portfolio_tab1', 'pgno': pg, 'pgsize': page_size}})
-        r.raise_for_status()
-        rows = r.json().get('Data') or []
+    for pg in range(1, 200):
+        rows = _MIRAE_PAGES.get((pg, page_size))
+        if rows is None:
+            s = s or _session('https://www.miraeassetmf.co.in/downloads/portfolio')
+            r = s.post('https://www.miraeassetmf.co.in/AjaxService/GetDownloadsData', timeout=120,
+                       json={'request': {'modulename': 'portfolio_tab1', 'pgno': pg, 'pgsize': page_size}})
+            r.raise_for_status()
+            rows = _MIRAE_PAGES[(pg, page_size)] = r.json().get('Data') or []
         out += [(d.get('Title') or '', 'https://www.miraeassetmf.co.in' + (d.get('URL') or '')) for d in rows]
         if len(rows) < page_size or _before(rows[-1].get('Title') or '', y, m):
             break
