@@ -278,7 +278,10 @@ def log_line(res: dict) -> dict:
     errors = [r['error'] for r in res.get('parse') or [] if r.get('error')]
     if errors:
         out['file_errors'] = sorted(set(errors))
-    out.update({k: v for k, v in res.items() if k not in out and k != 'parse' and not isinstance(v, pd.DataFrame)})
+    out.update({k: v for k, v in res.items() if k not in out and k not in ('parse', 'files')
+                and not isinstance(v, pd.DataFrame)})
+    if 'files' in res:   # last: HSBC's 30-odd long addresses filled the 400-character cut (12 Dec 2026)
+        out['files'] = res['files']
     return out
 
 
@@ -775,6 +778,11 @@ def rebuild(r2) -> dict:
     # Short stock futures taken off the shares each scheme holds (owner, 12 Dec 2026): a hedged share is a spread, not a
     # view. The filed figures stay as shares_gross / active_gross; house-months with no hedge rows yet are as filed.
     sc, hg = _concat(r2, SCHEME_ARCHIVE), _concat(r2, HEDGE_ARCHIVE)
+    read = {(k.rsplit('/', 1)[1][:-len('.parquet')], k.rsplit('/', 2)[1][len('month='):])
+            for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
+    netted, unread = mf_holdings.hedge_houses(h, read)
+    if len(hg):
+        hg = hg[hg['amc'].isin(netted)]
     h, sc = mf_holdings.net_hedges(h, sc if len(sc) else None, hg if len(hg) else None)
     sc = sc if sc is not None else pd.DataFrame()
     put_parquet(r2, CLEAN['holdings'], h)
@@ -825,10 +833,10 @@ def rebuild(r2) -> dict:
                'houses_by_month': sc_ch.groupby('month')['amc'].nunique().to_dict() if len(sc_ch) else {},
                'not_adding_up': schemes['checks'],
                'flagged': cv[cv['flag'].astype(str).ne('')][['month', 'amc', 'flag']].to_dict('records')[-80:]}
-    hedged = {}
+    hedged = {'houses_netted': sorted(netted), 'not_netted_months_unread': unread}
     if len(hg):
         x = h[h['hedged'].gt(0)]
-        hedged = {'house_months_read': int(hg[['month', 'amc']].drop_duplicates().shape[0]) if len(hg) else 0,
+        hedged |= {'house_months_read': int(hg[['month', 'amc']].drop_duplicates().shape[0]) if len(hg) else 0,
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),

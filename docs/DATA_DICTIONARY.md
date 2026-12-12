@@ -679,7 +679,7 @@ misspellings such as Sundaram's 'Divis Labarotories'). How each house files them
 | SBI, Nippon | the same, with a `Short` / `Long` cell giving the sign (Nippon's quantity is unsigned) | yes |
 | HDFC, Mirae | the derivative disclosure table ('Hedging positions through futures'): HDFC's Long / (Short) column, Mirae's Quantity column signed by Long / Short | yes |
 | UTI | equity lines carrying the underlying ISIN and a negative quantity: already netted in the equity rows | nothing to do (`futures_in_equity_rows`) |
-| Franklin, ABSL | disclosure table with prices and margin, no quantity | not netted: no quantity is made up |
+| Franklin, ABSL, HSBC | disclosure table with prices and margin, no quantity | not netted: no quantity is made up |
 
 Index futures, options, currency and commodity futures, swaps and the disclosure's price or margin lines are not stock
 futures (`NOT_STOCK_FUTURE`). `archive/mf_hedges/month=YYYY-MM/{house}.parquet`: `amc`, `month`, `scheme`, `scheme_key`,
@@ -690,6 +690,10 @@ Months archived before are added from raw by `--hedges` (workflow input `hedges`
 In `mf_holdings` (and the scheme rows), `shares` and `active_shares` are net of `hedged_shares` (never below 0);
 `shares_gross` and `active_gross` keep the filed numbers and `hedged` the sum taken off. Price (`value_lakh` over shares)
 and coverage use the filed shares.
+A house is netted only when every month archived for it has been read for futures (a file in `archive/mf_hedges/`,
+empty when it had none): netted in some months and not others, its hedged shares would read as bought or sold between
+them. Until then it stays as filed in every month; the rebuild report names the months not read
+(`hedges.not_netted_months_unread`).
 
 ### Every line of every file (`archive/mf_lines/` and `archive/mf_sheets_skipped/`, from 21 Nov 2026)
 
