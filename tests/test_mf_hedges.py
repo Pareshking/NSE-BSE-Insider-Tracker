@@ -124,3 +124,11 @@ def test_price_and_coverage_read_the_filed_shares():
     st = m.by_stock(ch).iloc[0]
     assert st['active_net'] == -600 and st['price'] == 1000.0      # Rs 10 lakh over 1,000 filed shares, not 400
     assert m.coverage(h2[h2['month'] == '2026-11'], pd.DataFrame({'isin': [a], 'mf_shares': [1000]}))['weighted_ratio'] == 1.0
+
+
+def test_a_misspelt_future_matches_the_one_close_equity_line_in_its_scheme():
+    from insiders_clean.mf_holdings import _close_key
+    assert _close_key('divislabarotories', 'divislaboratories')
+    assert _close_key('eichermotor', 'eichermotors')
+    assert not _close_key('bajajfinance', 'bajajfinserv')
+    assert not _close_key('upl', 'uplxyz')

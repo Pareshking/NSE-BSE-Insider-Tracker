@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import io
 import json
+import difflib
 import re
 import zipfile
 
@@ -946,7 +947,20 @@ def _match(futures: pd.DataFrame, equity: pd.DataFrame) -> pd.DataFrame:
     eq = equity.assign(_k=equity['name'].map(name_key))
     by = eq.groupby(['scheme', '_k']).agg(isin=('isin', 'first'), scheme_shares=('quantity', 'sum')).reset_index()
     f = futures.assign(_k=futures['future'].map(name_key)).merge(by, on=['scheme', '_k'], how='left')
+    # a misspelt or shortened name ('Divis Labarotories', 'Eicher Motor'): one equity line in the same scheme only
+    for i in f.index[f['isin'].isna()]:
+        hit = by[(by['scheme'] == f.at[i, 'scheme']) & by['_k'].map(lambda k: _close_key(f.at[i, '_k'], k))]
+        if len(hit) == 1:
+            f.at[i, 'isin'], f.at[i, 'scheme_shares'] = hit['isin'].iat[0], hit['scheme_shares'].iat[0]
     return f.drop(columns='_k')
+
+
+def _close_key(a: str, b: str) -> bool:
+    """Two name keys for the same company: one the other's start (8 letters at least) or 85% alike, same first 4."""
+    if not a or not b or a[:4] != b[:4]:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return (len(short) >= 8 and long_.startswith(short)) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
 def _sheet_futures(ln: pd.DataFrame) -> pd.DataFrame:
