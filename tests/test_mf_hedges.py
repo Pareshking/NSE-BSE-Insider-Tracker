@@ -140,3 +140,30 @@ def test_a_house_with_a_month_not_read_for_futures_is_not_netted_in_any_month():
     h = pd.DataFrame({'amc': ['a', 'a', 'b', 'b'], 'month': ['2026-10', '2026-11'] * 2, 'isin': ['X'] * 4})
     netted, missing = hedge_houses(h, {('a', '2026-10'), ('a', '2026-11'), ('b', '2026-11')})
     assert netted == {'a'} and missing == {'b': ['2026-10']}
+
+
+def test_mirae_list_reads_each_page_once_per_run(monkeypatch):
+    from collectors.mf_portfolios import apis
+    calls = []
+
+    class R:
+        def __init__(self, pg):
+            self.pg = pg
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            month = {1: 'November 2026', 2: 'October 2026', 3: 'September 2026'}[self.pg]
+            return {'Data': [{'Title': f'Portfolio Details as on 30th {month} for X', 'URL': f'/f{self.pg}'}] * 2}
+
+    class S:
+        def post(self, url, timeout, json):
+            calls.append(json['request']['pgno'])
+            return R(json['request']['pgno'])
+
+    monkeypatch.setattr(apis, '_MIRAE_PAGES', {})
+    monkeypatch.setattr(apis, '_session', lambda u: S())
+    assert len(apis.mirae('2026-10', page_size=2)) == 6
+    assert len(apis.mirae('2026-11', page_size=2)) == 4
+    assert calls == [1, 2, 3]
