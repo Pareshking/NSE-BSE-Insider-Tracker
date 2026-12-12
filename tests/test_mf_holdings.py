@@ -448,3 +448,40 @@ def test_rebuild_scheme_tables_add_up_and_name_houses_not_read_by_scheme():
     assert cov.loc[('2026-10', 'sbi'), 'schemes_read'] == 2
     assert mp.add_up(cur, m.house_from_schemes(cur)) == 0
     assert mp.add_up(cur, m.house_from_schemes(cur).assign(shares=1.0)) == 1
+
+
+def test_scheme_name_from_a_long_title_cell_not_the_sheet_code():
+    # HDFC Multi Asset Allocation Fund, 30 Nov 2026: one 202-character title cell (Oct had it in six merged cells, the
+    # later five shorter); under the old 200 limit the scheme came out as the sheet's code 'MY2005'
+    title = ('HDFC Multi Asset Allocation Fund (An open ended scheme investing in Equity and Equity related instruments, '
+             'Debt & Money Market Instruments and Gold). (Formerly known as HDFC Multi-Asset Allocation Fund)')
+    rows = [(title,), ('Portfolio as on 30-Nov-2026',), (), (),
+            ('ISIN', 'Coupon (%)', 'Name Of the Instrument', 'Industry+ /Rating', 'Quantity', 'Market/ Fair Value (Rs. in Lacs.)'),
+            ('EQUITY & EQUITY RELATED',),
+            ('INE040A01034', None, 'HDFC Bank Ltd.', 'Banks', 1000, 9.5)]
+    got, why = m.parse_rows('MY2005', rows)
+    assert why is None and got[0]['scheme'] == title
+    assert m.scheme_key(title, 'HDFC Mutual Fund') == m.scheme_key(
+        'HDFC Multi Asset Allocation Fund (An open ended scheme investing in Equity and Equity related instruments, '
+        'Debt & Money Market Instruments and Gold)', 'HDFC Mutual Fund')
+
+
+def test_an_xlsx_with_a_workbook_embedded_is_read_for_its_own_sheets():
+    # HSBC November 2026: the links carry no extension, and each workbook holds another one as an object
+    # (xl/embeddings/Microsoft_Excel_Worksheet.xlsx); that object was read instead of the portfolio
+    inner = _book({'HDLBPDF': [['Name of the Instrument', 'ISIN', 'Quantity', 'Market Value'],
+                               ['7.1% GOI 2034', 'IN0020240019', 100, 10.0]]})
+    outer = _book({'HEHYBF': SCHEME})
+    b = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(outer)) as zin, zipfile.ZipFile(b, 'w') as zout:
+        for n in zin.namelist():
+            zout.writestr(n, zin.read(n))
+        zout.writestr('xl/embeddings/Microsoft_Excel_Worksheet.xlsx', inner)
+    df, rep = m.parse_workbook(b.getvalue(), 'hsbc-aggressive-hybrid-fund-30-nov-2026')
+    assert set(df['sheet']) == {'HEHYBF'} and rep['equity_lines'] > 0
+    # a real zip of workbooks is still opened
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, 'w') as zz:
+        zz.writestr('SBI Large Cap Fund.xlsx', outer)
+    df2, _ = m.parse_workbook(z.getvalue(), 'all.zip')
+    assert set(df2['sheet']) == {'HEHYBF'}

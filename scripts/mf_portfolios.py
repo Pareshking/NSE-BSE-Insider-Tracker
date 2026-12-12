@@ -75,6 +75,7 @@ SCHEME_LIST_ARCHIVE = 'archive/mf_scheme_list/'  # month=YYYY-MM/{house}.parquet
 LINES_ARCHIVE = 'archive/mf_lines/'             # month=YYYY-MM/{house}.parquet: every line of every file (line_rows)
 SKIPPED_ARCHIVE = 'archive/mf_sheets_skipped/'  # month=YYYY-MM/{house}.parquet: every sheet (or file) not read, and why
 AMFI_ARCHIVE = 'archive/amfi_schemes/'          # month=YYYY-MM.parquet: AMFI's schemes per house on the month-end
+HEDGE_ARCHIVE = 'archive/mf_hedges/'            # month=YYYY-MM/{house}.parquet: each scheme's stock futures (hedge_rows)
 CLEAN = {'holdings': 'clean/current/mf_holdings.parquet', 'changes': 'clean/current/mf_changes.parquet',
          'stock': 'clean/current/mf_stock_month.parquet', 'coverage': 'clean/current/mf_coverage.parquet',
          'scheme_changes': 'clean/current/mf_scheme_changes.parquet', 'scheme_month': 'clean/current/mf_scheme_month.parquet',
@@ -210,7 +211,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
             res['why'] = 'no file for the month on the page'
             out.append(res)
             continue
-        frames, reports, lines, skipped = [], [], [], []
+        frames, reports, lines, skipped, hedge_frames = [], [], [], [], []
         for u in urls:
             try:
                 body, ctype, status = find.fetch_rendered(u, browser) if house.browser_fetch else _download(u)
@@ -233,12 +234,20 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
                     skipped.append(not_read(body, u, exc))
                     continue
             rep['url'] = u
+            try:   # each scheme's stock futures (mf_holdings.hedges); a failure costs the hedges, never the rows
+                hg, hrep = mf_holdings.hedges(body, _name(u), house.value_unit)
+                hedge_frames.append(hg)
+                rep['hedges'] = hrep
+            except Exception as exc:  # noqa: BLE001
+                rep['hedges'] = {'error': f'{type(exc).__name__}: {exc}'[:200]}
             reports.append(rep)
             frames.append(df)
             if ln is not None:
                 lines.append(ln)
             skipped.append(sk)
         res['parse'] = reports
+        res['hedges'] = (pd.concat(hedge_frames, ignore_index=True) if hedge_frames
+                         else pd.DataFrame(columns=mf_holdings.HEDGE_COLS))
         if lines or skipped:   # every line of every file read, kept whether or not the month has equity
             res['lines'] = pd.concat(lines, ignore_index=True) if lines else _empty_lines()
             res['skipped_sheets'] = pd.concat(skipped, ignore_index=True)
@@ -269,8 +278,17 @@ def log_line(res: dict) -> dict:
     errors = [r['error'] for r in res.get('parse') or [] if r.get('error')]
     if errors:
         out['file_errors'] = sorted(set(errors))
-    out.update({k: v for k, v in res.items() if k not in out and k != 'parse'})
+    out.update({k: v for k, v in res.items() if k not in out and k != 'parse' and not isinstance(v, pd.DataFrame)})
     return out
+
+
+def hedge_summary(hg: pd.DataFrame) -> dict:
+    """A house-month's hedge rows in a line: futures read, matched to a holding, short, shares taken off."""
+    if hg is None or hg.empty:
+        return {'futures': 0}
+    return {'futures': int(len(hg)), 'matched': int(hg['isin'].notna().sum()), 'short': int(hg['futures_qty'].lt(0).sum()),
+            'schemes': int(hg['scheme_key'].nunique()), 'shares_off': float(hg['hedged_shares'].sum()),
+            'by_source': hg['source'].value_counts().to_dict()}
 
 
 def _house_failed(house, months: list[str], done: list[dict], exc: Exception) -> list[dict]:
@@ -304,6 +322,13 @@ def run_house(house, months: list[str], browser=None, r2=None) -> list[dict]:
                     from clean_writer import put_parquet
                     put_parquet(r2, f'{ARCHIVE}month={res["month"]}/{house.key}.parquet', hold)
                     put_schemes(r2, house, res['month'], rows)
+            hg = res.pop('hedges', None)
+            if rows is not None and hg is not None:
+                hg = mf_holdings.hedge_rows(hg, house.key, res['month'], house.name)
+                res['hedges'] = hedge_summary(hg)
+                if r2 is not None:
+                    from clean_writer import put_parquet
+                    put_parquet(r2, f'{HEDGE_ARCHIVE}month={res["month"]}/{house.key}.parquet', hg)
             out.append(res)
             _log(log_line(res))
     except Exception as exc:  # noqa: BLE001 - this house is reported, the others go on
@@ -642,6 +667,58 @@ def backfill_amfi(r2, months: list[str]) -> dict:
     return rep
 
 
+def backfill_hedges(r2, houses) -> dict:
+    """Each scheme's stock futures (`mf_holdings.hedges`) for every archived house-month that has none yet, read from
+    the raw files already stored (the latest HTTP-200 fetch of each address, as `raw_rows` reads them); nothing is
+    downloaded. A house-month whose files are not all in raw is not written, and named. Returns per house: months
+    written, futures read, and the months not written with why."""
+    from clean_writer import list_keys
+    arch = {k[len(ARCHIVE):] for k in list_keys(r2, ARCHIVE) if k.endswith('.parquet')}
+    have = {k[len(HEDGE_ARCHIVE):] for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
+    todo = {h.key: sorted(k.split('/')[0][6:] for k in arch - have if k.endswith(f'/{h.key}.parquet')) for h in houses}
+    rep = {}
+    for h, r in run_houses([h for h in houses if todo[h.key]], lambda h: _backfill_hedges_house(r2, h, todo[h.key])):
+        if isinstance(r, Exception):
+            r = {'error': f'{type(r).__name__}: {r}'[:300]}
+            _log({h.key: r}, limit=None)
+        rep[h.key] = r
+    return rep
+
+
+def _backfill_hedges_house(r2, h, todo: list[str]) -> dict:
+    from clean_writer import get_blob, put_parquet
+    r = {'months': [], 'futures': 0, 'shares_off': 0.0, 'not_written': {}}
+    by: dict = {}
+    for rec in sorted(raw_records(r2, h), key=lambda x: x.get('fetched_at_utc', '')):
+        m = (rec.get('covers') or {}).get('month')
+        if m in todo and rec.get('http_status') == 200 and not rec.get('content_check') and rec.get('blob_key'):
+            by.setdefault(m, {})[rec.get('url') or rec['blob_key']] = rec   # the latest fetch of each address
+    for m in todo:
+        if m not in by:
+            r['not_written'][m] = 'no raw file stored'
+            continue
+        frames, missing = [], 0
+        for u, rec in by[m].items():
+            body = get_blob(r2, rec['blob_key'])
+            if body is None:
+                missing += 1
+                continue
+            try:
+                frames.append(mf_holdings.hedges(body, _name(u), h.value_unit)[0])
+            except Exception:  # noqa: BLE001 - a file that is not a workbook has no futures to read
+                continue
+        if missing:
+            r['not_written'][m] = f'{missing} raw file(s) missing'
+            continue
+        hg = mf_holdings.hedge_rows(pd.concat(frames, ignore_index=True) if frames else None, h.key, m, h.name)
+        put_parquet(r2, f'{HEDGE_ARCHIVE}month={m}/{h.key}.parquet', hg)
+        r['months'].append(m)
+        r['futures'] += int(len(hg))
+        r['shares_off'] += float(hg['hedged_shares'].sum()) if len(hg) else 0.0
+    _log({h.key: r}, limit=None)
+    return r
+
+
 def _concat(r2, prefix: str) -> pd.DataFrame:
     from clean_writer import list_keys, read_parquet
     frames = [read_parquet(r2, k) for k in sorted(k for k in list_keys(r2, prefix) if k.endswith('.parquet'))]
@@ -695,6 +772,11 @@ def rebuild(r2) -> dict:
     if h.empty:
         return {'months': 0}
     h['kind'] = h['kind'].fillna('mf') if 'kind' in h else 'mf'   # months archived before pension funds were added
+    # Short stock futures taken off the shares each scheme holds (owner, 12 Dec 2026): a hedged share is a spread, not a
+    # view. The filed figures stay as shares_gross / active_gross; house-months with no hedge rows yet are as filed.
+    sc, hg = _concat(r2, SCHEME_ARCHIVE), _concat(r2, HEDGE_ARCHIVE)
+    h, sc = mf_holdings.net_hedges(h, sc if len(sc) else None, hg if len(hg) else None)
+    sc = sc if sc is not None else pd.DataFrame()
     put_parquet(r2, CLEAN['holdings'], h)
     months = sorted(h['month'].unique())
     acts = [read_parquet(r2, k) for k in ('clean/current/actions.parquet', 'clean/current/bse_actions.parquet')]
@@ -717,7 +799,7 @@ def rebuild(r2) -> dict:
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
-    sc, lists, amfi = _concat(r2, SCHEME_ARCHIVE), _concat(r2, SCHEME_LIST_ARCHIVE), _concat(r2, AMFI_ARCHIVE)
+    lists, amfi = _concat(r2, SCHEME_LIST_ARCHIVE), _concat(r2, AMFI_ARCHIVE)
     schemes = {}
     if len(sc) or len(lists):
         schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors)
@@ -743,8 +825,14 @@ def rebuild(r2) -> dict:
                'houses_by_month': sc_ch.groupby('month')['amc'].nunique().to_dict() if len(sc_ch) else {},
                'not_adding_up': schemes['checks'],
                'flagged': cv[cv['flag'].astype(str).ne('')][['month', 'amc', 'flag']].to_dict('records')[-80:]}
+    hedged = {}
+    if len(hg):
+        x = h[h['hedged'].gt(0)]
+        hedged = {'house_months_read': int(hg[['month', 'amc']].drop_duplicates().shape[0]) if len(hg) else 0,
+                  'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
+                  'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch}
+            'coverage': cov, 'schemes': sch, 'hedges': hedged}
 
 
 def main(argv=None) -> int:
@@ -759,6 +847,8 @@ def main(argv=None) -> int:
                     help='archive scheme by scheme every archived house-month that is not yet: from raw, else fetched again')
     ap.add_argument('--lines', action='store_true',
                     help='archive every line of every raw file already stored that is not yet (archive/mf_lines/)')
+    ap.add_argument('--hedges', action='store_true',
+                    help='read each scheme\'s stock futures from the raw files already stored, for archived months without')
     ap.add_argument('--no-amfi', action='store_true', help="do not read AMFI's scheme list for months that have none")
     a = ap.parse_args(argv)
     if a.expand is not None:
@@ -793,6 +883,8 @@ def main(argv=None) -> int:
             report['schemes_backfill'] = backfill_schemes(r2, houses, browser)
         if r2 is not None and a.lines:
             report['lines_backfill'] = backfill_lines(r2, houses)
+        if r2 is not None and a.hedges:
+            report['hedges_backfill'] = backfill_hedges(r2, houses)
         if r2 is not None and not a.no_amfi:
             from clean_writer import list_keys
             arch = sorted({k[len(ARCHIVE):].split('/')[0][6:] for k in list_keys(r2, ARCHIVE) if k.endswith('.parquet')})
