@@ -188,3 +188,22 @@ def test_main_dry_run_reads_each_house_once(monkeypatch, capsys):
     assert mp.main(['--month', '2026-10', '--dry-run']) == 0
     assert sorted(k for k, _ in calls) == sorted(h.key for h in hs)
     assert capsys.readouterr().out.strip().endswith('found 0 of 10 house-months')
+
+
+def test_log_line_keeps_the_reason_inside_the_cut(capsys):
+    # HSBC November 2026: 50+ file links came before the reason, and the 400-character cut lost it
+    files = [f'https://www.assetmanagement.hsbc.co.in/portfolios/document-30112026/fund-{i}-30-nov-2026' for i in range(60)]
+    res = {'house': 'hsbc', 'month': '2026-11', 'found': False, 'links_on_page': 3125, 'files': files,
+           'parse': [{'url': files[0], 'error': 'HTTP 403'}, {'url': files[1], 'error': 'HTTP 403'}, {'url': files[2]}],
+           'why': 'no file downloaded and parsed (HTTP 403)'}
+    line = mp.log_line(res)
+    assert list(line)[:5] == ['house', 'month', 'found', 'why', 'file_errors']
+    assert line['file_errors'] == ['HTTP 403'] and 'parse' not in line and line['files'] == files
+    mp._log(line)
+    out = capsys.readouterr().out
+    assert len(out.strip()) == 400 and '"why": "no file downloaded and parsed (HTTP 403)"' in out and 'HTTP 403"]' in out
+
+
+def test_log_line_found_month_has_no_errors_key():
+    line = mp.log_line({'house': 'sbi', 'month': '2026-11', 'found': True, 'files': ['u'], 'parse': [{'url': 'u'}]})
+    assert list(line) == ['house', 'month', 'found', 'files']

@@ -258,6 +258,21 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
     return out
 
 
+FIRST = ('house', 'month', 'found', 'why')
+
+
+def log_line(res: dict) -> dict:
+    """A result for the log: the house, month, answer and reason first, then each file's own error (from the parse
+    report), then the rest, so the 400-character cut keeps why a month was not found (11 Dec 2026: HSBC November's
+    line was cut inside its list of file links, before the reason)."""
+    out = {k: res[k] for k in FIRST if k in res}
+    errors = [r['error'] for r in res.get('parse') or [] if r.get('error')]
+    if errors:
+        out['file_errors'] = sorted(set(errors))
+    out.update({k: v for k, v in res.items() if k not in out and k != 'parse'})
+    return out
+
+
 def _house_failed(house, months: list[str], done: list[dict], exc: Exception) -> list[dict]:
     """The results so far, and every month not yet reported marked not found with the error: nothing filled in."""
     why = f'collector error ({type(exc).__name__}: {exc})'[:300]
@@ -290,7 +305,7 @@ def run_house(house, months: list[str], browser=None, r2=None) -> list[dict]:
                     put_parquet(r2, f'{ARCHIVE}month={res["month"]}/{house.key}.parquet', hold)
                     put_schemes(r2, house, res['month'], rows)
             out.append(res)
-            _log({k: v for k, v in res.items() if k not in ('parse',)})
+            _log(log_line(res))
     except Exception as exc:  # noqa: BLE001 - this house is reported, the others go on
         return _house_failed(house, months, out, exc)
     return out
