@@ -132,3 +132,11 @@ def test_a_misspelt_future_matches_the_one_close_equity_line_in_its_scheme():
     assert _close_key('eichermotor', 'eichermotors')
     assert not _close_key('bajajfinance', 'bajajfinserv')
     assert not _close_key('upl', 'uplxyz')
+
+
+def test_a_house_with_a_month_not_read_for_futures_is_not_netted_in_any_month():
+    import pandas as pd
+    from insiders_clean.mf_holdings import hedge_houses
+    h = pd.DataFrame({'amc': ['a', 'a', 'b', 'b'], 'month': ['2026-10', '2026-11'] * 2, 'isin': ['X'] * 4})
+    netted, missing = hedge_houses(h, {('a', '2026-10'), ('a', '2026-11'), ('b', '2026-11')})
+    assert netted == {'a'} and missing == {'b': ['2026-10']}

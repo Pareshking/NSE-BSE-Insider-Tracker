@@ -207,3 +207,8 @@ def test_log_line_keeps_the_reason_inside_the_cut(capsys):
 def test_log_line_found_month_has_no_errors_key():
     line = mp.log_line({'house': 'sbi', 'month': '2026-11', 'found': True, 'files': ['u'], 'parse': [{'url': 'u'}]})
     assert list(line) == ['house', 'month', 'found', 'files']
+
+
+def test_log_line_puts_the_file_list_after_everything_else():
+    out = mp.log_line({'files': ['u'] * 3, 'house': 'hsbc', 'month': '2026-11', 'found': True, 'hedges': {'futures': 0}})
+    assert list(out)[-1] == 'files' and list(out)[:3] == ['house', 'month', 'found']

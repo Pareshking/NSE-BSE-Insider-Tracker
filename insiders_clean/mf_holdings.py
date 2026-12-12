@@ -1078,6 +1078,20 @@ def hedge_rows(hg: pd.DataFrame, amc: str, month: str, house_name: str | None = 
     return out[HEDGE_ARCHIVE_COLS].reset_index(drop=True)
 
 
+def hedge_houses(h: pd.DataFrame, read: set) -> tuple[set, dict]:
+    """The houses whose hedges can be netted: every month archived for the house has been read for futures (`read`:
+    (amc, month) with a file in archive/mf_hedges/, empty when the house had none). A house netted in some months and
+    not others would show the hedged shares as bought or sold between them, so it stays as filed in every month until
+    its missing months are read; those are returned by house."""
+    have = h[['amc', 'month']].drop_duplicates()
+    missing = {}
+    for amc, g in have.groupby('amc'):
+        gap = sorted(m for m in g['month'] if (amc, m) not in read)
+        if gap:
+            missing[amc] = gap
+    return set(have['amc']) - set(missing), missing
+
+
 def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     """Holdings and scheme rows with each scheme's short futures taken off (`hedge_rows`): `shares` and `active_shares`
     (active schemes' hedges only) net, the filed figures kept as `shares_gross` and `active_gross`, and `hedged`
