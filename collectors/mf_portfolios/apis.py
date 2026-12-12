@@ -7,6 +7,8 @@ from __future__ import annotations
 import calendar
 import re
 
+import requests
+
 from collectors.mf_portfolios.find import UA
 
 
@@ -74,8 +76,14 @@ def mirae(month: str, page_size: int = 100) -> list[tuple[str, str]]:
         rows = _MIRAE_PAGES.get((pg, page_size))
         if rows is None:
             s = s or _session('https://www.miraeassetmf.co.in/downloads/portfolio')
-            r = s.post('https://www.miraeassetmf.co.in/AjaxService/GetDownloadsData', timeout=120,
-                       json={'request': {'modulename': 'portfolio_tab1', 'pgno': pg, 'pgsize': page_size}})
+            for attempt in range(3):   # a page now and then runs past 120 s where the next try takes 25 s
+                try:
+                    r = s.post('https://www.miraeassetmf.co.in/AjaxService/GetDownloadsData', timeout=120,
+                               json={'request': {'modulename': 'portfolio_tab1', 'pgno': pg, 'pgsize': page_size}})
+                    break
+                except requests.exceptions.Timeout:
+                    if attempt == 2:
+                        raise
             r.raise_for_status()
             rows = _MIRAE_PAGES[(pg, page_size)] = r.json().get('Data') or []
         out += [(d.get('Title') or '', 'https://www.miraeassetmf.co.in' + (d.get('URL') or '')) for d in rows]
