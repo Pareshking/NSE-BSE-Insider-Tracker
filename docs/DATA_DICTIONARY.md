@@ -678,7 +678,7 @@ misspellings such as Sundaram's 'Divis Labarotories'). How each house files them
 | ICICI, Axis, DSP, Invesco, PPFAS, Bandhan, Motilal, Sundaram, Canara | lines in the scheme sheet with no ISIN, the future named in the line or its section, signed quantity | yes |
 | SBI, Nippon | the same, with a `Short` / `Long` cell giving the sign (Nippon's quantity is unsigned) | yes |
 | HDFC, Mirae | the derivative disclosure table ('Hedging positions through futures'): HDFC's Long / (Short) column, Mirae's Quantity column signed by Long / Short | yes |
-| UTI | equity lines carrying the underlying ISIN and a negative quantity: already netted in the equity rows | nothing to do (`futures_in_equity_rows`) |
+| UTI, Tata | equity lines carrying the underlying ISIN and a negative quantity (Tata marks them `^`): already netted in the equity rows (Tata Arbitrage November: ITC 5,584,075 held, 5,584,075 short, 0) | nothing to do (`futures_in_equity_rows`) |
 | Franklin, ABSL, HSBC | disclosure table with prices and margin, no quantity | not netted: no quantity is made up |
 
 Index futures, options, currency and commodity futures, swaps and the disclosure's price or margin lines are not stock
