@@ -1,0 +1,134 @@
+"""Short stock futures taken off the shares a scheme holds (insiders_clean/mf_holdings.py hedges, net_hedges; owner,
+12 Dec 2026: "net out hedged shares"). The sheets below copy the layouts of the November 2026 files they are named
+after, cut down to a few lines each."""
+from __future__ import annotations
+
+import io
+
+import openpyxl
+import pandas as pd
+
+from insiders_clean import mf_holdings as m
+
+HDR = ['Company/Issuer/Instrument Name', 'ISIN', 'Coupon', 'Industry/Rating', 'Quantity',
+       'Exposure/Market Value(Rs.Lakh)', '% to Nav']
+
+
+def _book(sheets: dict) -> bytes:
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for name, rows in sheets.items():
+        ws = wb.create_sheet(name)
+        for r in rows:
+            ws.append(r)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def _by(h):
+    return h.set_index('isin')['hedged_shares'].to_dict()
+
+
+def test_icici_future_lines_in_the_sheet():
+    # ICICI Prudential Equity Savings Fund: futures named 'X Ltd. $$' under 'Stock / Index Futures', signed quantity
+    rows = [['ICICI Prudential Mutual Fund'], ['ICICI Prudential Equity Savings Fund'], ['Portfolio as on Nov 30,2026'], HDR,
+            ['Equity & Equity Related Instruments'],
+            ['HDFC Bank Ltd.', 'INE040A01034', '', 'Banks', 11061165, 96700.0, 0.09],
+            ['Bharti Airtel Ltd.', 'INE397D01024', '', 'Telecom - Services', 100000, 2130.0, 0.01],
+            ['Reliance Industries Ltd.', 'INE002A01018', '', 'Petroleum Products', 50000, 690.0, 0.01],
+            ['Reliance Industries Ltd. (Covered Call) $$', '', 'Petroleum Products', None, -900000, -167.4],
+            ['Details of Stock Future / Index Future'], HDR, ['Stock / Index Futures'],
+            ['HDFC Bank Ltd. $$', '', '', 'Banks', -10000000, -87420.0, -0.08],
+            ['Bharti Airtel Ltd. $$', '', '', 'Telecom - Services', -150000, -3195.0, -0.003],   # more than held
+            ['Jindal Steel & Power Ltd. $$', '', '', 'Ferrous Metals', -5000, -50.0, 0.0],        # not held
+            ['Nifty 50 Index $$', '', '', 'Index Futures', -2585830, -675811.84, -0.08]]
+    h, rep = m.hedges(_book({'ESF': rows}), 'ICICI Prudential Equity Savings Fund.xlsx')
+    assert _by(h[h['isin'].notna()]) == {'INE040A01034': 10000000, 'INE397D01024': 100000}   # capped at the shares held
+    assert rep['matched'] == 2 and rep['not_matched'] == 1                                     # index future left out
+    assert set(h['source']) == {'portfolio sheet'}
+
+
+def test_sbi_and_nippon_name_the_side_in_a_cell_of_its_own():
+    # SBI: 'ICICI Bank Ltd. 29.12.2026', 'Short', quantity negative; Nippon: 'Short', name '..._29/12/2026', unsigned
+    sbi = [['SBI Mutual Fund'], ['SCHEME NAME :', 'SBI Equity Savings Fund'], [],
+           ['Code', 'Name of the Instrument / Issuer', 'ISIN', 'Rating / Industry^', 'Quantity', 'Market value', '% to AUM'],
+           ['EQUITY & EQUITY RELATED'],
+           ['C1', 'ICICI Bank Ltd.', 'INE090A01021', 'Banks', 2000000, 33200.0, 6.1],
+           ['DERIVATIVES'], ['Stock Futures'],
+           ['2224676', 'ICICI Bank Ltd. 29.12.2026', 'Short', 'Banks', -1593200, -26450.3, -4.89],
+           ['Gross Notional Value of contracts where futures were bought Rs.', None, None, None, 1234.0]]
+    nip = [['NIPPON INDIA EQUITY SAVINGS FUND (An open ended scheme investing in equity, arbitrage and debt)'], [],
+           ['Code', 'ISIN', 'Name of the Instrument', 'Industry', 'Quantity', 'Market/Fair Value (Rs. in Lacs)', '% to NAV'],
+           ['Equity'],
+           ['ASHL02', 'INE208A01029', 'Ashok Leyland Limited', 'Vehicles', 1680000, 2557.3, 0.0343],
+           ['Details of Stock Future / Index Future'],
+           [None, 'Long/Short', 'Name of the Instrument', 'Industry', 'Quantity.', 'Market/Fair Value (Rs. in Lacs).', '% to NAV.'],
+           [None, 'Short', 'Ashok Leyland Limited_29/12/2026', 'Vehicles', 1680000, 2558.64, 0.0343],
+           ['Derivatives disclosure Table'], ['A.', 'Hedging positions through futures as at 30 Nov 2026: '],
+           [None, 'Underlying', 'Long / Short', 'Futures Price when purchased', 'Current price', 'Margin', 'Maturity Date'],
+           [None, 'Ashok Leyland Limited', 'Short', 164.77, 152.3, 578.26, '2026-12-29']]   # prices, not a quantity
+    hs, _ = m.hedges(_book({'ESF': sbi}), 'sbi.xlsx')
+    hn, _ = m.hedges(_book({'ESF': nip}), 'nippon.xls.xlsx')
+    assert _by(hs) == {'INE090A01021': 1593200}
+    assert _by(hn) == {'INE208A01029': 1680000} and len(hn) == 1
+
+
+def test_hdfc_futures_only_in_the_derivative_sheet():
+    main = [['HDFC Multi Asset Allocation Fund (An open ended scheme investing in Equity, Debt and Gold)'],
+            ['Portfolio as on 30-Nov-2026'], [],
+            ['ISIN', 'Coupon (%)', 'Name Of the Instrument', 'Industry+ /Rating', 'Quantity', 'Market/ Fair Value (Rs. in Lacs.)'],
+            ['EQUITY & EQUITY RELATED'],
+            ['INE002A01018', None, 'Reliance Industries Ltd.', 'Petroleum Products', 16191703, 225500.0],
+            ['INE474Q01031', None, 'Hyundai Motor India Ltd.', 'Automobiles', 10000, 200.0]]
+    der = [[], ['DERIVATIVE DISCLOSURE - HDFC Multi-Asset Allocation Fund'],
+           ['A.  Hedging Positions through Futures as on November 30, 2026'],
+           ['Underlying', 'Industry', 'Long / (Short) ', 'Futures Price when purchased (Rs.) Per Unit',
+            'Current price of the contract (Rs.) Per Unit', 'Margin maintained in (Rs. In Lacs)'],
+           ['Reliance Industries Ltd.', 'Petroleum Products', -592000, 1374.16, 1393.2, 1992.98],
+           ['Hyundai Motor India Ltd.', 'Automobiles', 53625, 2088.8, 1995.4, 205.7],   # long: nothing taken off
+           [], [-538375, None, None, None, None]]
+    h, rep = m.hedges(_book({'MY2005': main, 'DerivativeMY2005': der}), 'hdfc.xlsx')
+    assert _by(h) == {'INE002A01018': 592000, 'INE474Q01031': 0}
+    assert rep['from_disclosure'] == 2 and set(h['source']) == {'derivative disclosure'}
+
+
+def test_net_hedges_takes_shorts_off_and_schemes_still_add_up():
+    a, b = 'INEAAAA01011', 'INEBBBB01011'
+    sc = pd.DataFrame({'amc': 'x', 'month': '2026-11', 'scheme_key': ['savings', 'savings', 'flexi', 'arbitrage'],
+                       'scheme': ['Equity Savings', 'Equity Savings', 'Flexi Cap', 'Arbitrage Fund'],
+                       'isin': [a, b, a, a], 'name': 'n', 'shares': [1000.0, 50.0, 300.0, 900.0], 'value_lakh': 1.0,
+                       'passive': [False, False, False, True]})
+    h = m.house_from_schemes(sc).assign(value_lakh=1.0)
+    hg = pd.DataFrame({'amc': 'x', 'month': '2026-11', 'scheme_key': ['savings', 'arbitrage', 'savings'],
+                       'isin': [a, a, None], 'hedged_shares': [800.0, 900.0, 0.0], 'passive': [False, True, False]})
+    h2, sc2 = m.net_hedges(h, sc, hg)
+    ra = h2.set_index('isin').loc[a]
+    assert (ra['shares_gross'], ra['shares'], ra['active_gross'], ra['active_shares']) == (2200, 500, 1300, 500)
+    assert h2.set_index('isin').loc[b, 'shares'] == 50 and h2.set_index('isin').loc[b, 'hedged'] == 0
+    back = m.house_from_schemes(sc2).set_index('isin')
+    assert back.loc[a, 'shares'] == 500 and back.loc[a, 'active_shares'] == 500   # the schemes add up to the house
+    # a month with no hedges read is left as filed
+    h3, _ = m.net_hedges(h, sc, hg.iloc[:0])
+    assert h3['shares'].tolist() == h['shares'].tolist()
+
+
+def test_price_and_coverage_read_the_filed_shares():
+    a = 'INEAAAA01011'
+    h = pd.DataFrame({'amc': 'x', 'month': ['2026-10', '2026-11'], 'isin': a, 'name': 'A', 'shares': [1000.0, 1000.0],
+                      'active_shares': [1000.0, 1000.0], 'value_lakh': [10.0, 10.0], 'kind': 'mf'})
+    hg = pd.DataFrame({'amc': 'x', 'month': '2026-11', 'scheme_key': 's', 'isin': [a], 'hedged_shares': [600.0],
+                       'passive': [False]})
+    h2, _ = m.net_hedges(h, None, hg)
+    ch = m.changes(h2[h2['month'] == '2026-11'], h2[h2['month'] == '2026-10'])
+    st = m.by_stock(ch).iloc[0]
+    assert st['active_net'] == -600 and st['price'] == 1000.0      # Rs 10 lakh over 1,000 filed shares, not 400
+    assert m.coverage(h2[h2['month'] == '2026-11'], pd.DataFrame({'isin': [a], 'mf_shares': [1000]}))['weighted_ratio'] == 1.0
+
+
+def test_a_misspelt_future_matches_the_one_close_equity_line_in_its_scheme():
+    from insiders_clean.mf_holdings import _close_key
+    assert _close_key('divislabarotories', 'divislaboratories')
+    assert _close_key('eichermotor', 'eichermotors')
+    assert not _close_key('bajajfinance', 'bajajfinserv')
+    assert not _close_key('upl', 'uplxyz')

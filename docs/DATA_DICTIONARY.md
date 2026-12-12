@@ -665,6 +665,32 @@ scheme read), `archive/amfi_schemes/month=YYYY-MM.parquet` (AMFI's list; raw in 
 archived before 19 Nov 2026 are added by `--schemes` (workflow input `schemes`): from raw where stored, else fetched again,
 written only when they add up to the archived house rows.
 
+### Shares hedged with stock futures (`archive/mf_hedges/`, from 12 Dec 2026)
+
+Arbitrage, balanced advantage, equity savings and multi asset schemes hold a share and sell its future at once: the
+share is in the equity table but the scheme has no exposure to it. `insiders_clean/mf_holdings.hedges` reads each file's
+stock futures and joins them to the scheme's equity line by name (`name_key`: dates, month-years, `$$`, future words and
+ltd/limited dropped; failing that, the one equity line of the scheme whose key starts the same and is 85% alike, for
+misspellings such as Sundaram's 'Divis Labarotories'). How each house files them (November 2026 files):
+
+| House | Where the futures are | Read |
+|---|---|---|
+| ICICI, Axis, DSP, Invesco, PPFAS, Bandhan, Motilal, Sundaram, Canara | lines in the scheme sheet with no ISIN, the future named in the line or its section, signed quantity | yes |
+| SBI, Nippon | the same, with a `Short` / `Long` cell giving the sign (Nippon's quantity is unsigned) | yes |
+| HDFC, Mirae | the derivative disclosure table ('Hedging positions through futures'): HDFC's Long / (Short) column, Mirae's Quantity column signed by Long / Short | yes |
+| UTI | equity lines carrying the underlying ISIN and a negative quantity: already netted in the equity rows | nothing to do (`futures_in_equity_rows`) |
+| Franklin, ABSL | disclosure table with prices and margin, no quantity | not netted: no quantity is made up |
+
+Index futures, options, currency and commodity futures, swaps and the disclosure's price or margin lines are not stock
+futures (`NOT_STOCK_FUTURE`). `archive/mf_hedges/month=YYYY-MM/{house}.parquet`: `amc`, `month`, `scheme`, `scheme_key`,
+`passive`, `isin` (blank when the future matched no equity line), `name`, `future`, `futures_qty`, `scheme_shares`,
+`hedged_shares` (a short's size, at most the scheme's shares; 0 for a long or no match), `source` (`sheet` / `disclosure`).
+Months archived before are added from raw by `--hedges` (workflow input `hedges`); nothing is downloaded.
+
+In `mf_holdings` (and the scheme rows), `shares` and `active_shares` are net of `hedged_shares` (never below 0);
+`shares_gross` and `active_gross` keep the filed numbers and `hedged` the sum taken off. Price (`value_lakh` over shares)
+and coverage use the filed shares.
+
 ### Every line of every file (`archive/mf_lines/` and `archive/mf_sheets_skipped/`, from 21 Nov 2026)
 
 Owner, 21 Nov 2026: nothing may exist only in raw. The equity tables above keep equity shares only (an INE ISIN with

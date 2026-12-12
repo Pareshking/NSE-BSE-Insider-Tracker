@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import io
 import json
+import difflib
 import re
 import zipfile
 
@@ -44,6 +45,8 @@ PASSIVE = re.compile(r'\betf\b|exchange traded|index fund|\bindex\b|\bnifty\b|\b
 HEADER_SCAN = 40      # rows from the top of a sheet searched for the header row
 BLOCK = re.compile(r'^scheme\s*:\s*', re.I)   # 'SCHEME: UTI - Large Cap Fund', a scheme's title row
 SCHEME_SCAN = 12      # rows from the top searched for the scheme name
+SCHEME_TITLE_MAX = 400   # a title cell this long or longer is a note, not the scheme's name (HDFC Multi Asset, Nov 2026:
+                         # 202 characters with its '(Formerly known as ...)'; under 200 the sheet's code MY2005 was used)
 VALUE_UNIT = {'lakh': 1.0, 'rupee': 1e5}   # the filed market value / this = Rs lakh
 
 
@@ -57,8 +60,9 @@ def _norm(v) -> str:
 
 
 def _scheme(rows: list) -> str | None:
-    """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first long cell naming a fund."""
-    first = None
+    """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
+    (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
+    first, long_first = None, None
     for r in rows[:SCHEME_SCAN]:
         cells = [c for c in r if _norm(c)]
         for i, c in enumerate(cells):
@@ -70,11 +74,14 @@ def _scheme(rows: list) -> str | None:
                 tail = str(c).split(':', 1)[-1].strip()
                 if tail and _norm(tail) != t:
                     return tail
-            if first is None and ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < 200 and t not in (
+            if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
                     'mutual fund',) and not t.strip('() .').endswith(' mutual fund') and 'portfolio' not in t \
                     and 'investment manager' not in t:
-                first = str(c).strip()
-    return first
+                if len(t) < 200:
+                    first = first or str(c).strip()
+                else:
+                    long_first = long_first or str(c).strip()
+    return first or long_first
 
 
 def _is_qty(x: str) -> bool:
@@ -136,6 +143,11 @@ def _books(body: bytes, filename: str):
     """(inner name, bytes) for each workbook in the body: the body itself, or each workbook inside a zip."""
     if body[:2] == b'PK' and not re.search(r'\.xlsx?$', filename, re.I) or filename.lower().endswith('.zip'):
         with zipfile.ZipFile(io.BytesIO(body)) as z:
+            if 'xl/workbook.xml' in z.namelist():
+                # an .xlsx itself, read whole: a workbook embedded in it (xl/embeddings/..., HSBC November 2026) is an
+                # object on a sheet, not the portfolio (it was read instead of the file's own sheets until 12 Dec 2026)
+                yield filename, body
+                return
             inner = [n for n in z.namelist() if re.search(r'\.(xlsx|xlsm|xls)$', n, re.I) and not n.startswith('__MACOSX')]
             if inner:
                 for n in inner:
@@ -434,7 +446,9 @@ def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None 
         prev = prev.assign(isin=prev['isin'].replace(bridge))
         prev = prev.groupby(['amc', 'isin'], as_index=False).agg(name=('name', 'first'), shares=('shares', 'sum'),
                                                                  active_shares=('active_shares', 'sum'))
-    c = cur[cur['amc'].isin(both)][['amc', 'month', 'isin', 'name', 'shares', 'active_shares', 'value_lakh']]
+    if 'shares_gross' not in cur:   # filed shares: what the price is worked out from (`net_hedges`)
+        cur = cur.assign(shares_gross=cur['shares'])
+    c = cur[cur['amc'].isin(both)][['amc', 'month', 'isin', 'name', 'shares', 'active_shares', 'value_lakh', 'shares_gross']]
     p = prev[prev['amc'].isin(both)][['amc', 'isin', 'name', 'shares', 'active_shares']].rename(
         columns={'shares': 'shares_before', 'active_shares': 'active_before', 'name': '_name_before'})
     m = c.merge(p, on=['amc', 'isin'], how='outer')
@@ -445,7 +459,7 @@ def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None 
     else:
         m['factor'] = 1.0
     m['month'] = m['month'].fillna(cur['month'].iloc[0] if len(cur) else None)
-    for col in ('shares', 'active_shares', 'shares_before', 'active_before'):
+    for col in ('shares', 'active_shares', 'shares_before', 'active_before', 'shares_gross'):
         m[col] = m[col].fillna(0.0)
     m['shares_before'] = m['shares_before'] * m['factor']
     m['active_before'] = m['active_before'] * m['factor']
@@ -469,10 +483,11 @@ def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
             'active_shares', 'active_before', 'price', 'active_net_cr', 'houses_holding']
     if ch.empty:
         return pd.DataFrame(columns=cols)
-    held = ch['shares'].gt(0)
+    filed = ch['shares_gross'] if 'shares_gross' in ch else ch['shares']   # the filed value is for the filed shares
+    held = filed.gt(0)
     g = ch.assign(_add=ch['kind'].isin(['added', 'new']), _cut=ch['kind'].isin(['cut', 'exit']),
                   _new=ch['kind'].eq('new'), _exit=ch['kind'].eq('exit'), _hold=ch['active_shares'].gt(0),
-                  _v=ch['value_lakh'].where(held), _s=ch['shares'].where(held)).groupby('isin', sort=False)
+                  _v=ch['value_lakh'].where(held), _s=filed.where(held)).groupby('isin', sort=False)
     out = g.agg(name=('name', 'first'), houses_adding=('_add', 'sum'), houses_cutting=('_cut', 'sum'),
                 houses_new=('_new', 'sum'), houses_exit=('_exit', 'sum'), active_net=('active_change', 'sum'),
                 all_net=('change', 'sum'), active_shares=('active_shares', 'sum'),
@@ -558,7 +573,7 @@ def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | No
 def coverage(month_holdings: pd.DataFrame, filed: pd.DataFrame) -> dict:
     """Shares held by the collected houses against the mutual-fund shares each company filed (`filed`: isin,
     mf_shares, for a quarter end the same as the month). Median and share-weighted ratio over companies in both."""
-    h = month_holdings.groupby('isin')['shares'].sum()
+    h = month_holdings.groupby('isin')['shares_gross' if 'shares_gross' in month_holdings else 'shares'].sum()   # as filed
     f = filed.dropna(subset=['mf_shares']).set_index('isin')['mf_shares']
     both = h.index.intersection(f[f > 0].index)
     if not len(both):
@@ -884,3 +899,207 @@ def scheme_coverage(lists: pd.DataFrame, amfi: pd.DataFrame | None, kinds: dict 
                 r['flag'] = 'fewer schemes read'
         rows.append(r)
     return pd.DataFrame(rows, columns=cols)
+
+
+# --- hedges: short stock futures against the shares a scheme holds (owner, 12 Dec 2026: "net out hedged shares") -----
+#
+# A hybrid, equity savings or arbitrage scheme can hold a share and sell its future at once: the pair is a locked-in
+# spread, not a view on the stock, and when it is unwound the shares leave the portfolio though the scheme sold nothing
+# it believed in. Each scheme's short stock futures are read from its own file and taken off the shares it holds in the
+# same company (never below zero; a long future adds nothing). Two ways a file shows them, read in this order:
+#   1. future lines in the portfolio sheet itself, with a quantity and no ISIN (ICICI: 'Bharti Airtel Ltd. $$' under
+#      'Stock / Index Futures', -123500);
+#   2. when the sheet has none, the derivative disclosure sheet SEBI asks for ('Hedging Positions through Futures':
+#      Underlying, Long / (Short), ... ; HDFC: 'Reliance Industries Ltd.', -592000), for a workbook of one scheme only.
+# Index, currency, commodity and interest rate futures, options and swaps hedge no one company: they are left out.
+# A future is matched to the scheme's own equity lines by name; one that matches none is kept with no ISIN and counted.
+
+# Futures that hedge no one company, and the lines around them that are not futures. Words that also start company
+# names are tied to what follows: 'commodity' but not 'Multi Commodity Exchange', gold or silver only as a contract
+# ('Gold (1 KG-1000 GMS) Commodity ...'); 'total' is left to the row type ('Adani Total Gas' is a company).
+NOT_STOCK_FUTURE = re.compile(r'\bindex\b|nifty|sensex|bankex|\bbank ?nifty|fin ?nifty|midcp|\boptions?\b|\bcall\b|'
+                              r'\bput\b|\bswaps?\b|\birs\b|interest rate|\bcommodity\b(?! exchange)|'
+                              r'\b(?:gold|silver|crude)\b(?=.*\b(?:kgs?|gms|grams|barrels?|bbl|commodity|mcx)\b)|'
+                              r'currency (?:futures?|derivatives?)|\b(?:usd|eur|gbp|jpy) ?inr\b|margin|\bbonds?\b|'
+                              r'government securit|treasury|notional|profit|\bloss\b|contracts?\b|squared off', re.I)
+DIRECTION = re.compile(r'^\W*\(?\s*(long|short)\s*\)?\W*$', re.I)   # a cell that is only 'Short' / '(Short)' / 'Long'
+DISCLOSURE = re.compile(r'hedging positions?|hedged through|disclosure|other than hedging|\bunderlying\b', re.I)   # the derivative disclosure's tables
+FUTURE_WORDS = re.compile(r'\$\$|\bfutures?\b|\bfut\b', re.I)
+HEDGE_COLS = ['scheme', 'isin', 'name', 'future', 'futures_qty', 'scheme_shares', 'hedged_shares', 'source']
+_MONTHS = r'jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec'
+
+
+def name_key(name) -> str:
+    """A company's name with the words that differ between an equity line and its future taken off, for matching:
+    '$$', '(Covered Call)', a contract month ('30-DEC-26', 'Dec 2026'), 'Future(s)', 'Ltd' / 'Limited' ..."""
+    s = str(name or '').lower()
+    s = re.sub(r'\$+|\(.*?\)|\[.*?\]|_', ' ', s)
+    s = re.sub(r'\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ' ', s)   # '29.12.2026', '29/12/2026' (SBI, Nippon)
+    s = re.sub(rf'\b\d{{1,2}}[-/ ]?(?:{_MONTHS})[a-z]*[-/ ]?\d{{2,4}}\b|\b(?:{_MONTHS})[a-z]*[-/ ]?\d{{2,4}}\b', ' ', s)
+    s = re.sub(r'\b(?:stock|equity)?\s*futures?\b|\bfut\b|\bnear month\b|\bshort\b|\blong\b', ' ', s)
+    s = s.replace('&', ' and ')
+    s = re.sub(r'\b(?:ltd|limited|the|co|company|corporation|corpn|corp|inc|india|pvt|private)\b\.?', ' ', s)
+    return re.sub(r'[^a-z0-9]+', '', s)
+
+
+def _match(futures: pd.DataFrame, equity: pd.DataFrame) -> pd.DataFrame:
+    """ISIN and the scheme's shares for each future, by `name_key` against the same scheme's equity lines."""
+    eq = equity.assign(_k=equity['name'].map(name_key))
+    by = eq.groupby(['scheme', '_k']).agg(isin=('isin', 'first'), scheme_shares=('quantity', 'sum')).reset_index()
+    f = futures.assign(_k=futures['future'].map(name_key)).merge(by, on=['scheme', '_k'], how='left')
+    # a misspelt or shortened name ('Divis Labarotories', 'Eicher Motor'): one equity line in the same scheme only
+    for i in f.index[f['isin'].isna()]:
+        hit = by[(by['scheme'] == f.at[i, 'scheme']) & by['_k'].map(lambda k: _close_key(f.at[i, '_k'], k))]
+        if len(hit) == 1:
+            f.at[i, 'isin'], f.at[i, 'scheme_shares'] = hit['isin'].iat[0], hit['scheme_shares'].iat[0]
+    return f.drop(columns='_k')
+
+
+def _close_key(a: str, b: str) -> bool:
+    """Two name keys for the same company: one the other's start (8 letters at least) or 85% alike, same first 4."""
+    if not a or not b or a[:4] != b[:4]:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return (len(short) >= 8 and long_.startswith(short)) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
+
+
+def _sheet_futures(ln: pd.DataFrame) -> pd.DataFrame:
+    """Way 1: future lines in the portfolio sheets read (`line_rows`): a quantity and no ISIN, named a future ('...
+    December 2026 Future', '... $$') or under a futures heading. A cell that is only 'Short' or 'Long' (SBI, Nippon: the
+    column the ISIN header stands over) gives the direction when the quantity is filed unsigned. The disclosure tables
+    ('Hedging positions through futures ...') are not read here: their numbers are prices, not quantities."""
+    if ln is None or ln.empty:
+        return pd.DataFrame(columns=['scheme', 'future', 'futures_qty'])
+    nm = ln['name'].fillna('').astype(str)
+    sec = ln['section'].fillna('').astype(str)
+    cells = ln['cells'].fillna('[]').map(json.loads) if 'cells' in ln else pd.Series([[]] * len(ln), index=ln.index)
+    side = cells.map(lambda cs: next((DIRECTION.match(str(c)).group(1).lower() for c in cs
+                                      if c is not None and DIRECTION.match(str(c))), None))
+    text = cells.map(lambda cs: ' '.join(str(c) for c in cs if isinstance(c, str)))   # every word on the line
+    no_isin = ~ln['isin'].fillna('').astype(str).str.match(ISIN.pattern)
+    # named a future, under a futures heading, a 'Short' / 'Long' cell, or 'Stock Futures' in another column (DSP)
+    futureish = text.str.contains(FUTURE_WORDS) | sec.str.contains(FUTURE_WORDS) | side.notna()
+    fut = ln[ln['row_type'].eq('value') & no_isin & ln['quantity'].notna() & ln['quantity'].ne(0) & futureish
+             & nm.str.strip().ne('') & ~text.str.contains(NOT_STOCK_FUTURE) & ~sec.str.contains(DISCLOSURE)]
+    q = fut['quantity'].astype(float)
+    sd = side[fut.index]
+    q = q.where(sd.isna(), q.abs().where(sd.eq('long'), -q.abs()))
+    return pd.DataFrame({'scheme': fut['scheme'], 'future': nm[fut.index], 'futures_qty': q})
+
+
+def _disclosure_futures(sheets: list) -> pd.DataFrame:
+    """Way 2: the derivative disclosure's hedging futures table ('Underlying' and 'Long / (Short)' columns), part A only
+    (hedging positions); the table ends at a blank row or a total. The quantity is a 'Quantity' column when the table
+    has one (Mirae: its sign from Long / Short), else the Long / (Short) column itself when it holds a number (HDFC).
+    A table with neither (ABSL, Franklin, ICICI, Nippon: prices and margin only) gives nothing: no quantity is made up."""
+    out = []
+    for sheet, rows in sheets:
+        start = None
+        for i, r in enumerate(rows):
+            n = [_norm(c) for c in r]
+            if start is None:
+                if any('hedging position' in x and 'futures' in x for x in n):
+                    start = i
+                continue
+            if any('underlying' in x for x in n) and any('long' in x and 'short' in x for x in n):
+                ci = next(j for j, x in enumerate(n) if 'underlying' in x)
+                cs = next(j for j, x in enumerate(n) if 'long' in x and 'short' in x)
+                cq = next((j for j, x in enumerate(n) if _is_qty(x) or x.startswith('quantity')), None)
+                for r2 in rows[i + 1:]:
+                    name = r2[ci] if ci < len(r2) else None
+                    if not _norm(name) or TOTAL.match(_norm(name)):
+                        break
+                    side = DIRECTION.match(str(r2[cs])) if cs < len(r2) and r2[cs] is not None else None
+                    if cq is not None:
+                        q = pd.to_numeric(r2[cq] if cq < len(r2) else None, errors='coerce')
+                        if pd.notna(q) and side is not None:
+                            q = abs(q) if side.group(1).lower() == 'long' else -abs(q)
+                    else:
+                        q = pd.to_numeric(r2[cs] if cs < len(r2) else None, errors='coerce')
+                    if pd.notna(q) and not NOT_STOCK_FUTURE.search(str(name)):
+                        out.append({'future': str(name).strip(), 'futures_qty': float(q), 'sheet': sheet})
+                break
+    return pd.DataFrame(out, columns=['future', 'futures_qty', 'sheet'])
+
+
+def hedges(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.DataFrame, dict]:
+    """Each scheme's stock futures in one file, matched to its equity lines (`HEDGE_COLS`), and a count. `hedged_shares`
+    is what is taken off the scheme's shares in that company: a short future up to the shares held, else 0."""
+    rows, _, lines, _ = _parse(body, filename, value_unit, lines=True)
+    ln = pd.DataFrame(lines, columns=LINE_COLS)
+    if len(ln):
+        ln['quantity'] = pd.to_numeric(ln['quantity'], errors='coerce')
+    equity = rows[is_equity(rows['isin']) & rows['quantity'].notna()] if len(rows) else rows
+    report = {'futures_lines': 0, 'from_disclosure': 0, 'matched': 0, 'not_matched': 0, 'short': 0, 'long': 0,
+              'disclosure_not_read': None, 'futures_in_equity_rows': 0}
+    neg = int(equity['quantity'].lt(0).sum()) if len(equity) else 0
+    if neg:
+        # The futures are filed as equity lines with the company's ISIN and a negative quantity (UTI): the equity rows
+        # already net them, so nothing is taken off again (and the disclosure sheet is not read).
+        report['futures_in_equity_rows'] = neg
+        return pd.DataFrame(columns=HEDGE_COLS), report
+    f = _sheet_futures(ln)
+    source = 'portfolio sheet'
+    if f.empty and len(equity):
+        schemes = equity['scheme'].unique()
+        sheets = [(s, r) for name, data in _books(body, filename) for s, r in _sheets(name, data)]
+        d = _disclosure_futures(sheets)
+        if len(d) and len(schemes) == 1:
+            f = d.assign(scheme=schemes[0])[['scheme', 'future', 'futures_qty']]
+            source = 'derivative disclosure'
+            report['from_disclosure'] = int(len(f))
+        elif len(d):
+            report['disclosure_not_read'] = f'{len(d)} futures in a workbook of {len(schemes)} schemes: scheme not named'
+    if f.empty:
+        return pd.DataFrame(columns=HEDGE_COLS), report
+    m = _match(f, equity if len(equity) else pd.DataFrame(columns=['scheme', 'isin', 'name', 'quantity']))
+    m['scheme_shares'] = m['scheme_shares'].fillna(0.0)
+    short = m['futures_qty'].lt(0) & m['isin'].notna()
+    m['hedged_shares'] = (-m['futures_qty']).clip(upper=m['scheme_shares']).where(short, 0.0)
+    m['name'] = m['future']
+    m['source'] = source
+    report.update(futures_lines=int(len(m)) if source == 'portfolio sheet' else 0, matched=int(m['isin'].notna().sum()),
+                  not_matched=int(m['isin'].isna().sum()), short=int(m['futures_qty'].lt(0).sum()),
+                  long=int(m['futures_qty'].gt(0).sum()))
+    return m[HEDGE_COLS].reset_index(drop=True), report
+
+
+HEDGE_ARCHIVE_COLS = ['amc', 'month', 'scheme_key', 'scheme', 'isin', 'name', 'futures_qty', 'scheme_shares',
+                      'hedged_shares', 'passive', 'source']
+
+
+def hedge_rows(hg: pd.DataFrame, amc: str, month: str, house_name: str | None = None) -> pd.DataFrame:
+    """`hedges` rows of one house-month for the archive: the scheme's key (as `scheme_holdings` makes it, so the two
+    join) and whether the scheme is passive."""
+    if hg is None or hg.empty:
+        return pd.DataFrame(columns=HEDGE_ARCHIVE_COLS)
+    out = hg.assign(amc=amc, month=month, scheme_key=hg['scheme'].map(lambda s: scheme_key(s, house_name)),
+                    passive=hg['scheme'].astype(str).str.contains(PASSIVE))
+    return out[HEDGE_ARCHIVE_COLS].reset_index(drop=True)
+
+
+def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Holdings and scheme rows with each scheme's short futures taken off (`hedge_rows`): `shares` and `active_shares`
+    (active schemes' hedges only) net, the filed figures kept as `shares_gross` and `active_gross`, and `hedged`
+    the shares taken off; scheme rows likewise (`shares_gross`, `hedged`). A hedge was already capped at the scheme's
+    own shares when it was read, so nothing goes below zero and the schemes still add up to the house. House-months
+    with no hedge rows (not read yet) are left as filed."""
+    h = h.assign(shares_gross=h['shares'], active_gross=h['active_shares'], hedged=0.0)
+    if sc is not None:
+        sc = sc.assign(shares_gross=sc['shares'], hedged=0.0)
+    if hg is None or hg.empty:
+        return h, sc
+    hg = hg[hg['isin'].notna() & hg['hedged_shares'].gt(0)]
+    allh = hg.groupby(['amc', 'month', 'isin'])['hedged_shares'].sum()
+    act = hg[~hg['passive'].astype(bool)].groupby(['amc', 'month', 'isin'])['hedged_shares'].sum()
+    k = pd.MultiIndex.from_frame(h[['amc', 'month', 'isin']])
+    a, b = allh.reindex(k).fillna(0.0).to_numpy(), act.reindex(k).fillna(0.0).to_numpy()
+    h['hedged'] = a
+    h['shares'] = (h['shares_gross'] - a).clip(lower=0.0)
+    h['active_shares'] = (h['active_gross'] - b).clip(lower=0.0)
+    if sc is not None and len(sc):
+        per = hg.groupby(['amc', 'month', 'scheme_key', 'isin'])['hedged_shares'].sum()
+        s = per.reindex(pd.MultiIndex.from_frame(sc[['amc', 'month', 'scheme_key', 'isin']])).fillna(0.0).to_numpy()
+        sc['hedged'] = s
+        sc['shares'] = (sc['shares_gross'] - s).clip(lower=0.0)
+    return h, sc
