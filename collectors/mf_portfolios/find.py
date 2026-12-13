@@ -44,9 +44,6 @@ class House:
     browser_fetch: bool = False  # download through the browser (a site whose certificate chain only a browser completes)
     needs_india_runner: bool = False   # the site answers machines in India only (geography, not a bot check): left out
                                  # of the default run; read by hand with --house from a runner located in India
-    yearless: bool = False       # the house names some files by day and month alone ('30th_Nov', '30_Nov'): such a
-                                 # link is a candidate, and its file is kept only when its sheets state the month-end
-                                 # with its year (`dated_in_file`); never taken on the name alone
 
 
 def month_tokens(month: str) -> re.Pattern:
@@ -70,29 +67,9 @@ def month_tokens(month: str) -> re.Pattern:
     return re.compile('|'.join(f'(?:{p})' for p in parts), re.I)
 
 
-def yearless_tokens(month: str) -> re.Pattern:
-    """The month-end by day and month name with no year ('30th_Nov', '30_Nov', 'November 30'), for `House.yearless`."""
-    y, m = (int(x) for x in month.split('-'))
-    full, short = calendar.month_name[m].lower(), calendar.month_abbr[m].lower()
-    if m == 9:
-        short = 'sept?'
-    last = calendar.monthrange(y, m)[1]
-    name = f'(?:{full}|{short})'
-    return re.compile(rf'(?<![0-9]){last}(?:st|nd|rd|th)?[^a-z0-9]{{0,3}}{name}(?![a-z])|'
-                      rf'(?<![a-z]){name}[^a-z0-9]{{0,3}}{last}(?![0-9])', re.I)
-
-
-def names_month(href: str, month: str) -> bool:
-    """The file's address names the month-end with its year (`month_tokens`); a yearless one does not."""
-    return bool(month_tokens(month).search(unquote(href).lower()))
-
-
 def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[str]:
-    """Addresses of the month's portfolio file(s) among (text, href) links, best first. For a `yearless` house a link
-    naming the month-end without a year is a candidate too, after every link that names the year; with mode 'one' and no
-    link naming the year, all of them are given, for the collector to keep the first whose sheets state the month."""
+    """Addresses of the month's portfolio file(s) among (text, href) links, best first."""
     tok = month_tokens(month)
-    yl = yearless_tokens(month) if house.yearless else None
     must = re.compile(house.must, re.I) if house.must else None
     excl = re.compile(house.exclude, re.I) if house.exclude else None
     scored = []
@@ -101,12 +78,10 @@ def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[s
             continue
         hay = f'{text} {unquote(href)}'.lower()
         base = f'{text} {unquote(href).split("?")[0].rsplit("/", 1)[-1]}'.lower()   # folder names say nothing of the file
-        named = bool(tok.search(hay))
-        if not (named or (yl and yl.search(base))) or (house.base_exclude and EXCLUDE.search(base)) \
-                or (excl and excl.search(base)) or (must and not must.search(hay)):
+        if not tok.search(hay) or (house.base_exclude and EXCLUDE.search(base)) or (excl and excl.search(base)) or (must and not must.search(hay)):
             continue
         score = (2 if 'monthly' in hay else 0) + (2 if re.search(r'all[ -_]?schemes?|consolidat|combined', hay) else 0) \
-            + (1 if 'portfolio' in hay else 0) + (10 if named else 0)
+            + (1 if 'portfolio' in hay else 0)
         scored.append((score, href))
     seen, out = set(), []
     for _, h in sorted(scored, key=lambda x: -x[0]):
@@ -114,8 +89,7 @@ def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[s
             seen.add(h)
             out.append(h)
     if house.mode == 'one':
-        top = max((sc for sc, _ in scored), default=0)
-        return out[:1] if top >= 10 or not yl else out   # 10: the best names the year
+        return out[:1]
     return out
 
 

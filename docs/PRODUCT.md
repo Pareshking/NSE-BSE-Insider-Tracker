@@ -138,6 +138,11 @@ reader can't get by scrolling the exchange pages:
 
 - **Data correctness first.** Data is cleaned once, in the nightly
   pipeline (`insiders_clean/`); the site never cleans. (07 Oct 2026)
+- **Funds count index funds by default** (owner, 13 Dec 2026: "Index funds we should consider"): the Funds page,
+  Dashboard, Today and company pages read every scheme, index funds and ETFs too; Active (index funds, ETFs and funds of
+  funds apart) stays one click away on the Funds page. Arbitrage schemes count too, net of their hedged shares (12 Dec
+  2026), so a hedged buy adds nothing. Index buying follows the index and investors' money, not a manager's choice: the
+  Active view is where that choice shows.
 - **Sources: official disclosures beyond the exchanges** (owner, 19 Nov 2026: "find the data sources and have it", "don't
   restrict yourself to only mutual funds"): besides NSE and BSE, the official publishers of mandated disclosures are read
   directly: fund houses' month-end portfolios (SEBI rule, linked from AMFI), NPS pension funds' portfolios, NSDL's FPI

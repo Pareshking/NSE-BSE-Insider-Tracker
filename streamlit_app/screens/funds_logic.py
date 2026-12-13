@@ -13,8 +13,8 @@ house that held none six month-ends ago and holds some now. Rupees are each mont
 price; a stock every collected house left in a month has no filed price that month and is valued at the month-end
 before (the price the houses last valued it at), never at a price from elsewhere.
 
-Active (the default) reads active schemes only (index funds and ETFs, which buy by rule, kept apart); `passive=True`
-reads every scheme.
+Every scheme is the default (owner, 13 Dec 2026: index funds count); Active reads active schemes only (index funds
+and ETFs, which buy by rule, kept apart): `passive=False`.
 """
 from __future__ import annotations
 
@@ -48,6 +48,19 @@ def houses_by_month(ch: pd.DataFrame | None) -> dict:
     if ch is None or ch.empty:
         return {}
     return {m: int(n) for m, n in ch.groupby('month')['amc'].nunique().items()}
+
+
+EVERY_SCHEME = {'active_net_cr': 'all_net_cr', 'houses_adding': 'all_houses_adding', 'houses_cutting': 'all_houses_cutting',
+                'houses_new': 'all_houses_new', 'houses_exit': 'all_houses_exit', 'houses_holding': 'all_houses_holding'}
+
+
+def every_scheme(stock: pd.DataFrame | None) -> pd.DataFrame | None:
+    """`mf_stock_month` read for every scheme, index funds and ETFs too (owner, 13 Dec 2026: the site's default): the
+    `all_*` columns put in place of the active ones the summaries read. A table built before those columns existed is
+    returned as it is (active schemes) until the next rebuild."""
+    if stock is None or stock.empty or not set(EVERY_SCHEME.values()) <= set(stock.columns):
+        return stock
+    return stock.assign(**{a: stock[b] for a, b in EVERY_SCHEME.items()})
 
 
 def default_month(ch: pd.DataFrame | None, ms: list[str] | None = None) -> str | None:
@@ -417,7 +430,8 @@ def coverage_live(ch: pd.DataFrame, stock: pd.DataFrame, shareholding: pd.DataFr
             not {'isin', 'quarter_end', 'mf_shares'} <= set(shareholding.columns):
         return None
     c = ch[ch['month'] == qm]
-    held = c[c['shares'].gt(0)].groupby('isin')['shares'].sum()
+    g = 'shares_gross' if 'shares_gross' in c else 'shares'   # as filed: the register counts hedged shares as held
+    held = c[c[g].gt(0)].groupby('isin')[g].sum()
     q = pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.to_period('M').astype(str)
     f = shareholding[q.eq(qm)].dropna(subset=['isin'])
     f = f.assign(_mf=pd.to_numeric(f['mf_shares'], errors='coerce')).dropna(subset=['_mf'])
@@ -437,6 +451,75 @@ def coverage_live(ch: pd.DataFrame, stock: pd.DataFrame, shareholding: pd.DataFr
         out['ratio'] = float(held[both].sum() / f[both].sum())
     out['median_ratio'] = float((held[both] / f[both]).clip(upper=5).median())
     return out
+
+
+# ---- Houses we don't read, per stock ----------------------------------------------------------------------------
+
+UNREAD_UNDER = 0.5      # flagged when the houses we read held under half the fund shares the company filed...
+UNREAD_MIN_PCT = 0.5    # ...and the rest is at least this % of the company (a smaller gap is noise, not a holder)
+OVER_FILED = 1.1        # our houses' shares over 110% of the filed figure: one of the two is wrong, said so
+# Fund houses whose portfolios we cannot read (collectors/mf_portfolios/houses.py NOT_COLLECTED, the ones with equity),
+# and the word each is named by in a shareholding filing's list of mutual funds over 1%. A word, never a similarity.
+UNREAD_HOUSES = {'Kotak': r'\bKOTAK\b', 'Edelweiss': r'\bEDELWEISS\b', 'Navi': r'\bNAVI\b', 'Union': r'\bUNION\b',
+                 'WhiteOak': r'\bWHITE\s*OAK\b', 'Bajaj Finserv': r'\bBAJAJ\s+FINSERV\b', 'Angel One': r'\bANGEL\s*ONE\b'}
+
+
+def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
+                    holders: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per stock, at its newest quarter end with both: the mutual-fund shares the company filed (SEBI category B1a,
+    every fund house) against the shares the houses we read held at that month end, every scheme, as filed (hedged
+    shares in: the register counts them). What the filing has over ours sits with houses we don't read (or a house we
+    read that was not compared that month: `houses` says how many were). One row per ISIN:
+
+    month, filed, ours, seen (ours / filed), unread (filed - ours, not below 0), unread_pct (% of the company's total
+    shares), houses, flag ('mostly unread' when seen < UNREAD_UNDER and unread_pct >= UNREAD_MIN_PCT; 'over filed' when
+    ours > OVER_FILED x filed; else ''), named (an unread house the filing names over 1% that quarter, with its % of the
+    company: 'Kotak Small Cap Fund 1.20%'; '' when none is named: under 1% each is not named in a filing).
+
+    A quarter end only: the filing is quarterly, so the months since it are not seen for these houses."""
+    cols = ['isin', 'month', 'filed', 'ours', 'seen', 'unread', 'unread_pct', 'houses', 'flag', 'named']
+    if ch is None or ch.empty or shareholding is None or shareholding.empty or \
+            not {'isin', 'quarter_end', 'mf_shares'} <= set(shareholding.columns):
+        return pd.DataFrame(columns=cols)
+    c = ch
+    if 'house_kind' in c:
+        c = c[c['house_kind'].fillna('mf').eq('mf')]
+    col = 'shares_gross' if 'shares_gross' in c else 'shares'
+    houses = c[['month', 'amc']].drop_duplicates().groupby('month')['amc'].size()
+    f = shareholding.dropna(subset=['isin']).assign(
+        month=pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.to_period('M').astype(str),
+        filed=pd.to_numeric(shareholding['mf_shares'], errors='coerce'),
+        total=pd.to_numeric(shareholding.get('total_shares'), errors='coerce'))
+    f = f[f['filed'].gt(0) & f['month'].isin(houses.index)]
+    if f.empty:
+        return pd.DataFrame(columns=cols)
+    f = f.sort_values('month').drop_duplicates('isin', keep='last')[['isin', 'month', 'filed', 'total']]
+    c = c[c['isin'].isin(f['isin'])]
+    ours = c.assign(_s=pd.to_numeric(c[col], errors='coerce').fillna(0.0)).groupby(['month', 'isin'])['_s'].sum()
+    f['ours'] = [float(ours.get((m, i), 0.0)) for m, i in zip(f['month'], f['isin'])]
+    f['seen'] = f['ours'] / f['filed']
+    f['unread'] = (f['filed'] - f['ours']).clip(lower=0.0)
+    f['unread_pct'] = f['unread'] / f['total'].where(f['total'].gt(0)) * 100
+    f['houses'] = f['month'].map(houses).astype(int)
+    f['flag'] = ''
+    f.loc[f['seen'].lt(UNREAD_UNDER) & f['unread_pct'].ge(UNREAD_MIN_PCT), 'flag'] = 'mostly unread'
+    f.loc[f['ours'].gt(f['filed'] * OVER_FILED), 'flag'] = 'over filed'
+    f['named'] = ''
+    if holders is not None and not holders.empty and {'isin', 'quarter_end', 'type', 'holder_name'} <= set(holders.columns):
+        hd = holders[holders['type'].eq('mf')].assign(
+            month=pd.to_datetime(holders['quarter_end'], errors='coerce').dt.to_period('M').astype(str))
+        hd = hd.merge(f[['isin', 'month']], on=['isin', 'month'])
+        nm = hd['holder_name'].astype(str).str.upper()
+        hit = pd.Series(False, index=hd.index)
+        for rx in UNREAD_HOUSES.values():
+            hit |= nm.str.contains(rx, regex=True)
+        hd = hd[hit]
+        if len(hd):
+            pc = pd.to_numeric(hd.get('pct_of_company'), errors='coerce')
+            hd = hd.assign(_t=[f'{n} {p:.2f}%' if pd.notna(p) else str(n) for n, p in zip(hd['holder_name'], pc)], _p=pc)
+            named = hd.sort_values('_p', ascending=False).groupby('isin')['_t'].agg('; '.join)
+            f['named'] = f['isin'].map(named).fillna('')
+    return f[cols].reset_index(drop=True)
 
 
 # ---- How each house is positioning -----------------------------------------------------------------------------

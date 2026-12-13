@@ -181,28 +181,6 @@ def _sheets(name: str, data: bytes):
     raise ValueError(f'{name}: not a workbook (first bytes {data[:8]!r})')
 
 
-_STATED = re.compile(r'\bas (?:on|at)\b|for the month', re.I)
-
-
-def dated_in_file(body: bytes, filename: str, month_re: re.Pattern, top: int = 15) -> tuple[bool, str]:
-    """Whether the file states the month-end it is for: the title rows (the first `top` of each sheet) that state a date
-    ('Monthly Portfolio Statement as on November 30, 2026') all name the month-end `month_re` matches (lower case), and
-    at least one does. For a file whose name gives no year (`House.yearless`). Returns (ok, why not)."""
-    stated, hit = 0, 0
-    for name, data in _books(body, filename):
-        for sheet, rows in _sheets(name, data):
-            for t in (_norm(c) for r in rows[:top] for c in r):
-                if t and _STATED.search(t):
-                    stated += 1
-                    if month_re.search(t):
-                        hit += 1
-                    else:
-                        return False, f'sheet {sheet!r} states another date: {t[:80]!r}'
-    if not hit:
-        return False, 'no sheet states the month-end'
-    return True, ''
-
-
 def parse_workbook(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.DataFrame, dict]:
     """Every holding line in the file, and a count of what was read and skipped. `value_unit` is the unit the file's
     market value is in, as the filer states it: 'lakh' (the SEBI format, "Rs. in Lakhs") or 'rupee' (the PFRDA form
@@ -505,24 +483,34 @@ def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None 
 
 def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
     """Per ISIN (active schemes): houses adding (incl. new), cutting (incl. exits), starting, exiting, net shares
-    bought by active schemes, by all schemes, and active shares held at the two month-ends."""
+    bought by active schemes, by all schemes, and active shares held at the two month-ends. The `all_*` columns count
+    every scheme, index funds and ETFs too: houses whose holding went up, down, held at the end, and the rupees."""
     cols = ['isin', 'name', 'houses_adding', 'houses_cutting', 'houses_new', 'houses_exit', 'active_net', 'all_net',
-            'active_shares', 'active_before', 'price', 'active_net_cr', 'houses_holding']
+            'active_shares', 'active_before', 'price', 'active_net_cr', 'houses_holding',
+            'all_houses_adding', 'all_houses_cutting', 'all_houses_new', 'all_houses_exit', 'all_houses_holding', 'all_net_cr']
     if ch.empty:
         return pd.DataFrame(columns=cols)
     filed = ch['shares_gross'] if 'shares_gross' in ch else ch['shares']   # the filed value is for the filed shares
     held = filed.gt(0)
     g = ch.assign(_add=ch['kind'].isin(['added', 'new']), _cut=ch['kind'].isin(['cut', 'exit']),
                   _new=ch['kind'].eq('new'), _exit=ch['kind'].eq('exit'), _hold=ch['active_shares'].gt(0),
-                  _v=ch['value_lakh'].where(held), _s=filed.where(held)).groupby('isin', sort=False)
+                  _v=ch['value_lakh'].where(held), _s=filed.where(held),
+                  # every scheme, index funds and ETFs too (owner, 13 Dec 2026: the site's default view)
+                  _aadd=ch['change'].gt(0), _acut=ch['change'].lt(0), _ahold=ch['shares'].gt(0),
+                  _anew=ch['shares_before'].eq(0) & ch['shares'].gt(0),
+                  _aexit=ch['shares_before'].gt(0) & ch['shares'].eq(0)).groupby('isin', sort=False)
     out = g.agg(name=('name', 'first'), houses_adding=('_add', 'sum'), houses_cutting=('_cut', 'sum'),
                 houses_new=('_new', 'sum'), houses_exit=('_exit', 'sum'), active_net=('active_change', 'sum'),
                 all_net=('change', 'sum'), active_shares=('active_shares', 'sum'),
-                active_before=('active_before', 'sum'), houses_holding=('_hold', 'sum'), _v=('_v', 'sum'), _s=('_s', 'sum')).reset_index()
+                active_before=('active_before', 'sum'), houses_holding=('_hold', 'sum'), _v=('_v', 'sum'), _s=('_s', 'sum'),
+                all_houses_adding=('_aadd', 'sum'), all_houses_cutting=('_acut', 'sum'),
+                all_houses_new=('_anew', 'sum'), all_houses_exit=('_aexit', 'sum'),
+                all_houses_holding=('_ahold', 'sum')).reset_index()
     # The month-end price the houses valued it at (their filed market value over their shares); blank when no
     # collected house still holds it (an exit by all), never filled from elsewhere.
     out['price'] = (out['_v'] * 1e5 / out['_s']).where(out['_s'].gt(0))
     out['active_net_cr'] = out['active_net'] * out['price'] / 1e7
+    out['all_net_cr'] = out['all_net'] * out['price'] / 1e7
     return out[cols]
 
 

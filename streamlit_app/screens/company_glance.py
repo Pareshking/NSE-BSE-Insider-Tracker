@@ -106,9 +106,11 @@ def _mf(df: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def fund_month(stock_month: pd.DataFrame | None, isin) -> dict | None:
-    """The stock's latest month-end change across mutual fund houses (active schemes: index funds and ETFs apart), or
-    None when the fund portfolios hold no row for it. 'latest' says whether that month is the newest collected."""
-    sm = _mf(stock_month)
+    """The stock's latest month-end change across mutual fund houses (every scheme, index funds and ETFs too: owner,
+    13 Dec 2026), or None when the fund portfolios hold no row for it. 'latest' says whether that month is the newest
+    collected."""
+    from screens.funds_logic import every_scheme
+    sm = every_scheme(_mf(stock_month))
     if sm.empty or not isin or 'isin' not in sm:
         return None
     mine = sm[sm['isin'] == isin]

@@ -484,3 +484,38 @@ def alphagrep(month: str) -> list[tuple[str, str]]:
 # The readers above that drive a page in the shared browser (`_browser`). Playwright's sync API answers only on the
 # thread that started it, so scripts/mf_portfolios.py runs the houses using them on its own thread, one after another.
 BROWSER_READERS = (edelweiss, bandhan, mahindra)
+
+
+# --- Abakkus: its statutory page's own data (Strapi) pairs each upload with a title ("November 30, 2026"); some file
+# names carry no year ("Final_Monthly_Portfolio_30_Nov", Nov 2026), so the title is read with the address ----------------
+ABAKKUS = 'https://www.abakkusmf.com/statutory-disclosures.html'
+
+
+def abakkus(month: str) -> list[tuple[str, str]]:
+    r = _session().get(ABAKKUS, timeout=TIMEOUT)
+    raise_for_status(r)
+    text = r.text.replace('\\"', '"').replace('\\/', '/')
+    pat = r'"title":"([^"]*)","downloadUrl":(?:null|"[^"]*"),"downloadMedia":\{[^{}]*?"url":"(/uploads/[^"]+)"'
+    titled = [(t, urljoin(ABAKKUS, u)) for t, u in re.findall(pat, text)]
+    return titled + links_plain(ABAKKUS)   # the page's links as before too: a title only adds to them
+
+
+# --- Baroda BNP Paribas: each list item has the file's name in a <p class="file-name"> ("Monthly Portfolio - all funds
+# as on 30th November 2026") beside its link, whose own text is only "Download" and whose file name carries no year
+# ("Monthly_Portfolio_BOBBNPMF_30th_Nov_21254.xls", Nov 2026) -----------------------------------------------------------
+BARODABNP = 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme'
+
+
+def barodabnp(month: str) -> list[tuple[str, str]]:
+    from bs4 import BeautifulSoup
+    r = _session().get(BARODABNP, timeout=TIMEOUT)
+    raise_for_status(r)
+    out = []
+    for li in BeautifulSoup(r.text, 'lxml').find_all('li'):
+        name = li.find(class_='file-name')
+        if not name:
+            continue
+        for a in li.find_all('a', href=True):
+            if a['href'].strip() not in ('', '#') and not a['href'].startswith('javascript'):
+                out.append((f'{name.get_text(" ", strip=True)} {a.get_text(" ", strip=True)}', urljoin(BARODABNP, a['href'].strip())))
+    return out + links_plain(BARODABNP)   # the page's links as before too: the name beside them only adds

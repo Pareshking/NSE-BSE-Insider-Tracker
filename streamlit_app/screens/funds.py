@@ -55,6 +55,8 @@ NEW_COLS = [('co', 'Company', 'l'), ('new', 'Houses', 'l'), ('val', 'Bought by n
             ('held', 'Houses holding', 'r'), ('size', 'Size', 'l')]
 EXIT_COLS = [('co', 'Company', 'l'), ('exit', 'Houses', 'l'), ('val', 'Sold by leavers', 'r'), ('net', 'Net, all houses', 'r'),
              ('held', 'Houses still holding', 'r'), ('size', 'Size', 'l')]
+UNREAD_COLS = [('co', 'Company', 'l'), ('q', 'Quarter end', 'l'), ('seen', 'We see', 'r'), ('un', 'Not seen, % of company', 'r'),
+               ('named', 'Unread house named over 1%', 'l'), ('size', 'Size', 'l')]
 HOUSE_COLS = [('co', 'Company', 'l'), ('val', 'Net, ₹', 'r'), ('st', 'Position', 'l'), ('pct', '% of company', 'r'),
               ('sh', 'Shares held at the end', 'r'), ('size', 'Size', 'l')]
 POS_COLS = [('house', 'Fund house', 'l'), ('net', 'Net bought', 'r'), ('flow', '% of its equity', 'r'), ('moves', 'Positions', 'l'),
@@ -181,6 +183,28 @@ def _coverage_text(c: dict | None) -> tuple[str, str]:
                            f'funds held in the {c["companies"]:,} companies (of {c["held_companies"]:,} they hold) whose '
                            'shareholding filing has the mutual-fund line read; the median company '
                            f'{c["median_ratio"] * 100:.0f}%.')
+
+
+def _unread_section(ch, shareholding, syms, names, size) -> None:
+    """Stocks whose own shareholding filing shows mostly fund shares the houses we read did not hold
+    (funds_logic.unread_by_stock), most of the company not seen first."""
+    u = fl.unread_by_stock(ch, shareholding, store.table('public_holders'))
+    if u.empty:
+        return
+    flagged = u[u['flag'].eq('mostly unread')].sort_values('unread_pct', ascending=False)
+    over = int(u['flag'].eq('over filed').sum())
+    head = (f'<p class="qa-why"><b>Stocks held mostly by houses we don\'t read:</b> {len(flagged):,} of the {len(u):,} '
+            'companies whose latest shareholding filing gives a mutual-fund figure at a quarter end we compared. In each, '
+            f'the houses we read held under {fl.UNREAD_UNDER * 100:.0f}% of the fund shares the company filed, and the rest is '
+            f'{fl.UNREAD_MIN_PCT}% of the company or more: their buying and selling ({esc(", ".join(fl.UNREAD_HOUSES))}) is '
+            'not in this page\'s figures. A fund is named in a filing only over 1% of the company.'
+            + (f' In {over:,} more our houses held over {(fl.OVER_FILED - 1) * 100:.0f}% more than the filing: one of the '
+               'two is out.' if over else '') + '</p>')
+    rows = [{'co': _company(_nm(r, names), syms.get(r['isin'])), 'q': esc(_label(r['month'])),
+             'seen': f'{r["seen"] * 100:.0f}%', 'un': _num(r.get('unread_pct'), '{:.2f}%'),
+             'named': esc(r['named']) or _num(None), 'size': esc(size.get(r['isin']) or '') or _num(None)}
+            for r in flagged.head(TOP).to_dict('records')]
+    st.html(head + (v4.table_html(UNREAD_COLS, rows) if rows else ''))
 
 
 def _pick_cascade(ind: pd.DataFrame) -> dict:
@@ -424,9 +448,9 @@ def render():
         month = st.selectbox('Month-end', mf_ms, index=mf_ms.index(dflt) if dflt in mf_ms else 0, format_func=month_text,
                              key='fd_month', width=280)
         span = st.segmented_control('Period', list(fl.RANGES), default='Month', required=True, key='fd_range') or 'Month'
-        scope = st.segmented_control('Schemes', ['Active', 'Every scheme'], default='Active', required=True, key='fd_scope',
+        scope = st.segmented_control('Schemes', ['Every scheme', 'Active'], default='Every scheme', required=True, key='fd_scope',
                                      help='Active leaves out index funds, ETFs and funds of funds, which buy what their index '
-                                          'holds. Every scheme counts them too.') or 'Active'
+                                          'holds. Every scheme counts them too.') or 'Every scheme'
     passive = scope == 'Every scheme'
     win = fl.window(mf_ms, month, fl.RANGES[span])
 
@@ -647,6 +671,7 @@ def render():
     lines.append(f'{v["small"]:,} stocks with net moves under ₹{MIN_NET_CR:.0f} Cr counted, not listed. PMS and AIFs file no '
                  'holdings stock by stock; they show only in bulk and block deals and 5% crossings.')
     st.html(''.join(f'<p class="qa-why">{x}</p>' for x in lines))
+    _unread_section(ch, ctx.shareholding, syms, names, size)
     st.html(_scheme_check(month, hname))
     v4.deeper([('investor-flows', 'Investor flows', 'Fund trades in bulk and block deals'),
                ('ownership', 'Holders', 'Quarterly fund holdings, every fund (shareholding filings)')], sec='funds')

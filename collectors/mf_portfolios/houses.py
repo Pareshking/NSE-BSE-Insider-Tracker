@@ -70,7 +70,7 @@ HOUSES = [
     House('dsp', 'DSP Mutual Fund', 'https://www.dspim.com/mandatory-disclosures/portfolio-disclosures', must=r'month[_ -]?end'),
     House('ppfas', 'PPFAS Mutual Fund', 'https://amc.ppfas.com/downloads/portfolio-disclosure/', must=r'monthly'),
     House('barodabnp', 'Baroda BNP Paribas Mutual Fund', 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme',
-          must=r'monthly', yearless=True),   # November 2026: 'Monthly_Portfolio_BOBBNPMF_30th_Nov_21254.xls', no year
+          must=r'monthly', api=apis2.barodabnp),   # the date is in the text beside each link (Nov 2026 file name: no year)
     House('hdfc', 'HDFC Mutual Fund', 'https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio',
           api=apis.hdfc, mode='all', must=r'^monthly ', base_exclude=False),
     House('axis', 'Axis Mutual Fund', 'https://www.axismf.com/statutory-disclosures', api=apis.axis,
@@ -93,8 +93,7 @@ HOUSES = [
     House('oldbridge', 'Old Bridge Mutual Fund', 'https://oldbridgemf.com/statutory-disclosures.html', mode='all',
           must=r'_portfolio_', exclude=r'notice|overlap'),
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
-          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', yearless=True),
-          # links in script data, names vary month to month; November 2026: 'Final_Monthly_Portfolio_30_Nov_....xls', no year
+          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
           mode='all', must=r'monthly portfolio',
           click=['select:1:Monthly Portfolio of Schemes'] + ['css=li.ant-pagination-next button'] * 12),   # 5 files a page
@@ -108,10 +107,7 @@ HOUSES = [
           'https://www.jioblackrockamc.com/statutory-disclosure/disclosures/monthly-portfolio-disclosure', render=True,
           must=r'jioblackrock mutual fund-monthly-portfolio',
           click=[c for m in calendar.month_name[1:] for c in
-                 # the month list is the page's second select: 'span.ant-select-selection-item' until the site's
-                 # redesign (by Dec 2026), 'div.ant-select-content' after it (no November file found until 13 Dec 2026)
-                 ('css=:is(span.ant-select-selection-item, div.ant-select-content) >> nth=1',
-                  f"css=div.ant-select-item-option[title='{m}']")]),
+                 ('css=div.ant-select >> nth=1', f"css=div.ant-select-item-option[title='{m}']")]),   # the select itself: its inner markup changed (Dec 2026)
     House('trust', 'TRUST Mutual Fund', 'https://www.trustmf.com/disclosures?activeTab=portfolio-disclosures',
           must=r'monthly portfolio', api=_trust),
     # A year and a month at a time: this year's and last year's, each month in turn.

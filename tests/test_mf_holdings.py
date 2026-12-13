@@ -499,26 +499,3 @@ def test_a_house_title_above_the_scheme_name_is_not_the_scheme():
     assert sorted(df['scheme'].unique()) == ['ITI Flexi Cap Fund', 'ITI Value Fund']
     assert m._scheme([['ITI Mutual Fund'], ['ITI Small Cap Fund']]) == 'ITI Small Cap Fund'
     assert m._scheme([['SBI Large Cap Fund (An open-ended equity scheme)']]) == 'SBI Large Cap Fund (An open-ended equity scheme)'
-
-
-def test_a_yearless_name_is_a_candidate_only_for_a_yearless_house():
-    from collectors.mf_portfolios.houses import BY_KEY
-    bob = 'https://www.barodabnpparibasmf.in/assets/download_documents/Monthly_Portfolio_BOBBNPMF_30th_Nov_21254.xls'
-    abk = 'https://www.abakkusmf.com/uploads/Final_Monthly_Portfolio_30_Nov_5ce44bf36a.xls'
-    assert find.candidates([('Download', bob)], '2026-11', BY_KEY['barodabnp']) == [bob]
-    assert find.candidates([('', abk), ('', abk.replace('Monthly', 'Fortnightly'))], '2026-11', BY_KEY['abakkus']) == [abk]
-    assert find.candidates([('Download', bob)], '2026-10', BY_KEY['barodabnp']) == []
-    assert find.candidates([('Download', bob)], '2026-11', BY_KEY['ppfas']) == []      # not a yearless house
-    assert not find.names_month(bob, '2026-11') and find.names_month(bob.replace('30th_Nov', '30th_Nov_2026'), '2026-11')
-    # a link naming the year comes first and, one workbook a month, alone
-    dated = bob.replace('30th_Nov_21254', '30th_Nov_2026')
-    assert find.candidates([('Download', bob), ('Download', dated)], '2026-11', BY_KEY['barodabnp']) == [dated]
-
-
-def test_a_yearless_file_is_kept_only_when_its_sheets_state_the_month_end():
-    book = _book({'Index': [['Scheme Name']], 'ITIFCF': _iti_sheet('ITI Flexi Cap Fund')})
-    assert m.dated_in_file(book, 'x.xlsx', find.month_tokens('2026-11')) == (True, '')
-    ok, why = m.dated_in_file(book, 'x.xlsx', find.month_tokens('2025-11'))
-    assert not ok and 'another date' in why
-    ok, why = m.dated_in_file(_book({'S': SCHEME[3:]}), 'x.xlsx', find.month_tokens('2026-11'))
-    assert not ok and why == 'no sheet states the month-end'

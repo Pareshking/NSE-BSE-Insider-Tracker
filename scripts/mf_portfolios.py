@@ -218,16 +218,6 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
             except Exception as exc:  # noqa: BLE001
                 reports.append({'url': u, 'error': f'{type(exc).__name__}: {exc}'[:200]})
                 continue
-            dated = house.yearless and not find.names_month(u, month)
-            if dated and status == 200:
-                # the address names no year: kept (and stored raw as this month's) only when its sheets state the month-end
-                try:
-                    ok, why = mf_holdings.dated_in_file(body, _name(u), find.month_tokens(month))
-                except Exception as exc:  # noqa: BLE001
-                    ok, why = False, f'not read ({type(exc).__name__}: {exc})'
-                if not ok:
-                    reports.append({'url': u, 'error': f'no year in the name and the file does not state {month}: {why}'[:300]})
-                    continue
             capture('amc', f'{house.key}/portfolio_month', body, url=u, status=status, content_type=ctype,
                     covers={'month': month})
             if status != 200:
@@ -255,8 +245,6 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
             if ln is not None:
                 lines.append(ln)
             skipped.append(sk)
-            if house.mode == 'one':   # one workbook for all schemes: a yearless house's other candidates are not read
-                break
         res['parse'] = reports
         res['hedges'] = (pd.concat(hedge_frames, ignore_index=True) if hedge_frames
                          else pd.DataFrame(columns=mf_holdings.HEDGE_COLS))
