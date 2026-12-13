@@ -167,3 +167,23 @@ def test_mirae_list_reads_each_page_once_per_run(monkeypatch):
     assert len(apis.mirae('2026-10', page_size=2)) == 6
     assert len(apis.mirae('2026-11', page_size=2)) == 4
     assert calls == [1, 2, 3]
+
+
+def test_by_stock_counts_every_scheme_and_the_site_reads_it_by_default():
+    import pandas as pd
+    import sys
+    from pathlib import Path
+    from insiders_clean.mf_holdings import by_stock
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'streamlit_app'))
+    from screens.funds_logic import every_scheme
+    ch = pd.DataFrame({'amc': ['a', 'b'], 'isin': ['X', 'X'], 'name': ['Co', 'Co'], 'kind': ['passive', 'cut'],
+                       'shares': [300.0, 50.0], 'shares_before': [100.0, 100.0], 'change': [200.0, -50.0],
+                       'active_shares': [0.0, 50.0], 'active_before': [0.0, 100.0], 'active_change': [0.0, -50.0],
+                       'value_lakh': [3.0, 0.5]})
+    s = by_stock(ch)
+    assert s['houses_adding'].iat[0] == 0 and s['houses_cutting'].iat[0] == 1            # active: an index fund is apart
+    assert s['all_houses_adding'].iat[0] == 1 and s['all_houses_cutting'].iat[0] == 1
+    assert round(s['all_net_cr'].iat[0] * 1e7) == 150 * 1000 and round(s['active_net_cr'].iat[0] * 1e7) == -50 * 1000
+    e = every_scheme(s)
+    assert e['active_net_cr'].iat[0] == s['all_net_cr'].iat[0] and e['houses_adding'].iat[0] == 1
+    assert every_scheme(s.drop(columns=['all_net_cr'])) is not None   # a table built before: read as it is

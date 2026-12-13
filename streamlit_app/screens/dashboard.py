@@ -198,11 +198,12 @@ def mf_kind(stock: pd.DataFrame | None, kind: str = 'mf') -> pd.DataFrame:
     if stock is None or stock.empty or 'month' not in stock:
         return pd.DataFrame()
     k = stock['house_kind'].fillna('mf') if 'house_kind' in stock else pd.Series('mf', index=stock.index)
-    return stock[k == kind]
+    from screens.funds_logic import every_scheme
+    return every_scheme(stock[k == kind])   # every scheme, index funds too (owner, 13 Dec 2026)
 
 
 def mf_kpi(stock: pd.DataFrame | None) -> dict | None:
-    """Active mutual fund schemes' net buying over all stocks, latest month-end against the month before (Rs crore)."""
+    """Mutual fund schemes' net buying (every scheme, index funds too) over all stocks, latest month-end against the month before (Rs crore)."""
     s = mf_kind(stock)
     if s.empty or 'active_net_cr' not in s:
         return None
@@ -392,7 +393,7 @@ def mf_month_lists(stock: pd.DataFrame | None, month=None, n: int = 5) -> tuple[
 
 
 def mf_by_sector(stock: pd.DataFrame | None, smap: dict, month=None, n: int = 10) -> tuple[pd.DataFrame, float]:
-    """Active funds' net Rs crore per sector for the month, the `n` largest by size (either way), and the share of the
+    """Funds' net Rs crore per sector (every scheme) for the month, the `n` largest by size (either way), and the share of the
     month's gross net moves whose stock has no sector."""
     s = mf_kind(stock)
     if s.empty or not smap:
@@ -743,7 +744,7 @@ def _agree_tile(ctx, ref, stock, names):
     n3 = int((rows['groups'] >= 3).sum())
     st.html(_q('Where does the smart money agree?', esc(', '.join(rows['name'].head(3))),
                esc(f'{len(rows)} companies where insiders bought, net of their sales, from {span} and another group bought too'
-                   + (f'; {n3} with three or more groups' if n3 else '') + '. Mutual funds: active schemes at the '
+                   + (f'; {n3} with three or more groups' if n3 else '') + '. Mutual funds: every scheme, index funds too, at the '
                    f'{_month(win["month"])} month-end; holders: SAST filings, promoters out; deals: funds buying in bulk or block deals.'),
                'agree', ('Exploratory: not measured', 'wn')))
     out = []
@@ -808,7 +809,7 @@ def _funds_tile(ctx, stock, names):
     sec = ctx.securities
     syms = dict(zip(sec['isin'], sec['nse_symbol'])) if sec is not None and not sec.empty and 'nse_symbol' in sec else {}
     st.html(_q('What are fund managers buying?', esc(', '.join((names.get(i) or n) for i, n in zip(bought['isin'].head(3), bought['name'].head(3))) or 'No net buying'),
-               esc(f'Active mutual fund schemes, {_month(month)} month-end against the month before (index funds and ETFs out), at the month-end price.'),
+               esc(f'Every mutual fund scheme, index funds and ETFs too, {_month(month)} month-end against the month before, at the month-end price.'),
                'funds', ('Not measured', '')))
 
     def tbl(x):

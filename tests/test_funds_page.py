@@ -373,7 +373,12 @@ def test_funds_page_shows_which_schemes_bought_and_sold(site_schemes, monkeypatc
     assert 'SBI Largecap Fund' in html and 'NIPPON Flexicap Fund' in html and 'SBI Smallcap Fund' in html
     head = html.split('Which schemes bought and sold?')[1].split('Where did funds buy')[0]
     assert head.index('NIPPON Flexicap Fund') < head.index('Net sellers') < head.index('SBI Smallcap Fund')
-    # Stock a: both houses added; inside SBI the large cap scheme added and the small cap scheme cut
+    # Every scheme is the default (owner, 13 Dec 2026): house counts only. Stock a: both houses added
+    assert '2 adding · 0 cutting' in html
+    # Active: inside SBI the large cap scheme added and the small cap scheme cut
+    next(s for s in at.segmented_control if s.label == 'Schemes').set_value('Active').run()
+    assert not at.exception
+    html = ' '.join(e.proto.body for e in at.get('html'))
     assert '2 houses · 2 schemes adding · 0 houses · 1 scheme cutting' in html
     # % of the company over the month-end basis count (mf_stock_month.total_shares), 800,000 of 10,000,000
     assert '+8.00%' in html
