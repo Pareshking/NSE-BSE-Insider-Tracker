@@ -139,7 +139,7 @@ window (from 8 Oct 2025).
 | Dashboard (`/`, default) | `insider_trades`, `deals`, `sast`, `results`, `market_flows`, `fpi_sector_flows`, `mf_stock_month`, `industry` (else `securities` sectors), `meetings`, `actions`, track summary | range, default 1M (insider, deal and SAST figures; funds, flows and results keep their own periods) |
 | Today (`/today`) | the ctx set, `market_flows`, `mf_stock_month` | one day |
 | Insiders (`/insiders`) | `insider_trades`, price summary | range |
-| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, price summary | month end, or 3/6/12-month windows |
+| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, `public_holders` (unread houses named over 1%), price summary | month end, or 3/6/12-month windows |
 | Foreign investors (`/foreign-investors`, 28 Nov 2026) | `market_flows` (NSDL daily, NSE latest day), `fpi_sector_flows`, company snapshot (`fpi`, `fpi_change_pts`, `fpi_quarter`, `market_cap`, `mcap_bucket`), `public_holders` (type `fpi`), `deals` (client type `fpi`, month to date / 30 / 90 days), `industry`, price summary | none: each part names its own date (flows by day, sectors by fortnight, holdings by quarter end) |
 | Deals (`/deals`) | `deals` | range |
 | Stakes (`/stakes`) | `sast`, `bse_sast`, `encumbrances` | range |
