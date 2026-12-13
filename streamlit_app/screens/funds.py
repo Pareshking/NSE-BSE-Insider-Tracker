@@ -424,9 +424,9 @@ def render():
         month = st.selectbox('Month-end', mf_ms, index=mf_ms.index(dflt) if dflt in mf_ms else 0, format_func=month_text,
                              key='fd_month', width=280)
         span = st.segmented_control('Period', list(fl.RANGES), default='Month', required=True, key='fd_range') or 'Month'
-        scope = st.segmented_control('Schemes', ['Active', 'Every scheme'], default='Active', required=True, key='fd_scope',
+        scope = st.segmented_control('Schemes', ['Every scheme', 'Active'], default='Every scheme', required=True, key='fd_scope',
                                      help='Active leaves out index funds, ETFs and funds of funds, which buy what their index '
-                                          'holds. Every scheme counts them too.') or 'Active'
+                                          'holds. Every scheme counts them too.') or 'Every scheme'
     passive = scope == 'Every scheme'
     win = fl.window(mf_ms, month, fl.RANGES[span])
 

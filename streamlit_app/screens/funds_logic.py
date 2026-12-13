@@ -13,8 +13,8 @@ house that held none six month-ends ago and holds some now. Rupees are each mont
 price; a stock every collected house left in a month has no filed price that month and is valued at the month-end
 before (the price the houses last valued it at), never at a price from elsewhere.
 
-Active (the default) reads active schemes only (index funds and ETFs, which buy by rule, kept apart); `passive=True`
-reads every scheme.
+Every scheme is the default (owner, 13 Dec 2026: index funds count); Active reads active schemes only (index funds
+and ETFs, which buy by rule, kept apart): `passive=False`.
 """
 from __future__ import annotations
 
@@ -48,6 +48,19 @@ def houses_by_month(ch: pd.DataFrame | None) -> dict:
     if ch is None or ch.empty:
         return {}
     return {m: int(n) for m, n in ch.groupby('month')['amc'].nunique().items()}
+
+
+EVERY_SCHEME = {'active_net_cr': 'all_net_cr', 'houses_adding': 'all_houses_adding', 'houses_cutting': 'all_houses_cutting',
+                'houses_new': 'all_houses_new', 'houses_exit': 'all_houses_exit', 'houses_holding': 'all_houses_holding'}
+
+
+def every_scheme(stock: pd.DataFrame | None) -> pd.DataFrame | None:
+    """`mf_stock_month` read for every scheme, index funds and ETFs too (owner, 13 Dec 2026: the site's default): the
+    `all_*` columns put in place of the active ones the summaries read. A table built before those columns existed is
+    returned as it is (active schemes) until the next rebuild."""
+    if stock is None or stock.empty or not set(EVERY_SCHEME.values()) <= set(stock.columns):
+        return stock
+    return stock.assign(**{a: stock[b] for a, b in EVERY_SCHEME.items()})
 
 
 def default_month(ch: pd.DataFrame | None, ms: list[str] | None = None) -> str | None:

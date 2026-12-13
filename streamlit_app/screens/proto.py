@@ -124,13 +124,15 @@ def _funds_answer(upto=None) -> tuple[str, str]:
         st_ = st_[ends <= pd.Timestamp(upto)]
         if st_.empty:
             return '', ''
+    from screens.funds_logic import every_scheme
+    st_ = every_scheme(st_)   # every scheme, index funds too (owner, 13 Dec 2026)
     m = st_['month'].max()
     x = st_[st_['month'] == m]
     up = x[x['active_net_cr'].gt(0)].sort_values('active_net_cr', ascending=False)['name'].head(3).tolist()
     dn = x[x['active_net_cr'].lt(0)].sort_values('active_net_cr')['name'].head(2).tolist()
     label = pd.Period(m, 'M').strftime('%B')
     ans = (f'Bought most: {_names_list(up, 3)}' if up else 'No net buying') + (f'; sold most: {_names_list(dn, 2)}' if dn else '')
-    return ans, f'Active schemes\' month-end holdings, {label} against the month before (index funds and ETFs left out).'
+    return ans, f'Every scheme\'s month-end holdings, index funds and ETFs too, {label} against the month before.'
 
 
 def today():
