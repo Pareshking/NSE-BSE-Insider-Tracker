@@ -483,6 +483,50 @@ def _house_names() -> dict:
         return {}
 
 
+def _unread(ch: pd.DataFrame | None, mine_sh: pd.DataFrame | None, isin) -> dict | None:
+    """This stock's row of funds_logic.unread_by_stock: the fund shares its filing has that the houses we read did not
+    hold, at its newest quarter end with both; None when there is no such quarter end."""
+    from screens import funds_logic as fl
+    if not isin or mine_sh is None or mine_sh.empty or 'isin' not in mine_sh:
+        return None
+    ph = store.table('public_holders')
+    ph = ph[ph['isin'] == isin] if ph is not None and not ph.empty and 'isin' in ph else None
+    u = fl.unread_by_stock(ch, mine_sh[mine_sh['isin'] == isin], ph)
+    return u.iloc[0].to_dict() if len(u) else None
+
+
+def _unread_text(u: dict | None) -> tuple[str, str] | None:
+    """(answer, why) for the funds we cannot see in this stock, or None when there is nothing to say."""
+    from screens import funds_logic as fl
+    if not u:
+        return None
+    q = _month(u['month'])
+    filed, ours = f'{_sh(u["filed"])} shares', _sh(u['ours'])
+    if u['flag'] == 'over filed':
+        return ('Our houses hold more than the filing', f'At the {q} quarter end the {u["houses"]} houses we read held {ours} '
+                f'shares, more than the {filed} the company filed for all mutual funds. One of the two is out: read the '
+                'house figures above with care.')
+    seen = f'{u["seen"] * 100:.0f}%'
+    if u['flag'] != 'mostly unread':
+        return None
+    named = f' The filing names {esc(u["named"])}.' if u.get('named') else \
+        ' None of them is named in the filing (a fund is named only over 1% of the company).'
+    pct = f' ({u["unread_pct"]:.2f}% of the company)' if kit._finite(u.get('unread_pct')) is not None else ''
+    return (f'Mostly houses we don\'t read: we see {seen}',
+            f'At the {q} quarter end the company filed {filed} held by mutual funds; the {u["houses"]} houses we read held '
+            f'{ours} of them. The other {_sh(u["unread"])}{pct} sit with houses whose portfolios we cannot read '
+            f'({", ".join(fl.UNREAD_HOUSES)}) or a house not compared that month.{named} '
+            'Their buying and selling is not in the month-end figures here; the next filing shows it, a quarter at a time.')
+
+
+def _unread_qa(u: dict | None) -> None:
+    """Below the fund houses: when the company's own filing shows mostly funds we cannot read, says so."""
+    from screens import proto
+    ut = _unread_text(u)
+    if ut:
+        proto._qa('Which funds can\'t we see?', esc(ut[0]), ut[1], 'co-funds-unread')
+
+
 def _funds(fm: dict | None, ch: pd.DataFrame, stock_month: pd.DataFrame, isin, tot_sh, srow_mf=None) -> None:
     """Which fund houses hold it, their month-end trend, and who added or cut last month."""
     from screens import proto
@@ -760,6 +804,7 @@ def render():
         _owners(mix, delta, mine_sh, since=since)
     with right:
         _funds(fm, mf_ch, stock_month, isin, tot_sh, srow_mf=_snap(sym).get('mf'))
+        _unread_qa(_unread(mf_ch, mine_sh, isin))
 
     # ---- 3. Is the business growing | money in and out ----
     left, right = st.container(key='co_g3').columns(2, gap='large')
