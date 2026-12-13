@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      reread:
+        description: 'For the houses and months given: scheme and hedge rows again from raw (after a parser fix; nothing downloaded)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -73,12 +78,14 @@ jobs:
           LINES: ${{ inputs.lines }}
           HEDGES: ${{ inputs.hedges }}
           REFETCH: ${{ inputs.refetch }}
+          REREAD: ${{ inputs.reread }}
         run: |
           args=""
           if [ "$SCHEMES" = "true" ]; then args="--schemes"; fi
           if [ "$LINES" = "true" ]; then args="$args --lines"; fi
           if [ "$HEDGES" = "true" ]; then args="$args --hedges"; fi
           if [ "$REFETCH" = "true" ]; then args="$args --refetch"; fi
+          if [ "$REREAD" = "true" ]; then args="$args --reread"; fi
           if [ -z "$MONTHS" ]; then args="$args --latest 2"; else
             for m in $(python scripts/mf_portfolios.py --expand "$MONTHS"); do args="$args --month $m"; done
           fi

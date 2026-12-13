@@ -59,6 +59,11 @@ def _norm(v) -> str:
     return re.sub(r'\s+', ' ', str(v)).strip().lower() if v is not None and not (isinstance(v, float) and pd.isna(v)) else ''
 
 
+# A title naming the whole house, not a scheme: 'ITI Mutual Fund', 'ITI MUTUAL FUND (LIVE SCHEMES)' (ITI's every sheet
+# from August 2026, above the scheme's own name; read as the scheme until 13 Dec 2026, so all ITI's schemes were one).
+_HOUSE_TITLE = re.compile(r' mutual fund\W*(?:\([^()]*\)\W*)?$')
+
+
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
@@ -75,7 +80,7 @@ def _scheme(rows: list) -> str | None:
                 if tail and _norm(tail) != t:
                     return tail
             if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
-                    'mutual fund',) and not t.strip('() .').endswith(' mutual fund') and 'portfolio' not in t \
+                    'mutual fund',) and not _HOUSE_TITLE.search(t) and 'portfolio' not in t \
                     and 'investment manager' not in t:
                 if len(t) < 200:
                     first = first or str(c).strip()
@@ -174,6 +179,28 @@ def _sheets(name: str, data: bytes):
             yield s, [tuple(None if pd.isna(c) else c for c in row) for row in df.itertuples(index=False)]
         return
     raise ValueError(f'{name}: not a workbook (first bytes {data[:8]!r})')
+
+
+_STATED = re.compile(r'\bas (?:on|at)\b|for the month', re.I)
+
+
+def dated_in_file(body: bytes, filename: str, month_re: re.Pattern, top: int = 15) -> tuple[bool, str]:
+    """Whether the file states the month-end it is for: the title rows (the first `top` of each sheet) that state a date
+    ('Monthly Portfolio Statement as on November 30, 2026') all name the month-end `month_re` matches (lower case), and
+    at least one does. For a file whose name gives no year (`House.yearless`). Returns (ok, why not)."""
+    stated, hit = 0, 0
+    for name, data in _books(body, filename):
+        for sheet, rows in _sheets(name, data):
+            for t in (_norm(c) for r in rows[:top] for c in r):
+                if t and _STATED.search(t):
+                    stated += 1
+                    if month_re.search(t):
+                        hit += 1
+                    else:
+                        return False, f'sheet {sheet!r} states another date: {t[:80]!r}'
+    if not hit:
+        return False, 'no sheet states the month-end'
+    return True, ''
 
 
 def parse_workbook(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.DataFrame, dict]:
