@@ -4,7 +4,7 @@
 
 Used by .github/workflows/site-preview.yml to check the site on the real R2
 data before it goes live: each page at desktop (1440 px) and phone (390 px)
-width. A page that shows Streamlit's error box or a traceback fails the run,
+width, and each page's text at desktop width (`NAME-desktop.txt`). A page that shows Streamlit's error box or a traceback fails the run,
 so a broken page is caught even when nobody looks at the pictures.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 PAGES = [('', 'dashboard'), ('today', 'today'), ('insiders', 'insiders'), ('deals', 'deals'), ('stakes', 'stakes'), ('situations', 'situations'),
-         ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('data-health', 'data-health'),
+         ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('company?symbol=PARAS', 'company-paras'), ('data-health', 'data-health'),
          ('watchlist?watch=HAVELLS,JSL,HCLTECH,TITAN', 'watchlist'), ('raises', 'raises'), ('risks', 'risks'),
          ('investors', 'investors'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('glossary', 'glossary'), ('method', 'method'), ('track-record', 'evidence'), ('filings-all', 'filings'), ('data', 'data'), ('market', 'old-market-address'),
          ('proto-today', 'old-proto-address'),
@@ -34,7 +34,7 @@ CLICK = {'holders-90d': '90 days'}
 WIDTHS = {'desktop': (1440, 2600), 'phone': (390, 2200)}
 # Long pages get a tall window: Streamlit scrolls inside its own container, so a full-page shot stops at the window's
 # height and the lower sections were never seen on real data (19 Nov 2026).
-TALL = {'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'dashboard': 7000,
+TALL = {'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'dashboard': 7000,
         'entity-sbi-mf': 5000, 'holders-90d': 3000, 'insiders': 6000, 'insiders-1m': 7000, 'deals': 6000, 'stakes': 5000}
 # The page head the preview waits for: the older heads are `.head`, the redesign's (ui/v4.py) is `.v4-head`. Waiting on one
 # alone made every rebuilt page "never render" after 90 s (28 Nov 2026).
@@ -85,6 +85,8 @@ async def main(base: str, out: Path) -> int:
                 if name in TALL:
                     await page.set_viewport_size({'width': w, 'height': h})
                 text = await page.inner_text('body')
+                if label == 'desktop':   # the whole page as text: a tall page's foot is past any screenshot (13 Dec 2026)
+                    (out / f'{name}-desktop.txt').write_text(text)
                 hit = next((m for m in ERROR_MARKERS if m in text), None)
                 if hit:
                     problems.append({'page': name, 'width': label, 'error': hit})
