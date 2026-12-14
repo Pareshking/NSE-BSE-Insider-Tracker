@@ -272,26 +272,34 @@ def bandhan(month: str) -> list[tuple[str, str]]:
         ctx = b.new_context(user_agent=UA, accept_downloads=True)
         page = ctx.new_page()
         try:
-            for load in range(3):   # the page sometimes arrives without its lists; load it again
-                try:
-                    page.goto(BANDHAN, wait_until='networkidle', timeout=90000)
-                except Exception:  # noqa: BLE001
-                    pass
-                page.wait_for_timeout(4000)
-                with contextlib.suppress(Exception):   # the push-notification prompt covers the dropdowns
-                    page.get_by_text('May be later').click(timeout=3000)
-                bad = next((label for i, label in ((0, str(y)), (1, calendar.month_name[m]))
-                            if pick(page, i, label) is None or page.wait_for_timeout(2500)), None)
-                schemes = [] if bad else (pick(page, 2, None) or [])
-                if bad is None and schemes:
-                    break
-            else:   # a list that stays empty is the page, not the month: load it again (14 Dec 2026, Jan 2026)
+            def open_month():
+                """The page loaded with the year and month picked; the month's schemes ([] when never listed)."""
+                bad, schemes = None, []
+                for load in range(3):   # the page sometimes arrives without its lists; load it again
+                    try:
+                        page.goto(BANDHAN, wait_until='networkidle', timeout=90000)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    page.wait_for_timeout(4000)
+                    with contextlib.suppress(Exception):   # the push-notification prompt covers the dropdowns
+                        page.get_by_text('May be later').click(timeout=3000)
+                    bad = next((label for i, label in ((0, str(y)), (1, calendar.month_name[m]))
+                                if pick(page, i, label) is None or page.wait_for_timeout(2500)), None)
+                    schemes = [] if bad else (pick(page, 2, None) or [])
+                    if bad is None and schemes:
+                        return schemes
+                # a list that stays empty is the page, not the month (14 Dec 2026, Jan 2026)
                 raise ValueError(f'{bad} not offered on the page' if bad else 'no schemes listed for the month')
-            before, todo = rows_text(page), list(schemes)
-            for attempt in range(4):   # a pick whose rows never load is tried again on a later pass
+
+            schemes = open_month()
+            todo = list(schemes)
+            for attempt in range(6):   # a pick whose rows never load is tried again on a later pass, on a fresh page
+                if attempt:
+                    open_month()
+                before = rows_text(page)
                 missing = []
                 for s in todo:
-                    first = attempt == 0 and s == schemes[0]   # the scheme shown on arrival
+                    first = s == schemes[0]   # the scheme shown when the month is picked
                     if not first and pick(page, 2, s) is None:
                         missing.append(s)
                         continue
@@ -321,7 +329,7 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                     break
             if missing:
                 import sys
-                print(f'bandhan {month}: {len(missing)} of {len(schemes)} schemes showed no file after 4 passes: {missing}',
+                print(f'bandhan {month}: {len(missing)} of {len(schemes)} schemes showed no file after 6 passes: {missing}',
                       file=sys.stderr)
         finally:
             ctx.close()
