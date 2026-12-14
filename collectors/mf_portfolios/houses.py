@@ -96,11 +96,11 @@ HOUSES = [
           must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
           mode='all', must=r'monthly portfolio',
-          click=['select:1:Monthly Portfolio of Schemes'] + ['css=li.ant-pagination-next button'] * 12),   # 5 files a page
+          click=['select:1:Monthly Portfolio of Schemes'] + ['css=li.ant-pagination-next button'] * 60),   # 5 files a page; 60 pages reach back 18 months
     House('boi', 'Bank of India Mutual Fund', 'https://www.boimf.in/investor-corner', render=True, must=r'monthly-portfolio',
           click=['MONTHLY PORTFOLIO']),
     House('iti', 'ITI Mutual Fund', 'https://www.itiamc.com/statuory-disclosure', render=True, must=r'/admin/pdf/\S*monthly_portfolio',
-          click=['Portfolio Disclosures'] + [f"css=a[aria-label^='Download Monthly Portfolio'] >> nth={i}" for i in range(3)]),
+          click=['Portfolio Disclosures'] + [f"css=a[aria-label^='Download Monthly Portfolio'] >> nth={i}" for i in range(16)]),
           # the file's address is only fetched on a click (the links are javascript:void)
     # One month at a time on the page (the current financial year's): open the month list and pick each month in turn.
     House('jioblackrock', 'Jio BlackRock Mutual Fund',

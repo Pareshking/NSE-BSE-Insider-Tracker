@@ -254,7 +254,10 @@ def bandhan(month: str) -> list[tuple[str, str]]:
             if opts.count():
                 break
             box.locator('button').first.click(force=True, timeout=15000)
-            page.wait_for_timeout(1000)
+            for _ in range(20):   # it can take seconds to open; a second click while it opens closes it again
+                page.wait_for_timeout(500)
+                if opts.count():
+                    break
         names = [t.strip() for t in opts.all_inner_texts()]
         if label is None or label not in names:
             if opts.count():
