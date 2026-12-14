@@ -45,7 +45,8 @@ out" means not read and not in the clean table: every listed filing is
 archived (21 Nov 2026), a company left to NSE with `left_to_nse` set and
 xbrl_status `on_nse`. --shp-from-raw archives the filings of every list kept
 in raw_v2 that the archive lacks (no list call). BSE's filings list is asked for a period back from
-today (client.py), 15 days nightly and a year in history mode. The holdings
+today (client.py), three months nightly and every filing in history mode (14 Dec 2026: the 15-day and
+one-year periods answer an empty object). The holdings
 are only in each filing's inline XBRL, read once per filing with NSE's parsers
 into NSE's columns (promoter and public %, promoter pledge, ownership by
 investor type, the promoter-group members), newest quarter first, at most
@@ -95,7 +96,10 @@ NIGHTLY_DAYS = 30  # SAST disclosures arrive days or weeks after the trade
 TILE_DAYS, TILE_SHIFT = 7, 3
 AHEAD_DAYS = 60    # board meetings, as NSE's collector
 MEETING_PIECE_DAYS = 15   # board meetings are read whole and in pieces of this size (meetings_window)
-SHP_FLAG_NIGHTLY, SHP_FLAG_HISTORY = 3, 6   # BSE's periods: 15 days, one year
+# BSE's periods (checked 14 Dec 2026): 1 today, 2 a week, 5 three months, 0 every filing; 3 (15 days), 4 (a month)
+# and 6 (a year) answer '{}' since 12 Dec 2026. Filings already archived are not read again, so a longer list costs
+# one bigger answer (about 6,200 rows, 2 MB) and covers nights the run was missed.
+SHP_FLAG_NIGHTLY, SHP_FLAG_HISTORY = 5, 0
 # `left_to_nse` of a listed filing whose company NSE's collector holds (its XBRL is not read here): its ISIN is in NSE's
 # shareholding table, or (no NSE table) the company has an NSE symbol. Blank for a company read from BSE.
 LEFT_IN_TABLE, LEFT_NSE_SYMBOL = 'isin_in_nse_table', 'nse_symbol'
