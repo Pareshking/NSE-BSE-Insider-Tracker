@@ -851,7 +851,8 @@ def rebuild(r2) -> dict:
         filings = both(sh.drop(columns=['_q'], errors='ignore'), read_parquet(r2, 'clean/current/bse_shareholding.parquet'))
         named = both(read_parquet(r2, 'clean/current/public_holders.parquet'),
                      read_parquet(r2, 'clean/current/bse_public_holders.parquet'))
-        unread = mf_holdings.unread_by_stock(chg, filings, named, read_parquet(r2, 'clean/current/securities.parquet'))
+        unread = mf_holdings.unread_by_stock(chg, filings, named, read_parquet(r2, 'clean/current/securities.parquet'),
+                                             holdings=h)
         put_parquet(r2, CLEAN['unread'], unread)
     sch = {}
     if schemes:
