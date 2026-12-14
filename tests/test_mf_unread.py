@@ -62,3 +62,26 @@ def test_unread_text():
     assert 'Kotak' in why and 'None of them is named' in why
     assert company._unread_text(u.loc['A'].to_dict()) is None
     assert company._unread_text(u.loc['C'].to_dict())[0] == 'Our houses hold more than the filing'
+
+
+def test_isin_change_is_one_company():
+    # JSW Dulux (split Oct 2026): the houses' Sep month-end on the old ISIN, the filing kept under the new one;
+    # the houses' own bridge (isin_before) links them. Figures from the stored tables, 14 Dec 2026.
+    ch = pd.DataFrame([
+        {'amc': 'sbi', 'month': '2026-09', 'isin': 'INE133A01011', 'shares': 8_441_311, 'shares_gross': 8_441_311},
+        {'amc': 'sbi', 'month': '2026-10', 'isin': 'INE133A01029', 'isin_before': 'INE133A01011',
+         'shares': 88_515_729, 'shares_gross': 88_515_729},
+        # S. P. Apparels (split Dec 2026, after the last month-end): only the security master links the two ISINs
+        {'amc': 'uti', 'month': '2026-09', 'isin': 'INE212I01016', 'shares': 3_514_011, 'shares_gross': 3_514_011},
+    ])
+    sh = pd.DataFrame([
+        {'isin': 'INE133A01029', 'quarter_end': '2026-09-30', 'mf_shares': 8_619_761, 'total_shares': 45_540_314},
+        {'isin': 'INE212I01024', 'quarter_end': '2026-09-30', 'mf_shares': 3_514_011, 'total_shares': 25_138_883},
+    ])
+    sec = pd.DataFrame([{'isin': 'INE212I01016', 'nse_symbol': 'SPAL'}, {'isin': 'INE212I01024', 'nse_symbol': 'SPAL'},
+                        {'isin': 'INE133A01029', 'nse_symbol': 'JSWDULUX'}])
+    u = fl.unread_by_stock(ch, sh, securities=sec).set_index('isin')
+    assert u.loc['INE133A01029', 'ours'] == 8_441_311 and u.loc['INE133A01029', 'flag'] == ''
+    assert u.loc['INE212I01024', 'seen'] == 1.0 and u.loc['INE212I01024', 'flag'] == ''
+    # without the security master S. P. Apparels reads 0% seen, as it did on the site on 14 Dec
+    assert fl.unread_by_stock(ch, sh).set_index('isin').loc['INE212I01024', 'ours'] == 0

@@ -464,8 +464,38 @@ UNREAD_HOUSES = {'Kotak': r'\bKOTAK\b', 'Edelweiss': r'\bEDELWEISS\b', 'Navi': r
                  'WhiteOak': r'\bWHITE\s*OAK\b', 'Bajaj Finserv': r'\bBAJAJ\s+FINSERV\b', 'Angel One': r'\bANGEL\s*ONE\b'}
 
 
+def _same_company(ch: pd.DataFrame, securities: pd.DataFrame | None) -> dict:
+    """ISIN -> one key per company, across an ISIN change (a split or a bonus gives the shares a new ISIN). The
+    shareholding table carries a company's current ISIN on every quarter while the houses' month-ends carry the ISIN of
+    that month (JSW Dulux, split Oct 2026: INE133A01011 to INE133A01029; S. P. Apparels, Dec 2026), so a join on the ISIN
+    alone read 0% seen. Linked by the houses' own bridge (`isin_before`) and by one NSE symbol in the security master."""
+    parent: dict = {}
+
+    def root(x):
+        while parent.get(x, x) != x:
+            x = parent[x]
+        return x
+
+    def link(a, b):
+        if isinstance(a, str) and isinstance(b, str) and a and b:
+            ra, rb = root(a), root(b)
+            if ra != rb:
+                parent[max(ra, rb)] = min(ra, rb)
+    if 'isin_before' in ch:
+        for a, b in ch[['isin_before', 'isin']].dropna().drop_duplicates().itertuples(index=False):
+            link(a, b)
+    if securities is not None and not securities.empty and {'isin', 'nse_symbol'} <= set(securities.columns):
+        sec = securities.dropna(subset=['isin', 'nse_symbol'])
+        sec = sec[sec['nse_symbol'].astype(str).str.strip().ne('')]
+        for _, g in sec.groupby(sec['nse_symbol'].astype(str).str.upper())['isin']:
+            v = list(dict.fromkeys(g))
+            for b in v[1:]:
+                link(v[0], b)
+    return {x: root(x) for x in list(parent)}
+
+
 def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
-                    holders: pd.DataFrame | None = None) -> pd.DataFrame:
+                    holders: pd.DataFrame | None = None, securities: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per stock, at its newest quarter end with both: the mutual-fund shares the company filed (SEBI category B1a,
     every fund house) against the shares the houses we read held at that month end, every scheme, as filed (hedged
     shares in: the register counts them). What the filing has over ours sits with houses we don't read (or a house we
@@ -476,7 +506,8 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     ours > OVER_FILED x filed; else ''), named (an unread house the filing names over 1% that quarter, with its % of the
     company: 'Kotak Small Cap Fund 1.20%'; '' when none is named: under 1% each is not named in a filing).
 
-    A quarter end only: the filing is quarterly, so the months since it are not seen for these houses."""
+    A quarter end only: the filing is quarterly, so the months since it are not seen for these houses. A company whose
+    ISIN changed is one company on both sides (`_same_company`, with `securities` when given)."""
     cols = ['isin', 'month', 'filed', 'ours', 'seen', 'unread', 'unread_pct', 'houses', 'flag', 'named']
     if ch is None or ch.empty or shareholding is None or shareholding.empty or \
             not {'isin', 'quarter_end', 'mf_shares'} <= set(shareholding.columns):
@@ -486,6 +517,8 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
         c = c[c['house_kind'].fillna('mf').eq('mf')]
     col = 'shares_gross' if 'shares_gross' in c else 'shares'
     houses = c[['month', 'amc']].drop_duplicates().groupby('month')['amc'].size()
+    same = _same_company(c, securities)
+    key = lambda s_: s_.map(lambda x: same.get(x, x))  # noqa: E731
     f = shareholding.dropna(subset=['isin']).assign(
         month=pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.to_period('M').astype(str),
         filed=pd.to_numeric(shareholding['mf_shares'], errors='coerce'),
@@ -494,9 +527,11 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     if f.empty:
         return pd.DataFrame(columns=cols)
     f = f.sort_values('month').drop_duplicates('isin', keep='last')[['isin', 'month', 'filed', 'total']]
-    c = c[c['isin'].isin(f['isin'])]
-    ours = c.assign(_s=pd.to_numeric(c[col], errors='coerce').fillna(0.0)).groupby(['month', 'isin'])['_s'].sum()
-    f['ours'] = [float(ours.get((m, i), 0.0)) for m, i in zip(f['month'], f['isin'])]
+    f['_k'] = key(f['isin'])
+    c = c.assign(_k=key(c['isin']))
+    c = c[c['_k'].isin(f['_k'])]
+    ours = c.assign(_s=pd.to_numeric(c[col], errors='coerce').fillna(0.0)).groupby(['month', '_k'])['_s'].sum()
+    f['ours'] = [float(ours.get((m, k), 0.0)) for m, k in zip(f['month'], f['_k'])]
     f['seen'] = f['ours'] / f['filed']
     f['unread'] = (f['filed'] - f['ours']).clip(lower=0.0)
     f['unread_pct'] = f['unread'] / f['total'].where(f['total'].gt(0)) * 100
