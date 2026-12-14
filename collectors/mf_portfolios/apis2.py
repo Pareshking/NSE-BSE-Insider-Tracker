@@ -308,13 +308,16 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                         continue
                     before = now
                     rows = page.locator('div.flex-1 > div.text-base')
-                    for k in range(rows.count()):
-                        text = rows.nth(k).inner_text().strip()
-                        with page.expect_download(timeout=20000) as dl:
-                            rows.nth(k).evaluate('e => e.click()')
-                        url = dl.value.url
-                        dl.value.cancel()
-                        out.append((text, parse_qs(urlparse(url).query).get('filepath', [url])[0]))
+                    try:
+                        for k in range(rows.count()):
+                            text = rows.nth(k).inner_text().strip()
+                            with page.expect_download(timeout=20000) as dl:
+                                rows.nth(k).evaluate('e => e.click()')
+                            url = dl.value.url
+                            dl.value.cancel()
+                            out.append((text, parse_qs(urlparse(url).query).get('filepath', [url])[0]))
+                    except Exception:  # noqa: BLE001 - a download that never starts: the scheme is tried on a later pass
+                        missing.append(s)
                 todo = missing
                 if not todo:
                     break
@@ -324,7 +327,7 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                       file=sys.stderr)
         finally:
             ctx.close()
-    return out
+    return list(dict.fromkeys(out))   # a scheme tried again adds its rows again
 
 
 # --- Mahindra Manulife: Mandatory Disclosures > Portfolio Disclosure > Monthly Portfolio Disclosure ------------------
