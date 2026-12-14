@@ -499,3 +499,12 @@ def test_a_house_title_above_the_scheme_name_is_not_the_scheme():
     assert sorted(df['scheme'].unique()) == ['ITI Flexi Cap Fund', 'ITI Value Fund']
     assert m._scheme([['ITI Mutual Fund'], ['ITI Small Cap Fund']]) == 'ITI Small Cap Fund'
     assert m._scheme([['SBI Large Cap Fund (An open-ended equity scheme)']]) == 'SBI Large Cap Fund (An open-ended equity scheme)'
+
+
+def test_month_tokens_read_axis_day_month_yy_names():
+    from collectors.mf_portfolios.find import month_tokens
+    assert month_tokens('2026-03').search('monthly portfolio-31 03 26')
+    assert month_tokens('2025-12').search('monthly portfolio-31 12 25')
+    assert month_tokens('2026-09').search('monthly portfolio 30-09-2026')
+    assert not month_tokens('2026-03').search('portfolio 131 03 26')
+    assert not month_tokens('2026-03').search('portfolio 31 03 260')
