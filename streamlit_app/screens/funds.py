@@ -193,13 +193,18 @@ def _unread_section(syms, names, size) -> None:
         return
     flagged = u[u['flag'].eq('mostly unread')].sort_values('unread_pct', ascending=False)
     over = int(u['flag'].eq('over filed').sum())
+    gaps = u[u['flag'].eq('house month missing')]
     head = (f'<p class="qa-why"><b>Stocks held mostly by houses we don\'t read:</b> {len(flagged):,} of the {len(u):,} '
             'companies whose latest shareholding filing gives a mutual-fund figure at a quarter end we compared. In each, '
             f'the houses we read held under {fl.UNREAD_UNDER * 100:.0f}% of the fund shares the company filed, and the rest is '
             f'{fl.UNREAD_MIN_PCT}% of the company or more: their buying and selling ({esc(", ".join(fl.UNREAD_HOUSES))}) is '
             'not in this page\'s figures. A fund is named in a filing only over 1% of the company.'
             + (f' In {over:,} more our houses held over {(fl.OVER_FILED - 1) * 100:.0f}% more than the filing: one of the '
-               'two is out.' if over else '') + '</p>')
+               'two is out.' if over else '')
+            + (f' {len(gaps):,} more are our own gap, not these houses: a house we read has no month-end stored for that '
+               'quarter end but held the stock on both sides of it ('
+               + esc(', '.join(house_label(h) for h in sorted({x for v in gaps['gap_houses'] for x in str(v).split(', ') if x})))
+               + ').' if len(gaps) else '') + '</p>')
     rows = [{'co': _company(_nm(r, names), syms.get(r['isin'])), 'q': esc(_label(r['month'])),
              'seen': f'{r["seen"] * 100:.0f}%', 'un': _num(r.get('unread_pct'), '{:.2f}%'),
              'named': esc(r['named']) or _num(None), 'size': esc(size.get(r['isin']) or '') or _num(None)}

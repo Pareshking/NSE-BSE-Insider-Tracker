@@ -1185,11 +1185,16 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     month, filed, ours, seen (ours / filed), unread (filed - ours, not below 0), unread_pct (% of the company's total
     shares), houses, flag ('mostly unread' when seen < UNREAD_UNDER and unread_pct >= UNREAD_MIN_PCT; 'over filed' when
     ours > OVER_FILED x filed; else ''), named (an unread house the filing names over 1% that quarter, with its % of the
-    company: 'Kotak Small Cap Fund 1.20%'; '' when none is named: under 1% each is not named in a filing).
+    company: 'Kotak Small Cap Fund 1.20%'; '' when none is named: under 1% each is not named in a filing), gap_houses
+    and gap_shares (a house we read whose month-end is missing at that quarter end, though it held the stock at its
+    nearest month-ends on both sides: 'bandhan' and the smaller of those two holdings; flag 'house month missing' when
+    with it we would see UNREAD_UNDER or more: our gap, not a house we cannot read; Ecos Mobility and Rashi
+    Peripherals, Bandhan's Feb-Sep 2026 not stored, 14 Dec 2026).
 
     A quarter end only: the filing is quarterly, so the months since it are not seen for these houses. A company whose
     ISIN changed is one company on both sides (`_same_company`, with `securities` when given)."""
-    cols = ['isin', 'month', 'filed', 'ours', 'seen', 'unread', 'unread_pct', 'houses', 'flag', 'named']
+    cols = ['isin', 'month', 'filed', 'ours', 'seen', 'unread', 'unread_pct', 'houses', 'flag', 'named', 'gap_houses',
+            'gap_shares']
     if ch is None or ch.empty or shareholding is None or shareholding.empty or \
             not {'isin', 'quarter_end', 'mf_shares'} <= set(shareholding.columns):
         return pd.DataFrame(columns=cols)
@@ -1197,7 +1202,9 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     if 'house_kind' in c:
         c = c[c['house_kind'].fillna('mf').eq('mf')]
     col = 'shares_gross' if 'shares_gross' in c else 'shares'
-    houses = c[['month', 'amc']].drop_duplicates().groupby('month')['amc'].size()
+    hm = c[['month', 'amc']].drop_duplicates()
+    houses = hm.groupby('month')['amc'].size()
+    house_months = hm.groupby('amc')['month'].apply(lambda m: sorted(set(m))).to_dict()
     same = _same_company(c, securities)
     key = lambda s_: s_.map(lambda x: same.get(x, x))  # noqa: E731
     f = shareholding.dropna(subset=['isin']).assign(
@@ -1220,6 +1227,28 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     f['flag'] = ''
     f.loc[f['seen'].lt(UNREAD_UNDER) & f['unread_pct'].ge(UNREAD_MIN_PCT), 'flag'] = 'mostly unread'
     f.loc[f['ours'].gt(f['filed'] * OVER_FILED), 'flag'] = 'over filed'
+    # A house we read with no month-end stored at that quarter end, holding the stock on both sides of the gap
+    held = c.assign(_s=pd.to_numeric(c[col], errors='coerce').fillna(0.0)).groupby(['amc', 'month', '_k'])['_s'].sum()
+    gh, gs = [], []
+    for m, k, flag in zip(f['month'], f['_k'], f['flag']):
+        names, tot = [], 0.0
+        if flag == 'mostly unread':
+            for amc, ms in house_months.items():
+                if m in ms:
+                    continue
+                before, after = [x for x in ms if x < m], [x for x in ms if x > m]
+                if not before or not after:
+                    continue
+                a, b = float(held.get((amc, before[-1], k), 0.0)), float(held.get((amc, after[0], k), 0.0))
+                if a > 0 and b > 0:
+                    names.append(amc)
+                    tot += min(a, b)
+        gh.append(', '.join(sorted(names)))
+        gs.append(tot)
+    f['gap_houses'], f['gap_shares'] = gh, gs
+    gap = f['flag'].eq('mostly unread') & f['gap_shares'].gt(0) & \
+        ((f['ours'] + f['gap_shares']) / f['filed']).ge(UNREAD_UNDER)
+    f.loc[gap, 'flag'] = 'house month missing'
     f['named'] = ''
     if holders is not None and not holders.empty and {'isin', 'quarter_end', 'type', 'holder_name'} <= set(holders.columns):
         hd = holders[holders['type'].eq('mf')].assign(

@@ -505,6 +505,12 @@ def _unread_text(u: dict | None) -> tuple[str, str] | None:
                 f'shares, more than the {filed} the company filed for all mutual funds. One of the two is out: read the '
                 'house figures above with care.')
     seen = f'{u["seen"] * 100:.0f}%'
+    if u['flag'] == 'house month missing':
+        names = ', '.join(cg.house_label(h) for h in str(u.get('gap_houses') or '').split(', ') if h)
+        return (f'A gap in our data: we see {seen}',
+                f'At the {q} quarter end the company filed {filed} held by mutual funds; the {u["houses"]} houses compared '
+                f'that month held {ours} of them. {esc(names)}, which we read, has no month-end stored for {q} but held '
+                f'{_sh(u["gap_shares"])} shares at its month-ends before and after: the rest is our gap, not houses we cannot read.')
     if u['flag'] != 'mostly unread':
         return None
     named = f' The filing names {esc(u["named"])}.' if u.get('named') else \
