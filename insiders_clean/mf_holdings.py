@@ -1176,7 +1176,8 @@ def _same_company(ch: pd.DataFrame, securities: pd.DataFrame | None) -> dict:
 
 
 def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
-                    holders: pd.DataFrame | None = None, securities: pd.DataFrame | None = None) -> pd.DataFrame:
+                    holders: pd.DataFrame | None = None, securities: pd.DataFrame | None = None,
+                    holdings: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per stock, at its newest quarter end with both: the mutual-fund shares the company filed (SEBI category B1a,
     every fund house) against the shares the houses we read held at that month end, every scheme, as filed (hedged
     shares in: the register counts them). What the filing has over ours sits with houses we don't read (or a house we
@@ -1192,20 +1193,28 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     Peripherals, Bandhan's Feb-Sep 2026 not stored, 14 Dec 2026).
 
     A quarter end only: the filing is quarterly, so the months since it are not seen for these houses. A company whose
-    ISIN changed is one company on both sides (`_same_company`, with `securities` when given)."""
+    ISIN changed is one company on both sides (`_same_company`, with `securities` when given).
+
+    `holdings` (mf_holdings: every stored house-month, `kind`): what our houses held and which months each house has.
+    Without it the changes table `ch` stands in, which has a house-month only when the month before is stored too, so a
+    house just after a gap is left out of `ours` and the month before a gap is not seen (14 Dec 2026: Ecos and Hi-Tech
+    Pipes read 'mostly unread', not Bandhan's gap). `ch` is still read for the ISIN bridge (`isin_before`)."""
     cols = ['isin', 'month', 'filed', 'ours', 'seen', 'unread', 'unread_pct', 'houses', 'flag', 'named', 'gap_houses',
             'gap_shares']
-    if ch is None or ch.empty or shareholding is None or shareholding.empty or \
+    src = holdings if holdings is not None and not holdings.empty else ch
+    if src is None or src.empty or shareholding is None or shareholding.empty or \
             not {'isin', 'quarter_end', 'mf_shares'} <= set(shareholding.columns):
         return pd.DataFrame(columns=cols)
-    c = ch
-    if 'house_kind' in c:
-        c = c[c['house_kind'].fillna('mf').eq('mf')]
+    c = src
+    for kind in ('house_kind', 'kind'):   # mutual funds only: the filed figure is the mutual-fund holding
+        if kind in c:
+            c = c[c[kind].fillna('mf').eq('mf')]
+            break
     col = 'shares_gross' if 'shares_gross' in c else 'shares'
     hm = c[['month', 'amc']].drop_duplicates()
     houses = hm.groupby('month')['amc'].size()
     house_months = hm.groupby('amc')['month'].apply(lambda m: sorted(set(m))).to_dict()
-    same = _same_company(c, securities)
+    same = _same_company(ch if ch is not None and not ch.empty else c, securities)
     key = lambda s_: s_.map(lambda x: same.get(x, x))  # noqa: E731
     f = shareholding.dropna(subset=['isin']).assign(
         month=pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.to_period('M').astype(str),

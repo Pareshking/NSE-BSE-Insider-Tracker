@@ -109,3 +109,31 @@ def test_gap_text_names_the_house():
     ans, why = company._unread_text({'month': '2026-09', 'filed': 5_954_246, 'ours': 0.0, 'seen': 0.0, 'houses': 42,
                                      'flag': 'house month missing', 'gap_houses': 'bandhan', 'gap_shares': 5_954_246})
     assert ans == 'A gap in our data: we see 0%' and 'Bandhan' in why and 'not houses we cannot read' in why
+
+
+def test_gap_is_seen_from_holdings_not_changes():
+    # The changes table has no Bandhan January (December is not stored) and no Bandhan October (September is not):
+    # only the holdings say Bandhan held Ecos on both sides of the gap. Same figures as above.
+    e = 'INE06HJ01020'
+    ch = pd.DataFrame([{'amc': 'bandhan', 'month': '2026-11', 'isin': e, 'shares': 5_954_246, 'isin_before': None},
+                       {'amc': 'icici', 'month': '2026-09', 'isin': 'X', 'shares': 1, 'isin_before': None}])
+    hold = pd.DataFrame([
+        {'amc': 'bandhan', 'month': m, 'isin': e, 'shares': 5_954_246, 'kind': 'mf'} for m in ('2026-01', '2026-10', '2026-11')
+    ] + [{'amc': 'icici', 'month': m, 'isin': 'X', 'shares': 1, 'kind': 'mf'} for m in ('2026-01', '2026-09', '2026-10')]
+      + [{'amc': 'nps_sbi', 'month': '2026-09', 'isin': e, 'shares': 9_000_000, 'kind': 'pension'}])
+    sh = pd.DataFrame([{'isin': e, 'quarter_end': '2026-09-30', 'mf_shares': 5_954_246, 'total_shares': 60_000_000}])
+    assert fl.unread_by_stock(ch, sh).empty or fl.unread_by_stock(ch, sh).iloc[0]['flag'] != 'house month missing'
+    u = fl.unread_by_stock(ch, sh, holdings=hold).iloc[0]
+    assert u['ours'] == 0 and u['flag'] == 'house month missing'   # the pension fund is not counted
+    assert u['gap_houses'] == 'bandhan' and u['gap_shares'] == 5_954_246
+
+
+def test_a_house_back_after_a_gap_counts_in_ours():
+    # The Wealth Company: stored from Sep 2026, not Aug, so no change row at Sep; its September holding is ours.
+    e = 'INE000000001'
+    ch = pd.DataFrame([{'amc': 'icici', 'month': '2026-09', 'isin': 'X', 'shares': 1}])
+    hold = pd.DataFrame([{'amc': 'wealthco', 'month': '2026-09', 'isin': e, 'shares': 800, 'kind': 'mf'},
+                         {'amc': 'icici', 'month': '2026-09', 'isin': 'X', 'shares': 1, 'kind': 'mf'}])
+    sh = pd.DataFrame([{'isin': e, 'quarter_end': '2026-09-30', 'mf_shares': 1000, 'total_shares': 10_000}])
+    u = fl.unread_by_stock(ch, sh, holdings=hold).iloc[0]
+    assert u['ours'] == 800 and u['flag'] == '' and u['houses'] == 2

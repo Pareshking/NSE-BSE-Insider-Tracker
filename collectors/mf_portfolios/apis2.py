@@ -282,13 +282,11 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                     page.get_by_text('May be later').click(timeout=3000)
                 bad = next((label for i, label in ((0, str(y)), (1, calendar.month_name[m]))
                             if pick(page, i, label) is None or page.wait_for_timeout(2500)), None)
-                if bad is None:
+                schemes = [] if bad else (pick(page, 2, None) or [])
+                if bad is None and schemes:
                     break
-            else:
-                raise ValueError(f'{bad} not offered on the page')
-            schemes = pick(page, 2, None) or []
-            if not schemes:
-                raise ValueError('no schemes listed for the month')
+            else:   # a list that stays empty is the page, not the month: load it again (14 Dec 2026, Jan 2026)
+                raise ValueError(f'{bad} not offered on the page' if bad else 'no schemes listed for the month')
             before, todo = rows_text(page), list(schemes)
             for attempt in range(4):   # a pick whose rows never load is tried again on a later pass
                 missing = []
