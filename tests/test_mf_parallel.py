@@ -212,3 +212,15 @@ def test_log_line_found_month_has_no_errors_key():
 def test_log_line_puts_the_file_list_after_everything_else():
     out = mp.log_line({'files': ['u'] * 3, 'house': 'hsbc', 'month': '2026-11', 'found': True, 'hedges': {'futures': 0}})
     assert list(out)[-1] == 'files' and list(out)[:3] == ['house', 'month', 'found']
+
+
+def test_reread_takes_the_archived_months_asked_for_only():
+    hs = [House('iti', 'ITI Mutual Fund', 'x'), House('sbi', 'SBI Mutual Fund', 'y')]
+    arch = {'month=2026-08/iti.parquet', 'month=2026-09/iti.parquet', 'month=2026-09/sbi.parquet'}
+    got = mp._redo(arch, hs, {'iti': ['2026-07', '2026-08', '2026-09']})
+    assert got == {'iti': ['2026-08', '2026-09'], 'sbi': []}
+
+
+def test_reread_needs_a_house():
+    with pytest.raises(SystemExit):
+        mp.main(['--month', '2026-11', '--reread', '--dry-run'])

@@ -486,15 +486,24 @@ def raw_rows(r2, house, months: set) -> dict:
     return out
 
 
-def backfill_schemes(r2, houses, browser=None, fetch: bool = True) -> dict:
+def _redo(arch: set, houses, only: dict) -> dict:
+    """{house: archived months among those asked for again} for `--reread`."""
+    return {h.key: sorted(m for m in only.get(h.key, []) if f'month={m}/{h.key}.parquet' in arch) for h in houses}
+
+
+def backfill_schemes(r2, houses, browser=None, fetch: bool = True, only: dict | None = None) -> dict:
     """Scheme rows for every archived house-month that has none: read again from the raw files stored, else (with
     `fetch`) downloaded again from the house's page (stored raw as any fetch). Written only when they add up to the
     archived house rows (`add_up`): a file that differs from the one archived is reported, never mixed in. The house
-    archive is not touched. Returns per house: months written, from raw or fetched, and why the others were not."""
+    archive is not touched. Returns per house: months written, from raw or fetched, and why the others were not.
+    `only` ({house: months}, `--reread`): those archived months again, whether or not they have scheme rows."""
     from clean_writer import list_keys
     arch = {k[len(ARCHIVE):] for k in list_keys(r2, ARCHIVE) if k.endswith('.parquet')}
-    have = {k[len(SCHEME_ARCHIVE):] for k in list_keys(r2, SCHEME_ARCHIVE) if k.endswith('.parquet')}
-    todo ={h.key: sorted(k.split('/')[0][6:] for k in arch - have if k.endswith(f'/{h.key}.parquet')) for h in houses}
+    if only is not None:
+        todo = _redo(arch, houses, only)
+    else:
+        have = {k[len(SCHEME_ARCHIVE):] for k in list_keys(r2, SCHEME_ARCHIVE) if k.endswith('.parquet')}
+        todo = {h.key: sorted(k.split('/')[0][6:] for k in arch - have if k.endswith(f'/{h.key}.parquet')) for h in houses}
     rep = {}
     # House by house side by side (run_houses): each house's raw reads, fetches and writes are its own.
     for h, r in run_houses([h for h in houses if todo[h.key]],
@@ -670,15 +679,19 @@ def backfill_amfi(r2, months: list[str]) -> dict:
     return rep
 
 
-def backfill_hedges(r2, houses) -> dict:
+def backfill_hedges(r2, houses, only: dict | None = None) -> dict:
     """Each scheme's stock futures (`mf_holdings.hedges`) for every archived house-month that has none yet, read from
     the raw files already stored (the latest HTTP-200 fetch of each address, as `raw_rows` reads them); nothing is
     downloaded. A house-month whose files are not all in raw is not written, and named. Returns per house: months
-    written, futures read, and the months not written with why."""
+    written, futures read, and the months not written with why. `only` ({house: months}, `--reread`): those archived
+    months again, whether or not they have hedge rows."""
     from clean_writer import list_keys
     arch = {k[len(ARCHIVE):] for k in list_keys(r2, ARCHIVE) if k.endswith('.parquet')}
-    have = {k[len(HEDGE_ARCHIVE):] for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
-    todo = {h.key: sorted(k.split('/')[0][6:] for k in arch - have if k.endswith(f'/{h.key}.parquet')) for h in houses}
+    if only is not None:
+        todo = _redo(arch, houses, only)
+    else:
+        have = {k[len(HEDGE_ARCHIVE):] for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
+        todo = {h.key: sorted(k.split('/')[0][6:] for k in arch - have if k.endswith(f'/{h.key}.parquet')) for h in houses}
     rep = {}
     for h, r in run_houses([h for h in houses if todo[h.key]], lambda h: _backfill_hedges_house(r2, h, todo[h.key])):
         if isinstance(r, Exception):
@@ -857,6 +870,9 @@ def main(argv=None) -> int:
                     help='archive every line of every raw file already stored that is not yet (archive/mf_lines/)')
     ap.add_argument('--hedges', action='store_true',
                     help='read each scheme\'s stock futures from the raw files already stored, for archived months without')
+    ap.add_argument('--reread', action='store_true',
+                    help='for the --house and months given: scheme and hedge rows again from the raw files stored '
+                         '(a parser fix; nothing downloaded; written only when they add up to the archived house rows)')
     ap.add_argument('--no-amfi', action='store_true', help="do not read AMFI's scheme list for months that have none")
     a = ap.parse_args(argv)
     if a.expand is not None:
@@ -865,6 +881,8 @@ def main(argv=None) -> int:
     months = sorted(set(a.month) | set(latest_months(a.latest, datetime.now(IST).date()) if a.latest else set()))
     if not months:
         ap.error('give --month or --latest')
+    if a.reread and not a.house:
+        ap.error('--reread needs --house')
     houses = [BY_KEY[k] for k in dict.fromkeys(a.house)] if a.house else HOUSES
     r2 = None
     if not a.dry_run:
@@ -887,6 +905,10 @@ def main(argv=None) -> int:
                 results = _house_failed(h, todo[h.key], [], results)
             if results:
                 report['houses'][h.key] = results
+        if r2 is not None and a.reread:
+            only = {h.key: months for h in houses}
+            report['reread'] = {'schemes': backfill_schemes(r2, houses, browser, fetch=False, only=only),
+                                'hedges': backfill_hedges(r2, houses, only=only)}
         if r2 is not None and a.schemes:
             report['schemes_backfill'] = backfill_schemes(r2, houses, browser)
         if r2 is not None and a.lines:

@@ -59,6 +59,11 @@ def _norm(v) -> str:
     return re.sub(r'\s+', ' ', str(v)).strip().lower() if v is not None and not (isinstance(v, float) and pd.isna(v)) else ''
 
 
+# A title naming the whole house, not a scheme: 'ITI Mutual Fund', 'ITI MUTUAL FUND (LIVE SCHEMES)' (ITI's every sheet
+# from August 2026, above the scheme's own name; read as the scheme until 13 Dec 2026, so all ITI's schemes were one).
+_HOUSE_TITLE = re.compile(r' mutual fund\W*(?:\([^()]*\)\W*)?$')
+
+
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
@@ -75,7 +80,7 @@ def _scheme(rows: list) -> str | None:
                 if tail and _norm(tail) != t:
                     return tail
             if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
-                    'mutual fund',) and not t.strip('() .').endswith(' mutual fund') and 'portfolio' not in t \
+                    'mutual fund',) and not _HOUSE_TITLE.search(t) and 'portfolio' not in t \
                     and 'investment manager' not in t:
                 if len(t) < 200:
                     first = first or str(c).strip()

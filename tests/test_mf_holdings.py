@@ -485,3 +485,17 @@ def test_an_xlsx_with_a_workbook_embedded_is_read_for_its_own_sheets():
         zz.writestr('SBI Large Cap Fund.xlsx', outer)
     df2, _ = m.parse_workbook(z.getvalue(), 'all.zip')
     assert set(df2['sheet']) == {'HEHYBF'}
+
+
+def _iti_sheet(scheme: str) -> list:
+    """ITI's sheet layout from August 2026: the house title above the scheme's own name."""
+    return [[], ['ITI MUTUAL FUND (LIVE SCHEMES)'], [scheme], [], ['Monthly Portfolio Statement as on November 30,2026'],
+            ['Name of the Instrument', 'ISIN', 'Industry', 'Quantity', 'Market/Fair Value\n (Rs. in Lakhs)', '% to Net\n Assets'],
+            ['HDFC Bank Limited', 'INE040A01034', 'Banks', 52000, 454.64, 0.0707]]
+
+
+def test_a_house_title_above_the_scheme_name_is_not_the_scheme():
+    df, _ = m.parse_workbook(_book({'ITIFCF': _iti_sheet('ITI Flexi Cap Fund'), 'ITIVF': _iti_sheet('ITI Value Fund')}), 'x.xlsx')
+    assert sorted(df['scheme'].unique()) == ['ITI Flexi Cap Fund', 'ITI Value Fund']
+    assert m._scheme([['ITI Mutual Fund'], ['ITI Small Cap Fund']]) == 'ITI Small Cap Fund'
+    assert m._scheme([['SBI Large Cap Fund (An open-ended equity scheme)']]) == 'SBI Large Cap Fund (An open-ended equity scheme)'
