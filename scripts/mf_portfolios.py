@@ -18,6 +18,9 @@ Then the clean tables are rebuilt from every archived month:
     clean/current/mf_stock_month.parquet  month, house_kind, ISIN: houses adding / cutting / new / exiting, net shares
     clean/current/mf_coverage.parquet     quarter-end month: collected mutual fund houses' shares / mutual-fund shares the
                                           companies filed (pension funds left out: the filing's figure is mutual funds')
+    clean/current/mf_unread.parquet       per company, its newest quarter end: the mutual-fund shares it filed against our
+                                          houses' (one company across an ISIN change), flag `mostly unread` / `over filed`,
+                                          and any unread house the filing names over 1% (mf_holdings.unread_by_stock)
     clean/current/mf_scheme_changes.parquet   house, scheme, month, ISIN: shares at the start (split/bonus applied) and
                                           end, change, value, status (new/added/cut/exit/held), passive, scheme key,
                                           scheme_seen (both month-ends or one), change_cr at the stock table's price
@@ -79,7 +82,8 @@ HEDGE_ARCHIVE = 'archive/mf_hedges/'            # month=YYYY-MM/{house}.parquet:
 CLEAN = {'holdings': 'clean/current/mf_holdings.parquet', 'changes': 'clean/current/mf_changes.parquet',
          'stock': 'clean/current/mf_stock_month.parquet', 'coverage': 'clean/current/mf_coverage.parquet',
          'scheme_changes': 'clean/current/mf_scheme_changes.parquet', 'scheme_month': 'clean/current/mf_scheme_month.parquet',
-         'scheme_moves': 'clean/current/mf_scheme_moves.parquet', 'scheme_coverage': 'clean/current/mf_scheme_coverage.parquet'}
+         'scheme_moves': 'clean/current/mf_scheme_moves.parquet', 'scheme_coverage': 'clean/current/mf_scheme_coverage.parquet',
+         'unread': 'clean/current/mf_unread.parquet'}
 ADD_UP_TOLERANCE = 0.5   # shares: scheme rows summed per ISIN must equal the archived house row to within this
 IST = timezone(timedelta(hours=5, minutes=30))
 PUBLISH_DAY = 10   # SEBI: a month-end portfolio is on the house's site by the 10th of the next month
@@ -839,6 +843,16 @@ def rebuild(r2) -> dict:
                 cov.append({'month': mth, 'houses': int(hm.loc[hm['month'] == mth, 'amc'].nunique()), **c})
     if cov:
         put_parquet(r2, CLEAN['coverage'], pd.DataFrame(cov))
+    # Per company: how much of the fund shares it filed our houses held, from every row (a company's month-ends under an
+    # ISIN it no longer has are here, and not in the site's copy of the tables). NSE and BSE-only filings together.
+    unread = pd.DataFrame()
+    if len(chg) and sh is not None and len(sh):
+        both = lambda a, b: pd.concat([x for x in (a, b) if x is not None and len(x)], ignore_index=True)  # noqa: E731
+        filings = both(sh.drop(columns=['_q'], errors='ignore'), read_parquet(r2, 'clean/current/bse_shareholding.parquet'))
+        named = both(read_parquet(r2, 'clean/current/public_holders.parquet'),
+                     read_parquet(r2, 'clean/current/bse_public_holders.parquet'))
+        unread = mf_holdings.unread_by_stock(chg, filings, named, read_parquet(r2, 'clean/current/securities.parquet'))
+        put_parquet(r2, CLEAN['unread'], unread)
     sch = {}
     if schemes:
         sc_ch, cv = schemes['scheme_changes'], schemes['scheme_coverage']
@@ -853,7 +867,8 @@ def rebuild(r2) -> dict:
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch, 'hedges': hedged}
+            'coverage': cov, 'schemes': sch, 'hedges': hedged,
+            'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 
 def main(argv=None) -> int:
