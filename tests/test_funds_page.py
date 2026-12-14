@@ -28,6 +28,11 @@ def site(data_dir, tmp_path_factory):  # noqa: F811
     m.by_stock(ch).assign(month='2026-10').to_parquet(cur / 'mf_stock_month.parquet')
     pd.DataFrame([{'month': '2026-09', 'houses': 2, 'companies': 2, 'median_ratio': 0.3, 'weighted_ratio': 0.42}]).to_parquet(
         cur / 'mf_coverage.parquet')
+    # as the fund run writes it (mf_holdings.unread_by_stock): c mostly with houses we don't read, a seen
+    pd.DataFrame([{'isin': c, 'month': '2026-09', 'filed': 1000.0, 'ours': 100.0, 'seen': 0.1, 'unread': 900.0,
+                   'unread_pct': 9.0, 'houses': 2, 'flag': 'mostly unread', 'named': 'Kotak Small Cap Fund 3.10%'},
+                  {'isin': a, 'month': '2026-09', 'filed': 1000.0, 'ours': 950.0, 'seen': 0.95, 'unread': 50.0,
+                   'unread_pct': 0.5, 'houses': 2, 'flag': '', 'named': ''}]).to_parquet(cur / 'mf_unread.parquet')
     return root, (a, b, c)
 
 
@@ -53,6 +58,8 @@ funds.render()
     assert 'How is each house positioning?' in html
     assert 'Is this complete?' in html and 'Kotak Mahindra Mutual Fund (its pages send' in html
     assert '2 fund houses compared' in html
+    assert "Stocks held mostly by houses we don't read:</b> 1 of the 2 companies" in html
+    assert 'Kotak Small Cap Fund 3.10%' in html and '10%' in html
 
 
 def test_mutual_fund_lists_have_no_pension_section_without_pension_rows(site, monkeypatch):

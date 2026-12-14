@@ -483,16 +483,14 @@ def _house_names() -> dict:
         return {}
 
 
-def _unread(ch: pd.DataFrame | None, mine_sh: pd.DataFrame | None, isin) -> dict | None:
-    """This stock's row of funds_logic.unread_by_stock: the fund shares its filing has that the houses we read did not
-    hold, at its newest quarter end with both; None when there is no such quarter end."""
-    from screens import funds_logic as fl
-    if not isin or mine_sh is None or mine_sh.empty or 'isin' not in mine_sh:
+def _unread(isin) -> dict | None:
+    """This stock's row of mf_unread (insiders_clean/mf_holdings.unread_by_stock): the fund shares its filing has that the
+    houses we read did not hold, at its newest quarter end with both; None when there is no such row."""
+    u = store.table('mf_unread')
+    if not isin or u is None or u.empty or 'isin' not in u:
         return None
-    ph = store.table('public_holders')
-    ph = ph[ph['isin'] == isin] if ph is not None and not ph.empty and 'isin' in ph else None
-    u = fl.unread_by_stock(ch, mine_sh[mine_sh['isin'] == isin], ph)
-    return u.iloc[0].to_dict() if len(u) else None
+    u = u[u['isin'] == isin]
+    return u.iloc[-1].to_dict() if len(u) else None
 
 
 def _unread_text(u: dict | None) -> tuple[str, str] | None:
@@ -804,7 +802,7 @@ def render():
         _owners(mix, delta, mine_sh, since=since)
     with right:
         _funds(fm, mf_ch, stock_month, isin, tot_sh, srow_mf=_snap(sym).get('mf'))
-        _unread_qa(_unread(mf_ch, mine_sh, isin))
+        _unread_qa(_unread(isin))
 
     # ---- 3. Is the business growing | money in and out ----
     left, right = st.container(key='co_g3').columns(2, gap='large')

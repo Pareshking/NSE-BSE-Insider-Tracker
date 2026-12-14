@@ -185,11 +185,11 @@ def _coverage_text(c: dict | None) -> tuple[str, str]:
                            f'{c["median_ratio"] * 100:.0f}%.')
 
 
-def _unread_section(ch, shareholding, syms, names, size) -> None:
-    """Stocks whose own shareholding filing shows mostly fund shares the houses we read did not hold
-    (funds_logic.unread_by_stock), most of the company not seen first."""
-    u = fl.unread_by_stock(ch, shareholding, store.table('public_holders'))
-    if u.empty:
+def _unread_section(syms, names, size) -> None:
+    """Stocks whose own shareholding filing shows mostly fund shares the houses we read did not hold (mf_unread,
+    insiders_clean/mf_holdings.unread_by_stock), most of the company not seen first."""
+    u = store.table('mf_unread')
+    if u is None or u.empty or 'flag' not in u:
         return
     flagged = u[u['flag'].eq('mostly unread')].sort_values('unread_pct', ascending=False)
     over = int(u['flag'].eq('over filed').sum())
@@ -671,7 +671,7 @@ def render():
     lines.append(f'{v["small"]:,} stocks with net moves under ₹{MIN_NET_CR:.0f} Cr counted, not listed. PMS and AIFs file no '
                  'holdings stock by stock; they show only in bulk and block deals and 5% crossings.')
     st.html(''.join(f'<p class="qa-why">{x}</p>' for x in lines))
-    _unread_section(ch, ctx.shareholding, syms, names, size)
+    _unread_section(syms, names, size)
     st.html(_scheme_check(month, hname))
     v4.deeper([('investor-flows', 'Investor flows', 'Fund trades in bulk and block deals'),
                ('ownership', 'Holders', 'Quarterly fund holdings, every fund (shareholding filings)')], sec='funds')

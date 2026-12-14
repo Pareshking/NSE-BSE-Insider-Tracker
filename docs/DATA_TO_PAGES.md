@@ -139,7 +139,7 @@ window (from 8 Oct 2025).
 | Dashboard (`/`, default) | `insider_trades`, `deals`, `sast`, `results`, `market_flows`, `fpi_sector_flows`, `mf_stock_month`, `industry` (else `securities` sectors), `meetings`, `actions`, track summary | range, default 1M (insider, deal and SAST figures; funds, flows and results keep their own periods) |
 | Today (`/today`) | the ctx set, `market_flows`, `mf_stock_month` | one day |
 | Insiders (`/insiders`) | `insider_trades`, price summary | range |
-| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, `public_holders` (unread houses named over 1%), price summary | month end, or 3/6/12-month windows |
+| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, `mf_unread` (stocks held mostly by houses we don't read), price summary | month end, or 3/6/12-month windows |
 | Foreign investors (`/foreign-investors`, 28 Nov 2026) | `market_flows` (NSDL daily, NSE latest day), `fpi_sector_flows`, company snapshot (`fpi`, `fpi_change_pts`, `fpi_quarter`, `market_cap`, `mcap_bucket`), `public_holders` (type `fpi`), `deals` (client type `fpi`, month to date / 30 / 90 days), `industry`, price summary | none: each part names its own date (flows by day, sectors by fortnight, holdings by quarter end) |
 | Deals (`/deals`) | `deals` | range |
 | Stakes (`/stakes`) | `sast`, `bse_sast`, `encumbrances` | range |
@@ -147,7 +147,7 @@ window (from 8 Oct 2025).
 | Results (`/results`) | `results`, `industry` (else `securities`), price summary (size bucket) | a financial-year quarter |
 | Calendar (`/calendar`) | `meetings`, `actions`, `preferential`, `preferential_lockins`, `buybacks` | forward range |
 | Filings (`/filings-all`) | the ctx set, `buybacks`, `preferential_allottees`, `preferential_lockins`, `qip`, `qip_allottees` | range, or one day |
-| Companies (`/company?symbol=`; a BSE code for BSE-only companies) | the ctx set, `promoter_group`, `public_holders`, `mf_stock_month`, `mf_changes`, `buybacks`, `preferential_allottees`, `qip`, company snapshot, price history | range |
+| Companies (`/company?symbol=`; a BSE code for BSE-only companies) | the ctx set, `promoter_group`, `public_holders`, `mf_stock_month`, `mf_changes`, `mf_unread`, `buybacks`, `preferential_allottees`, `qip`, company snapshot, price history | range |
 | Investors (`/investors`) | `deals` (`insiders_clean/investors.py`) | range |
 | Data health (`/data-health`) | the nightly reports (`reports/nse_events/latest_all.json`, `clean/reports/`) | – |
 | People & funds (`/entity?id=`, hidden) | the ctx set, `public_holders` | range |
