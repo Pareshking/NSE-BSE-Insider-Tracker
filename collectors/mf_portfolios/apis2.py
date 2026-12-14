@@ -275,7 +275,9 @@ def bandhan(month: str) -> list[tuple[str, str]]:
             def open_month():
                 """The page loaded with the year and month picked; the month's schemes ([] when never listed)."""
                 bad, schemes = None, []
-                for load in range(3):   # the page sometimes arrives without its lists; load it again
+                for load in range(4):   # the page sometimes arrives without its lists; load it again, after a pause
+                    if load:
+                        page.wait_for_timeout(15000)
                     try:
                         page.goto(BANDHAN, wait_until='networkidle', timeout=90000)
                     except Exception:  # noqa: BLE001
@@ -295,7 +297,10 @@ def bandhan(month: str) -> list[tuple[str, str]]:
             todo = list(schemes)
             for attempt in range(6):   # a pick whose rows never load is tried again on a later pass, on a fresh page
                 if attempt:
-                    open_month()
+                    try:
+                        open_month()
+                    except ValueError:   # the page would not list the month again: keep what was read, name the rest
+                        break
                 before = rows_text(page)
                 missing = []
                 for s in todo:
