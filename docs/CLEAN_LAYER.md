@@ -620,11 +620,11 @@ again on 22 Oct 2026). Run from Actions -> **BSE History Backfill**
 | `sast` | `Corporatesast?ddlregul=ALL`, filtered on the first acquisition date | a month, read three ways (below) | none seen, but some windows answer `[]` |
 | `actions` | `DefaultData?strSearch=S`, filtered on the ex-date | a month | none seen (a year = its months) |
 | `meetings` | `boardmeeting_fno?ddlsegment=C`, filtered on the meeting date, past and ahead | a month (nightly: 30 days back to 60 ahead), read whole and in 15-day pieces | none by size (Feb 2026 = 3,603 in one call), but a call can leave rows out: Oct 2026 as one month 892, its halves 916 (22 Oct) |
-| `shareholding` | `Corp_Shareholding_ng?flag=`, a period back from today (3 = 15 days nightly, 6 = a year in history mode), then each filing's inline XBRL | the list once; at most `--max-xbrl` files (150) | none seen (22 Oct: flag 6 = 23,672 filings of 5,106 companies) |
+| `shareholding` | `Corp_Shareholding_ng?flag=`, a period back from today (5 = three months nightly, 0 = every filing in history mode; 14 Dec 2026: 3 = 15 days, 4 = a month and 6 = a year answer `{}` since 12 Dec), then each filing's inline XBRL | the list once; at most `--max-xbrl` files (150) | none seen (22 Oct: flag 6 = 23,672 filings of 5,106 companies) |
 
 - **Nightly** (R2 Storage Write, before the clean step): insider and deals for the
   last 10 days (`--recent 10`), SAST, actions and board meetings for the last 30
-  (meetings also 60 days ahead), the shareholding list of the last 15 days with at
+  (meetings also 60 days ahead), the shareholding list of the last three months with at
   most 150 XBRLs (the rest wait as `pending`). The page capture
   (`bse_raw_capture_v2.py`) reads BSE's defaults only (today's deals; the day's
   insider filings plus a fixed older block), so a missed day was never filled.
