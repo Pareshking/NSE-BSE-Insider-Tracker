@@ -254,10 +254,7 @@ def bandhan(month: str) -> list[tuple[str, str]]:
             if opts.count():
                 break
             box.locator('button').first.click(force=True, timeout=15000)
-            for _ in range(20):   # it can take seconds to open; a second click while it opens closes it again
-                page.wait_for_timeout(500)
-                if opts.count():
-                    break
+            page.wait_for_timeout(1000)
         names = [t.strip() for t in opts.all_inner_texts()]
         if label is None or label not in names:
             if opts.count():
@@ -311,13 +308,16 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                         continue
                     before = now
                     rows = page.locator('div.flex-1 > div.text-base')
-                    for k in range(rows.count()):
-                        text = rows.nth(k).inner_text().strip()
-                        with page.expect_download(timeout=20000) as dl:
-                            rows.nth(k).evaluate('e => e.click()')
-                        url = dl.value.url
-                        dl.value.cancel()
-                        out.append((text, parse_qs(urlparse(url).query).get('filepath', [url])[0]))
+                    try:
+                        for k in range(rows.count()):
+                            text = rows.nth(k).inner_text().strip()
+                            with page.expect_download(timeout=20000) as dl:
+                                rows.nth(k).evaluate('e => e.click()')
+                            url = dl.value.url
+                            dl.value.cancel()
+                            out.append((text, parse_qs(urlparse(url).query).get('filepath', [url])[0]))
+                    except Exception:  # noqa: BLE001 - a download that never starts: the scheme is tried on a later pass
+                        missing.append(s)
                 todo = missing
                 if not todo:
                     break
@@ -327,7 +327,7 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                       file=sys.stderr)
         finally:
             ctx.close()
-    return out
+    return list(dict.fromkeys(out))   # a scheme tried again adds its rows again
 
 
 # --- Mahindra Manulife: Mandatory Disclosures > Portfolio Disclosure > Monthly Portfolio Disclosure ------------------
