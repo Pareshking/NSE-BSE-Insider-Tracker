@@ -85,3 +85,27 @@ def test_isin_change_is_one_company():
     assert u.loc['INE212I01024', 'seen'] == 1.0 and u.loc['INE212I01024', 'flag'] == ''
     # without the security master S. P. Apparels reads 0% seen, as it did on the site on 14 Dec
     assert fl.unread_by_stock(ch, sh).set_index('isin').loc['INE212I01024', 'ours'] == 0
+
+
+def test_a_house_month_missing_is_our_gap_not_an_unread_house():
+    # Ecos Mobility: Bandhan holds 5,954,246 in Jan and Oct 2026, nothing stored for Feb-Sep; the filing at 30 Sep
+    # is 5,954,246. Figures from the stored tables, 14 Dec 2026.
+    e = 'INE06HJ01020'
+    ch = pd.DataFrame([
+        {'amc': 'bandhan', 'month': '2026-01', 'isin': e, 'shares': 5_954_246},
+        {'amc': 'bandhan', 'month': '2026-10', 'isin': e, 'shares': 5_954_246},
+        {'amc': 'icici', 'month': '2026-09', 'isin': 'X', 'shares': 1},
+        {'amc': 'icici', 'month': '2026-01', 'isin': 'X', 'shares': 1},
+        {'amc': 'icici', 'month': '2026-10', 'isin': 'X', 'shares': 1},
+    ])
+    sh = pd.DataFrame([{'isin': e, 'quarter_end': '2026-09-30', 'mf_shares': 5_954_246, 'total_shares': 60_000_000}])
+    u = fl.unread_by_stock(ch, sh).iloc[0]
+    assert u['ours'] == 0 and u['flag'] == 'house month missing'
+    assert u['gap_houses'] == 'bandhan' and u['gap_shares'] == 5_954_246
+
+
+def test_gap_text_names_the_house():
+    from screens import company
+    ans, why = company._unread_text({'month': '2026-09', 'filed': 5_954_246, 'ours': 0.0, 'seen': 0.0, 'houses': 42,
+                                     'flag': 'house month missing', 'gap_houses': 'bandhan', 'gap_shares': 5_954_246})
+    assert ans == 'A gap in our data: we see 0%' and 'Bandhan' in why and 'not houses we cannot read' in why
