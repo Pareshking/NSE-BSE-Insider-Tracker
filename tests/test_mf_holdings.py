@@ -508,3 +508,11 @@ def test_month_tokens_read_axis_day_month_yy_names():
     assert month_tokens('2026-09').search('monthly portfolio 30-09-2026')
     assert not month_tokens('2026-03').search('portfolio 131 03 26')
     assert not month_tokens('2026-03').search('portfolio 31 03 260')
+
+
+def test_month_tokens_two_digit_year_before_an_underscore():
+    from collectors.mf_portfolios.find import month_tokens
+    assert month_tokens('2026-03').search('flexi_cap_monthly_portfolio_march_26_1d35b5e950.xlsx')
+    assert month_tokens('2026-07').search('old_bridge_focused_fund_portfolio_july_26_1729091a89.xlsx')
+    assert not month_tokens('2026-03').search('monthly_portfolio_march_2025.xlsx')
+    assert not month_tokens('2026-03').search('portfolio_march_260.xlsx')

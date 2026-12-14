@@ -56,8 +56,9 @@ def month_tokens(month: str) -> re.Pattern:
         short = 'sept?'          # Sep or Sept
     nl = '(?<![a-z])'            # not inside a word; unlike \b, '_Oct_26' counts
     parts = [
-        rf'{full}[^a-z0-9]{{0,3}}(?:{y}|{yy}\b)', rf'{nl}{short}[^a-z0-9]{{0,3}}(?:{y}|{yy}(?![0-9]))',
-        rf'{full}(?:{y}|{yy}\b)', rf'{short}(?:{y}|{yy}\b)',
+        # a two-digit year ends at a non-digit, not a word boundary: 'March_26_1d35b5e950.xlsx' (Old Bridge) counts
+        rf'{full}[^a-z0-9]{{0,3}}(?:{y}|{yy}(?![0-9]))', rf'{nl}{short}[^a-z0-9]{{0,3}}(?:{y}|{yy}(?![0-9]))',
+        rf'{full}(?:{y}|{yy}(?![0-9]))', rf'{short}(?:{y}|{yy}\b)',
         rf'(?:{y}|{yy})[^a-z0-9]{{0,3}}{full}', rf'(?:{y})[^a-z0-9]{{0,3}}{short}\b',
         rf'{last}(?:st|nd|rd|th)?[^a-z0-9]{{0,3}}{full}[^a-z0-9]{{0,3}},?[^a-z0-9]{{0,3}}{y}',
         rf'{last}[^0-9]?{m:02d}[^0-9]?{y}', rf'{y}[^0-9]?{m:02d}[^0-9]?{last}', rf'{last}{m:02d}{yy}\b',
