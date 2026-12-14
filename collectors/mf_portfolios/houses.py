@@ -91,7 +91,7 @@ HOUSES = [
     House('capitalmind', 'Capitalmind Mutual Fund', 'https://capitalmindmf.com/statutory-disclosures.html', mode='all',
           must=r'monthly_portfolio_disclosure'),
     House('oldbridge', 'Old Bridge Mutual Fund', 'https://oldbridgemf.com/statutory-disclosures.html', mode='all',
-          must=r'_portfolio_', exclude=r'notice|overlap'),
+          must=r'_portfolio_', exclude=r'notice|overlap|(?<![a-z])hy_|half'),   # HY_..._March26: the half-yearly one
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
           must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
