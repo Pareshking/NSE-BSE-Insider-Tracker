@@ -61,6 +61,7 @@ def month_tokens(month: str) -> re.Pattern:
         rf'(?:{y}|{yy})[^a-z0-9]{{0,3}}{full}', rf'(?:{y})[^a-z0-9]{{0,3}}{short}\b',
         rf'{last}(?:st|nd|rd|th)?[^a-z0-9]{{0,3}}{full}[^a-z0-9]{{0,3}},?[^a-z0-9]{{0,3}}{y}',
         rf'{last}[^0-9]?{m:02d}[^0-9]?{y}', rf'{y}[^0-9]?{m:02d}[^0-9]?{last}', rf'{last}{m:02d}{yy}\b',
+        rf'(?<![0-9]){last}[ ._-]{m:02d}[ ._-]{yy}(?![0-9])',   # Axis: 'Monthly Portfolio-31 03 26' (Nov 2025 to Jun 2026)
         rf'{full}[^a-z0-9]{{0,3}}{last},?[^a-z0-9]{{0,3}}{y}',
         rf'{nl}{short}[^a-z0-9]{{0,3}}{last},?[^a-z0-9]{{0,3}}{y}',     # Oct 31 2026
     ]
