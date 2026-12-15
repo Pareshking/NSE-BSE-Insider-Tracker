@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import calendar
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlparse
 
 FILE = re.compile(r'\.(xlsx|xls|xlsm|zip)(\?|#|$)', re.I)
 EXCLUDE = re.compile(r'fortnight|debt|risk|a?aum|factsheet|fact-sheet|half|proxy|voting|commission|transaction|dashboard|'
@@ -44,6 +44,8 @@ class House:
     browser_fetch: bool = False  # download through the browser (a site whose certificate chain only a browser completes)
     needs_india_runner: bool = False   # the site answers machines in India only (geography, not a bot check): left out
                                  # of the default run; read by hand with --house from a runner located in India
+    index: str | None = None     # the house's name in Advisorkhoj's link index (INDEX), the second place to look when
+                                 # the house's own page gives no file for a month: set only for a house checked there
 
 
 def month_tokens(month: str) -> re.Pattern:
@@ -93,6 +95,38 @@ def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[s
     if house.mode == 'one':
         return out[:1]
     return out
+
+
+# A second place to look (15 Dec 2026). Advisorkhoj's Form Download Centre keeps, per fund house, links to every monthly
+# portfolio the house has filed, older months included: links to the house's own addresses, not copies of the files. Old
+# months drop off some houses' pages (Tata, Shriram) or carry names our reader cannot date (Old Bridge 'OBFE_9d7d1d029f.xlsx');
+# the index names each link 'Monthly Portfolio Disclosure - <scheme> - <Month Year>'. Only a link to the house's own site
+# is taken, so the file is still the house's own, downloaded from the house. A house is read there only once checked
+# (House.index): elsewhere a month there can be a list of single-scheme files, and one of them is not the whole month.
+INDEX = 'https://www.advisorkhoj.com/form-download-centre/Mutual-Funds/{}/Monthly-Portfolio-Disclosures'
+INDEX_MUST = r'monthly[ _-]?portfolio'
+_TWO_PART_SUFFIX = {'co.in', 'org.in', 'net.in', 'gov.in', 'co.uk'}
+
+
+def site_of(url: str) -> str:
+    """The registered domain of an address: 'betacms.tatamutualfund.com' -> 'tatamutualfund.com', 'cdn.x.co.in' -> 'x.co.in'."""
+    host = (urlparse(url).hostname or '').lower()
+    parts = host.split('.')
+    n = 3 if '.'.join(parts[-2:]) in _TWO_PART_SUFFIX else 2
+    return '.'.join(parts[-n:])
+
+
+def index_links(house: House, session=None) -> list[tuple[str, str]]:
+    """The house's links in the index that point at the house's own site (the site of its disclosure page)."""
+    own = site_of(house.page)
+    return [(t, h) for t, h in links_plain(INDEX.format(house.index), session) if site_of(h) == own]
+
+
+def index_candidates(links: list[tuple[str, str]], month: str, house: House) -> list[str]:
+    """The month's file(s) among the index's links: the house's own rules, except that a file must have a file's
+    extension (a page link is not a file) and read as a monthly portfolio in the index's label or its address, in
+    place of the house's `must`, which is written for its own page's names."""
+    return candidates(links, month, replace(house, api=None, pages=None, must=INDEX_MUST))
 
 
 def refused_hint(server: str | None, body: str) -> str:

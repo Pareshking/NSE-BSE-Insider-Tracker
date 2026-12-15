@@ -147,6 +147,10 @@ reader can't get by scrolling the exchange pages:
   restrict yourself to only mutual funds"): besides NSE and BSE, the official publishers of mandated disclosures are read
   directly: fund houses' month-end portfolios (SEBI rule, linked from AMFI), NPS pension funds' portfolios, NSDL's FPI
   reports, SEBI's mutual fund trends. Third-party re-packagers (Screener, Trendlyne, Value Research) stay out, as below.
+  A link index is not a re-packager (owner, 15 Dec 2026: "We should have back up alternative also like above site for
+  future also"): Advisorkhoj's Form Download Centre is read for the address of a house's own file when the house's page
+  no longer lists the month, and only a link to the house's own site is taken; the bytes come from the house
+  (`collectors/mf_portfolios/find.py`, INDEX). No number is ever taken from the index.
   Aggregates with no stock (PMS monthly reports, AIF statistics, P-notes) are not collected: nothing per stock to act on.
 - ~~**Sources: NSE and BSE only.**~~ (07 Oct 2026, widened 19 Nov above) Screener.in is not scraped: its
   robots.txt disallows the paginated URLs and its terms forbid copying or
