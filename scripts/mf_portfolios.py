@@ -184,12 +184,24 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
     from raw_capture import capture
     out = []
     links = []
+    page_error = None
+    index: dict = {}   # the index's links (find.INDEX), read once, the first time the house's own page gives no file
+
+    def from_index(month: str) -> tuple[list[str], str | None]:
+        if 'links' not in index:
+            try:
+                index['links'], index['error'] = find.index_links(house), None
+            except Exception as exc:  # noqa: BLE001
+                index['links'], index['error'] = [], f'index not read ({type(exc).__name__}: {exc})'[:200]
+        return find.index_candidates(index['links'], month, house), index['error']
+
     if house.api is None and house.pages is None:
         try:
             links = find.links_rendered(house.page, browser, house.click) if house.render else find.links_plain(house.page)
         except Exception as exc:  # noqa: BLE001
-            return [{'house': house.key, 'month': m, 'found': False, 'why': f'page not read ({type(exc).__name__}: {exc})'[:300]}
-                    for m in months]
+            page_error = f'page not read ({type(exc).__name__}: {exc})'[:300]
+            if not house.index:
+                return [{'house': house.key, 'month': m, 'found': False, 'why': page_error} for m in months]
     for month in months:
         if house.api is not None:   # the page's own JSON call, asked for this month
             try:
@@ -211,8 +223,17 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
                 continue
         urls = find.candidates(links, month, house)
         res = {'house': house.key, 'month': month, 'found': bool(urls), 'links_on_page': len(links), 'files': urls}
+        if not urls and house.index:   # the second place to look: the index's links to the house's own files
+            urls, idx_error = from_index(month)
+            res.update(found=bool(urls), files=urls, links_in_index=len(index['links']))
+            if urls:
+                res['source'] = 'index'
+            elif idx_error:
+                res['index_error'] = idx_error
         if not urls:
-            res['why'] = 'no file for the month on the page'
+            res['why'] = page_error or 'no file for the month on the page'
+            if house.index:
+                res['why'] += ', nor in the index'
             out.append(res)
             continue
         frames, reports, lines, skipped, hedge_frames = [], [], [], [], []

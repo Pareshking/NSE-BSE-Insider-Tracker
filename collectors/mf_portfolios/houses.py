@@ -82,16 +82,18 @@ HOUSES = [
     House('motilal', 'Motilal Oswal Mutual Fund', 'https://www.motilaloswalmf.com/downloads/scheme-portfolio-details',
           render=True, must=r'scheme[ -_]portfolio[ -_]details?'),
     House('tata', 'Tata Mutual Fund', 'https://www.tatamutualfund.com/schemes-related/portfolio', render=True,
-          must=r'monthly[ -_]portfolio'),
+          must=r'monthly[ -_]portfolio', index='Tata-Mutual-Fund'),   # its page holds recent months only
     House('groww', 'Groww Mutual Fund', 'https://growwmf.in/statutory-disclosure/portfolio', must=r'monthly'),
     House('quantum', 'Quantum Mutual Fund', 'https://www.quantumamc.com/portfolio/combined/-1/1/0/0', must=r'all funds'),
-    House('shriram', 'Shriram Mutual Fund', 'https://www.shriramamc.in/investor-statutory-disclosures', must=r'monthly-portfolio'),
+    House('shriram', 'Shriram Mutual Fund', 'https://www.shriramamc.in/investor-statutory-disclosures', must=r'monthly-portfolio',
+          index='Shriram-Mutual-Fund'),   # its page holds the current financial year only
     House('nj', 'NJ Mutual Fund', 'https://downloads.njmutualfund.com/njmf_download.php?nme=127', mode='all',
           must=r'monthly[_ -]portfolio'),
     House('capitalmind', 'Capitalmind Mutual Fund', 'https://capitalmindmf.com/statutory-disclosures.html', mode='all',
           must=r'monthly_portfolio_disclosure'),
     House('oldbridge', 'Old Bridge Mutual Fund', 'https://oldbridgemf.com/statutory-disclosures.html', mode='all',
-          must=r'_portfolio_', exclude=r'notice|overlap|(?<![a-z])hy_|half'),   # HY_..._March26: the half-yearly one
+          must=r'_portfolio_', exclude=r'notice|overlap|(?<![a-z])hy_|half',   # HY_..._March26: the half-yearly one
+          index='Old-Bridge-Mutual-Fund'),   # Jan 2026 and Jun 2026 file names lack '_portfolio_' or the month
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
           must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
