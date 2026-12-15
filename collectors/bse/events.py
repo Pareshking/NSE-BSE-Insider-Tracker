@@ -100,6 +100,10 @@ MEETING_PIECE_DAYS = 15   # board meetings are read whole and in pieces of this 
 # and 6 (a year) answer '{}' since 12 Dec 2026. Filings already archived are not read again, so a longer list costs
 # one bigger answer (about 6,200 rows, 2 MB) and covers nights the run was missed.
 SHP_FLAG_NIGHTLY, SHP_FLAG_HISTORY = 5, 0
+# Flag 0 lists every filing BSE holds, years back (454,872 on 15 Dec 2026). They are archived as BSE sent them, but an
+# XBRL is read only from this quarter on: the quarter before the product window (8 Oct 2025), the base of the first
+# quarter's change. An older filing is `before_window`, not `pending` (111,835 were queued pending after the 15 Dec run).
+SHP_FIRST_QUARTER = pd.Timestamp('2025-06-30')
 # `left_to_nse` of a listed filing whose company NSE's collector holds (its XBRL is not read here): its ISIN is in NSE's
 # shareholding table, or (no NSE table) the company has an NSE symbol. Blank for a company read from BSE.
 LEFT_IN_TABLE, LEFT_NSE_SYMBOL = 'isin_in_nse_table', 'nse_symbol'
@@ -405,6 +409,9 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
             continue
         if eid not in newest:
             rows.at[i, 'xbrl_status'] = 'superseded'
+            continue
+        if pd.notna(r['_q']) and r['_q'] < SHP_FIRST_QUARTER:
+            mark(i, 'before_window')
             continue
         if len(todo) >= max_xbrl:
             mark(i, 'pending')

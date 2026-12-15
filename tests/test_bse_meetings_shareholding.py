@@ -335,3 +335,24 @@ def test_shareholding_of_a_company_in_nse_table_is_left_to_nse(master):
     out, counts = bse_events.clean(clean_shareholding(pd.concat([arch, row], ignore_index=True)), master, nse,
                                    'shareholding')
     assert counts['isin_in_nse_table_left_out'] == 1 and '542910' not in set(out['bse_code'])
+
+
+def test_a_filing_before_the_first_quarter_is_archived_not_queued(master, monkeypatch):
+    """15 Dec 2026: flag 0 lists every filing BSE holds, years back; the history run queued 111,835 as pending. A
+    quarter before SHP_FIRST_QUARTER is archived as `before_window`: no XBRL is read, none is left pending."""
+    real = parsers.parse_shareholding_listing
+
+    def old_quarters(table):
+        df = real(table)
+        old = df['bse_code'].astype(str).ne('542910')   # every company but one files for a quarter years back
+        df.loc[old, 'quarter_end'] = date(2023, 3, 31)
+        return df
+    monkeypatch.setattr(parsers, 'parse_shareholding_listing', old_quarters)
+    r2, bse = FakeR2(), SHP()
+    rep = events.run(events.Store(r2), bse, date(2026, 10, 12), ('shareholding',), start=date(2025, 10, 8),
+                     master=master, max_xbrl=50, now=datetime(2026, 10, 12, 18, 0), log=lambda *_: None)
+    st = rep['streams']['shareholding']['xbrl_status']
+    assert set(bse.files) == {'542910'} and st.get('before_window', 0) >= 1 and 'pending' not in st
+    arch = events.Store(r2).whole('shareholding')
+    assert set(arch.loc[arch['bse_code'].astype(str).ne('542910') & arch['left_to_nse'].isna()
+                        & arch['xbrl_url'].notna(), 'xbrl_status']) <= {'before_window', 'superseded'}
