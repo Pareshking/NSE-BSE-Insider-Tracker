@@ -554,6 +554,34 @@ def test_an_empty_stream_says_not_confirmed(monkeypatch):
     assert 'not confirmed' in proto._unconfirmed('encumbrances') and proto._unconfirmed('sast') == ''
 
 
+def test_a_quiet_nse_pledge_feed_is_said_and_bse_filings_are_listed(monkeypatch):
+    """17 Dec 2026: NSE's Reg 31 feed repeated the same filings from 9 to 16 Dec and Stakes said 'No pledge filings in
+    the period'. The page now names the feed's last day and lists BSE's Reg 31 filings (PDFs, not read)."""
+    import sys
+    import types
+    from datetime import date
+    from pathlib import Path
+    import pandas as pd
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'streamlit_app'))
+    from data import store
+    from screens import proto
+    from ui import dates
+    en = pd.DataFrame({'symbol': ['XYZ'], 'broadcast_date': pd.to_datetime(['2026-12-09'])})
+    assert 'nothing made public after 09 Dec' in proto._feed_quiet(en, dates.Range(date(2026, 12, 10), date(2026, 12, 16), 'custom'))
+    assert proto._feed_quiet(en, dates.Range(date(2026, 12, 1), date(2026, 12, 10), 'custom')) == ''
+    bse = pd.DataFrame({'isin': ['INE1', 'INE2', 'INE3'], 'nse_symbol': ['ABC', 'XYZ', None], 'company': ['Abc Ltd', 'Xyz Ltd', 'Old Ltd'],
+                        'headline': ['Disclosure of creation of pledge', 'Release of pledge', 'Earlier'],
+                        'subject': [None, None, None], 'file_url': ['https://www.bseindia.com/a.pdf', None, None],
+                        'broadcast_date': ['2026-12-15', '2026-12-09', '2026-11-01']})
+    monkeypatch.setattr(store, 'table', lambda n: bse if n == 'bse_reg31' else pd.DataFrame())
+    shown = []
+    monkeypatch.setattr(proto.st, 'html', lambda h: shown.append(h))
+    proto._bse_pledges(types.SimpleNamespace(encumbrances=en), dates.Range(date(2026, 12, 8), date(2026, 12, 16), 'custom'), {})
+    h = ' '.join(shown)
+    assert '2 in the period' in h and 'creation of pledge' in h and 'a.pdf' in h and 'Earlier' not in h
+    assert h.count("also in NSE&#x27;s feed") + h.count("also in NSE's feed") == 1     # XYZ, same day on both exchanges
+
+
 def test_a_half_year_only_filing_is_compared_half_year_with_half_year():
     """14 Nov 2026: a filing with no quarter (no June quarter to derive one) gets its half year compared with the half year
     a year earlier, of the same length, marked half_year; a filing with a quarter keeps the quarter comparison."""

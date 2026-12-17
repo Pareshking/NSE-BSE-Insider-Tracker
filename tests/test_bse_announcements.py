@@ -165,3 +165,43 @@ def test_incremental_fetch_continues_past_a_page_with_an_unknown_concall():
     fetched, stats = ann.fetch_day(bse, day, known={'call-2', 'known-3'})
     assert bse.asked == [(day, 1), (day, 2)] and len(fetched) == 3
     assert stats['caught_up'] and not stats['short']
+
+
+class _Master:
+    def resolve(self, exchange, code):
+        return ({'501150': 'INE502A01025'}.get(code), 'code')
+
+    def record(self, isin):
+        return {'INE502A01025': {'nse_symbol': 'CENTRUM'}}.get(isin)
+
+
+def test_reg31_filings_are_listed_with_isin_and_pdf():
+    """17 Dec 2026: NSE's Reg 31 feed listed nothing made public after 9 Dec for a week; BSE carries every Reg 31 filing
+    as an announcement under one subcategory (Centrum Capital, 12 Oct 2026, in the fixture)."""
+    x = ann.reg31_rows(ann.parse(ROWS), _Master())
+    assert list(x['bse_code']) == ['501150'] and list(x['isin']) == ['INE502A01025'] and list(x['nse_symbol']) == ['CENTRUM']
+    assert x['file_url'].iloc[0].startswith(ann.ATTACHMENT) and x['broadcast_date'].iloc[0] == '2026-10-12'
+    assert ann.reg31_rows(None).empty and list(ann.reg31_rows(None).columns) == list(ann.REG31_COLUMNS)
+
+
+def test_reg31_table_backfills_once_then_merges_tonights_partitions():
+    r2 = FakeR2()
+    old = ann.parse(ROWS).assign(broadcast_date='2025-09-30', broadcast_at='2025-09-30T10:00:00+05:30',
+                                 event_id=lambda d: 'old-' + d['event_id'])
+    for part, rows in (('year=2025/month=09', old), ('year=2026/month=10', ann.parse(ROWS))):
+        buf = io.BytesIO()
+        rows.to_parquet(buf, index=False)
+        r2.objects[f'{ann.PREFIX}{part}.parquet'] = buf.getvalue()
+    first = ann.write_reg31(r2, [], _Master())
+    assert first['partitions_read'] == 1 and first['rows'] == 1           # before the product window: not read
+    t = pd.read_parquet(io.BytesIO(r2.objects[ann.REG31_TABLE]))
+    assert list(t['company']) == ['Centrum Capital Ltd'] and first['newest'] == '2026-10-12'
+    again = ann.write_reg31(r2, ['year=2026/month=10'], _Master())
+    assert again['partitions_read'] == 1 and again['rows'] == 1            # merged by event_id, nothing twice
+
+
+def test_nightly_run_writes_the_reg31_table_and_says_so():
+    r2 = FakeR2()
+    rep = ann.run(r2, FakeBSE(ROWS), date(2026, 10, 13), days=2)
+    assert rep['reg31']['rows'] == 1 and ann.REG31_TABLE in r2.objects
+    assert '- Reg 31 (pledges) filed on BSE in the window: 1; bse_reg31 table 1 rows' in ann.summary_markdown(rep)

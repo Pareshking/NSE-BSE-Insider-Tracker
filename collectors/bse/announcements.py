@@ -229,6 +229,58 @@ def merge_into_archive(r2, new: pd.DataFrame, run_date: str) -> tuple[int, list]
     return added, sorted(written)
 
 
+# --- Reg 31 pledges from BSE's announcements (17 Dec 2026) ------------------------------------------------------------
+# NSE's Reg 31 feed (collectors/nse_events, `encumbrances`) listed nothing made public after 9 Dec on any run from 10 to
+# 16 Dec, while BSE carried its takeover filings as usual (146 in the "takeover" group on 15-16 Dec, Reg 29 and Reg 31
+# together). Every BSE filing under the Reg 31 subcategory, with its PDF, goes to clean/current/bse_reg31.parquet for
+# the Stakes page. Not read: the shares, the lender and the kind of encumbrance are in the PDF, so the page lists the
+# filing and says so (rule 8).
+REG31_SUBCATEGORY = 'Disclosures under Reg. 31(1) and 31(2) of SEBI (SAST) Regulations, 2011'
+REG31_TABLE = 'clean/current/bse_reg31.parquet'
+REG31_COLUMNS = ('event_id', 'news_id', 'bse_code', 'isin', 'nse_symbol', 'company', 'subject', 'headline', 'file_url',
+                 'broadcast_at', 'broadcast_date')
+REG31_SINCE = '2025-10'   # the product window starts 8 Oct 2025 (insiders_clean/pipeline.py)
+
+
+def reg31_rows(df: pd.DataFrame | None, master=None) -> pd.DataFrame:
+    """The Reg 31 filings among archived announcements, with ISIN and NSE symbol from the security master where it
+    knows the BSE code (blank otherwise; the site shows only rows with an ISIN in its universe)."""
+    if df is None or df.empty or 'subcategory' not in df:
+        return pd.DataFrame(columns=list(REG31_COLUMNS))
+    sub = df['subcategory'].astype(str).str.strip().str.casefold()
+    x = df[sub == REG31_SUBCATEGORY.casefold()].copy()
+    isin = [master.resolve('bse', str(c))[0] if master is not None and c else None for c in x['bse_code']]
+    x['isin'] = isin
+    x['nse_symbol'] = [(master.record(i) or {}).get('nse_symbol') if master is not None and i else None for i in isin]
+    for c in REG31_COLUMNS:
+        if c not in x:
+            x[c] = None
+    return x[list(REG31_COLUMNS)].reset_index(drop=True)
+
+
+def write_reg31(r2, partitions: list, master=None) -> dict:
+    """clean/current/bse_reg31.parquet: tonight's partitions' Reg 31 filings merged into the table by event_id; the
+    whole archive from REG31_SINCE when the table is not there yet."""
+    from clean_writer import list_keys, put_parquet, read_parquet
+    have = read_parquet(r2, REG31_TABLE)
+    if have is None or have.empty:
+        parts = sorted({k[len(PREFIX):-len('.parquet')] for k in list_keys(r2, PREFIX) if k.endswith('.parquet')})
+        parts = [p for p in parts if p.startswith('year=') and p.replace('year=', '').replace('/month=', '-') >= REG31_SINCE]
+        have = None
+    else:
+        parts = list(partitions)
+    found = [reg31_rows(read_parquet(r2, f'{PREFIX}{p}.parquet'), master) for p in parts]
+    new = pd.concat(found, ignore_index=True) if found else pd.DataFrame(columns=list(REG31_COLUMNS))
+    frames = [f for f in (have, new) if f is not None and not f.empty]
+    table = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=list(REG31_COLUMNS))
+    if not table.empty:
+        table = table.drop_duplicates('event_id', keep='last').sort_values('broadcast_at', kind='stable').reset_index(drop=True)
+    put_parquet(r2, REG31_TABLE, table)
+    return {'partitions_read': len(parts), 'rows_tonight': len(new), 'rows': len(table),
+            'with_isin': int(table['isin'].notna().sum()) if not table.empty else 0,
+            'newest': str(table['broadcast_date'].max()) if not table.empty else None}
+
+
 def on_nse(df: pd.DataFrame, master) -> pd.Series:
     """True where the security master gives the BSE code an NSE symbol; None without a master."""
     if master is None:
@@ -312,6 +364,11 @@ def run(r2, bse: BSEClient, today: date, days: int = NIGHTLY_DAYS, start: date |
     new = pd.concat(frames, ignore_index=True).drop_duplicates('event_id', keep='last') if frames else None
     report['added'], report['partitions_written'] = merge_into_archive(r2, new, run_date) if r2 else (0, [])
     report['window_counts'] = counts(new, on_nse(new, master) if new is not None else None)
+    if r2 is not None and write_report:
+        try:
+            report['reg31'] = write_reg31(r2, report['partitions_written'], master)
+        except Exception as exc:  # noqa: BLE001 -- the pledge list must not stop the collection
+            report['notes'].append(f'bse_reg31 not written ({type(exc).__name__}: {exc})')
     report['bse_calls'], report['via'] = bse.calls, bse.via
     if r2 is not None and write_report:
         put(r2, f'clean/reports/announcements_bse/{run_date}.json',
@@ -333,6 +390,10 @@ def summary_markdown(report: dict) -> str:
         lines.append(f"| {g} | {n} | {(only or {}).get('by_group', {}).get(g, '-') if only else '-'} |")
     lines += ['', '| Day | BSE count | Fetched | Pages |', '|---|---|---|---|']
     lines += [f"| {d['day']} | {d['bse_count']} | {d['unique']} | {d['pages']} |" for d in report.get('days', [])]
+    reg31 = sum(n for k, n in c.get('subcategories_seen', {}).items() if k.endswith(' / ' + REG31_SUBCATEGORY))
+    r = report.get('reg31')
+    lines.append(f'- Reg 31 (pledges) filed on BSE in the window: {reg31}' + (
+        f"; bse_reg31 table {r['rows']} rows ({r['with_isin']} with an ISIN), newest {r['newest']}" if r else ''))
     lines += [f'- note: {n}' for n in report.get('notes', [])]
     lines.append(f"- BSE calls: {report.get('bse_calls')} ({report.get('via')})")
     return '\n'.join(lines) + '\n'

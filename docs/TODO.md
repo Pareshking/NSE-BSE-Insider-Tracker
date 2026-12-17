@@ -63,7 +63,16 @@ Found while reading a week of the site's own data for the sample front page (art
    holding change use the pattern's share count on the same basis. A trade whose basis is unknown (two splits since)
    blanks the decision's shares and average rather than mixing. Marked "adj." on the tables. Checked on fixtures from
    the filings; the real Kapston rows show at the next Site preview.
-3. Stakes: "No pledge filings in the period" for 10-16 Dec.
+3. **Pledges, done as far as ours goes.** Stakes said "No pledge filings in the period" for 10-16 Dec. Not our filter (the
+   page reads the day filed): NSE's Reg 31 feed (`corporate-pledgedata-sast3132`) returned the same 13 filings on every
+   run from 9 to 16 Dec and added none (run logs: fetched 13, added 0, archive 1,012); adds before that came in bursts
+   (8 on 24 Nov, 3 on 27 Nov, 6 on 8 Dec, 7 on 9 Dec). Because "fetched" was never 0 the empty note (C4) never showed.
+   Now: the nightly names the newest filing (`newest_filed`) and calls the feed quiet when it is 5 days or more old
+   (`quiet_since`, a note on Data health); the page says "NSE's Reg 31 feed lists nothing made public after 9 Dec"; and
+   BSE's Reg 31 filings, already archived nightly as announcements (146 takeover filings on 15-16 Dec, Reg 29 and 31
+   together), are listed under NSE's table from `clean/current/bse_reg31.parquet` with the PDF, marked not read (rule 8).
+   Open: why NSE's feed went quiet (not checkable from here: NSE refuses this container); reading the BSE PDFs for
+   shares and lender is the announcement reader's job, which is off.
 4. Results missing for Hatsun (stops at Dec 2025), Kovai Medical, Kilburn, M.K. Exim, Vijay Solvex.
 5. Then: a nightly cards step (buy / research / avoid per company, with reasons) and a new Ideas page beside the
    existing pages, its verdicts stamped into the forward record.

@@ -884,6 +884,7 @@ def _encumbered_after(g):
 def _pledges(ctx, r: dates.Range, names):
     en = ctx.encumbrances
     prow = []
+    quiet = _feed_quiet(en, r)
     if en is not None and not en.empty:
         en = en.assign(_d=pd.to_datetime(en['broadcast_date'], errors='coerce'))
         en = en[r.mask(en['_d'])]
@@ -912,6 +913,56 @@ def _pledges(ctx, r: dates.Range, names):
                     ('enc', 'Encumbered after', 'r'), ('lender', 'Lender', 'l'), ('rows', 'Filings', 'r'), ('filed', 'Filed', 'r'),
                     ('src', 'Evidence', 'l')], prow[:60]) if prow else
             f'<p class="dt-empty">No pledge filings in the period (NSE Reg 31 feed; filings arrive a median 8 days after the event).{_unconfirmed("encumbrances")}</p>')
+    if quiet:
+        st.html(f'<p class="dt-foot">{esc(quiet)}</p>')
+    _bse_pledges(ctx, r, names)
+
+
+QUIET_DAYS = 3   # the range runs this many days past NSE's newest Reg 31 filing: said under the table
+
+
+def _feed_quiet(en, r: dates.Range) -> str:
+    """'NSE's Reg 31 feed lists nothing made public after 9 Dec' when the range runs QUIET_DAYS or more past the newest
+    filing in the table (17 Dec 2026: the feed repeated the same 13 filings from 9 to 16 Dec and the page said there
+    were none); '' otherwise."""
+    if en is None or en.empty or 'broadcast_date' not in en:
+        return ''
+    newest = pd.to_datetime(en['broadcast_date'], errors='coerce').max()
+    if pd.isna(newest) or (pd.Timestamp(r.end) - newest.normalize()).days < QUIET_DAYS:
+        return ''
+    return (f'NSE\'s Reg 31 feed lists nothing made public after {kit.day(newest, with_year=False)}, though the nightly asks '
+            'it every day: quiet, not confirmed as no pledges. The filings made on BSE are below.')
+
+
+def _bse_pledges(ctx, r: dates.Range, names):
+    """Reg 31 filings on BSE in the range (clean/current/bse_reg31, from BSE's announcements): company, day filed, BSE's
+    headline and the PDF. Listed, not read: the shares, the lender and the kind of encumbrance are in each PDF (rule 8);
+    a company and day also in NSE's feed is marked so."""
+    b = store.table('bse_reg31')
+    if b.empty or 'broadcast_date' not in b:
+        return
+    b = b.assign(_d=pd.to_datetime(b['broadcast_date'], errors='coerce'))
+    b = b[r.mask(b['_d'])].sort_values('_d', ascending=False, kind='stable')
+    en = ctx.encumbrances
+    on_nse = set()
+    if en is not None and not en.empty and {'symbol', 'broadcast_date'} <= set(en.columns):
+        on_nse = set(zip(en['symbol'].astype(str).str.upper(), pd.to_datetime(en['broadcast_date'], errors='coerce').dt.normalize()))
+    rows = []
+    for x in b.to_dict('records'):
+        sym = str(x.get('nse_symbol') or '').upper()
+        both = bool(sym) and (sym, x['_d'].normalize()) in on_nse
+        url = x.get('file_url')
+        text = str(x.get('headline') or x.get('subject') or '').strip()
+        rows.append({'co': _company(names.get(x.get('isin')) or x.get('company'), x.get('nse_symbol')),
+                     'what': esc(text[:110] + ('…' if len(text) > 110 else '')) + (' ' + _chip('also in NSE\'s feed', '') if both else ''),
+                     'filed': esc(kit.day(x['_d'], with_year=False)),
+                     'src': f'<a class="ev" href="{esc(url, quote=True)}" target="_blank">PDF</a>' if isinstance(url, str) and url.startswith('http') else ''})
+    st.html(f'<h2 class="dt-h2">Pledge filings on BSE <span>SAST Reg 31 · {len(rows)} in the period · listed, not read: the shares, '
+            'the lender and the kind of encumbrance are in each PDF</span></h2>')
+    st.html(_table([('co', 'Company', 'l'), ('what', 'BSE headline', 'l'), ('filed', 'Filed', 'r'), ('src', 'Evidence', 'l')], rows[:60])
+            if rows else '<p class="dt-empty">No Reg 31 filing on BSE in the period.</p>')
+    if len(rows) > 60:
+        v4.foot(f'<p class="dt-foot">The latest 60 of {len(rows)} shown.</p>')
 
 
 # ---- Data health: can I trust today's numbers? -------------------------------------------------------------------------
