@@ -265,6 +265,20 @@ def results_company(r2, syms: list[str]) -> int:
                  ['symbol', 'isin', 'period_end', 'consolidated', 'kind', 'revenue_basis', 'quarter_revenue', 'quarter_profit',
                   'superseded', 'ytd_disagrees', 'unmatched_security', 'broadcast_at'])
         print('bse codes:', sorted(codes))
+        # the same company's results as announcements (Reg 30), on NSE (with any XBRL link) and on BSE, 2026
+        for ex, key, col in (('nse', 'symbol', None), ('bse', 'bse_code', None)):
+            rows = []
+            for m in range(1, 13):
+                f = read_parquet(r2, f'archive/announcements/{ex}/year=2026/month={m:02d}.parquet')
+                if f is None or f.empty or key not in f:
+                    continue
+                want = f[key].astype(str).str.upper().isin({sym} if ex == 'nse' else codes)
+                text = (f['subject'].astype(str) + ' ' + (f['subcategory'].astype(str) if 'subcategory' in f else '')
+                        + ' ' + (f['text'].astype(str) if 'text' in f else f['headline'].astype(str) if 'headline' in f else ''))
+                rows.append(f[want & text.str.contains('result', case=False)])
+            a = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+            show(f'{ex} result announcements 2026', a.sort_values('broadcast_at') if 'broadcast_at' in a else a,
+                 [c for c in ('broadcast_at', 'subject', 'subcategory', 'has_xbrl', 'xbrl_url', 'file_url') if c in a])
     return 0
 
 
