@@ -158,7 +158,7 @@ def _forward(ctx, sized: bool):
     with kit.card('Forward record', 'tr_fwd', f'recorded the night each signal fired since {kit.day(started)}, never edited · '
                   + (f'median excess {sub}' if sub else 'no complete window yet')):
         if outside:
-            kit.caption(f'{kit.plural(outside, "row")} of companies now under the market-cap floor not shown (the record itself is never edited)')
+            kit.caption(f'{kit.plural(outside, "row")} of companies now under ₹100 Cr not shown (the record itself is never edited)')
         kit.table(fw.sort_values(['day', 'recorded_at'], ascending=False), [
             kit.Col('company', 'Company', 'co'), kit.Col('label', 'Signal', 'text'),
             kit.Col('day', 'Made public', 'date'), kit.Col('recorded_at', 'Recorded', 'date', phone=False),

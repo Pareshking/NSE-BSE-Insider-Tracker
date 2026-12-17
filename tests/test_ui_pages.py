@@ -270,8 +270,8 @@ from screens import {screen}
     assert 'Tender offer' in out['capital_raises'] and 'Open market' in out['capital_raises'] and '₹1,800' in out['capital_raises']
 
 
-def _universe_run(data_dir, monkeypatch, tmp_path):
-    """Companies shown against companies in the table, with a universe table marking all but one as small."""
+def test_universe_filter_on_pages(data_dir, monkeypatch, tmp_path):
+    """With a universe table, every page drops companies under Rs 100 Cr (insiders_clean/universe.py)."""
     import shutil
     root = tmp_path / 'site'
     shutil.copytree(data_dir, root)
@@ -295,22 +295,7 @@ st.write(f'{st_t["isin"].nunique()}|{all_t["isin"].nunique()}')
     at.run()
     assert not at.exception
     shown, everything = at.markdown[0].value.split('|')
-    return int(shown), int(everything), len(isins)
-
-
-def test_no_floor_shows_every_company(data_dir, monkeypatch, tmp_path):
-    """No market-cap floor (owner, 17 Dec 2026): a universe table still marking small companies out (the nightly has not
-    rewritten it yet) cuts nothing."""
-    shown, everything, n = _universe_run(data_dir, monkeypatch, tmp_path)
-    assert shown == everything == n > 1
-
-
-def test_universe_filter_on_pages(data_dir, monkeypatch, tmp_path):
-    """With a floor set again, every page drops the companies the universe table leaves out (insiders_clean/universe.py)."""
-    from insiders_clean import universe
-    monkeypatch.setattr(universe, 'MIN_MARKET_CAP', 100e7)
-    shown, everything, n = _universe_run(data_dir, monkeypatch, tmp_path)
-    assert shown == 1 and everything == n > 1
+    assert shown == '1' and int(everything) == len(isins) > 1
 
 
 def test_old_addresses_redirect():

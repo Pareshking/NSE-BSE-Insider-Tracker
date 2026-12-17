@@ -59,7 +59,7 @@ counts. Column-level detail stays in `docs/DATA_DICTIONARY.md`.
 | # | Data | What we get | Use |
 |---|---|---|---|
 | 25 | Securities master | ISIN, NSE symbol, BSE code, name, sector, industry, size bucket. | Join everything by company; search. |
-| 26 | Universe (derived) | Whether the company is in the study universe: every company since 17 Dec 2026 (Rs 100 Cr and up from 12 Oct). | Every table is cut to it on read while a floor is set. |
+| 26 | Universe (derived) | Whether the company is Rs 100 Cr market cap or more. | Every table is cut to it on read. |
 | 27 | Investor alias list (curated CSV) | Spellings of known investors mapped to one name. | One investor across spellings. |
 
 ## G. Announcements and documents (collected; AI cards off the site since 21 Oct)
