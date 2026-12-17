@@ -280,3 +280,28 @@ def test_a_fund_house_without_a_name_is_still_written_properly():
     houses, _ = cg.fund_houses(pd.DataFrame({'amc': ['icici'], 'month': ['2026-10'], 'isin': ['X'], 'shares': [5.0], 'prev_shares': [4.0],
                                              'name': ['n']}), 'X', 100.0, {})
     assert list(houses['house']) == ['ICICI']
+
+
+def test_a_company_that_files_results_with_bse_shows_the_filings_not_read(monkeypatch):
+    """17 Dec 2026: Kovai Medical trades on NSE but files results with BSE only (22 BSE result announcements in 2026, none
+    on NSE); its page said 'No results read yet'. It now lists the BSE filings with the PDF and says they are not read."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'streamlit_app'))
+    from data import store
+    from screens import company
+    b = pd.DataFrame({'isin': ['INE177F01017'] * 2 + ['X'], 'headline': ['Audited Financial Results For The Quarter And Year Ended 31.03.2026',
+                                                                         'Un-Audited Standalone Financial Results For The Quarter Ended 31.12.2025', 'other'],
+                      'subject': None, 'file_url': ['https://www.bseindia.com/a.pdf', None, None],
+                      'broadcast_date': ['2026-05-22', '2026-02-06', '2026-05-01']})
+    monkeypatch.setattr(store, 'table', lambda n: b if n == 'bse_results_filed' else pd.DataFrame())
+    got = company._bse_results_filed('INE177F01017')
+    assert [d.strftime('%Y-%m-%d') for d, _, _ in got] == ['2026-05-22', '2026-02-06'] and got[0][2].endswith('a.pdf')
+    assert company._bse_results_filed('NONE') == []
+    shown = []
+    monkeypatch.setattr(company.st, 'html', lambda h: shown.append(h))
+    from screens import proto
+    monkeypatch.setattr(proto, '_qa', lambda q, a, why, key: shown.append(f'{a} | {why}'))
+    company._growth(pd.DataFrame(), 'INE177F01017')
+    h = ' '.join(shown)
+    assert 'Results filed with BSE, not read yet' in h and 'a.pdf' in h and '31.03.2026' in h

@@ -147,7 +147,7 @@ window (from 8 Oct 2025).
 | Results (`/results`) | `results`, `industry` (else `securities`), price summary (size bucket) | a financial-year quarter |
 | Calendar (`/calendar`) | `meetings`, `actions`, `preferential`, `preferential_lockins`, `buybacks` | forward range |
 | Filings (`/filings-all`) | the ctx set, `buybacks`, `preferential_allottees`, `preferential_lockins`, `qip`, `qip_allottees` | range, or one day |
-| Companies (`/company?symbol=`; a BSE code for BSE-only companies) | the ctx set, `promoter_group`, `public_holders`, `mf_stock_month`, `mf_changes`, `mf_unread`, `buybacks`, `preferential_allottees`, `qip`, company snapshot, price history | range |
+| Companies (`/company?symbol=`; a BSE code for BSE-only companies) | the ctx set, `promoter_group`, `public_holders`, `mf_stock_month`, `mf_changes`, `mf_unread`, `buybacks`, `preferential_allottees`, `qip`, `bse_results_filed` (when NSE has no quarter: the BSE filings, not read), company snapshot, price history | range |
 | Investors (`/investors`) | `deals` (`insiders_clean/investors.py`) | range |
 | Data health (`/data-health`) | the nightly reports (`reports/nse_events/latest_all.json`, `clean/reports/`) | – |
 | People & funds (`/entity?id=`, hidden) | the ctx set, `public_holders` | range |

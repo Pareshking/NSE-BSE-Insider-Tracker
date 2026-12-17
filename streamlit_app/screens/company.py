@@ -591,11 +591,33 @@ def _movers(houses: pd.DataFrame) -> str:
     return ('; '.join(part) + '. ') if part else ''
 
 
+def _bse_results_filed(isin, n: int = 4) -> list[tuple]:
+    """(day, BSE headline, PDF) of the company's latest `n` results filings with BSE (clean/current/bse_results_filed,
+    from BSE's announcements; not read), newest first; [] when there are none or the table is not there yet."""
+    b = store.table('bse_results_filed')
+    if b.empty or not isin or 'isin' not in b:
+        return []
+    x = b[b['isin'] == isin].assign(_d=lambda d: pd.to_datetime(d['broadcast_date'], errors='coerce'))
+    x = x.dropna(subset=['_d']).sort_values('_d', ascending=False).head(n)
+    return [(r['_d'], str(r.get('headline') or r.get('subject') or ''), r.get('file_url')) for r in x.to_dict('records')]
+
+
 def _growth(results: pd.DataFrame | None, isin) -> None:
     """Is the business growing? Revenue and profit, quarter by quarter, with the change on a year ago and the margin."""
     from screens import proto
     g, basis = cg.growth(results, isin)
     if g.empty:
+        filed = _bse_results_filed(isin)
+        if filed:
+            # 17 Dec 2026: Kovai Medical, Kilburn, M.K. Exim and Vijay Solvex trade on NSE but file results with BSE only
+            proto._qa('Is the business growing?', 'Results filed with BSE, not read yet',
+                      "This company files its results with BSE, not NSE, so NSE's integrated-filing XBRL (where results are "
+                      "read from) has none; BSE's results XBRL is not collected yet. The latest filings, as PDFs:", 'co-growth')
+            st.html('<ul class="dt-foot">' + ''.join(
+                f'<li>{esc(kit.day(d, with_year=True))} · {esc(t[:120])}'
+                + (f' · <a class="ev" href="{esc(u, quote=True)}" target="_blank">PDF</a>' if isinstance(u, str) and u.startswith('http') else '')
+                + '</li>' for d, t, u in filed) + '</ul>')
+            return
         proto._qa('Is the business growing?', 'No results read yet',
                   "No quarter with revenue in NSE's integrated-filing XBRL for this company in our data (collected from 15 Oct "
                   "2026; banks, NBFCs and insurers file revenue under other names, not read here).", 'co-growth')

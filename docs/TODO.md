@@ -73,7 +73,17 @@ Found while reading a week of the site's own data for the sample front page (art
    together), are listed under NSE's table from `clean/current/bse_reg31.parquet` with the PDF, marked not read (rule 8).
    Open: why NSE's feed went quiet (not checkable from here: NSE refuses this container); reading the BSE PDFs for
    shares and lender is the announcement reader's job, which is off.
-4. Results missing for Hatsun (stops at Dec 2025), Kovai Medical, Kilburn, M.K. Exim, Vijay Solvex.
+4. **Results, two causes, fixed as far as ours goes** (checked in R2 with Clean peek `RESULTS_CO`, read only).
+   - Hatsun filed consolidated and standalone to Dec 2025 and standalone only from Mar 2026 (its subsidiary no longer
+     consolidated). The company page took consolidated whenever any existed, so it stopped at Dec 2025; it now takes the
+     basis of the newest quarter (`company_glance.growth`), and the cards' "last quarter" compares the year-ago quarter
+     on the same basis (`context.last_quarter`; it had set Sep 2026 standalone against Sep 2025 consolidated).
+   - Kovai Medical, Kilburn Engineering, M.K. Exim and Vijay Solvex trade on NSE (NSE equity list, NSE market cap) but
+     file results with BSE only: 13-22 BSE result announcements each in 2026, none on NSE, no filing in NSE's results
+     archive. Their pages now list the latest BSE results filings with the PDF, marked not read
+     (`clean/current/bse_results_filed.parquet`, built nightly from BSE's announcements). Open: reading BSE's results
+     XBRL for the figures (a new collector; its endpoint is not checked from here), and counting how many companies in the
+     universe are in the same position.
 5. Then: a nightly cards step (buy / research / avoid per company, with reasons) and a new Ideas page beside the
    existing pages, its verdicts stamped into the forward record.
 

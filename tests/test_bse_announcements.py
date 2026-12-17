@@ -204,4 +204,6 @@ def test_nightly_run_writes_the_reg31_table_and_says_so():
     r2 = FakeR2()
     rep = ann.run(r2, FakeBSE(ROWS), date(2026, 10, 13), days=2)
     assert rep['reg31']['rows'] == 1 and ann.REG31_TABLE in r2.objects
+    fin = sum(str(r.get('SUBCATNAME') or '').strip() == ann.RESULTS_SUBCATEGORY for r in ROWS)
+    assert rep['results_filed']['rows'] == fin and ann.RESULTS_TABLE in r2.objects     # results filed with BSE, PDFs not read
     assert '- Reg 31 (pledges) filed on BSE in the window: 1; bse_reg31 table 1 rows' in ann.summary_markdown(rep)
