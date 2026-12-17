@@ -232,6 +232,42 @@ def results_basis(r2, syms: list[str]) -> int:
     return 0
 
 
+def results_company(r2, syms: list[str]) -> int:
+    """RESULTS_CO:SYM,... (17 Dec 2026: Hatsun's page stopped at the Dec 2025 quarter; Kovai, Kilburn, M.K. Exim and
+    Vijay Solvex had none): per company, its securities rows (any column equal to the symbol or BSE code), every results
+    filing in the archive (2025, 2026) with status, basis and period, and the clean rows the page reads. Read only."""
+    sec = read_parquet(r2, 'clean/current/securities.parquet')
+    clean = read_parquet(r2, 'clean/current/results.parquet')
+    frames = [f for y in (2025, 2026) if (f := read_parquet(r2, f'archive/nse_events/results/year={y}.parquet')) is not None]
+    arch = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    pd.set_option('display.width', 250)
+    pd.set_option('display.max_columns', 30)
+    print('securities columns:', list(sec.columns))
+    print('results columns:', list(clean.columns) if clean is not None else None)
+    for sym in syms:
+        print(f'\n===== {sym}')
+        hit = pd.Series(False, index=sec.index)
+        for c in sec.columns:
+            if sec[c].dtype == object:
+                hit |= sec[c].astype(str).str.upper().eq(sym)
+        s = sec[hit]
+        show('securities', s, [c for c in ('isin', 'nse_symbol', 'bse_code', 'bse_symbol', 'display_name', 'listed_on', 'series',
+                                           'market_cap') if c in s])
+        isins, codes = set(s['isin'].dropna()), set(s['bse_code'].dropna().astype(str)) if 'bse_code' in s else set()
+        if not arch.empty:
+            a = arch[arch['isin'].isin(isins) | arch['symbol'].astype(str).str.upper().eq(sym)] if 'isin' in arch \
+                else arch[arch['symbol'].astype(str).str.upper().eq(sym)]
+            show('archive filings', a.sort_values('broadcast_at') if 'broadcast_at' in a else a,
+                 ['symbol', 'isin', 'broadcast_at', 'period_end', 'consolidated', 'revision', 'kind', 'xbrl_status', 'xbrl_error'])
+        if clean is not None and not clean.empty:
+            c = clean[clean['isin'].isin(isins) | clean['symbol'].astype(str).str.upper().eq(sym)]
+            show('clean rows', c.sort_values('period_end'),
+                 ['symbol', 'isin', 'period_end', 'consolidated', 'kind', 'revenue_basis', 'quarter_revenue', 'quarter_profit',
+                  'superseded', 'ytd_disagrees', 'unmatched_security', 'broadcast_at'])
+        print('bse codes:', sorted(codes))
+    return 0
+
+
 def trades_and_deals(r2, sym: str) -> int:
     """TRADES:SYM: a company's insider market rows and bulk/block deals, Oct-Nov 2026, as cleaned (14 Nov 2026: why a
     placement or a cross is or is not labelled)."""
@@ -1405,6 +1441,8 @@ def main() -> int:
     if syms and syms[0].startswith('PRICES:'):  # one company's prints, factors, site line and actions (19 Nov)
         _, sym, start, end = syms[0].split(':')
         return symbol_prices(r2, sym, start, end)
+    if syms and syms[0].startswith('RESULTS_CO:'):   # a company's results filings, archive and clean (17 Dec)
+        return results_company(r2, [syms[0].split(':', 1)[1]] + syms[1:])
     if syms and syms[0].startswith('TRADES:'):  # a company's insider rows and deals as cleaned (14 Nov)
         return trades_and_deals(r2, syms[0].split(':', 1)[1])
     if syms and syms[0].split(':')[0] == 'RESULTS_BASIS':   # who gets a revenue line from TOP_LINE (20 Nov)
