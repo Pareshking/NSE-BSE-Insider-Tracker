@@ -65,12 +65,24 @@ def _space(ev: pd.DataFrame, sessions: pd.DatetimeIndex) -> pd.DataFrame:
     return ev.loc[keep].drop(columns='_i')
 
 
+def _net_side(t: pd.DataFrame) -> pd.Series:
+    """True for a trade on the side its decision-maker netted to on the day it was made public: the company's promoters
+    are one (as in ideas.decisions), each director or KMP stands alone. A buy filed the same day as a larger sale by the
+    same promoter group is not a buy (owner, 17 Dec 2026: Skipper's promoter group bought Rs 6.99 Cr and sold Rs 32.44 Cr
+    on 25 Nov). Only that day counts, so nothing made public later changes an event."""
+    side = t['side'].map({'BUY': 1.0, 'SELL': -1.0})
+    roles = t['person_role'].isin(signals.DECISION_ROLES) & side.notna() & ~t['is_token']
+    key = t['person_id'].astype(str).where(~t['person_role'].isin(signals.PROMOTER_ROLES), '__promoters__')
+    net = (t['value'] * side).where(roles).groupby([t['isin'], t['day'], key]).transform('sum')
+    return (net * side > 0).fillna(False).astype(bool)
+
+
 def events(trades: pd.DataFrame, deals: pd.DataFrame | None, close: pd.DataFrame) -> pd.DataFrame:
     """One row per (signal, company, day made public): isin, day, signal, value."""
     t = signals.eligible(trades)
     t = t.dropna(subset=['isin', 'seen'])
     t['day'] = t['seen'].dt.normalize()
-    big = t[(t['value'] >= MIN_VALUE) & ~t['is_token']]
+    big = t[(t['value'] >= MIN_VALUE) & ~t['is_token'] & _net_side(t)]
     prom, off = big['person_role'].isin(signals.PROMOTER_ROLES), big['person_role'].isin(['director', 'kmp'])
     out = [big[prom & (big['side'] == 'BUY')].assign(signal='promoter_buy'),
            big[off & (big['side'] == 'BUY')].assign(signal='officer_buy'),
@@ -203,7 +215,9 @@ def summary(fr: pd.DataFrame) -> pd.DataFrame:
 # version, and never edits a row. Outcomes are derived from those rows later,
 # by the same forward_returns as the backtest.
 
-RULES_VERSION = '2026-10-21'  # .21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1)  # bump when a signal rule, threshold, spacing or cost changes
+RULES_VERSION = '2026-12-17'  # bump when a signal rule, threshold, spacing or cost changes
+# .12-17: a promoter group's (or a director's) buys and sales made public the same day are netted (_net_side).
+# .10-21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1).
 # .2: window_open_buy added. .3: clusters count a company's promoter group once (shareholding pattern).
 LEDGER_PREFIX = 'ledger/forward/'
 FIRE_WINDOW = 5  # sessions: an event made public this recently counts as firing now (covers missed runs)

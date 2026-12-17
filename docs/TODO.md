@@ -32,6 +32,79 @@ short); when both are late, the first to start does the work and the other skips
 merges by event_id. Industry (02:43 UTC, changes slowly) is unchanged. If GitHub drops a whole night rather than
 delaying it, only a trigger outside GitHub helps (item a below).
 
+## Site keep-alive, 17 Dec 2026 (owner: "Delay is fine")
+
+The site slept because Streamlit Community Cloud puts an app to sleep after 12 hours with no visitor (docs.streamlit.io,
+"App hibernation", read 17 Dec 2026); nothing in this repo had ever opened it. A bare HTTP request is not a visit (the
+app answers it with a login redirect), so `scripts/site_keepalive.py` opens the site in Chromium, presses "Yes, get this
+app back up!" when the sleep page shows, waits for a page to draw and stays 30 s. Workflow `site-keepalive.yml`, every
+2 hours at :23 and by hand; it holds no secret. GitHub's late and dropped scheduled runs (below) mean the site can
+still sleep if several slots in a row are lost; the parked external trigger (item a) would close that. Checked on 17 Dec
+against the live site while it was awake; the wake button path is tested on the page text only (`tests/test_site_keepalive.py`)
+until a run meets the sleep page.
+
+## Data fixes before the Ideas page, 17 Dec 2026 (owner: "start the data fixes. Existing pages stays, add new page")
+
+Found while reading a week of the site's own data for the sample front page (artifact, 17 Dec). In order:
+
+1. **Net buys against sales, done.** Skipper's promoter group showed as a buyer of Rs 6.99 Cr and a seller of Rs 32.44 Cr
+   on the same day (25 Nov). `ideas.decisions` now nets each decision-maker's two sides over the period: the row is on
+   the side both the rupees and the shares net to, with the net amount (`gross_value`, `other_value`, `other_shares`
+   kept; "net of Rs X bought/sold" on Today, Filings and the company page); a wash, or rupees and shares pointing
+   opposite ways, is on neither side; a net under the bar is clubbed. The track record nets a promoter group's (or a
+   director's) buys and sales made public on the same day (`track._net_side`), so a churn day is no longer a promoter
+   buy; `RULES_VERSION` 2026-12-17, so the forward record marks rows from this rule on. Expect the Evidence numbers to
+   move slightly at the next Precompute. Not netted yet: spotlight and cluster (buys only, per person).
+2. **Shares on one basis across a split, done.** Kapston's promoter sold on 20 Nov and 5 Dec (Rs 5 shares) and on 11 Dec
+   (Re 1 shares, after the 1:5 split of 10 Dec); the decision averaged Rs 277.7 as traded and read "-54.8% since"
+   against Rs 151. The site now sets each eligible trade's split factor (and each shareholding quarter's) once on the
+   context (`ctx.with_split_factors`); `ideas.decisions` adds shares on today's basis, so the average is Rs 125.2 and
+   "Since" is measured against it without a second factor (`price_basis` 'today'); % of the company and the group's
+   holding change use the pattern's share count on the same basis. A trade whose basis is unknown (two splits since)
+   blanks the decision's shares and average rather than mixing. Marked "adj." on the tables. Checked on fixtures from
+   the filings; the real Kapston rows show at the next Site preview.
+3. **Pledges, done as far as ours goes.** Stakes said "No pledge filings in the period" for 10-16 Dec. Not our filter (the
+   page reads the day filed): NSE's Reg 31 feed (`corporate-pledgedata-sast3132`) returned the same 13 filings on every
+   run from 9 to 16 Dec and added none (run logs: fetched 13, added 0, archive 1,012); adds before that came in bursts
+   (8 on 24 Nov, 3 on 27 Nov, 6 on 8 Dec, 7 on 9 Dec). Because "fetched" was never 0 the empty note (C4) never showed.
+   Now: the nightly names the newest filing (`newest_filed`) and calls the feed quiet when it is 5 days or more old
+   (`quiet_since`, a note on Data health); the page says "NSE's Reg 31 feed lists nothing made public after 9 Dec"; and
+   BSE's Reg 31 filings, already archived nightly as announcements (146 takeover filings on 15-16 Dec, Reg 29 and 31
+   together), are listed under NSE's table from `clean/current/bse_reg31.parquet` with the PDF, marked not read (rule 8).
+   Open: why NSE's feed went quiet (not checkable from here: NSE refuses this container); reading the BSE PDFs for
+   shares and lender is the announcement reader's job, which is off.
+4. **Results, two causes, fixed as far as ours goes** (checked in R2 with Clean peek `RESULTS_CO`, read only).
+   - Hatsun filed consolidated and standalone to Dec 2025 and standalone only from Mar 2026 (its subsidiary no longer
+     consolidated). The company page took consolidated whenever any existed, so it stopped at Dec 2025; it now takes the
+     basis of the newest quarter (`company_glance.growth`), and the cards' "last quarter" compares the year-ago quarter
+     on the same basis (`context.last_quarter`; it had set Sep 2026 standalone against Sep 2025 consolidated).
+   - Kovai Medical, Kilburn Engineering, M.K. Exim and Vijay Solvex trade on NSE (NSE equity list, NSE market cap) but
+     file results with BSE only: 13-22 BSE result announcements each in 2026, none on NSE, no filing in NSE's results
+     archive. Their pages now list the latest BSE results filings with the PDF, marked not read
+     (`clean/current/bse_results_filed.parquet`, built nightly from BSE's announcements). Open: reading BSE's results
+     XBRL for the figures (a new collector; its endpoint is not checked from here), and counting how many companies in the
+     universe are in the same position.
+5. **Ideas page, built** (owner: "start the Ideas page now, don't wait for merge"). `/ideas`, in the menu beside Today;
+   Dashboard stays the default and every other page stays. One card per company in four sections: buy candidates,
+   research queue, avoid (or sell if you hold), and big sales that are not signals. Each card says what happened, why it
+   matters, the evidence line for that kind with its numbers, the open question (research and avoid), what to check
+   first, and what ₹1 lakh buys. The rules are in `insiders_clean/cards.py` (version `CARDS_VERSION` 2026-12-17; the
+   docstring is the rule book, `docs/SIGNALS.md` "Ideas cards"), drawn by `screens/ideas_page.py` from the site's own
+   tables. Precompute stamps each night's buy and avoid cards into `ledger/ideas/<run time>.parquet` (write-once; a
+   company is stamped again only when its verdict changes or 30 days pass), with the close of that night.
+   Tested on the week read by hand (`tests/test_cards.py`: Gokaldas and Lincoln buy, Thomas Cook and Xpro research,
+   Hero Motors, Steel Exchange, Embassy and Onix avoid, Emcure not a signal). First Site preview on real data (run
+   49982409964): drew without errors, 4.2 s cold (2 s of it scanning results per company, fixed by cutting the table
+   once), and 51 buy candidates, 41 of them plain promoter buys, whose record is thin (+1.6% at 3 months, 55% beat
+   Nifty 500). The buy bar now needs the kind 10 points ahead at 6 months and the stock not already 15% above the
+   insider's price; the rest go to research with the reason said. Lincoln moves to research on that rule. Open, in order:
+   - The record of the verdicts: read `ledger/ideas/` against Nifty 500 (as `forward_outcomes` does for signals) and
+     show it on the Ideas page once there are 30 cases per verdict. Until then the page says the record is being kept.
+   - Spotlight and cluster are not netted against sales (item 1), so a card can name a cluster that nets out.
+   - Outside context (sector cycle, tariffs, a lawsuit) is not in the data; the check line says to read it.
+   - The thresholds (₹1 Cr director sale, 0.5% promoter sale, 50%/20% pledge with 10% of the company, 1% deal buy) are
+     the hand reading of one week, not fitted; change them only with a new `CARDS_VERSION`.
+
 ## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
 
 The site was a day behind: GitHub started neither Monday 7 Dec's nightly nor its backup, nor the watchdog's morning

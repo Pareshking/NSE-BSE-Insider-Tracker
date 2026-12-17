@@ -155,3 +155,30 @@ a.v4-tile { display: block; color: inherit; text-decoration: none; } a.v4-tile:h
 .v4-heat td.up.h3, .v4-heat td.up.h4 { background: var(--buy-tint); color: var(--buy); font-weight: var(--fw-strong); }
 .v4-heat td.dn.h1 { background: var(--sell-tint); } .v4-heat td.dn.h2 { background: var(--sell-tint); font-weight: var(--fw-medium); }
 .v4-heat td.dn.h3, .v4-heat td.dn.h4 { background: var(--sell-tint); color: var(--sell); font-weight: var(--fw-strong); }
+
+/* Ideas (17 Dec 2026): one card per company, two across on a wide screen; the verdict is the rule on the left, the open
+   question its first line */
+.v4-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: var(--gap-4); margin-top: var(--gap-3); }
+.v4-idea { border: 1px solid var(--line-strong); border-left: 4px solid var(--ink-4); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.v4-idea.buy { border-left-color: var(--buy); }
+.v4-idea.research { border-left-color: var(--accent); }
+.v4-idea.avoid { border-left-color: var(--sell); }
+.v4-idea-top { display: flex; justify-content: space-between; gap: var(--gap-2); }
+.v4-idea-nm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.v4-idea-nm a { font-size: var(--fs-card); font-weight: var(--fw-strong); color: var(--ink); text-decoration: none; }
+.v4-idea-nm a:hover { color: var(--accent); }
+.v4-idea-nm .chip { margin-top: 0; }
+.v4-idea-mk { margin-top: 2px; font-size: var(--fs-small); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.v4-idea-lb { margin-top: 8px; font-size: var(--fs-label); font-weight: var(--fw-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.v4-idea p, .v4-idea ul { margin: 6px 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink); }
+.v4-idea ul { padding-left: 18px; color: var(--ink-2); }
+.v4-idea li { margin: 2px 0; }
+.v4-idea-open { padding: 6px 10px; border-radius: var(--radius-sm); background: var(--subtle); }
+.v4-idea-open.research { background: var(--accent-tint); }
+.v4-idea-open.avoid { background: var(--sell-tint); }
+.v4-idea-open b, .v4-idea-check b { font-weight: var(--fw-strong); }
+.v4-idea p.v4-idea-paid, .v4-idea p.v4-idea-ev { font-size: var(--fs-small); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.v4-idea-ev .chip { margin: 0 4px 0 0; }
+.v4-idea p.v4-idea-check { font-size: var(--fs-small); color: var(--warn-ink); }
+.v4-idea p.v4-idea-seen { font-size: var(--fs-label); color: var(--ink-3); }
+@media (max-width: 720px) { .v4-ideas { grid-template-columns: 1fr; } .v4-idea { padding: 12px; } }

@@ -956,6 +956,7 @@ def write_public_holders(r2, batch: list, master: SecurityMaster, now: datetime)
 
 REPORT_KEY = 'reports/nse_events/latest_{}.json'
 EMPTY_NOTE_DAYS = 7   # a window this long with no row is said in the notes (C4)
+QUIET_DAYS = 5        # the pledge feed's newest filing this many days before the run: said in the notes (17 Dec 2026)
 
 
 def units_check(stream: str, clean: pd.DataFrame, entry: dict, report: dict) -> None:
@@ -1057,6 +1058,16 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
         entry.update(added=added, partitions_written=parts, archive_rows=0 if arch is None else len(arch))
         if arch is None or arch.empty:
             continue
+        if stream == ENCUMBRANCES:
+            # 9-16 Dec 2026: every run fetched the same 13 filings and added none, so "fetched" was never 0 and the empty
+            # note (C4) never showed; the Stakes page said "No pledge filings in the period". The newest filing's day
+            # is what says the feed has gone quiet.
+            newest = pd.to_datetime(arch['broadcast_date'], errors='coerce').max()
+            entry['newest_filed'] = None if pd.isna(newest) else newest.date().isoformat()
+            if pd.notna(newest) and (pd.Timestamp(run_date) - newest.normalize()).days >= QUIET_DAYS:
+                entry['quiet_since'] = entry['newest_filed']
+                report['notes'].append(f'{stream}: NSE has listed nothing made public after {entry["newest_filed"]}; '
+                                       'quiet, not confirmed as no pledges (BSE\'s Reg 31 filings: clean/current/bse_reg31)')
         if stream == ISSUES:   # cleaned by scripts/clean_writer.py, which reads this archive
             entry['coverage'] = issue_coverage(arch)
             continue

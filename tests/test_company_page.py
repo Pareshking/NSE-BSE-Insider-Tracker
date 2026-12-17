@@ -107,6 +107,21 @@ def test_growth_year_on_year_and_margin_on_one_basis():
     assert cg.results_doubts(pd.DataFrame(rows), 'X') == 1
 
 
+def test_a_company_that_stopped_filing_consolidated_goes_on_standalone():
+    """17 Dec 2026: Hatsun's page ended at the Dec 2025 quarter, consolidated; a company whose newest quarter is filed
+    standalone only is shown standalone, up to that quarter. Where both bases reach the newest quarter, consolidated."""
+    rows = []
+    for pe in pd.date_range('2025-03-31', periods=7, freq='QE'):   # Mar 2025 to Sep 2026
+        rows.append({'isin': 'H', 'period_end': pe, 'consolidated': 'Non-Consolidated', 'quarter_revenue': 2000.0, 'quarter_profit': 50.0,
+                     'broadcast_at': pe + pd.Timedelta(days=30), 'superseded': False, 'ytd_disagrees': False})
+        if pe <= pd.Timestamp('2025-12-31'):
+            rows.append({**rows[-1], 'consolidated': 'Consolidated', 'quarter_revenue': 2300.0})
+    g, basis = cg.growth(pd.DataFrame(rows), 'H')
+    assert basis == 'standalone' and g.iloc[-1]['period_end'] == pd.Timestamp('2026-09-30') and len(g) == 7
+    both = pd.DataFrame(rows + [{**rows[-1], 'consolidated': 'Consolidated', 'quarter_revenue': 2300.0}])
+    assert cg.growth(both, 'H')[1] == 'consolidated'
+
+
 def test_red_flags_levels():
     f = {x.name: x for x in cg.red_flags(pledge=34.0, trade_flags=['ST-ASM 1'], trade_notes=['Short-term ASM, stage 1'], late=2,
                                           cheap=['Allotted 12% below the price'], doubts=0, promoter_sold=5e7)}
@@ -265,3 +280,28 @@ def test_a_fund_house_without_a_name_is_still_written_properly():
     houses, _ = cg.fund_houses(pd.DataFrame({'amc': ['icici'], 'month': ['2026-10'], 'isin': ['X'], 'shares': [5.0], 'prev_shares': [4.0],
                                              'name': ['n']}), 'X', 100.0, {})
     assert list(houses['house']) == ['ICICI']
+
+
+def test_a_company_that_files_results_with_bse_shows_the_filings_not_read(monkeypatch):
+    """17 Dec 2026: Kovai Medical trades on NSE but files results with BSE only (22 BSE result announcements in 2026, none
+    on NSE); its page said 'No results read yet'. It now lists the BSE filings with the PDF and says they are not read."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'streamlit_app'))
+    from data import store
+    from screens import company
+    b = pd.DataFrame({'isin': ['INE177F01017'] * 2 + ['X'], 'headline': ['Audited Financial Results For The Quarter And Year Ended 31.03.2026',
+                                                                         'Un-Audited Standalone Financial Results For The Quarter Ended 31.12.2025', 'other'],
+                      'subject': None, 'file_url': ['https://www.bseindia.com/a.pdf', None, None],
+                      'broadcast_date': ['2026-05-22', '2026-02-06', '2026-05-01']})
+    monkeypatch.setattr(store, 'table', lambda n: b if n == 'bse_results_filed' else pd.DataFrame())
+    got = company._bse_results_filed('INE177F01017')
+    assert [d.strftime('%Y-%m-%d') for d, _, _ in got] == ['2026-05-22', '2026-02-06'] and got[0][2].endswith('a.pdf')
+    assert company._bse_results_filed('NONE') == []
+    shown = []
+    monkeypatch.setattr(company.st, 'html', lambda h: shown.append(h))
+    from screens import proto
+    monkeypatch.setattr(proto, '_qa', lambda q, a, why, key: shown.append(f'{a} | {why}'))
+    company._growth(pd.DataFrame(), 'INE177F01017')
+    h = ' '.join(shown)
+    assert 'Results filed with BSE, not read yet' in h and 'a.pdf' in h and '31.03.2026' in h

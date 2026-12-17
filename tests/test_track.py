@@ -102,3 +102,26 @@ def test_restrictions_judged_on_the_event_day():
     out = track.restrictions(ev, px)
     assert list(out['restriction']) == ['', 'trade for trade', '', '1 locked day in 20', '']  # A moved to BE later; B locked at +5% on day 2
     assert list(out['restricted']) == [False, True, False, True, False]
+
+
+def _filing(person, role, side, value, day, isin='A'):
+    return {'isin': isin, 'company': 'Alpha', 'nse_symbol': 'ALPHA', 'person_id': person, 'person_name': person, 'person_role': role,
+            'side': side, 'value': value, 'quantity': value / 100, 'signed_value': value if side == 'BUY' else -value,
+            'pct_of_mcap': value / 1e10 * 100, 'market_cap': 1e10, 'trade_date_to': day, 'trade_date_from': day,
+            'broadcast_date': day, 'is_market': True, 'is_primary': True, 'needs_review': False}
+
+
+def test_a_buy_made_public_with_a_larger_sale_by_the_same_group_is_not_an_event():
+    """Owner, 17 Dec 2026: Skipper's promoter group bought Rs 6.99 Cr and sold Rs 32.44 Cr the same day; that day is a
+    promoter sale, not a buy and a sale. A director's sale does not cancel the promoters' buy; a sale made public on a
+    later day does not reach back."""
+    close, _ = panel()
+    d = close.index
+    t = pd.DataFrame([_filing('p1', 'promoter', 'BUY', 6.99e7, d[10]), _filing('p2', 'promoter_group', 'SELL', 32.44e7, d[10]),
+                      _filing('p1', 'promoter', 'BUY', 5e7, d[40]), _filing('dir', 'director', 'SELL', 9e7, d[40]),
+                      _filing('p1', 'promoter', 'BUY', 5e7, d[70]), _filing('p2', 'promoter_group', 'SELL', 9e7, d[71])])
+    ev = track.events(t, None, close)
+    got = set(zip(ev['signal'], ev['day']))
+    assert ('promoter_buy', d[10]) not in got and ('promoter_sell', d[10]) in got
+    assert ('promoter_buy', d[40]) in got and ('officer_sell', d[40]) in got
+    assert ('promoter_buy', d[70]) in got and ('promoter_sell', d[71]) in got

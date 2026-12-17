@@ -32,3 +32,33 @@ def test_pre_public_move(monkeypatch):
                       'broadcast_date': pd.to_datetime(['2026-06-03 18:00', '2026-06-02 10:00', '2026-06-03 10:00'])})
     m = ctx.pre_public_move(t)
     assert abs(m.iloc[0] - 10.0) < 1e-9 and pd.isna(m.iloc[1]) and pd.isna(m.iloc[2])
+
+
+def test_kapston_decision_is_on_todays_basis_and_since_applies_no_second_factor():
+    """Owner, 17 Dec 2026: Kapston's promoter sold before and after the 1:5 split of 10 Dec; the decision averaged
+    Rs 277.7 as traded and read '-54.8% since' against Rs 151. With the trades' factors set once on the context the
+    average is Rs 125.2 on today's basis, and the move since is measured against it as it stands."""
+    from types import SimpleNamespace
+
+    from insiders_clean import ideas
+    from screens import moves
+    from screens.ctx import with_split_factors
+    prices = pd.DataFrame({'isin': ['K'], 'last_split_date': pd.to_datetime(['2026-12-10']), 'last_split_factor': [0.2],
+                           'n_splits': [1]})
+    rows = [('2026-11-20', 50372, 534.92), ('2026-12-05', 100000, 583.25), ('2026-12-11', 343638, 151.02)]
+    elig = pd.DataFrame({'isin': 'K', 'company': 'Kapston', 'nse_symbol': 'KAPSTON', 'person_id': 'sk', 'person_name': 'Srikanth Kodali',
+                         'person_role': 'promoter', 'side': 'SELL', 'quantity': [q for _, q, _ in rows],
+                         'value': [q * p for _, q, p in rows], 'pct_of_mcap': 0.1,
+                         'trade_date_to': pd.to_datetime([d for d, _, _ in rows]), 'trade_date_from': pd.to_datetime([d for d, _, _ in rows]),
+                         'seen': pd.to_datetime([d for d, _, _ in rows]), 'is_token': False})
+    sh = pd.DataFrame({'isin': ['K'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e7]})
+    e2, sh2 = with_split_factors(elig, sh, prices)
+    assert list(e2['split_factor']) == [0.2, 0.2, 1.0] and sh2['split_factor'].iloc[0] == 0.2
+    assert 'split_factor' not in elig and 'split_factor' not in sh      # the cached tables are not changed
+    r = ideas.decisions(e2, pd.Timestamp('2026-12-16'), 'SELL', sh2, 30).iloc[0]
+    ctx = SimpleNamespace(prices=prices)
+    _, move = moves._paid_now(ctx, 'K', r['avg_price'], r['trade_to'], 151.0, r['price_basis'])
+    assert abs(r['avg_price'] - 125.21) < 0.01 and abs(move - (151.0 / r['avg_price'] - 1) * 100) < 1e-9 and move > 0
+    # an average as traded, with the split after its last trade, still gets the factor
+    _, old = moves._paid_now(ctx, 'K', 583.25, pd.Timestamp('2026-12-05'), 151.0)
+    assert abs(old - (151.0 / (583.25 * 0.2) - 1) * 100) < 1e-9

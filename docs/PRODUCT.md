@@ -224,6 +224,13 @@ reader can't get by scrolling the exchange pages:
 - **Show how far the price has moved since the broadcast**, so a reader
   sees whether the news is already in the price.
 - **Phone first**: every page works at phone width.
+- **Ideas: buy, research or avoid, one card per company** (owner, 17 Dec 2026: "Which companies should I track? Why?
+  Never got such answer"; "Research and buy both as it is for personal usage"; "Existing pages stays, add new page").
+  The reader puts about Rs 1 lakh in each of 20-30 stocks, so size and liquidity never rank a company lower and never
+  leave one out; the Rs 100 Cr market-cap floor stays (owner: "We don't want companies below 100 Cr"). A card says what
+  happened, why it matters, the evidence for that kind with its numbers, the open question, and what to check first.
+  Rules fixed in advance and versioned (`insiders_clean/cards.py`, `docs/SIGNALS.md` "Ideas cards"); each night's buy
+  and avoid verdicts are stamped write-once so their record can be measured, as the forward record is for signals.
 
 ## Pages
 
@@ -234,6 +241,7 @@ As on `main`, 21 Nov 2026 (`streamlit_app/app.py`). The tables behind each: `doc
 |---|---|
 | Dashboard (default, first in the bar, 19 Nov) | Who is buying what, and should I look? Insider net, FPI, DII, mutual funds, bulk/block deals, results profit up, SAST crossings as KPI cards; monthly flows; where insiders and funds agree; insider buying leaders; funds bought and sold; FPI sectors; the next 7 days |
 | Today `/today` | What happened on one day (a past day can be picked), as questions and answers, with the market's flows in one line |
+| Ideas `/ideas` (17 Dec) | Which companies to buy, research or avoid this week, and why: one card per company from the last 30 days of insider filings and 14 of deals |
 | Insiders | Which decision-makers bought or sold in the open market, sized as % of the company and × a day's trading |
 | Funds | What mutual funds and NPS pension funds bought and sold at the month end, house by house and scheme by scheme, by size and industry |
 | Deals | Bulk and block deals by real buyers and sellers, both sides of a block as one deal |

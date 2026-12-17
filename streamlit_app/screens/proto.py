@@ -23,7 +23,6 @@ DAYS = 7
 # On Today a SAST filing made public more than this many days after its trade is counted, not listed: it is on Stakes,
 # with the amber "late" chip at the same 14 days (13 Nov 2026 at 30; 14 from 19 Nov 2026, docs/DESIGN_V3.md)
 SAST_LATE_DAYS = 14
-TODAY_DEAL_MCAP = 500e7   # ₹500 Cr: smaller companies' deals stay on the Deals page, not on Today (13 Nov 2026)
 
 
 def _unconfirmed(stream: str) -> str:
@@ -150,13 +149,10 @@ def today():
     d, clubbed = _decisions(ctx, DAYS, ref)
     dl = ctx.deals
     dl = dl[(dl['date'] > ref - pd.Timedelta(days=DAYS)) & (dl['date'] <= ref)] if not dl.empty else dl
-    # Today ranks deals by % of the company, which puts small SME names on top (investor check 13 Nov 2026: three of
-    # the top four were SME stocks traded between the same two funds); on Today only companies of TODAY_DEAL_MCAP and
-    # up, the rest counted and on the Deals page.
-    mc = pd.to_numeric(dl['market_cap'], errors='coerce') if 'market_cap' in dl else pd.Series(float('nan'), index=dl.index)
-    tiny = mc.lt(TODAY_DEAL_MCAP)
-    n_tiny = int(dl.loc[tiny, 'isin'].nunique()) if not dl.empty else 0
-    drows, churn, small = _deal_rows(dl[~tiny]) if not dl.empty else ([], 0, 0)
+    # Deals in every company the site shows (Rs 100 Cr and up), ranked by % of the company (owner, 17 Dec 2026: "drop
+    # the 500 Cr gate"; from 13 Nov only companies of Rs 500 Cr and up were on Today, because ranking by % of the company
+    # had put SME stocks traded between the same two funds at the top).
+    drows, churn, small = _deal_rows(dl) if not dl.empty else ([], 0, 0)
     drows.sort(key=lambda x: -(kit._finite(x['pct']) or 0))
     srows = []
     sa, n_late, n_held = _today_sast(ctx.sast, ref)
@@ -213,13 +209,12 @@ def today():
         nm0 = names.get(t0.get('isin')) or t0.get('company') or ''
         _qa('Where did big blocks change hands?', f'{esc(str(nm0))}: {t0["pct"]:.2f}% of the company' if kit._finite(t0.get('pct')) is not None
             else esc(str(nm0)),
-            f'{len(drows)} deals of ₹1 Cr and over in companies of ₹{TODAY_DEAL_MCAP / 1e7:,.0f} Cr and up, largest first by share of the company.',
+            f'{len(drows)} deals of ₹1 Cr and over, largest first by share of the company.',
             'blocks')
     else:
         _qa('Where did big blocks change hands?', 'No deal of ₹1 Cr or more', anchor='blocks')
     st.html(_deal_table(drows, names, limit=10))
-    st.html(_more('deals', f'All deals; here {churn} market-maker legs and {small} under ₹1 Cr clubbed, '
-                           f'{n_tiny} companies under ₹{TODAY_DEAL_MCAP / 1e7:,.0f} Cr left to the Deals page'))
+    st.html(_more('deals', f'All deals; here {churn} market-maker legs and {small} under ₹1 Cr clubbed'))
 
     # 4. thresholds
     left = [f'{n_late} made public over {SAST_LATE_DAYS} days after the trade'] if n_late else []
@@ -389,7 +384,8 @@ def insider_why(x: pd.DataFrame, px: dict, ctx, side: str) -> str:
     if side == 'BUY':
         below = 0
         for r in x.to_dict('records'):
-            _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], (px.get(r['isin']) or {}).get('latest_close'))
+            _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], (px.get(r['isin']) or {}).get('latest_close'),
+                                      r.get('price_basis', 'trade'))
             below += int(move is not None and move < 0)
         out += f'; {below} now trade below what the insiders paid' if below else ''
     return out + '.'
@@ -407,7 +403,7 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
     rows = []
     for r in d.to_dict('records'):
         p = px.get(r['isin']) or {}
-        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'))
+        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'), r.get('price_basis', 'trade'))
         lag = (pd.Timestamp(r['last']).normalize() - pd.Timestamp(r['trade_to']).normalize()).days if pd.notna(r['trade_to']) else None
         buy = r['side'] == 'BUY'
         who_kind = 'Promoter' if r['promoter_group'] else 'Director/KMP'
@@ -427,6 +423,8 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
                       if isinstance(r.get('placement_buyers'), list) and r['placement_buyers'] else ''),
             'cross': ((' ' + _chip(('to ' if not buy else 'from ') + str(r['cross_with'][0])[:40] + (' +' + str(len(r['cross_with']) - 1)
                                     if len(r['cross_with']) > 1 else ''), 'wn')) if isinstance(r.get('cross_with'), list) and r['cross_with'] else ''),
+            # the same decision-maker also traded the other way in the period: the row is the net (17 Dec 2026, Skipper)
+            'net': (' ' + _chip(moves.net_of(r), 'wn')) if moves.net_of(r) else '',
             # shares, average price and value are separate columns (owner, 28 Nov 2026: "have qty, price etc separate")
             'sh': esc(kit.shares(r['shares'])) if kit._finite(r.get('shares')) is not None else '–',
             'val': esc(kit.rupees(r['value'])),
@@ -436,7 +434,9 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
             'adv': _num(day_multiple(r['value'], p.get('adv_20d')), '{:.1f}×'),
             # the promoter group's stake is the base for a promoter decision, the person's own for a director (13 Nov)
             'own': _num(own, '{:+.1f}%') if buy else _num(-own if kit._finite(own) is not None else own, '{:+.1f}%'),
-            'avg': _num(r['avg_price'], '₹{:,.1f}'),
+            # on today's basis where a split or bonus came in or after the trades (17 Dec 2026, Kapston), so it compares with the close
+            'avg': _num(r['avg_price'], '₹{:,.1f}') + (' <span class="mute" title="Shares and price on today\'s basis after a split or bonus">adj.</span>'
+                                                       if r.get('split_adjusted') and kit._finite(r.get('avg_price')) is not None else ''),
             'since': (f'<span class="{("up" if move > 0 else "dn" if move < 0 else "") if buy else ""}">{move:+.1f}%</span>' if move is not None else '<span class="mute">–</span>'),
             'days': str(r['days']),
             'when': esc(kit.day(r['trade_to'], with_year=False)) if pd.notna(r['trade_to']) else '–',
@@ -446,7 +446,7 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
     # ' ph': off at phone width (dt.css), so a phone shows who, how much, how big and what since without scrolling
     for x in rows:   # history and the counterparty ride with the signal and who
         x['sig'] += x.pop('hist', '')
-        x['who'] += x.pop('cross', '') + x.pop('place', '')
+        x['who'] += x.pop('cross', '') + x.pop('place', '') + x.pop('net', '')
     cols = [('co', 'Company', 'l'), ('sig', 'Signal', 'l'), ('who', 'Who', 'l ph'), ('sh', 'Shares', 'r ph'), ('avg', 'Avg price', 'r ph'), ('val', '₹ value', 'r'),
             ('pct', '% of co.', 'r'), ('adv', '× a day\'s trade', 'r ph'), ('own', 'Holding Δ', 'r ph'), ('since', 'Since', 'r'),
             ('days', 'Days', 'r ph'), ('when', 'Last trade', 'r ph'), ('filed', 'Filed', 'r ph'), ('ev', 'Filings', 'l ph')]
@@ -884,6 +884,7 @@ def _encumbered_after(g):
 def _pledges(ctx, r: dates.Range, names):
     en = ctx.encumbrances
     prow = []
+    quiet = _feed_quiet(en, r)
     if en is not None and not en.empty:
         en = en.assign(_d=pd.to_datetime(en['broadcast_date'], errors='coerce'))
         en = en[r.mask(en['_d'])]
@@ -912,6 +913,56 @@ def _pledges(ctx, r: dates.Range, names):
                     ('enc', 'Encumbered after', 'r'), ('lender', 'Lender', 'l'), ('rows', 'Filings', 'r'), ('filed', 'Filed', 'r'),
                     ('src', 'Evidence', 'l')], prow[:60]) if prow else
             f'<p class="dt-empty">No pledge filings in the period (NSE Reg 31 feed; filings arrive a median 8 days after the event).{_unconfirmed("encumbrances")}</p>')
+    if quiet:
+        st.html(f'<p class="dt-foot">{esc(quiet)}</p>')
+    _bse_pledges(ctx, r, names)
+
+
+QUIET_DAYS = 3   # the range runs this many days past NSE's newest Reg 31 filing: said under the table
+
+
+def _feed_quiet(en, r: dates.Range) -> str:
+    """'NSE's Reg 31 feed lists nothing made public after 9 Dec' when the range runs QUIET_DAYS or more past the newest
+    filing in the table (17 Dec 2026: the feed repeated the same 13 filings from 9 to 16 Dec and the page said there
+    were none); '' otherwise."""
+    if en is None or en.empty or 'broadcast_date' not in en:
+        return ''
+    newest = pd.to_datetime(en['broadcast_date'], errors='coerce').max()
+    if pd.isna(newest) or (pd.Timestamp(r.end) - newest.normalize()).days < QUIET_DAYS:
+        return ''
+    return (f'NSE\'s Reg 31 feed lists nothing made public after {kit.day(newest, with_year=False)}, though the nightly asks '
+            'it every day: quiet, not confirmed as no pledges. The filings made on BSE are below.')
+
+
+def _bse_pledges(ctx, r: dates.Range, names):
+    """Reg 31 filings on BSE in the range (clean/current/bse_reg31, from BSE's announcements): company, day filed, BSE's
+    headline and the PDF. Listed, not read: the shares, the lender and the kind of encumbrance are in each PDF (rule 8);
+    a company and day also in NSE's feed is marked so."""
+    b = store.table('bse_reg31')
+    if b.empty or 'broadcast_date' not in b:
+        return
+    b = b.assign(_d=pd.to_datetime(b['broadcast_date'], errors='coerce'))
+    b = b[r.mask(b['_d'])].sort_values('_d', ascending=False, kind='stable')
+    en = ctx.encumbrances
+    on_nse = set()
+    if en is not None and not en.empty and {'symbol', 'broadcast_date'} <= set(en.columns):
+        on_nse = set(zip(en['symbol'].astype(str).str.upper(), pd.to_datetime(en['broadcast_date'], errors='coerce').dt.normalize()))
+    rows = []
+    for x in b.to_dict('records'):
+        sym = str(x.get('nse_symbol') or '').upper()
+        both = bool(sym) and (sym, x['_d'].normalize()) in on_nse
+        url = x.get('file_url')
+        text = str(x.get('headline') or x.get('subject') or '').strip()
+        rows.append({'co': _company(names.get(x.get('isin')) or x.get('company'), x.get('nse_symbol')),
+                     'what': esc(text[:110] + ('…' if len(text) > 110 else '')) + (' ' + _chip('also in NSE\'s feed', '') if both else ''),
+                     'filed': esc(kit.day(x['_d'], with_year=False)),
+                     'src': f'<a class="ev" href="{esc(url, quote=True)}" target="_blank">PDF</a>' if isinstance(url, str) and url.startswith('http') else ''})
+    st.html(f'<h2 class="dt-h2">Pledge filings on BSE <span>SAST Reg 31 · {len(rows)} in the period · listed, not read: the shares, '
+            'the lender and the kind of encumbrance are in each PDF</span></h2>')
+    st.html(_table([('co', 'Company', 'l'), ('what', 'BSE headline', 'l'), ('filed', 'Filed', 'r'), ('src', 'Evidence', 'l')], rows[:60])
+            if rows else '<p class="dt-empty">No Reg 31 filing on BSE in the period.</p>')
+    if len(rows) > 60:
+        v4.foot(f'<p class="dt-foot">The latest 60 of {len(rows)} shown.</p>')
 
 
 # ---- Data health: can I trust today's numbers? -------------------------------------------------------------------------

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
@@ -423,6 +423,21 @@ def test_an_empty_window_is_noted_not_assumed(events):
     assert not rep['streams']['sast'].get('empty_unconfirmed')
     rep = run_daily.run(r2, Empty(), date(2026, 10, 22), 3, streams=('encumbrances',))
     assert not any('empty, not confirmed' in n for n in rep['notes'])
+
+
+def test_a_pledge_feed_that_repeats_old_filings_is_named_quiet(events):
+    """17 Dec 2026: from 9 to 16 Dec every run fetched the same 13 filings (nothing new), so 'fetched' was never 0 and
+    the Stakes page said there were no pledge filings. The newest filing's day is reported, and a feed whose newest
+    filing is QUIET_DAYS or more before the run is named quiet."""
+    r2, run_daily = events
+    fresh = run_daily.run(r2, FakeNSE(), date(2026, 10, 22), 10, streams=('encumbrances',))
+    e = fresh['streams']['encumbrances']
+    newest = e['newest_filed']
+    assert newest and not e.get('quiet_since')
+    later = (date.fromisoformat(newest) + timedelta(days=run_daily.QUIET_DAYS + 2))
+    rep = run_daily.run(r2, FakeNSE(), later, 10, streams=('encumbrances',))
+    assert rep['streams']['encumbrances']['quiet_since'] == newest and rep['streams']['encumbrances']['fetched'] > 0
+    assert any(n.startswith(f'encumbrances: NSE has listed nothing made public after {newest}') for n in rep['notes'])
 
 
 def test_results_xbrl_raw_is_stored_gzip_compressed():

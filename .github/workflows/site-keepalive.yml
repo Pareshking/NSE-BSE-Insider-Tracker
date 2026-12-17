@@ -1,0 +1,30 @@
+name: Site keep-alive
+
+# Streamlit Community Cloud puts the site to sleep after 12 hours with no visitor. This opens it in a real browser
+# every 2 hours and presses "Yes, get this app back up!" if it is asleep (scripts/site_keepalive.py). GitHub starts
+# scheduled runs here hours late and sometimes drops them (docs/TODO.md, 8 and 11 Dec 2026); with 12 slots a day the
+# site sleeps only if several in a row are lost. Reads nothing from R2, holds no secret.
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-keepalive
+  cancel-in-progress: false
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -u scripts/site_keepalive.py

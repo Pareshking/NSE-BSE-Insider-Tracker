@@ -290,8 +290,14 @@ def growth(results: pd.DataFrame | None, isin, quarters: int = 8) -> tuple[pd.Da
         return pd.DataFrame(columns=cols), ''
     cons = r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated') if 'consolidated' in r \
         else pd.Series(False, index=r.index)
-    basis = 'consolidated' if cons.any() else 'standalone'
-    r = r[cons] if cons.any() else r
+    # Consolidated where the company's latest quarter is filed so; a company that stopped filing consolidated (its
+    # subsidiary merged or sold) goes on standalone, rather than stopping at its last consolidated quarter (17 Dec 2026:
+    # Hatsun's page ended at Dec 2025).
+    pe = pd.to_datetime(r['period_end'], errors='coerce')
+    latest_cons, latest_std = pe[cons].max(), pe[~cons].max()
+    use_cons = cons.any() and (pd.isna(latest_std) or (pd.notna(latest_cons) and latest_cons >= latest_std))
+    basis = 'consolidated' if use_cons else 'standalone'
+    r = r[cons] if use_cons else r[~cons]
     if 'revenue_basis' in r:   # one revenue line (results.TOP_LINE): the latest filing's, never a mix (20 Nov 2026)
         top = r['revenue_basis'].fillna('').astype(str)
         last = top.loc[pd.to_datetime(r['period_end'], errors='coerce').idxmax()] if r['period_end'].notna().any() else ''

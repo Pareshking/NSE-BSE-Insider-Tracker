@@ -61,6 +61,7 @@ from screens import (
     foreign_investors,
     funds,
     glossary,
+    ideas_page,
     method,
     kit_gallery,
     investors,
@@ -92,6 +93,9 @@ SECTIONS = {
         # Dashboard first and the default (owner, 19 Nov 2026: "Why don't we have a beautiful dashboard?"); Today stays as it is
         st.Page(dashboard.render, title='Dashboard', icon=M('dashboard'), url_path='dashboard', default=True),
         st.Page(proto.today, title='Today', icon=M('today'), url_path='today'),
+        # Ideas beside Today (owner, 17 Dec 2026: "Which companies should I track? Why?"; "Existing pages stays, add new
+        # page"): buy, research and avoid cards from insiders_clean/cards.py; Dashboard stays the default
+        st.Page(ideas_page.render, title='Ideas', icon=M('lightbulb'), url_path='ideas'),
         st.Page(proto.insiders, title='Insiders', icon=M('person'), url_path='insiders'),
         st.Page(funds.render, title='Funds', icon=M('account_balance_wallet'), url_path='funds'),
         # Foreign investors beside Funds (owner, 28 Nov 2026: "what FII buying, like we did for Funds"): market flows, sectors,

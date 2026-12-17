@@ -782,7 +782,7 @@ def _leaders_tile(ctx, w, px, names, summary):
     rows = []
     for r in top.to_dict('records'):
         p = px.get(r['isin']) or {}
-        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'))
+        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'), r.get('price_basis', 'trade'))
         rows.append({'co': _company(names.get(r['isin']) or r['company'], r['nse_symbol']),
                      'who': esc(moves._short_who(r)) + (' <span class="dt-chip up">first in 12 months</span>' if r.get('prior_months') == 0 else ''),
                      'val': f'<b>{esc(kit.rupees(r["value"]))}</b>', 'pct': _num(r['pct_of_company'], '{:.2f}%'),

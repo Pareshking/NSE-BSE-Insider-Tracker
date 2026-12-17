@@ -549,3 +549,90 @@ def test_placement_buyers_read_back_from_parquet_reach_the_decision():
     t = pd.read_parquet(io.BytesIO(buf.getvalue()))
     d = ideas.decisions(t, ref, 'SELL', None, 30)
     assert d.loc[0, 'placement_buyers'] == ['A', 'B']
+
+
+# ---- net of the other side (owner, 17 Dec 2026: Skipper) --------------------------------------------------------------
+
+def _sk(person, role, side, q, price, day='2026-11-25', isin='INE439E01022'):
+    v = q * price
+    return {'isin': isin, 'company': 'Skipper', 'nse_symbol': 'SKIPPER', 'person_id': person, 'person_name': person,
+            'person_role': role, 'side': side, 'quantity': q, 'price': price, 'value': v,
+            'signed_value': v if side == 'BUY' else -v, 'pct_of_mcap': v / 5500e7 * 100, 'market_cap': 5500e7,
+            'seen': pd.Timestamp(day), 'trade_date_to': pd.Timestamp(day), 'trade_date_from': pd.Timestamp(day),
+            'is_token': False, 'is_market': True, 'holding_before': None}
+
+
+def test_a_group_that_bought_and_sold_is_on_the_side_it_nets_to():
+    """25 Nov 2026: one promoter entity bought Rs 6.99 Cr and another sold Rs 32.44 Cr the same day; the page showed a
+    promoter buy and a promoter sale. One promoter group, a net seller of Rs 25.45 Cr, and no buy."""
+    t = pd.DataFrame([_sk('Sharan Bansal', 'promoter', 'BUY', 145625, 480.0),        # Rs 6.99 Cr
+                      _sk('Skipper Plastics Ltd', 'promoter_group', 'SELL', 675833, 480.0)])   # Rs 32.44 Cr
+    ref = pd.Timestamp('2026-11-26')
+    assert ideas.decisions(t, ref, 'BUY', None, 7).empty
+    s = ideas.decisions(t, ref, 'SELL', None, 7)
+    assert len(s) == 1
+    r = s.iloc[0]
+    assert abs(r['value'] - (675833 - 145625) * 480.0) < 1 and abs(r['value'] / 1e7 - 25.45) < 0.01
+    assert r['shares'] == 675833 - 145625 and r['gross_value'] == 675833 * 480.0 and r['other_value'] == 145625 * 480.0
+    assert r['avg_price'] == 480.0                         # the price of this side's trades, not net rupees over net shares
+    assert r['filings'] == 2 and r['people'] == ['Skipper Plastics Ltd']
+
+
+def test_a_one_sided_decision_is_unchanged_and_a_wash_is_on_neither_side():
+    one = ideas.decisions(pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 500.0)]), pd.Timestamp('2026-11-26'), 'BUY', None, 7)
+    assert len(one) == 1 and one.iloc[0]['value'] == 5e5 and one.iloc[0]['other_value'] == 0 and one.iloc[0]['gross_value'] == 5e5
+    wash = pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 500.0), _sk('q', 'promoter_group', 'SELL', 1000, 500.0)])
+    for side in ('BUY', 'SELL'):
+        assert ideas.decisions(wash, pd.Timestamp('2026-11-26'), side, None, 7).empty
+
+
+def test_netting_is_per_decision_maker_and_a_small_net_falls_under_the_bar():
+    """A director's sale does not cancel the promoter group's buy; a promoter group that bought Rs 30 L and sold Rs 21 L
+    is a net buyer of Rs 9 L, under the Rs 25 L bar."""
+    ref = pd.Timestamp('2026-11-26')
+    t = pd.DataFrame([_sk('p', 'promoter', 'BUY', 10000, 300.0), _sk('d', 'director', 'SELL', 10000, 300.0)])
+    assert len(ideas.decisions(t, ref, 'BUY', None, 7)) == 1 and len(ideas.decisions(t, ref, 'SELL', None, 7)) == 1
+    small = pd.DataFrame([_sk('p', 'promoter', 'BUY', 10000, 300.0), _sk('p2', 'promoter_group', 'SELL', 7000, 300.0, day='2026-11-24')])
+    d = ideas.decisions(small, ref, 'BUY', None, 7)
+    assert len(d) == 1 and d.iloc[0]['value'] == 9e5 and d.iloc[0]['shares'] == 3000 and not ideas._qualifies(d).iloc[0]
+    # rupees net to a buy while shares net to a sale (bought dear, sold cheap): no clear decision, on neither side
+    mixed = pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 1000.0), _sk('p2', 'promoter_group', 'SELL', 1500, 500.0, day='2026-11-24')])
+    for side in ('BUY', 'SELL'):
+        assert ideas.decisions(mixed, ref, side, None, 7).empty
+    # no value filed on the other side: shares decide, and the net rupees are blank rather than guessed
+    novalue = pd.DataFrame([_sk('p', 'promoter', 'BUY', 3000, 1000.0), {**_sk('p2', 'promoter_group', 'SELL', 1000, 1000.0), 'value': None}])
+    sh = pd.DataFrame({'isin': ['INE439E01022'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e6]})
+    n = ideas.decisions(novalue, ref, 'BUY', sh, 7)
+    assert len(n) == 1 and n.iloc[0]['shares'] == 2000 and abs(n.iloc[0]['pct_of_company'] - 0.2) < 1e-9 and pd.isna(n.iloc[0]['value'])
+
+
+# ---- shares on one basis across a split (owner, 17 Dec 2026: Kapston) ------------------------------------------------
+
+def _kap(q, price, day, f):
+    return {**_sk('Srikanth Kodali', 'promoter', 'SELL', q, price, day=day, isin='INE542Z01010'), 'company': 'Kapston',
+            'nse_symbol': 'KAPSTON', 'split_factor': f}
+
+
+def test_a_decision_across_a_split_adds_shares_on_todays_basis():
+    """Kapston split Rs 5 shares into Re 1 shares on 10 Dec 2026. The promoter's sales of 20 Nov, 5 Dec (before) and 11 Dec
+    (after) averaged Rs 277.7 unadjusted, against a close near Rs 151 and a 52-week high near Rs 152: '-54.8% since'.
+    On today's basis the pre-split shares are five times as many and the average is Rs 125.2."""
+    t = pd.DataFrame([_kap(50372, 534.92, '2026-11-20', 0.2), _kap(100000, 583.25, '2026-12-05', 0.2),
+                      _kap(343638, 151.02, '2026-12-11', 1.0)])
+    ref = pd.Timestamp('2026-12-16')
+    raw = ideas.decisions(t.drop(columns='split_factor'), ref, 'SELL', None, 30).iloc[0]
+    assert abs(raw['avg_price'] - 277.66) < 0.01 and raw['price_basis'] == 'trade'     # what the page showed
+    r = ideas.decisions(t, ref, 'SELL', None, 30).iloc[0]
+    assert r['shares'] == 50372 * 5 + 100000 * 5 + 343638 and r['split_adjusted'] and r['price_basis'] == 'today'
+    assert abs(r['avg_price'] - r['value'] / r['shares']) < 1e-9 and abs(r['avg_price'] - 125.21) < 0.01
+    # % of the company: the September pattern counted the old Rs 5 shares, so it is put on today's basis too
+    sh = pd.DataFrame({'isin': ['INE542Z01010'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e7], 'promoter_shares': [6.5e6],
+                       'split_factor': [0.2]})
+    s = ideas.decisions(t, ref, 'SELL', sh, 30).iloc[0]
+    assert abs(s['pct_of_company'] - r['shares'] / 5e7 * 100) < 1e-9 and abs(s['group_change'] - r['shares'] / 3.25e7 * 100) < 1e-9
+
+
+def test_a_trade_whose_split_basis_is_unknown_blanks_the_average_rather_than_mixing():
+    t = pd.DataFrame([_kap(1000, 500.0, '2026-12-05', float('nan')), _kap(5000, 100.0, '2026-12-11', 1.0)])
+    r = ideas.decisions(t, pd.Timestamp('2026-12-16'), 'SELL', None, 30).iloc[0]
+    assert pd.isna(r['shares']) and pd.isna(r['avg_price']) and r['value'] == 1000 * 500.0 + 5000 * 100.0

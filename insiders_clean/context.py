@@ -59,7 +59,7 @@ def quarter_label(period_end) -> str | None:
     return f'Q{q} FY{fy % 100:02d}'
 
 
-def _quarter_rows(results: pd.DataFrame, isin) -> pd.DataFrame:
+def _quarter_rows(results: pd.DataFrame, isin, both: bool = False) -> pd.DataFrame:
     r = results[results['isin'].astype(str).eq(str(isin))].copy()
     r['_end'] = pd.to_datetime(r['period_end'], errors='coerce')
     r = r[r['_end'].notna() & r['_end'].dt.month.isin([3, 6, 9, 12])]
@@ -69,8 +69,8 @@ def _quarter_rows(results: pd.DataFrame, isin) -> pd.DataFrame:
     r['_cons'] = r['consolidated'].astype(str).str.lower().eq('consolidated')
     r['_at'] = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True)
     r = r[r['_rev'] > 0]
-    # one row a period: consolidated before standalone, the latest revision
-    return r.sort_values(['_end', '_cons', '_at']).drop_duplicates('_end', keep='last')
+    # one row a period: consolidated before standalone, the latest revision; with `both`, one a period and basis
+    return r.sort_values(['_end', '_cons', '_at']).drop_duplicates(['_end', '_cons'] if both else '_end', keep='last')
 
 
 def last_quarter(results: pd.DataFrame | None, isin, as_of) -> dict | None:
@@ -89,7 +89,11 @@ def last_quarter(results: pd.DataFrame | None, isin, as_of) -> dict | None:
     if r.empty:
         return None
     cur = r.iloc[-1]
-    prior = r[(r['_end'] >= cur['_end'] - pd.Timedelta(days=380)) & (r['_end'] <= cur['_end'] - pd.Timedelta(days=350))]
+    # the year-ago quarter on the same basis (17 Dec 2026: Hatsun's Sep 2026 quarter is standalone only, its Sep 2025 one
+    # was taken consolidated, so the growth mixed the two)
+    a = _quarter_rows(results, isin, both=True)
+    a = a[a['_cons'] == cur['_cons']]
+    prior = a[(a['_end'] >= cur['_end'] - pd.Timedelta(days=380)) & (a['_end'] <= cur['_end'] - pd.Timedelta(days=350))]
     prior = prior.iloc[-1] if len(prior) else None
 
     def growth(a, b, positive_only=False):
