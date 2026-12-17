@@ -129,6 +129,15 @@ def _short_who(r) -> str:
     return f'{role[:1].upper() + role[1:]} {name}'.strip()
 
 
+def net_of(r) -> str:
+    """'net of ₹6.99 Cr bought' when the decision-maker also traded the other way in the period (ideas.decisions nets
+    the two; owner, 17 Dec 2026: Skipper's promoter group read as a buyer and a seller on the same day)."""
+    other = r.get('other_value')
+    if not other or pd.isna(other) or other <= 0:
+        return ''
+    return f'net of {kit.rupees(other)} {"sold" if r["side"] == "BUY" else "bought"}'
+
+
 def _deal_line(sellers, buyers, sh, sq, bq) -> str:
     if sellers and buyers:
         return f'{sellers[0][0]} sold {sh(sq)} → {buyers[0][0]}' + (f' and {len(buyers) - 1} more' if len(buyers) > 1 else '')
@@ -192,6 +201,8 @@ def insiders(_ctx, ref_key: str, side: str, days: int, isin: str | None = None) 
             facts.append(f'paid {kit.price(r["avg_price"])} · {move:+.1f}% since')
         if r['days'] > 1:
             facts.append(f'on {r["days"]} trading days')
+        if net_of(r):   # the same decision-maker traded the other way in the period (17 Dec 2026)
+            facts.append(net_of(r))
         w_txt, w_warn = watch(isin, p, h, flags.get(isin))
         note = '; '.join(x for x in ((f'made public {lag} days after the trade' if late else ''), (w_txt if w_warn else '')) if x)
         st_ = Story(

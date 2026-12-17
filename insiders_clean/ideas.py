@@ -8,7 +8,8 @@ Rules (owner, 21 Oct):
 * Who: one decision-maker per promoter group (every filer filed as Promoter or
   Promoter Group, plus members named in the shareholding pattern), otherwise per
   person (signals.decision_makers). Tranches over the period are combined, so a
-  promoter buying Rs 1 lakh a day is seen as the steady buyer they are.
+  promoter buying Rs 1 lakh a day is seen as the steady buyer they are; buys and
+  sales by the same decision-maker are netted (17 Dec 2026, see decisions).
 * Size floor, per decision-maker over the period: at least MIN_VALUE and MIN_PCT
   of the company; or ALONE_PCT of the company whatever the rupees; or buying on
   STEADY_DAYS separate days (steady accumulation).
@@ -74,13 +75,19 @@ def _promoter_shares(sh: pd.DataFrame | None) -> dict:
 
 def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | None = None,
               days: int = WINDOW) -> pd.DataFrame:
-    """One row per company and decision-maker who bought (or sold) on the market in the window: who,
-    value, shares, % of the company, buying days, first and last day made public, average price."""
-    w = t[(t['side'] == side) & t['person_role'].isin(signals.DECISION_ROLES) & (t['seen'] <= ref)
+    """One row per company and decision-maker who bought (or sold) on the market in the window, net of what the
+    same decision-maker did on the other side in it: who, value, shares, % of the company, buying days, first and
+    last day made public, average price (of this side's trades), and the gross amounts on both sides.
+
+    Net (owner, 17 Dec 2026, after Skipper's promoter group read as a buyer of Rs 6.99 Cr and a seller of Rs 32.44 Cr
+    on the same day, 25 Nov): a decision-maker who bought and sold in the window is on the side the rupees net to,
+    with the net amount, and on neither side when they net to nothing; value and shares are net, `gross_value` is
+    this side's total and `other_value` / `other_shares` the other side's (0 when there was none)."""
+    w = t[t['side'].isin(('BUY', 'SELL')) & t['person_role'].isin(signals.DECISION_ROLES) & (t['seen'] <= ref)
           & (t['seen'] > ref - pd.Timedelta(days=days))].dropna(subset=['isin', 'person_id'])
-    if side == 'BUY' and 'is_token' in w:
-        w = w[~w['is_token'].astype('boolean').fillna(False)]
-    if w.empty:
+    if 'is_token' in w:   # a token buy is not a decision on either side
+        w = w[~((w['side'] == 'BUY') & w['is_token'].astype('boolean').fillna(False))]
+    if not (w['side'] == side).any():
         return pd.DataFrame()
     # The decision-maker of each row, as signals.decision_makers does it but for every company at once (a
     # loop per company took 6 of Today's 8 seconds): the promoter group is one, led by its first filer, made
@@ -98,22 +105,42 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     lead = first[first['_row_pg']].groupby('isin')['person_id'].first()
     w['dm'] = w['person_id'].where(~w['_pg'], w['isin'].map(lead))
     w['_day'] = w['_to'].dt.normalize()
+    # the decision-maker is worked out on both sides at once, so a group that bought through one entity and sold
+    # through another is one decision-maker; the other side is kept only to net against
+    both, w = w, w[w['side'] == side]
+    other = both[both['side'] != side].groupby(['isin', 'dm']).agg(
+        other_value=('_v', 'sum'), other_shares=('_q', 'sum'), _o_pct=('_p', 'sum'), _o_filings=('seen', 'size'),
+        _o_valued=('_v', 'count'))
     g = w.groupby(['isin', 'dm'], sort=False)
     out = g.agg(company=('company', 'last'), nse_symbol=('nse_symbol', 'last'), promoter_group=('_row_pg', 'any'),
                 value=('_v', 'sum'), shares=('_q', 'sum'), pct_mcap=('_p', 'sum'), days=('_day', 'nunique'),
                 first=('seen', 'min'), last=('seen', 'max'), trade_from=('_from', 'min'), trade_to=('_to', 'max'),
                 filings=('seen', 'size')).reset_index()
+    # per-group lists, set while `out` is still in the groupby's order (rows go once netted)
+    out['roles'] = g['person_role'].agg(lambda s: sorted(set(s))).to_numpy()
+    out['people'] = g['person_name'].agg(lambda s: list(dict.fromkeys(s))).to_numpy()
+    out['_pid'] = g['person_id'].agg(lambda s: set(s)).to_numpy()
+    # the other side of a matched deal, when the decision's trade was one (promoter_group.mark_insider_group_transfers)
+    # parquet returns a list column as arrays, not lists (14 Nov 2026: V2 Retail's buyers were in the table, not on the page)
+    out['placement_buyers'] = (g['placement_buyers'].agg(lambda s: list(dict.fromkeys(
+        str(n) for v in s if v is not None and not isinstance(v, (str, float)) for n in list(v)))).to_numpy()
+                               if 'placement_buyers' in w else [[] for _ in range(len(out))])
+    out['cross_with'] = (g['cross_with'].agg(lambda s: list(dict.fromkeys(x for x in s if isinstance(x, str) and x))).to_numpy()
+                         if 'cross_with' in w else [[] for _ in range(len(out))])
     # The insider's own stake: shares traded in the window over the shares held before the first filing in it (those
     # persons who filed a holding before), summed over the decision-maker's entities. The size of the bet against the
     # insider's own position, whatever the company's size (owner, 23 Oct).
-    hb = pd.to_numeric(w['holding_before'], errors='coerce') if 'holding_before' in w else pd.Series(float('nan'), index=w.index)
-    earliest = w.assign(_hb=hb).sort_values(['_from', 'seen'], kind='stable').drop_duplicates(['isin', 'person_id'])
+    # Net of the other side: shares traded on this side less the other side's, per person (17 Dec 2026).
+    hb = pd.to_numeric(both['holding_before'], errors='coerce') if 'holding_before' in both else pd.Series(float('nan'), index=both.index)
+    earliest = both.assign(_hb=hb).sort_values(['_from', 'seen'], kind='stable').drop_duplicates(['isin', 'person_id'])
+    signed = both['_q'].where(both['side'] == side, -both['_q'])
     person = (earliest[['isin', 'person_id', 'dm', '_hb']].rename(columns={'_hb': 'before'})
-              .join(w.groupby(['isin', 'person_id'])['_q'].sum().rename('bought'), on=['isin', 'person_id']))
+              .join(signed.groupby([both['isin'], both['person_id']]).sum().rename('bought'), on=['isin', 'person_id']))
     known = person[person['before'].gt(0)]
     own = known.groupby(['isin', 'dm']).agg(own_before=('before', 'sum'), own_shares=('bought', 'sum'))
     out = out.join(own, on=['isin', 'dm'])
     out['own_change'] = (out['own_shares'] / out['own_before'] * 100).where(out['own_before'].gt(0))
+    out = _net(out, other)
     # For the promoter group the base is the group's stake, not the buying entity's (investor check 13 Nov 2026:
     # Panchsheel's entity +89% and Go Fashion's +160% read as huge bets; the group added a few percent of what it
     # holds): shares traded over the promoter shares of the latest shareholding pattern (a quarter end, before
@@ -121,11 +148,8 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # where the company has no shareholding pattern in the data.
     grp = out['isin'].map(_promoter_shares(sh))
     out['group_change'] = (out['shares'] / grp * 100).where(out['promoter_group'].astype(bool) & grp.gt(0))
-    out['roles'] = g['person_role'].agg(lambda s: sorted(set(s))).to_numpy()
-    out['people'] = g['person_name'].agg(lambda s: list(dict.fromkeys(s))).to_numpy()
     # Routine or first (investor check 13 Nov 2026: the Jindal family buys every month; a first buy in a year is news):
     # the months of the 12 before the window in which the company's promoters (or the same director) traded on the same side.
-    pid = g['person_id'].agg(lambda s: set(s)).to_numpy()
     hist = t[(t['side'] == side) & (t['seen'] <= ref - pd.Timedelta(days=days))
              & (t['seen'] > ref - pd.Timedelta(days=days + PRIOR_DAYS))].dropna(subset=['isin', 'person_id'])
     # A promoter group trades through different entities from one month to the next (13 Nov 2026: Jindal Steel read as a
@@ -135,21 +159,42 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     months = hist.assign(_m=pd.to_datetime(hist['seen']).dt.to_period('M'), _pg=hp)[['isin', 'person_id', '_pg', '_m']].drop_duplicates()
     by = {k: v for k, v in months.groupby('isin')}
     out['prior_months'] = [int((by[i].loc[by[i]['_pg'], '_m'] if pg else by[i].loc[by[i]['person_id'].isin(p), '_m']).nunique())
-                           if i in by else 0 for i, p, pg in zip(out['isin'], pid, out['promoter_group'].astype(bool))]
-    # the other side of a matched deal, when the decision's trade was one (promoter_group.mark_insider_group_transfers)
-    # parquet returns a list column as arrays, not lists (14 Nov 2026: V2 Retail's buyers were in the table, not on the page)
-    out['placement_buyers'] = (g['placement_buyers'].agg(lambda s: list(dict.fromkeys(
-        str(n) for v in s if v is not None and not isinstance(v, (str, float)) for n in list(v)))).to_numpy()
-                               if 'placement_buyers' in w else [[] for _ in range(len(out))])
-    out['cross_with'] = (g['cross_with'].agg(lambda s: list(dict.fromkeys(x for x in s if isinstance(x, str) and x))).to_numpy()
-                         if 'cross_with' in w else [[] for _ in range(len(out))])
+                           if i in by else 0 for i, p, pg in zip(out['isin'], out['_pid'], out['promoter_group'].astype(bool))]
     total = out['isin'].map(_shares_out(sh))
-    out['pct_of_company'] = (out['shares'] / total * 100).where(total.gt(0), out['pct_mcap'])
-    out['pct_basis'] = total.gt(0).map({True: 'shares', False: 'value'})
-    out['avg_price'] = (out['value'] / out['shares']).where(out['shares'].ne(0))
+    by_shares = total.gt(0) & out['shares'].notna()   # a net amount with no net shares (rupees and shares disagree) goes by value
+    out['pct_of_company'] = (out['shares'] / total * 100).where(by_shares, out['pct_mcap'])
+    out['pct_basis'] = by_shares.map({True: 'shares', False: 'value'})
     out['days'] = out['days'].astype(int)
     out['promoter_group'] = out['promoter_group'].astype(bool)
-    return out.drop(columns='pct_mcap')
+    out['side'] = side
+    return out.drop(columns=['pct_mcap', '_pid']).reset_index(drop=True)
+
+
+def _net(out: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:
+    """`out` (one side's decisions, gross) net of `other` (the same decision-makers' other side): rows that net to the
+    other side or to nothing dropped; value, shares and % of market cap net; the average price stays this side's.
+    Rupees and shares must agree: a decision-maker who put net money in while ending with fewer shares (bought dear,
+    sold cheap) made no clear decision either way and is on neither side. Where a side has no value filed, shares decide."""
+    out = out.join(other, on=['isin', 'dm'])
+    for c in ('value', 'shares', 'pct_mcap', 'other_value', 'other_shares', '_o_pct'):
+        out[c] = pd.to_numeric(out[c], errors='coerce').astype(float)
+    for c in ('other_value', 'other_shares', '_o_pct', '_o_filings', '_o_valued'):
+        out[c] = out[c].fillna(0)
+    unvalued = out['_o_valued'] < out['_o_filings']   # an other-side filing with no value: the net rupees are not known
+    out['gross_value'] = out['value']
+    out['avg_price'] = (out['value'] / out['shares']).where(out['shares'].ne(0))
+    has = out['other_value'].gt(0) | out['other_shares'].gt(0)
+    nv, ns = out['value'] - out['other_value'], out['shares'] - out['other_shares']
+    rupees = out['value'].gt(0) & out['other_value'].gt(0) & ~unvalued
+    shares = out['shares'].gt(0) & out['other_shares'].gt(0)
+    wins = np.where(rupees & shares, (nv > 0) & (ns > 0), np.where(rupees, nv > 0, ns > 0))
+    out = out[~has | wins].copy()
+    nv, ns, net = nv.loc[out.index], ns.loc[out.index], has.loc[out.index]
+    out['value'] = out['value'].where(~net, nv.where((nv > 0) & ~unvalued.loc[out.index]))
+    out['shares'] = out['shares'].where(~net, ns.where(ns > 0))
+    out['pct_mcap'] = out['pct_mcap'].where(~net, (out['pct_mcap'] - out['_o_pct']).where(lambda x: x > 0))
+    out['filings'] = (out['filings'] + out['_o_filings']).astype(int)
+    return out.drop(columns=['_o_pct', '_o_filings', '_o_valued'])
 
 
 def _qualifies(d: pd.DataFrame) -> pd.Series:

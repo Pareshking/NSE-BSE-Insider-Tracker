@@ -549,3 +549,58 @@ def test_placement_buyers_read_back_from_parquet_reach_the_decision():
     t = pd.read_parquet(io.BytesIO(buf.getvalue()))
     d = ideas.decisions(t, ref, 'SELL', None, 30)
     assert d.loc[0, 'placement_buyers'] == ['A', 'B']
+
+
+# ---- net of the other side (owner, 17 Dec 2026: Skipper) --------------------------------------------------------------
+
+def _sk(person, role, side, q, price, day='2026-11-25', isin='INE439E01022'):
+    v = q * price
+    return {'isin': isin, 'company': 'Skipper', 'nse_symbol': 'SKIPPER', 'person_id': person, 'person_name': person,
+            'person_role': role, 'side': side, 'quantity': q, 'price': price, 'value': v,
+            'signed_value': v if side == 'BUY' else -v, 'pct_of_mcap': v / 5500e7 * 100, 'market_cap': 5500e7,
+            'seen': pd.Timestamp(day), 'trade_date_to': pd.Timestamp(day), 'trade_date_from': pd.Timestamp(day),
+            'is_token': False, 'is_market': True, 'holding_before': None}
+
+
+def test_a_group_that_bought_and_sold_is_on_the_side_it_nets_to():
+    """25 Nov 2026: one promoter entity bought Rs 6.99 Cr and another sold Rs 32.44 Cr the same day; the page showed a
+    promoter buy and a promoter sale. One promoter group, a net seller of Rs 25.45 Cr, and no buy."""
+    t = pd.DataFrame([_sk('Sharan Bansal', 'promoter', 'BUY', 145625, 480.0),        # Rs 6.99 Cr
+                      _sk('Skipper Plastics Ltd', 'promoter_group', 'SELL', 675833, 480.0)])   # Rs 32.44 Cr
+    ref = pd.Timestamp('2026-11-26')
+    assert ideas.decisions(t, ref, 'BUY', None, 7).empty
+    s = ideas.decisions(t, ref, 'SELL', None, 7)
+    assert len(s) == 1
+    r = s.iloc[0]
+    assert abs(r['value'] - (675833 - 145625) * 480.0) < 1 and abs(r['value'] / 1e7 - 25.45) < 0.01
+    assert r['shares'] == 675833 - 145625 and r['gross_value'] == 675833 * 480.0 and r['other_value'] == 145625 * 480.0
+    assert r['avg_price'] == 480.0                         # the price of this side's trades, not net rupees over net shares
+    assert r['filings'] == 2 and r['people'] == ['Skipper Plastics Ltd']
+
+
+def test_a_one_sided_decision_is_unchanged_and_a_wash_is_on_neither_side():
+    one = ideas.decisions(pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 500.0)]), pd.Timestamp('2026-11-26'), 'BUY', None, 7)
+    assert len(one) == 1 and one.iloc[0]['value'] == 5e5 and one.iloc[0]['other_value'] == 0 and one.iloc[0]['gross_value'] == 5e5
+    wash = pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 500.0), _sk('q', 'promoter_group', 'SELL', 1000, 500.0)])
+    for side in ('BUY', 'SELL'):
+        assert ideas.decisions(wash, pd.Timestamp('2026-11-26'), side, None, 7).empty
+
+
+def test_netting_is_per_decision_maker_and_a_small_net_falls_under_the_bar():
+    """A director's sale does not cancel the promoter group's buy; a promoter group that bought Rs 30 L and sold Rs 21 L
+    is a net buyer of Rs 9 L, under the Rs 25 L bar."""
+    ref = pd.Timestamp('2026-11-26')
+    t = pd.DataFrame([_sk('p', 'promoter', 'BUY', 10000, 300.0), _sk('d', 'director', 'SELL', 10000, 300.0)])
+    assert len(ideas.decisions(t, ref, 'BUY', None, 7)) == 1 and len(ideas.decisions(t, ref, 'SELL', None, 7)) == 1
+    small = pd.DataFrame([_sk('p', 'promoter', 'BUY', 10000, 300.0), _sk('p2', 'promoter_group', 'SELL', 7000, 300.0, day='2026-11-24')])
+    d = ideas.decisions(small, ref, 'BUY', None, 7)
+    assert len(d) == 1 and d.iloc[0]['value'] == 9e5 and d.iloc[0]['shares'] == 3000 and not ideas._qualifies(d).iloc[0]
+    # rupees net to a buy while shares net to a sale (bought dear, sold cheap): no clear decision, on neither side
+    mixed = pd.DataFrame([_sk('p', 'promoter', 'BUY', 1000, 1000.0), _sk('p2', 'promoter_group', 'SELL', 1500, 500.0, day='2026-11-24')])
+    for side in ('BUY', 'SELL'):
+        assert ideas.decisions(mixed, ref, side, None, 7).empty
+    # no value filed on the other side: shares decide, and the net rupees are blank rather than guessed
+    novalue = pd.DataFrame([_sk('p', 'promoter', 'BUY', 3000, 1000.0), {**_sk('p2', 'promoter_group', 'SELL', 1000, 1000.0), 'value': None}])
+    sh = pd.DataFrame({'isin': ['INE439E01022'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e6]})
+    n = ideas.decisions(novalue, ref, 'BUY', sh, 7)
+    assert len(n) == 1 and n.iloc[0]['shares'] == 2000 and abs(n.iloc[0]['pct_of_company'] - 0.2) < 1e-9 and pd.isna(n.iloc[0]['value'])

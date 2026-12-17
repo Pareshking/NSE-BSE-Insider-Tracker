@@ -422,6 +422,8 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
                       if isinstance(r.get('placement_buyers'), list) and r['placement_buyers'] else ''),
             'cross': ((' ' + _chip(('to ' if not buy else 'from ') + str(r['cross_with'][0])[:40] + (' +' + str(len(r['cross_with']) - 1)
                                     if len(r['cross_with']) > 1 else ''), 'wn')) if isinstance(r.get('cross_with'), list) and r['cross_with'] else ''),
+            # the same decision-maker also traded the other way in the period: the row is the net (17 Dec 2026, Skipper)
+            'net': (' ' + _chip(moves.net_of(r), 'wn')) if moves.net_of(r) else '',
             # shares, average price and value are separate columns (owner, 28 Nov 2026: "have qty, price etc separate")
             'sh': esc(kit.shares(r['shares'])) if kit._finite(r.get('shares')) is not None else '–',
             'val': esc(kit.rupees(r['value'])),
@@ -441,7 +443,7 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
     # ' ph': off at phone width (dt.css), so a phone shows who, how much, how big and what since without scrolling
     for x in rows:   # history and the counterparty ride with the signal and who
         x['sig'] += x.pop('hist', '')
-        x['who'] += x.pop('cross', '') + x.pop('place', '')
+        x['who'] += x.pop('cross', '') + x.pop('place', '') + x.pop('net', '')
     cols = [('co', 'Company', 'l'), ('sig', 'Signal', 'l'), ('who', 'Who', 'l ph'), ('sh', 'Shares', 'r ph'), ('avg', 'Avg price', 'r ph'), ('val', '₹ value', 'r'),
             ('pct', '% of co.', 'r'), ('adv', '× a day\'s trade', 'r ph'), ('own', 'Holding Δ', 'r ph'), ('since', 'Since', 'r'),
             ('days', 'Days', 'r ph'), ('when', 'Last trade', 'r ph'), ('filed', 'Filed', 'r ph'), ('ev', 'Filings', 'l ph')]

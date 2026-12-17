@@ -43,6 +43,25 @@ still sleep if several slots in a row are lost; the parked external trigger (ite
 against the live site while it was awake; the wake button path is tested on the page text only (`tests/test_site_keepalive.py`)
 until a run meets the sleep page.
 
+## Data fixes before the Ideas page, 17 Dec 2026 (owner: "start the data fixes. Existing pages stays, add new page")
+
+Found while reading a week of the site's own data for the sample front page (artifact, 17 Dec). In order:
+
+1. **Net buys against sales, done.** Skipper's promoter group showed as a buyer of Rs 6.99 Cr and a seller of Rs 32.44 Cr
+   on the same day (25 Nov). `ideas.decisions` now nets each decision-maker's two sides over the period: the row is on
+   the side both the rupees and the shares net to, with the net amount (`gross_value`, `other_value`, `other_shares`
+   kept; "net of Rs X bought/sold" on Today, Filings and the company page); a wash, or rupees and shares pointing
+   opposite ways, is on neither side; a net under the bar is clubbed. The track record nets a promoter group's (or a
+   director's) buys and sales made public on the same day (`track._net_side`), so a churn day is no longer a promoter
+   buy; `RULES_VERSION` 2026-12-17, so the forward record marks rows from this rule on. Expect the Evidence numbers to
+   move slightly at the next Precompute. Not netted yet: spotlight and cluster (buys only, per person).
+2. Kapston: one decision mixing trades before and after a split or bonus (average Rs 277.7 against a 52-week high near
+   Rs 152, "-54.8% since").
+3. Stakes: "No pledge filings in the period" for 10-16 Dec.
+4. Results missing for Hatsun (stops at Dec 2025), Kovai Medical, Kilburn, M.K. Exim, Vijay Solvex.
+5. Then: a nightly cards step (buy / research / avoid per company, with reasons) and a new Ideas page beside the
+   existing pages, its verdicts stamped into the forward record.
+
 ## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
 
 The site was a day behind: GitHub started neither Monday 7 Dec's nightly nor its backup, nor the watchdog's morning

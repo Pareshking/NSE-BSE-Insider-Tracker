@@ -71,6 +71,7 @@ Shown as facts, not ranked as signals, until the signal lab measures them.
 | Costs | 0.25 percentage points off every return |
 | De-duplication | One event per company per signal per 21 sessions |
 | Minimum size | Rs 25 lakh per trade; token buys excluded |
+| Net per day | A promoter group (one per company) or a director/KMP who bought and sold on the same day made public counts only on the side the rupees net to (17 Dec 2026, Skipper); a later day does not reach back |
 | Shown | Median excess, share that beat the index, cases; "few" under 30 cases |
 
 ## Window-open buys (exploratory, 12 Oct 2026)
