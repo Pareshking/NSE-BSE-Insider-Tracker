@@ -32,6 +32,17 @@ short); when both are late, the first to start does the work and the other skips
 merges by event_id. Industry (02:43 UTC, changes slowly) is unchanged. If GitHub drops a whole night rather than
 delaying it, only a trigger outside GitHub helps (item a below).
 
+## Site keep-alive, 17 Dec 2026 (owner: "Delay is fine")
+
+The site slept because Streamlit Community Cloud puts an app to sleep after 12 hours with no visitor (docs.streamlit.io,
+"App hibernation", read 17 Dec 2026); nothing in this repo had ever opened it. A bare HTTP request is not a visit (the
+app answers it with a login redirect), so `scripts/site_keepalive.py` opens the site in Chromium, presses "Yes, get this
+app back up!" when the sleep page shows, waits for a page to draw and stays 30 s. Workflow `site-keepalive.yml`, every
+2 hours at :23 and by hand; it holds no secret. GitHub's late and dropped scheduled runs (below) mean the site can
+still sleep if several slots in a row are lost; the parked external trigger (item a) would close that. Checked on 17 Dec
+against the live site while it was awake; the wake button path is tested on the page text only (`tests/test_site_keepalive.py`)
+until a run meets the sleep page.
+
 ## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
 
 The site was a day behind: GitHub started neither Monday 7 Dec's nightly nor its backup, nor the watchdog's morning

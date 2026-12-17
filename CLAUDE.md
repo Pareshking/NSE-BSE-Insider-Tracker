@@ -14,7 +14,7 @@ decision) and `docs/TODO.md` (where things stand, what is next) first.
 - Setup: `pip install -r requirements.txt -r streamlit_app/requirements.txt pytest`
 - Test: `python -m pytest tests -q`
 - Site locally: `python scripts/dev_ui.py FOLDER` (a local copy of `clean/current/`); R2 secrets live only in GitHub Actions and Streamlit Cloud.
-- Workflows (GitHub Actions): R2 Storage Write (nightly), Clean only, NSE History Backfill, Price backfill, Precompute slim assets, Announcement collection (nightly, no AI, any date range by hand), Site preview (screenshots on real data, runs on PRs), Industry classification (nightly), Mutual fund portfolios (11th-16th of the month; GitHub's runners only, no self-hosted runner), Filing text cache (by hand), Raw coverage audit (read-only, by hand).
+- Workflows (GitHub Actions): R2 Storage Write (nightly), Clean only, NSE History Backfill, Price backfill, Precompute slim assets, Announcement collection (nightly, no AI, any date range by hand), Site preview (screenshots on real data, runs on PRs), Industry classification (nightly), Mutual fund portfolios (11th-16th of the month; GitHub's runners only, no self-hosted runner), Filing text cache (by hand), Raw coverage audit (read-only, by hand), Site keep-alive (every 2 h: opens the site in a browser and wakes it from Streamlit's 12-hour sleep).
 
 ## Rules
 1. Data correctness first; the site never cleans, it reads the clean tables.
