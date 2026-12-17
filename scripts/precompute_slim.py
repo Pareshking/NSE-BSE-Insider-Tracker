@@ -9,7 +9,8 @@
   artifacts/forward_outcomes.parquet     every forward-record row with its returns so far (derived, rewritten each run)
   artifacts/basket_positions.parquet     model basket positions from the forward record (insiders_clean/basket.py)
   artifacts/basket_nav.parquet           model basket and Nifty 500, daily, 100 at the first entry
-  artifacts/company_snapshot.parquet     one row per company: market line, ownership and its change, insider flows (snapshot.py)"""
+  artifacts/company_snapshot.parquet     one row per company: market line, ownership and its change, insider flows (snapshot.py)
+  ledger/ideas/<run time>.parquet        the Ideas page's buy and avoid verdicts of the night (cards.py), write-once, never edited"""
 from __future__ import annotations
 
 import io
@@ -22,7 +23,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from insiders_clean import adjust, basket, bse_events, evidence, price_jumps, slim, snapshot, track  # noqa: E402
+from insiders_clean import adjust, basket, bse_events, cards, evidence, price_jumps, slim, snapshot, track  # noqa: E402
 from insiders_clean.pipeline import PRODUCT_START  # noqa: E402
 from price_coverage import load_prefix  # noqa: E402
 
@@ -125,6 +126,26 @@ def forward(client, bucket, ev, close, nifty, sized, size_of, summ):
         print(f'basket: {len(pos)} positions, {int((pos["status"] == "open").sum()) if len(pos) else 0} open')
 
 
+def ideas_ledger(client, bucket, summary, clean, uni, summ) -> None:
+    """ledger/ideas/<run time>.parquet: tonight's buy and avoid cards (insiders_clean/cards.py, the rules the Ideas page
+    draws with) not stamped for the same company and verdict in the last cards.STAMP_GAP_DAYS, with the close known
+    tonight, so the record can later say whether "buy" beat Nifty 500 and "avoid" lagged it. Write-once: a file of the
+    same name is never overwritten."""
+    now = cards.from_tables(clean, summary, summ, uni)
+    ledger = load_prefix(client, bucket, cards.LEDGER_PREFIX)
+    run_at = pd.Timestamp.now(tz='UTC').floor('s')
+    new = cards.ledger_rows(now, ledger, run_at)
+    print(f'ideas: cards {cards.counts(now)}; {len(new)} new ledger rows, {len(ledger)} in the record before')
+    if not len(new):
+        return
+    key = f'{cards.LEDGER_PREFIX}{run_at:%Y-%m-%dT%H%M%S}.parquet'
+    try:
+        client.head_object(Bucket=bucket, Key=key)
+        print(f'ideas: {key} exists, not overwritten')
+    except Exception:  # noqa: BLE001 -- absent: write it
+        put(client, bucket, key, new)
+
+
 def main() -> int:
     import r2_writer
     client, bucket = r2_writer.r2_client(), r2_writer.BUCKET
@@ -144,7 +165,8 @@ def main() -> int:
     put(client, bucket, SUMMARY_KEY, summary)
     print(f'slim: isins {len(summary)}, with bucket {int(summary["mcap_bucket"].notna().sum())}, last session {close.index.max():%Y-%m-%d}')
     clean = {}
-    for table in ('insider_trades', 'deals', 'universe', 'shareholding', 'bse_shareholding', 'securities'):
+    for table in ('insider_trades', 'deals', 'universe', 'shareholding', 'bse_shareholding', 'securities', 'tradability',
+                  'results', 'bse_results_filed'):
         try:
             clean[table] = pd.read_parquet(io.BytesIO(
                 client.get_object(Bucket=bucket, Key=f'clean/current/{table}.parquet')['Body'].read()))
@@ -170,6 +192,7 @@ def main() -> int:
     hist = slim.price_history(close, isins)
     put(client, bucket, HISTORY_KEY, hist)
     print(f'history: isins {hist["isin"].nunique()} of {len(isins)} in filings, rows {len(hist)}')
+    summ = None
     ix = load_prefix(client, bucket, 'indices/daily/nse/')
     if len(ix):
         ix['date'] = pd.to_datetime(ix['date'])
@@ -196,7 +219,15 @@ def main() -> int:
             forward(client, bucket, ev, close, nifty, sized, size_of, summ)
             print(f'track: events {len(fr)}; ' + '; '.join(
                 f"{r.signal} {r.horizon} n={r.cases} med={r.median_excess:+.2f}" for r in summ.itertuples() if r.horizon == '1M'))
-    return 1 if snapshot_failed else 0
+    ideas_failed = False
+    try:
+        if summ is None:   # no index prices tonight: the record as last written
+            summ = pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key=TRACK_KEY)['Body'].read()))
+        ideas_ledger(client, bucket, summary, clean, uni, summ)
+    except Exception as e:  # noqa: BLE001 -- the artifacts above are written; the run turns red
+        print(f'ideas: FAILED ({type(e).__name__}: {e})')
+        ideas_failed = True
+    return 1 if snapshot_failed or ideas_failed else 0
 
 
 if __name__ == '__main__':

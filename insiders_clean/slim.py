@@ -19,6 +19,41 @@ COLUMNS = ['isin', 'symbol', 'name', 'exchange', 'last_date', 'latest_close', 'h
 ADV_SESSIONS = 20   # the stock's usual day: average traded value over its last 20 sessions with a print, NSE + BSE
 
 
+def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to') -> pd.Series:
+    """Per row, the split/bonus factor that puts a price of `date_col`'s day (a trade, an allotment, a buyback offer)
+    on the basis of today's adjusted close (price x factor; shares / factor): 1 when none came after that day, the
+    factor when one did, blank when more than one may have (the summary keeps only the last) or the date is unreadable.
+    `date_col` may be a list: the first readable date per row is used. `prices` is the price summary (COLUMNS).
+    (Moved here from streamlit_app/screens/ctx.py on 17 Dec 2026 so the nightly cards step uses the same rule.)"""
+    one = pd.Series(1.0, index=df.index)
+    if df.empty or prices is None or prices.empty or 'last_split_date' not in prices or 'isin' not in df:
+        return one
+    p = prices.drop_duplicates('isin').set_index('isin')
+    when = pd.Series(pd.NaT, index=df.index)
+    for c in [date_col] if isinstance(date_col, str) else date_col:
+        if c in df:
+            when = when.fillna(pd.to_datetime(df[c], errors='coerce'))
+    split = pd.to_datetime(df['isin'].map(p['last_split_date']), errors='coerce')
+    n = pd.to_numeric(df['isin'].map(p['n_splits']), errors='coerce').fillna(0)
+    f = pd.to_numeric(df['isin'].map(p['last_split_factor']), errors='coerce')
+    after = split.notna() & (when.isna() | (when < split))
+    return one.where(~after, f).where(~(after & (when.isna() | (n > 1))))
+
+
+def with_split_factors(elig: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`split_factor` on each eligible trade (its trade day) and each shareholding row (its quarter end): the factor
+    that puts that day's price on today's basis, so ideas.decisions adds shares bought before and after a split or
+    bonus on one basis (owner, 17 Dec 2026: Kapston's 1:5 split of 10 Dec gave a sale averaging Rs 277.7 against a
+    close near Rs 151). On shallow copies: the caller's tables are not copied or changed."""
+    if elig is not None and not elig.empty and 'isin' in elig:
+        elig = elig.copy(deep=False)
+        elig['split_factor'] = split_since(elig, prices).to_numpy()
+    if sh is not None and not sh.empty and 'isin' in sh and 'quarter_end' in sh:
+        sh = sh.copy(deep=False)
+        sh['split_factor'] = split_since(sh, prices, 'quarter_end').to_numpy()
+    return elig, sh
+
+
 def average_daily_value(prices: pd.DataFrame, sessions: int = ADV_SESSIONS) -> pd.DataFrame:
     """isin -> adv_20d (Rs, the mean of each session's traded value summed over NSE and BSE, over the last `sessions`
     sessions with a print) and adv_sessions (how many sessions it rests on; fewer than `sessions` for a new or thinly

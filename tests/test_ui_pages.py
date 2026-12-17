@@ -100,7 +100,7 @@ def data_dir(tmp_path_factory, real_nse_rows):
     return root
 
 
-PAGES = [('dashboard', {}), ('proto:today', {}), ('pages:today', {}), ('pages:insiders', {}), ('pages:deals', {}), ('pages:raises', {}), ('pages:risks', {}),
+PAGES = [('dashboard', {}), ('proto:today', {}), ('ideas_page', {}), ('pages:today', {}), ('pages:insiders', {}), ('pages:deals', {}), ('pages:raises', {}), ('pages:risks', {}),
          ('pages:ownership', {}), ('pages:calendar', {}), ('more_pages:watchlist', {}), ('more_pages:watchlist', {'watch': 'HCLTECH,ZEEL,NOPE'}),
          ('more_pages:screener', {}), ('more_pages:sectors', {}), ('more_pages:results', {}), ('filings_all', {}), ('funds', {}), ('investors', {}), ('capital_raises', {}),
          ('track_record', {}), ('data_status', {}), ('company', {'symbol': 'HCLTECH'}), ('company', {}),
@@ -669,3 +669,39 @@ proto.investors_directory()
     h = ' '.join(e.proto.body for e in at.get('html'))
     assert '>Investors</h1>' in h and '>Mutual funds <' in h and '>Large individuals <' in h
     assert 'PROMOTER HOLDCO' not in h.upper() or '/entity?id=' in h
+
+
+def test_ideas_page_draws_one_card_per_company_in_four_sections(data_dir, monkeypatch, tmp_path):
+    """Ideas (17 Dec 2026): the week's cards (tests/test_cards.py) drawn as buy, research, avoid and not-a-signal, each card
+    with its open question, evidence and check line; a name from the data is escaped."""
+    import pickle
+
+    from test_cards import REF, SUMMARY, week
+
+    from insiders_clean import cards
+    t, px, s, res, deals = week()
+    t.loc[t['nse_symbol'] == 'GOKEX', 'company'] = 'Gokaldas <Exports>'
+    out = cards.build(t, REF, s, px, deals, None, res, SUMMARY)
+    (tmp_path / 'cards.pkl').write_bytes(pickle.dumps(out))
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(data_dir))
+    at = AppTest.from_string(APP_PATHS + f"""
+import pickle
+from ui import theme
+theme.inject()
+from screens import ideas_page
+rows = pickle.loads(open(r'{tmp_path / "cards.pkl"}', 'rb').read())
+ideas_page._cards = lambda _ctx, ref_key: rows
+ideas_page.render()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value if at.exception else ''
+    h = ' '.join(e.proto.body for e in at.get('html'))
+    n = cards.counts(out)
+    order = [f'Buy candidates ({n["buy"]})', f'Research queue ({n["research"]})', f'Avoid, or sell if you hold ({n["avoid"]})',
+             f'Big sales that are not signals ({n["not_a_signal"]})']
+    at_ = [h.index(f'>{x}</h2>') for x in order]
+    assert at_ == sorted(at_)
+    assert h.count('class="v4-idea ') == len(out)
+    assert 'Gokaldas &lt;Exports&gt;' in h and 'Gokaldas <Exports>' not in h
+    assert '₹1 lakh ≈ 107 shares' in h and '<b>Open question:</b> revenue -6.3%' in h and "lender&#x27;s trustee" in h
+    assert '<b>Check first:</b>' in h and 'href="/track-record"' in h and 'href="/company?symbol=GOKEX"' in h

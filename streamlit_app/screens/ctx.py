@@ -13,7 +13,7 @@ import streamlit as st
 from data import store
 
 from insiders_clean import issues as issue_clean
-from insiders_clean import signals
+from insiders_clean import signals, slim
 from insiders_clean.calendar import DISCLOSURE_LIMIT_SESSIONS
 from insiders_clean.bse_events import with_bse
 
@@ -123,39 +123,13 @@ def pre_public_move(df: pd.DataFrame) -> pd.Series:
 
 
 def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to') -> pd.Series:
-    """Per row, the split/bonus factor that puts a price of `date_col`'s day
-    (a trade, an allotment, a buyback offer) on the basis of today's adjusted
-    close (price x factor; shares / factor): 1 when none came after that day,
-    the factor when one did, blank when more than one may have (the summary
-    keeps only the last) or the date is unreadable. `date_col` may be a list:
-    the first readable date per row is used."""
-    one = pd.Series(1.0, index=df.index)
-    if df.empty or prices.empty or 'last_split_date' not in prices or 'isin' not in df:
-        return one
-    p = prices.drop_duplicates('isin').set_index('isin')
-    when = pd.Series(pd.NaT, index=df.index)
-    for c in [date_col] if isinstance(date_col, str) else date_col:
-        if c in df:
-            when = when.fillna(pd.to_datetime(df[c], errors='coerce'))
-    split = pd.to_datetime(df['isin'].map(p['last_split_date']), errors='coerce')
-    n = pd.to_numeric(df['isin'].map(p['n_splits']), errors='coerce').fillna(0)
-    f = pd.to_numeric(df['isin'].map(p['last_split_factor']), errors='coerce')
-    after = split.notna() & (when.isna() | (when < split))
-    return one.where(~after, f).where(~(after & (when.isna() | (n > 1))))
+    """insiders_clean.slim.split_since (the rule lives there since 17 Dec 2026, for the nightly cards step)."""
+    return slim.split_since(df, prices, date_col)
 
 
 def with_split_factors(elig: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """`split_factor` on each eligible trade (its trade day) and each shareholding row (its quarter end): the factor
-    that puts that day's price on today's basis, so ideas.decisions adds shares bought before and after a split or
-    bonus on one basis (owner, 17 Dec 2026: Kapston's 1:5 split of 10 Dec gave a sale averaging Rs 277.7 against a
-    close near Rs 151). On shallow copies: the store's cached tables are not copied or changed."""
-    if not elig.empty and 'isin' in elig:
-        elig = elig.copy(deep=False)
-        elig['split_factor'] = split_since(elig, prices).to_numpy()
-    if not sh.empty and 'isin' in sh and 'quarter_end' in sh:
-        sh = sh.copy(deep=False)
-        sh['split_factor'] = split_since(sh, prices, 'quarter_end').to_numpy()
-    return elig, sh
+    """insiders_clean.slim.with_split_factors (there since 17 Dec 2026, so the nightly cards step prepares the same way)."""
+    return slim.with_split_factors(elig, sh, prices)
 
 
 def with_flags(df: pd.DataFrame) -> pd.DataFrame:

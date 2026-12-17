@@ -1,0 +1,514 @@
+"""Ideas: one card per company a reader should act on this week, as buy, research or avoid, each with what happened,
+why it matters, how far the evidence goes and what to check first (owner, 17 Dec 2026: "Which companies should I track?
+Why? Never got such answer"; "Research and buy both as it is for personal usage"; Rs 1 lakh a stock in a 20-30 stock
+basket; every company of Rs 100 Cr and up, size never a reason to rank lower and liquidity never a reason to leave one
+out).
+
+The rules are fixed in advance and versioned (CARDS_VERSION), so the nightly step can stamp each verdict into a
+write-once ledger and the record can say later whether "buy" beat the index. They encode the reading done by hand for
+the sample front page of 17 Dec 2026:
+
+Buy: a promoter group or a director/KMP put net money in on the market in the last WINDOW days, past the decision bar
+  (ideas._qualifies, netted against their own sales), and the signal kind is measured ahead of Nifty 500 in our record
+  (evidence.verdict 'leaning_positive'), and nothing below sends it to research or avoid.
+Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, routine
+  buying, ASM surveillance, a pledge of PLEDGE_RESEARCH% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the
+  company or more, a kind not measured ahead), or an
+  investor's net deal buying of DEAL_MIN_PCT% of the company or more in DEAL_WINDOW days. The open question is said.
+Avoid: a director or KMP net seller of OFFICER_SELL_MIN or more (the one warning that holds in our record); a promoter
+  group net seller of PROMOTER_EXIT_PCT% of the company or more by choice; GSM, ESM or IBC; insider buying under a
+  pledge of PLEDGE_AVOID% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the company or more; a "buy" whose
+  other side is a lender's trustee or the buyer's own family (no owner changed).
+Not a signal: a promoter sale placed with several buyers, a sale by a promoter over the 75% cap (the public-shareholding
+  rule forces it) and a government's stake sale. Listed apart, never a warning.
+
+Evidence is a tag with its numbers, never the only reason; results, pledge and the 75% cap are facts from our tables.
+Outside context (tariffs, a sector cycle) is not in the data: where it matters the card says what to check.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+import pandas as pd
+
+from . import bse_events, context, evidence, ideas, signals, slim
+
+CARDS_VERSION = '2026-12-17'
+WINDOW = 30                 # days of insider filings a card reads
+DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
+DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
+SUPPLY_WINDOW = 90          # days of deals for "buying while others sell"
+SUPPLY_MIN_PCT = 1.0
+OFFICER_SELL_MIN = 1e7      # Rs 1 Cr: a director's or KMP's net sale worth a warning
+PROMOTER_EXIT_PCT = 0.5     # % of the company sold on the market by the promoter group, by choice
+PLEDGE_AVOID = 50.0         # % of promoter shares pledged ...
+PLEDGED_COMPANY_MIN = 10.0  # ... and % of the company that is (under it a pledge is a check, not a verdict)
+PLEDGE_RESEARCH = 20.0
+NEAR_HIGH, FAR_BELOW = -0.05, -0.30     # off the 52-week high: the track record's two price cells
+AT_HIGH = -0.02
+PROFIT_FALL = -25.0         # % on a year ago
+CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
+CAP_NEAR = 2.0              # points from the cap
+LAKH = 1e5
+MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10}
+AVOID_FLAGS = ('GSM', 'ESM', 'IBC')
+RESEARCH_FLAGS = ('ASM',)
+TRUSTEE = re.compile(r'\btrustee', re.IGNORECASE)
+GOVERNMENT = re.compile(r'president of india|government of|governor of', re.IGNORECASE)
+_CORPORATE = re.compile(r'\b(limited|ltd|llp|private|pvt|trust|holdings?|investments?|ventures?|capital|enterprises?|'
+                        r'industries|finance|fund|bank)\b', re.IGNORECASE)
+
+SIGNAL_WORDS = {'promoter_buy': 'Promoter buys', 'promoter_buy_near_high': 'Promoter buys within 5% of the 52-week high',
+                'promoter_buy_far_below_high': 'Promoter buys 30%+ under the 52-week high', 'officer_buy': 'Director/KMP buys',
+                'cluster': 'Two or more decision-makers buying', 'spotlight': 'One person buying 0.15%+ of the company',
+                'officer_sell': 'Director/KMP sales', 'promoter_sell': 'Promoter sales',
+                'fund_deal_buy': 'Fund bulk/block buys in small caps'}
+_RANK = {'leaning_positive': 0, 'no_edge': 1, 'few': 2, 'not_measured': 3, 'drag': 4}
+COLUMNS = ['isin', 'nse_symbol', 'company', 'verdict', 'label', 'chips', 'what', 'why', 'evidence', 'evidence_kind',
+           'evidence_tag', 'signal', 'check', 'open', 'side', 'value', 'pct_of_company', 'avg_price', 'price_basis',
+           'split_adjusted', 'close', 'move_since', 'lakh_shares', 'market_cap', 'bucket', 'pct_off_high', 'last_seen', 'sort',
+           'cards_version']
+
+
+# ---- small formatters (the site's units: ui/kit.py, which this package cannot import) ----------------------------------
+
+def _rs(v) -> str:
+    v = _f(v)
+    if v is None:
+        return '–'
+    a = abs(v)
+    return (f'₹{a / 1e7:,.0f} Cr' if a >= 1e10 else f'₹{a / 1e7:,.2f} Cr' if a >= 1e7 else f'₹{a / 1e5:.2f} L' if a >= 1e5
+            else f'₹{a:,.0f}')
+
+
+def _px(v) -> str:
+    v = _f(v)
+    return '–' if v is None else f'₹{v:,.2f}' if v < 1000 else f'₹{v:,.1f}'
+
+
+def _f(v):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(x) or math.isinf(x) else x
+
+
+def _day(v) -> str:
+    t = pd.to_datetime(v, errors='coerce')
+    return '' if pd.isna(t) else f'{t:%d %b}'
+
+
+# ---- evidence ----------------------------------------------------------------------------------------------------------
+
+def _row(summary, signal, horizon):
+    if summary is None or summary.empty:
+        return None
+    hit = summary[(summary['signal'] == signal) & (summary['horizon'] == horizon)]
+    if hit.empty or not int(hit['cases'].iloc[0] or 0):
+        return None
+    r = hit.iloc[0]
+    return float(r['median_excess']), float(r['beat_index']), int(r['cases'])
+
+
+def evidence_of(summary: pd.DataFrame | None, signal: str) -> dict:
+    """{'signal', 'kind', 'tag', 'line', 'm6'}: the measured read of one signal kind in plain numbers."""
+    v = evidence.verdict(summary, signal)
+    r3, r6 = _row(summary, signal, '3M'), _row(summary, signal, '6M')
+    words = SIGNAL_WORDS.get(signal, signal)
+    if r3 is None:
+        line = f'{words}: not measured yet.'
+    else:
+        line = (f'{words}: {r3[0]:+.1f}% against Nifty 500 at 3 months ({r3[1]:.0f}% beat it)'
+                + (f', {r6[0]:+.1f}% at 6 months ({r6[1]:.0f}%)' if r6 else '') + f'; {r3[2]} cases'
+                + (' (few)' if r3[2] < evidence.MIN_CASES else '') + '.')
+    return {'signal': signal, 'kind': v['kind'], 'tag': v['tag'], 'line': line, 'm6': r6[0] if r6 else (r3[0] if r3 else None)}
+
+
+def _best(summary, signals_: list[str]) -> dict:
+    """The applicable signal with the best measured read (ahead first, then no edge, few, not measured, behind)."""
+    ev = [evidence_of(summary, s) for s in signals_]
+    return min(ev, key=lambda e: (_RANK.get(e['kind'], 9), -(e['m6'] if e['m6'] is not None else -99)))
+
+
+# ---- facts by company ---------------------------------------------------------------------------------------------------
+
+def _prices(prices: pd.DataFrame | None) -> dict:
+    if prices is None or prices.empty or 'isin' not in prices:
+        return {}
+    return prices.drop_duplicates('isin').set_index('isin').to_dict('index')
+
+
+def _holding(sh: pd.DataFrame | None) -> dict:
+    s = signals.latest_shareholding(sh)
+    if s.empty or 'isin' not in s:
+        return {}
+    s = s.dropna(subset=['isin']).drop_duplicates('isin', keep='last')
+    return {i: (_f(h), _f(p)) for i, h, p in zip(s['isin'], s['promoter_holding_pct'], s['promoter_pledge_pct'])}
+
+
+def _flags(trad: pd.DataFrame | None) -> dict:
+    if trad is None or trad.empty or 'trade_flags' not in trad:
+        return {}
+    t = trad.drop_duplicates('isin')
+    return {i: [str(x) for x in (list(v) if v is not None and not isinstance(v, (float, str)) else [])]
+            for i, v in zip(t['isin'], t['trade_flags'])}
+
+
+def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timestamp, days: int) -> pd.DataFrame:
+    """Net bulk/block buying per company and client over `days`, % of the company (value over market cap): primary rows,
+    market makers and promoters out, a deal that is an insider's own filed trade left to the insider rows."""
+    cols = ['isin', 'client_name', 'client_type', 'net_pct', 'net_value', 'price', 'last', 'company', 'nse_symbol', 'market_cap']
+    if deals is None or deals.empty:
+        return pd.DataFrame(columns=cols)
+    b = lambda c: deals[c].astype('boolean').fillna(False) if c in deals else pd.Series(False, index=deals.index)  # noqa: E731
+    d = deals[b('is_primary') & ~b('client_is_market_maker') & ~b('client_is_promoter')].copy()
+    d['date'] = pd.to_datetime(d['date'], errors='coerce')
+    d = d[(d['date'] <= ref) & (d['date'] > ref - pd.Timedelta(days=days))].dropna(subset=['isin'])
+    if t is not None and not t.empty and len(d):
+        d = d[~signals.deals_also_filed(d, t)]
+    if d.empty:
+        return pd.DataFrame(columns=cols)
+    sign = d['side'].map({'BUY': 1.0, 'SELL': -1.0})
+    d = d.assign(_p=pd.to_numeric(d['pct_of_mcap'], errors='coerce') * sign, _v=pd.to_numeric(d['value'], errors='coerce') * sign,
+                 _q=pd.to_numeric(d['quantity'], errors='coerce') * sign, _pv=pd.to_numeric(d['value'], errors='coerce'),
+                 _pq=pd.to_numeric(d['quantity'], errors='coerce'))
+    if 'client_type' not in d:
+        d['client_type'] = None
+    g = d.groupby(['isin', 'client_name'], dropna=True)
+    out = g.agg(client_type=('client_type', 'last'), net_pct=('_p', 'sum'), net_value=('_v', 'sum'), gross_value=('_pv', 'sum'),
+                gross_q=('_pq', 'sum'), last=('date', 'max'), company=('company', 'last'), nse_symbol=('nse_symbol', 'last'),
+                market_cap=('market_cap', 'last')).reset_index()
+    out['price'] = out['gross_value'] / out['gross_q'].where(out['gross_q'] > 0)
+    return out[cols]
+
+
+def _family(r: dict) -> bool:
+    """The other side of the buy is the buyer's own family: a HUF of the same surname (Onix Solar, 15-16 Dec 2026)."""
+    names = [str(x) for x in (r.get('cross_with') or [])]
+    if not names:
+        return False
+    surnames = {str(p).split()[-1].lower() for p in (r.get('people') or []) if p and not _CORPORATE.search(str(p))}
+    return any('huf' in n.lower() and any(s in n.lower() for s in surnames) for n in names)
+
+
+def _who(r: dict) -> str:
+    if r['promoter_group']:
+        n = len(r['people'])
+        return 'The promoter group' + (f' ({n} entities)' if n > 1 else f' ({r["people"][0]})')
+    role = signals.ROLE_WORDS.get(r['roles'][0], 'insider') if r['roles'] else 'insider'
+    return f'{role[:1].upper() + role[1:]} {r["people"][0]}'
+
+
+def _when(r: dict) -> str:
+    a, b = pd.to_datetime(r.get('trade_from'), errors='coerce'), pd.to_datetime(r.get('trade_to'), errors='coerce')
+    if pd.isna(b):
+        return ''
+    if r.get('days', 1) >= ideas.STEADY_DAYS:
+        return f'on {r["days"]} days to {b:%d %b}'
+    return f'on {b:%d %b}' if pd.isna(a) or a.normalize() == b.normalize() else f'from {a:%d %b} to {b:%d %b}'
+
+
+def _growth(q: dict | None, bse_last=None) -> tuple[str, list, list]:
+    """(sentence, open questions, checks) from the latest quarter (context.last_quarter). `bse_last`: the day of the
+    company's latest results filing with BSE when it files there only (clean/current/bse_results_filed, not read)."""
+    if not q:
+        if bse_last is not None and not pd.isna(bse_last):
+            return '', [], [f'Results are filed with BSE only (latest on {_day(bse_last)}), which we do not read yet: read '
+                            'the latest quarter yourself before buying.']
+        return '', [], ['No results in our data for this company: read the latest quarter yourself before buying.']
+    rev, prof = q.get('revenue_yoy'), q.get('profit_yoy')
+    margin = (q['profit'] / q['revenue'] * 100) if _f(q.get('profit')) is not None and _f(q.get('revenue')) else None
+    parts = [f'{q["quarter"]} ({q["basis"]})'] + ([f'revenue {rev:+.1f}%'] if rev is not None else []) \
+        + ([f'profit {prof:+.1f}%'] if prof is not None else []) + ([f'{margin:.1f}% net margin'] if margin is not None else [])
+    text = parts[0] + ': ' + ', '.join(parts[1:]) if len(parts) > 1 else ''
+    opens, checks = [], []
+    if rev is not None and rev < 0:
+        opens.append(f'revenue {rev:+.1f}% on a year ago: why the business is shrinking')
+    if prof is not None and prof <= PROFIT_FALL:
+        opens.append(f'profit {prof:+.1f}% on a year ago: why the margin fell')
+    if rev is None:
+        checks.append(f'No year-ago quarter in our data for {q["quarter"]}: the trend is yours to read.')
+    return text, opens, checks
+
+
+# ---- the cards --------------------------------------------------------------------------------------------------------
+
+def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, prices: pd.DataFrame | None = None,
+          deals: pd.DataFrame | None = None, trad: pd.DataFrame | None = None, results: pd.DataFrame | None = None,
+          summary: pd.DataFrame | None = None, names: dict | None = None, days: int = WINDOW,
+          bse_filed: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Cards to `ref` from the eligible insider table (signals.eligible; with `split_factor` the prices are on today's
+    basis), the shareholding table, the price summary (slim.COLUMNS), deals, today's tradability flags, results, the
+    track summary and BSE's results filings (bse_results_filed). One row per company and verdict, ranked within each
+    verdict (`sort`)."""
+    names = names or {}
+    bse_last = {}
+    if bse_filed is not None and not bse_filed.empty and {'isin', 'broadcast_date'} <= set(bse_filed):
+        b = bse_filed.assign(_d=pd.to_datetime(bse_filed['broadcast_date'], errors='coerce')).dropna(subset=['isin', '_d'])
+        bse_last = b.groupby('isin')['_d'].max().to_dict()
+    px, hold, flags = _prices(prices), _holding(sh), _flags(trad)
+    buys = ideas.decisions(t, ref, 'BUY', sh, days) if t is not None and not t.empty else pd.DataFrame()
+    sells = ideas.decisions(t, ref, 'SELL', sh, days) if t is not None and not t.empty else pd.DataFrame()
+    clus, spot = ideas.marked(t, ref) if t is not None and not t.empty else (set(), set())
+    supply = _deal_net(deals, t, ref, SUPPLY_WINDOW)
+    sold_by_others = supply[supply['net_pct'] < 0].groupby('isin').agg(pct=('net_pct', 'sum'), value=('net_value', 'sum'))
+    sold_by_others = sold_by_others[sold_by_others['pct'] <= -SUPPLY_MIN_PCT]   # others' net selling of 1%+ of the company
+    cards: dict[str, list] = {}
+
+    def base(isin, sym, company) -> dict:
+        p = px.get(isin) or {}
+        close = _f(p.get('latest_close'))
+        return {'isin': isin, 'nse_symbol': sym or p.get('symbol'), 'company': names.get(isin) or company or p.get('name') or sym,
+                'close': close, 'lakh_shares': int(LAKH // close) if close and close > 0 else None,
+                'market_cap': _f(p.get('market_cap')), 'bucket': p.get('mcap_bucket'), 'pct_off_high': _f(p.get('pct_off_high')),
+                'chips': [], 'why': [], 'check': [], 'open': '', 'cards_version': CARDS_VERSION}
+
+    def add(c: dict):
+        cards.setdefault(c['isin'], []).append(c)
+
+    # -- insider buying ---------------------------------------------------------------------------------------------------
+    if not buys.empty:
+        b = buys[ideas._qualifies(buys)]
+        for isin, g in b.groupby('isin', sort=False):
+            g = g.sort_values('pct_of_company', ascending=False)
+            r = g.iloc[0].to_dict()
+            c = base(isin, r['nse_symbol'], r['company'])
+            p = px.get(isin) or {}
+            off = _f(p.get('pct_off_high'))
+            pg = bool(g['promoter_group'].any())
+            cands = (['promoter_buy'] + (['promoter_buy_near_high'] if off is not None and off >= NEAR_HIGH else [])
+                     + (['promoter_buy_far_below_high'] if off is not None and off <= FAR_BELOW else [])) if pg else []
+            cands += ['officer_buy'] if (~g['promoter_group']).any() else []
+            cands += (['cluster'] if isin in clus else []) + (['spotlight'] if isin in spot else [])
+            ev = _best(summary, cands)
+            value, pct = float(g['value'].sum(skipna=True)), float(g['pct_of_company'].sum(skipna=True))
+            avg = _f(r.get('avg_price'))
+            close = c['close']
+            move = (close / avg - 1) * 100 if close and avg and r.get('price_basis') == 'today' else None
+            first = int(r.get('prior_months') or 0) == 0
+            routine = int(r.get('prior_months') or 0) >= ideas.ROUTINE_MONTHS
+            kind = 'Promoter buy' if pg and r['promoter_group'] else 'Director buy' if 'director' in r['roles'] else 'KMP buy' \
+                if 'kmp' in r['roles'] else 'Insider buy'
+            if isin in clus and g['dm'].nunique() < 2:
+                kind += ' · with others'
+            c.update(side='BUY', value=value, pct_of_company=pct, avg_price=avg, price_basis=r.get('price_basis'),
+                     split_adjusted=bool(r.get('split_adjusted')), move_since=move,
+                     last_seen=g['last'].max(), signal=ev['signal'], evidence=ev['line'], evidence_kind=ev['kind'],
+                     evidence_tag=ev['tag'],
+                     label=kind + (' · first in 12 months' if first else f' · routine, {r["prior_months"]} of 12 months' if routine else ''))
+            own = _f(r.get('group_change')) if r['promoter_group'] else _f(r.get('own_change'))
+            others = f' and {g["dm"].nunique() - 1} more decision-maker{"s" if g["dm"].nunique() > 2 else ""}' if g['dm'].nunique() > 1 else ''
+            c['what'] = (f'{_who(r)}{others} bought {_rs(value)} on the market {_when(r)}'
+                         + (f' at {_px(avg)}' if avg else '') + f': {pct:.2f}% of the company'
+                         + (f', {own:+.1f}% to {"the group" if r["promoter_group"] else "their own"} holding' if own is not None else '') + '.')
+            if r.get('other_value'):
+                c['why'].append(f'Net of {_rs(r["other_value"])} sold by the same {"group" if r["promoter_group"] else "person"} in the period.')
+            # why it matters
+            adv = _f(p.get('adv_20d'))
+            if adv and adv > 0 and value / adv >= 2:
+                c['why'].append(f'{value / adv:.1f} times a normal day\'s trading in the stock.')
+            if first:
+                c['why'].append('Not a routine buyer: no buying on this side in the 12 months before.')
+            qtr = context.last_quarter(results, isin, ref) if results is not None else None
+            gtext, opens, checks = _growth(qtr, bse_last.get(isin))
+            if gtext:
+                c['why'].append(gtext + '.')
+            if isin in sold_by_others.index:
+                s = sold_by_others.loc[isin]
+                c['why'].append(f'Buying while others sold {_rs(-s["value"])} ({-s["pct"]:.1f}% of the company) in bulk and block deals in 90 days.')
+            ph, pledge = hold.get(isin, (None, None))
+            if ph is not None and CAP - CAP_NEAR <= ph < CAP and r['promoter_group']:
+                c['check'].append(f'The promoters hold {ph:.1f}%, {CAP - ph:.1f} points from the 75% cap: the buying has to stop soon.')
+            if ph is not None and ph >= CAP:
+                c['check'].append(f'The promoters hold {ph:.1f}%, over the 75% cap: they must sell down.')
+            fl = flags.get(isin) or []
+            if off is not None and off >= AT_HIGH:
+                c['check'].append('Already at its 52-week high.')
+            if any(f.startswith('SME') for f in fl):
+                c['check'].append('SME board: shares trade in fixed lots; check the lot against ₹1 lakh.')
+            c['check'] += checks
+            # what sends it to research or avoid
+            reasons_avoid, reasons_research = [], list(opens)
+            # a pledge is weighed by the share of the company it covers (Gokaldas, Dec 2026: 96% of a 9.2% promoter stake is
+            # 8.9% of the company, a question for the reader, not a reason to pass)
+            pledged_company = pledge * ph / 100 if pledge is not None and ph is not None else None
+            big = (pledged_company or 0) >= PLEDGED_COMPANY_MIN
+            if pledge is not None and pledge >= PLEDGE_AVOID and big:
+                reasons_avoid.append(f'{pledge:.1f}% of promoter shares pledged ({pledged_company:.1f}% of the company): buying '
+                                     'under a large pledge can be defending it rather than a view on value')
+                c['chips'].append((f'{pledge:.0f}% pledged', 'dn'))
+            elif pledge is not None and pledge >= PLEDGE_RESEARCH and big:
+                reasons_research.append(f'{pledge:.1f}% of promoter shares pledged ({pledged_company:.1f}% of the company): who '
+                                        'lent, and against what')
+                c['chips'].append((f'{pledge:.0f}% pledged', 'wn'))
+            elif pledge:
+                c['check'].append(f'{pledge:.1f}% of promoter shares pledged' + (f' ({pledged_company:.1f}% of the company): who lent, '
+                                  'and is this buy funded by it?' if pledged_company is not None else '.'))
+            if any(TRUSTEE.search(str(x)) for x in (r.get('cross_with') or [])):
+                reasons_avoid.append(f'the other side was {r["cross_with"][0]}, a lender\'s trustee: shares back from a lender, '
+                                     'not a bet placed in the market')
+            if _family(r):
+                reasons_avoid.append(f'the other side was {r["cross_with"][0]}, the buyer\'s own family: no owner changed')
+            if any(f.split()[0].endswith(AVOID_FLAGS) for f in fl if f):
+                reasons_avoid.append('on NSE\'s ' + ', '.join(f for f in fl if f.split()[0].endswith(AVOID_FLAGS)) + ' list')
+            if any(k in f for f in fl for k in RESEARCH_FLAGS):
+                reasons_research.append('on NSE\'s ' + ', '.join(f for f in fl if any(k in f for k in RESEARCH_FLAGS))
+                                        + ' surveillance list')
+            if routine:
+                reasons_research.append(f'routine buying ({r["prior_months"]} of the 12 months before): less news than a first buy')
+            if ev['kind'] != 'leaning_positive':
+                reasons_research.append(f'this kind is not measured ahead in our record ({ev["tag"].lower()})')
+            for f in fl:
+                c['chips'].append((f, 'wn'))
+            if reasons_avoid:   # what to check before buying does not apply to a company to avoid
+                c.update(verdict='avoid', open='; '.join(reasons_avoid), check=[], sort=(1, -value))
+            elif reasons_research:
+                c.update(verdict='research', open='; '.join(reasons_research), sort=(0, -pct))
+            else:
+                c.update(verdict='buy', sort=(_RANK.get(ev['kind'], 9), -(ev['m6'] or -99), -pct))
+            add(c)
+
+    # -- insider selling ---------------------------------------------------------------------------------------------------
+    if not sells.empty:
+        for r in sells.sort_values('value', ascending=False).to_dict('records'):
+            isin = r['isin']
+            pg = bool(r['promoter_group'])
+            ph, _ = hold.get(isin, (None, None))
+            value, pct = _f(r['value']) or 0.0, _f(r['pct_of_company']) or 0.0
+            people = ' '.join(str(x) for x in (r.get('people') or []))
+            buyers = r.get('placement_buyers') or []
+            c = base(isin, r['nse_symbol'], r['company'])
+            c.update(side='SELL', value=value, pct_of_company=pct, avg_price=_f(r.get('avg_price')), price_basis=r.get('price_basis'),
+                     split_adjusted=bool(r.get('split_adjusted')), last_seen=r['last'], move_since=None)
+            what = f'{_who(r)} sold {_rs(value)} on the market {_when(r)}: {pct:.2f}% of the company.'
+            if pg and (len(buyers) >= 2 or (ph is not None and ph > CAP) or GOVERNMENT.search(people)):
+                why = (f'placed with {len(buyers)} buyers' if len(buyers) >= 2 else
+                       f'the promoters hold {ph:.1f}%, over the 75% cap: the public-shareholding rule makes them sell'
+                       if ph is not None and ph > CAP else 'a government stake sale')
+                c.update(verdict='not_a_signal', label='Supply, not a view', what=what, open=why, signal='', evidence='',
+                         evidence_kind='', evidence_tag='', sort=(0, -value))
+                add(c)
+                continue
+            if not pg and value >= OFFICER_SELL_MIN and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
+                ev = evidence_of(summary, 'officer_sell')
+                own = _f(r.get('own_change'))
+                c.update(verdict='avoid', label='Director sale' if 'director' in r['roles'] else 'KMP sale',
+                         what=what[:-1] + (f', {own:.1f}% of their own holding.' if own is not None else '.'),
+                         signal='officer_sell', evidence=ev['line'], evidence_kind=ev['kind'], evidence_tag=ev['tag'],
+                         open='a director or KMP selling is the one warning that has held in our record' if ev['kind'] == 'drag'
+                         else 'a director or KMP selling their own shares', sort=(0, -value))
+                add(c)
+            elif pg and pct >= PROMOTER_EXIT_PCT and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
+                ev = evidence_of(summary, 'promoter_sell')
+                c.update(verdict='avoid', label='Promoter selling', what=what, signal='promoter_sell', evidence=ev['line'],
+                         evidence_kind=ev['kind'], evidence_tag=ev['tag'],
+                         open=f'the promoter group sold {pct:.2f}% of the company by choice', sort=(2, -value))
+                add(c)
+
+    # -- investors' deal buying ------------------------------------------------------------------------------------------
+    dn = _deal_net(deals, t, ref, DEAL_WINDOW)
+    for r in dn[dn['net_pct'] >= DEAL_MIN_PCT].sort_values('net_pct', ascending=False).to_dict('records'):
+        isin = r['isin']
+        if any(x['verdict'] in ('buy', 'avoid') for x in cards.get(isin, [])):
+            continue
+        c = base(isin, r['nse_symbol'], r['company'])
+        price, close = _f(r['price']), c['close']
+        small = (_f(r['market_cap']) or 0) < signals.SMALL_CAP_MAX_MCAP
+        fund = r.get('client_type') in signals.FUND_TYPES
+        ev = evidence_of(summary, 'fund_deal_buy') if fund and small else {'signal': '', 'kind': 'not_measured', 'tag': 'Not measured',
+                                                                          'line': 'An investor\'s deal buying is not measured in our record.', 'm6': None}
+        move = (close / price - 1) * 100 if close and price else None
+        opens = []
+        if ev['kind'] == 'drag':
+            opens.append('fund bulk buys in small caps have lagged Nifty 500 in our record: buy on the business, not the deal')
+        if move is not None and move >= 15:
+            opens.append(f'already {move:.1f}% above their price: such deals tend to give some back')
+        qtr = context.last_quarter(results, isin, ref) if results is not None else None
+        gtext, gopens, checks = _growth(qtr, bse_last.get(isin))
+        opens += gopens
+        c.update(verdict='research', label='Investor buying in a deal', side='BUY', value=_f(r['net_value']),
+                 pct_of_company=_f(r['net_pct']), avg_price=price, price_basis='trade', split_adjusted=False, move_since=move, last_seen=r['last'], signal=ev['signal'],
+                 evidence=ev['line'], evidence_kind=ev['kind'], evidence_tag=ev['tag'],
+                 what=f'{r["client_name"]} bought {r["net_pct"]:.2f}% of the company ({_rs(r["net_value"])}) in bulk or block deals'
+                      + (f' at about {_px(price)}' if price else '') + f', to {_day(r["last"])}.',
+                 open='; '.join(opens) or 'who the investor is and why now: a deal is one buyer\'s view',
+                 sort=(1, -float(r['net_pct'])))
+        c['why'] = [gtext + '.'] if gtext else []
+        c['check'] = checks
+        add(c)
+
+    rows = []
+    for isin, cs in cards.items():
+        # one card per company: avoid outranks buy outranks research; a not-a-signal sale stands beside the others
+        order = {'avoid': 0, 'buy': 1, 'research': 2}
+        main = sorted([c for c in cs if c['verdict'] in order], key=lambda c: order[c['verdict']])
+        if main:
+            top = main[0]
+            for other in main[1:]:   # what the other card said, kept as a reason
+                top['why'].append(f'Also: {other["what"]}')
+            rows.append(top)
+        rows += [c for c in cs if c['verdict'] == 'not_a_signal']
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return pd.DataFrame(columns=COLUMNS)
+    for c in COLUMNS:
+        if c not in out:
+            out[c] = None
+    out = out.sort_values('sort', key=lambda s: s.map(lambda x: tuple(x) if isinstance(x, (tuple, list)) else (9,)), kind='stable')
+    out['rank'] = out.groupby('verdict').cumcount() + 1
+    return out[COLUMNS + ['rank']].reset_index(drop=True)
+
+
+def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame | None,
+                universe: set | None = None) -> pd.DataFrame:
+    """The cards from the clean tables as R2 holds them (`clean`: name -> DataFrame, a missing table left out), prepared
+    the way the site prepares them (streamlit_app/screens/ctx.py: eligible rows, BSE shareholding added, split factors),
+    cut to `universe` (ISINs of Rs 100 Cr and up) when given. For the nightly ledger step, so it stamps what the page shows."""
+    empty = pd.DataFrame()
+    trades = clean.get('insider_trades')
+    if trades is None or trades.empty:
+        return pd.DataFrame(columns=COLUMNS + ['rank'])
+    if universe is not None:
+        trades = trades[trades['isin'].isin(universe)]
+    elig = signals.eligible(trades) if not trades.empty else trades
+    sh = clean.get('shareholding', empty)
+    if 'bse_shareholding' in clean:
+        sh = bse_events.with_bse(sh, clean['bse_shareholding'])
+    elig, sh = slim.with_split_factors(elig, sh, prices if prices is not None else empty)
+    sec = clean.get('securities')
+    names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and {'isin', 'display_name'} <= set(sec.columns)
+             else {})
+    out = build(elig, signals.as_of(trades), sh, prices, clean.get('deals'), clean.get('tradability'), clean.get('results'),
+                summary, names, bse_filed=clean.get('bse_results_filed'))
+    return out[out['isin'].isin(universe)].reset_index(drop=True) if universe is not None and len(out) else out
+
+
+def counts(cards: pd.DataFrame) -> dict:
+    return cards['verdict'].value_counts().to_dict() if cards is not None and not cards.empty else {}
+
+
+# ---- forward record of the verdicts ------------------------------------------------------------------------------------
+# Each night's buy and avoid cards are stamped into ledger/ideas/<run time>.parquet (write-once, never edited), with the
+# close known then, so the record can later say whether "buy" beat Nifty 500 and "avoid" lagged it. A company is
+# stamped again only when its verdict changes or STAMP_GAP_DAYS have passed.
+LEDGER_PREFIX = 'ledger/ideas/'
+STAMP_GAP_DAYS = 30
+LEDGER_COLS = ['isin', 'nse_symbol', 'verdict', 'signal', 'evidence_kind', 'label', 'value', 'pct_of_company', 'close',
+               'recorded_at', 'cards_version']
+
+
+def ledger_rows(cards: pd.DataFrame, ledger: pd.DataFrame | None, run_at: pd.Timestamp) -> pd.DataFrame:
+    """Tonight's buy and avoid cards not stamped for the same company and verdict in the last STAMP_GAP_DAYS."""
+    if cards is None or cards.empty:
+        return pd.DataFrame(columns=LEDGER_COLS)
+    c = cards[cards['verdict'].isin(['buy', 'avoid'])].copy()
+    run = pd.Timestamp(run_at)
+    run = run.tz_localize('UTC') if run.tzinfo is None else run.tz_convert('UTC')
+    if ledger is not None and not ledger.empty and len(c):
+        recent = ledger[pd.to_datetime(ledger['recorded_at'], utc=True) > run - pd.Timedelta(days=STAMP_GAP_DAYS)]
+        seen = set(zip(recent['isin'], recent['verdict']))
+        c = c[[k not in seen for k in zip(c['isin'], c['verdict'])]]
+    c['recorded_at'] = run
+    return c[LEDGER_COLS].reset_index(drop=True)

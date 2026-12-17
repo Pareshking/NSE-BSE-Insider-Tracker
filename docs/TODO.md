@@ -84,8 +84,23 @@ Found while reading a week of the site's own data for the sample front page (art
      (`clean/current/bse_results_filed.parquet`, built nightly from BSE's announcements). Open: reading BSE's results
      XBRL for the figures (a new collector; its endpoint is not checked from here), and counting how many companies in the
      universe are in the same position.
-5. Then: a nightly cards step (buy / research / avoid per company, with reasons) and a new Ideas page beside the
-   existing pages, its verdicts stamped into the forward record.
+5. **Ideas page, built** (owner: "start the Ideas page now, don't wait for merge"). `/ideas`, in the menu beside Today;
+   Dashboard stays the default and every other page stays. One card per company in four sections: buy candidates,
+   research queue, avoid (or sell if you hold), and big sales that are not signals. Each card says what happened, why it
+   matters, the evidence line for that kind with its numbers, the open question (research and avoid), what to check
+   first, and what ₹1 lakh buys. The rules are in `insiders_clean/cards.py` (version `CARDS_VERSION` 2026-12-17; the
+   docstring is the rule book, `docs/SIGNALS.md` "Ideas cards"), drawn by `screens/ideas_page.py` from the site's own
+   tables. Precompute stamps each night's buy and avoid cards into `ledger/ideas/<run time>.parquet` (write-once; a
+   company is stamped again only when its verdict changes or 30 days pass), with the close of that night.
+   Tested on the week read by hand (`tests/test_cards.py`: Gokaldas and Lincoln buy, Thomas Cook and Xpro research,
+   Hero Motors, Steel Exchange, Embassy and Onix avoid, Emcure not a signal). Not seen on real data until Site preview
+   runs on the PR. Open, in order:
+   - The record of the verdicts: read `ledger/ideas/` against Nifty 500 (as `forward_outcomes` does for signals) and
+     show it on the Ideas page once there are 30 cases per verdict. Until then the page says the record is being kept.
+   - Spotlight and cluster are not netted against sales (item 1), so a card can name a cluster that nets out.
+   - Outside context (sector cycle, tariffs, a lawsuit) is not in the data; the check line says to read it.
+   - The thresholds (₹1 Cr director sale, 0.5% promoter sale, 50%/20% pledge with 10% of the company, 1% deal buy) are
+     the hand reading of one week, not fitted; change them only with a new `CARDS_VERSION`.
 
 ## Site sync audit, 8 Dec 2026 (branch `ccr-838795e7-e2gylr`)
 
