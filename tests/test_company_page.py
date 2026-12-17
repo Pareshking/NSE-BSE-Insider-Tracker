@@ -107,6 +107,21 @@ def test_growth_year_on_year_and_margin_on_one_basis():
     assert cg.results_doubts(pd.DataFrame(rows), 'X') == 1
 
 
+def test_a_company_that_stopped_filing_consolidated_goes_on_standalone():
+    """17 Dec 2026: Hatsun's page ended at the Dec 2025 quarter, consolidated; a company whose newest quarter is filed
+    standalone only is shown standalone, up to that quarter. Where both bases reach the newest quarter, consolidated."""
+    rows = []
+    for pe in pd.date_range('2025-03-31', periods=7, freq='QE'):   # Mar 2025 to Sep 2026
+        rows.append({'isin': 'H', 'period_end': pe, 'consolidated': 'Non-Consolidated', 'quarter_revenue': 2000.0, 'quarter_profit': 50.0,
+                     'broadcast_at': pe + pd.Timedelta(days=30), 'superseded': False, 'ytd_disagrees': False})
+        if pe <= pd.Timestamp('2025-12-31'):
+            rows.append({**rows[-1], 'consolidated': 'Consolidated', 'quarter_revenue': 2300.0})
+    g, basis = cg.growth(pd.DataFrame(rows), 'H')
+    assert basis == 'standalone' and g.iloc[-1]['period_end'] == pd.Timestamp('2026-09-30') and len(g) == 7
+    both = pd.DataFrame(rows + [{**rows[-1], 'consolidated': 'Consolidated', 'quarter_revenue': 2300.0}])
+    assert cg.growth(both, 'H')[1] == 'consolidated'
+
+
 def test_red_flags_levels():
     f = {x.name: x for x in cg.red_flags(pledge=34.0, trade_flags=['ST-ASM 1'], trade_notes=['Short-term ASM, stage 1'], late=2,
                                           cheap=['Allotted 12% below the price'], doubts=0, promoter_sold=5e7)}
