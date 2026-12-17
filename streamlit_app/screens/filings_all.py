@@ -937,7 +937,7 @@ def render():
         return
     limit = row_limit(len(shown), show_all, day)
     if day is not None:
-        kit.caption(f'Made public on {kit.day(day)}: {kit.count(len(shown))} rows. Companies under ₹100 Cr are not on the site.')
+        kit.caption(f'Made public on {kit.day(day)}: {kit.count(len(shown))} rows.')
     else:
         kit.caption(f'Made public {dates.label(rng)}: {kit.count(len(shown))} rows'
                     + (', dates ahead included' if rng.end >= pd.Timestamp(ctx.ref).date() else '') + '.')

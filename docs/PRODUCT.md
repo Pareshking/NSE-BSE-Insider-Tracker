@@ -192,12 +192,19 @@ reader can't get by scrolling the exchange pages:
   the backfill (NSE's new system starts 03 May 2026 and the nightly job
   covers it); bulk and block deals up to the first nightly record. Proceed
   with the data in hand; don't wait for all of it. (08 Oct 2026)
-- **Study universe: Rs 100 Cr market cap and up** (owner, 12 Oct 2026: about 30%
+- **Every company, whatever its size** (owner, 17 Dec 2026: "Remove the ₹100 Cr cut"; "I need focus on all caps, as
+  investor I look for better opportunity not size"; "my investment per company is limited to 1 lakh and can have 20-30
+  stocks ... don't restrict trades due to liquidity"). `insiders_clean/universe.MIN_MARKET_CAP` is None: the site cuts
+  nothing for size (it stops cutting as soon as the code deploys, before the nightly rewrites
+  `clean/current/universe.parquet`), and the track record, forward record and basket take every company from the next
+  precompute (`track.RULES_VERSION` and `basket.BASKET_VERSION` 2026-12-17). A company with no market cap is shown with
+  its sizes blank. Setting the constant to a number brings a floor back without a backfill. Replaces:
+- ~~**Study universe: Rs 100 Cr market cap and up** (owner, 12 Oct 2026: about 30%
   of listed companies are ones the owner will never invest in or study). Collection
   and raw stay complete; the clean step writes `clean/current/universe.parquet` and
   the site cuts every table to it on read; the track record, forward record and
   basket use the same list, by latest market cap (owner, 18 Oct)
-  (`insiders_clean/universe.py`).
+  (`insiders_clean/universe.py`).~~
 - **Morning brief is a page on the site** (owner, 12 Oct 2026): no email or
   messages; the watchlist comes from Streamlit secrets or the page address.
 - **Audience: the owner's own research tool** (owner, 09 Oct 2026). It runs

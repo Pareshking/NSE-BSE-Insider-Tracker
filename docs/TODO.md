@@ -32,6 +32,16 @@ short); when both are late, the first to start does the work and the other skips
 merges by event_id. Industry (02:43 UTC, changes slowly) is unchanged. If GitHub drops a whole night rather than
 delaying it, only a trigger outside GitHub helps (item a below).
 
+## Every company, 17 Dec 2026 (owner: "Remove the ₹100 Cr cut")
+
+`insiders_clean/universe.MIN_MARKET_CAP` = None. Before: 3,313 of 5,762 companies shown, 2,250 under ₹100 Cr and 199
+with no market cap left out (Data quality page, 17 Dec). The site stops cutting when the code deploys; price lines, the
+company snapshot and the track record take the new companies from the first precompute after the next nightly, so for
+up to a day a small company's page can lack its price line. Watch: the site's memory (last Site preview peak 925 MB
+after every page; Streamlit Cloud guarantees 690 MB, allows up to 2.7 GB), read from this branch's Site preview
+`memory.txt` and again after the first precompute; and the Evidence scorecard, which is re-measured on every company
+from then (`track.RULES_VERSION` 2026-12-17), so its numbers will move.
+
 ## Site keep-alive, 17 Dec 2026 (owner: "Delay is fine")
 
 The site slept because Streamlit Community Cloud puts an app to sleep after 12 hours with no visitor (docs.streamlit.io,

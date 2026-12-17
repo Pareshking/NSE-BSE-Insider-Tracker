@@ -19,6 +19,8 @@ import pyarrow.parquet as pq
 import streamlit as st
 from lib import r2_data
 
+from insiders_clean import universe as universe_rule
+
 # Arrow's bundled allocator (jemalloc on Linux, mimalloc on Windows) keeps the memory a parquet was decoded
 # into after the frame is built; the system allocator hands it back. Reading four of the site's tables
 # left the process at 283 MB with the bundled one and 128 MB with this (22 Oct). Nothing read changes.
@@ -35,7 +37,7 @@ TABLES += ('public_holders',)   # public shareholders over 1%, from the same XBR
 WITH = {'public_holders': ('bse_public_holders',)}
 TABLES += ('results',)   # NSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
 TABLES += ('encumbrances',)   # SAST Reg 31 (collectors/nse_events): the lender on a promoter's pledge row
-TABLES += ('universe',)   # companies of Rs 100 Cr and up (insiders_clean/universe.py): every other table is cut to it
+TABLES += ('universe',)   # the study universe (insiders_clean/universe.py): every other table is cut to it while a market-cap floor is set
 TABLES += ('mf_stock_month', 'mf_changes', 'mf_coverage', 'mf_unread')   # fund houses' month-end portfolios (scripts/mf_portfolios.py)
 # ...scheme by scheme: per scheme-month totals, the slim moves (active schemes, rows that moved, 12 months; the full
 # clean/current/mf_scheme_changes.parquet, every scheme and row, is too large for the site's memory) and the count check
@@ -147,8 +149,11 @@ def table(name: str) -> pd.DataFrame:
 
 @st.cache_resource(ttl=600, show_spinner=False)
 def universe_isins() -> frozenset | None:
-    """ISINs of companies of Rs 100 Cr and up (clean/current/universe.parquet,
-    written by the clean step from insiders_clean/universe.py); None until it exists."""
+    """ISINs of the study universe (clean/current/universe.parquet, written by the clean step from
+    insiders_clean/universe.py); None until it exists, and None while there is no market-cap floor (owner, 17 Dec
+    2026: every company), so nothing is cut even before the nightly rewrites the table."""
+    if universe_rule.floor() is None:
+        return None
     u = _parquet('universe', cut=False)
     return frozenset(u.loc[u['in_universe'].astype(bool), 'isin'].dropna()) if not u.empty and 'in_universe' in u else None
 
@@ -157,16 +162,15 @@ def universe_isins() -> frozenset | None:
 def names() -> pd.DataFrame:
     """ISIN, display name and NSE symbol of every security, not cut to the universe: only for the model
     basket, a fixed-rule paper portfolio whose rows must add up to its return even when a holding has
-    since fallen under Rs 100 Cr."""
+    since fallen under a market-cap floor."""
     df = _parquet('securities', cut=False)
     cols = [c for c in ('isin', 'display_name', 'name', 'nse_symbol') if c in df]
     return df[cols].drop_duplicates('isin') if 'isin' in df else pd.DataFrame()
 
 
 def _parquet(name: str, cut: bool = True) -> pd.DataFrame:
-    """A clean table with the columns pages use, cut to the study universe: a
-    company under Rs 100 Cr (or a row with no ISIN) never reaches a page, nor
-    the site's memory. Tables without an ISIN column are left whole."""
+    """A clean table with the columns pages use, cut to the study universe while a market-cap floor is set
+    (insiders_clean/universe.py; none since 17 Dec 2026). Tables without an ISIN column are left whole."""
     frames = [f for f in (_columns(name, part) for part in (name, *WITH.get(name, ()))) if f is not None]
     if not frames:
         return pd.DataFrame()

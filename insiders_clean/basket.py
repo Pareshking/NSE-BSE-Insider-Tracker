@@ -25,7 +25,7 @@ import pandas as pd
 
 from .track import COST_PCT
 
-BASKET_VERSION = '2026-10-12'
+BASKET_VERSION = '2026-12-17'   # 17 Dec: forward rows of companies under Rs 100 Cr enter too (no market-cap floor)
 HOLD_SESSIONS = 63
 EXCLUDE_FLAGS = ('asm', 'gsm', 'esm', 'ibc', 't2t', 'sme', 'band', 'circuit')
 

@@ -203,7 +203,8 @@ def summary(fr: pd.DataFrame) -> pd.DataFrame:
 # version, and never edits a row. Outcomes are derived from those rows later,
 # by the same forward_returns as the backtest.
 
-RULES_VERSION = '2026-10-21'  # .21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1)  # bump when a signal rule, threshold, spacing or cost changes
+RULES_VERSION = '2026-12-17'  # .17 Dec: no market-cap floor, companies under Rs 100 Cr recorded too (owner)  # bump when a signal rule, threshold, spacing or cost changes
+# 2026-10-21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1).
 # .2: window_open_buy added. .3: clusters count a company's promoter group once (shareholding pattern).
 LEDGER_PREFIX = 'ledger/forward/'
 FIRE_WINDOW = 5  # sessions: an event made public this recently counts as firing now (covers missed runs)

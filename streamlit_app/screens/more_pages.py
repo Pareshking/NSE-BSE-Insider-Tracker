@@ -132,7 +132,7 @@ PRESETS = {
                                       lambda d: (_num(d, 'promoter_change_pts') >= STAKE_MIN_PTS) & (_num(d, 'pledge').fillna(0) == 0)),
     'Trap: selling and pledging': ('Promoters sold on the market in 90 days and promoter shares are pledged, or the pledge rose',
                                    lambda d: (_num(d, 'promoter_sell_90d') > 0) & ((_num(d, 'pledge') > 0) | (_num(d, 'pledge_change_pts') > 0))),
-    'All companies': ('Every company of the study universe (₹100 Cr and up)', lambda d: pd.Series(True, index=d.index)),
+    'All companies': ('Every company', lambda d: pd.Series(True, index=d.index)),
 }
 
 
