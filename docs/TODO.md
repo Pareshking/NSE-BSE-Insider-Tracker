@@ -93,8 +93,11 @@ Found while reading a week of the site's own data for the sample front page (art
    tables. Precompute stamps each night's buy and avoid cards into `ledger/ideas/<run time>.parquet` (write-once; a
    company is stamped again only when its verdict changes or 30 days pass), with the close of that night.
    Tested on the week read by hand (`tests/test_cards.py`: Gokaldas and Lincoln buy, Thomas Cook and Xpro research,
-   Hero Motors, Steel Exchange, Embassy and Onix avoid, Emcure not a signal). Not seen on real data until Site preview
-   runs on the PR. Open, in order:
+   Hero Motors, Steel Exchange, Embassy and Onix avoid, Emcure not a signal). First Site preview on real data (run
+   49982409964): drew without errors, 4.2 s cold (2 s of it scanning results per company, fixed by cutting the table
+   once), and 51 buy candidates, 41 of them plain promoter buys, whose record is thin (+1.6% at 3 months, 55% beat
+   Nifty 500). The buy bar now needs the kind 10 points ahead at 6 months and the stock not already 15% above the
+   insider's price; the rest go to research with the reason said. Lincoln moves to research on that rule. Open, in order:
    - The record of the verdicts: read `ledger/ideas/` against Nifty 500 (as `forward_outcomes` does for signals) and
      show it on the Ideas page once there are 30 cases per verdict. Until then the page says the record is being kept.
    - Spotlight and cluster are not netted against sales (item 1), so a card can name a cluster that nets out.

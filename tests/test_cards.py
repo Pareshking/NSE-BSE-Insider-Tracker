@@ -22,6 +22,7 @@ SUMMARY = pd.DataFrame([
         ('officer_buy', '3M', 47, 5.4, 62), ('officer_buy', '6M', 40, 15.8, 68),
         ('promoter_buy', '3M', 496, 1.6, 55), ('promoter_buy', '6M', 300, 6.5, 60),
         ('promoter_buy_far_below_high', '3M', 240, 1.3, 52), ('promoter_buy_far_below_high', '6M', 150, 5.3, 55),
+        ('promoter_buy_near_high', '3M', 46, 1.2, 59), ('promoter_buy_near_high', '6M', 46, 13.6, 77),
         ('officer_sell', '3M', 73, -4.7, 36), ('officer_sell', '6M', 50, -1.0, 45),
         ('promoter_sell', '3M', 248, -2.8, 48), ('promoter_sell', '6M', 150, 1.2, 51),
         ('fund_deal_buy', '3M', 181, -4.2, 42), ('fund_deal_buy', '6M', 120, -7.0, 42)]])
@@ -98,14 +99,17 @@ def test_the_week_sorts_into_buy_research_avoid_and_not_a_signal():
     assert c['ONIXSOLAR']['verdict'] == 'avoid' and 'own family' in c['ONIXSOLAR']['open']
     # Emcure: the promoters hold 77.8%, over the cap: their sale is supply, not a view
     assert c['EMCURE']['verdict'] == 'not_a_signal' and 'over the 75% cap' in c['EMCURE']['open']
-    # Lincoln: a promoter's first buy, 30% under the high (a cell measured ahead too), revenue up, profit flat -> buy
-    assert c['LINCOLN']['verdict'] == 'buy' and c['LINCOLN']['signal'] in ('promoter_buy', 'promoter_buy_far_below_high')
+    # Lincoln: a promoter's first buy, 30% under the high, revenue up, profit flat; promoter buys lead Nifty 500 by only
+    # +6.5% at 6 months (+5.3% far under the high) -> research, with the thin edge as the question (real data, 17 Dec: 41 of
+    # 51 "buys" were such)
+    assert c['LINCOLN']['verdict'] == 'research' and c['LINCOLN']['signal'] == 'promoter_buy'
+    assert 'a thin edge for this kind in our record (+6.5% against Nifty 500 at 6 months, 60% beat it)' in c['LINCOLN']['open']
     assert any('times a normal day' in x for x in c['LINCOLN']['why'])
     # Xpro: a fund's 1.65% in a deal -> research, with the record against fund deal buys in small caps said
     assert c['XPROINDIA']['verdict'] == 'research' and 'buy on the business, not the deal' in c['XPROINDIA']['open']
     # ranks: buy ordered by the evidence (director buys measured best), then size
     buys = out[out['verdict'] == 'buy'].sort_values('rank')
-    assert list(buys['nse_symbol'])[0] == 'GOKEX'
+    assert list(buys['nse_symbol']) == ['GOKEX']
 
 
 def test_a_company_with_no_results_is_still_a_buy_with_a_check_and_a_routine_buyer_is_research():
@@ -178,3 +182,12 @@ def test_buying_while_others_sold_needs_one_percent_of_the_company():
     c = by_company(cards.build(t, REF, s, px, deals, None, res, SUMMARY))
     assert any('while others sold' in x and '1.2% of the company' in x for x in c['GOKEX']['why'])
     assert not any('while others sold' in x for x in c['LINCOLN']['why'])
+
+
+def test_a_promoter_buy_near_the_high_is_a_buy_and_one_already_far_above_their_price_is_research():
+    t = pd.DataFrame([tr('INE_AAR', 'AARNAV', 'Aarnav Promoter', 'promoter', 'BUY', 600000, 36.9, '2026-12-15', mcap=158e7),
+                      tr('INE_UP', 'UPUP', 'Dir Up', 'director', 'BUY', 100000, 155.0, '2026-11-18', mcap=1669e7)])
+    px = prices([('INE_AAR', 'AARNAV', 37.53, 37.6, 158e7, 0.5e7), ('INE_UP', 'UPUP', 204.0, 300.0, 1669e7, 3e7)])
+    c = by_company(cards.build(t, REF, None, px, None, None, None, SUMMARY))
+    assert c['AARNAV']['verdict'] == 'buy' and c['AARNAV']['signal'] == 'promoter_buy_near_high'
+    assert c['UPUP']['verdict'] == 'research' and 'already +31.6% above their price' in c['UPUP']['open']
