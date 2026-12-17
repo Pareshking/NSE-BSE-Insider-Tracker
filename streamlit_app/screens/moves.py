@@ -150,10 +150,12 @@ def is_new(when, ref) -> bool:
     return ref is not None and pd.notna(when) and pd.Timestamp(when).normalize() >= pd.Timestamp(ref).normalize()
 
 
-def _paid_now(ctx, isin, avg, trade_to, now) -> tuple[str, float | None]:
+def _paid_now(ctx, isin, avg, trade_to, now, basis: str = 'trade') -> tuple[str, float | None]:
+    """The average paid against today's close. `basis` 'today': the average is already on today's basis (a decision from
+    ideas.decisions on the site's trades, split-adjusted trade by trade), so no factor is applied again."""
     if not kit._finite(avg) or not kit._finite(now):
         return '', None
-    f = float(split_since(pd.DataFrame({'isin': [isin], 'trade_date_to': [trade_to]}), ctx.prices).iloc[0])
+    f = 1.0 if basis == 'today' else float(split_since(pd.DataFrame({'isin': [isin], 'trade_date_to': [trade_to]}), ctx.prices).iloc[0])
     if f != f:
         return f'Paid {kit.price(avg)} on average (a split since: not comparable)', None
     paid = avg * f
@@ -190,7 +192,7 @@ def insiders(_ctx, ref_key: str, side: str, days: int, isin: str | None = None) 
         why, verdict = record(kind, summary)
         who = ideas._who(r)
         lag = (pd.Timestamp(r['last']).normalize() - pd.Timestamp(r['trade_to']).normalize()).days if pd.notna(r['trade_to']) else None
-        _, move = _paid_now(ctx, isin, r['avg_price'], r['trade_to'], (p or {}).get('latest_close'))
+        _, move = _paid_now(ctx, isin, r['avg_price'], r['trade_to'], (p or {}).get('latest_close'), r.get('price_basis', 'trade'))
         own = r.get('own_change')
         when = _span(r['trade_from'], r['trade_to'])
         late = lag is not None and lag >= LATE_DAYS
@@ -198,7 +200,7 @@ def insiders(_ctx, ref_key: str, side: str, days: int, isin: str | None = None) 
         # a look (owner, 12 Nov: 5W-2H is a checklist of what to cover, not labels to print; "still busy").
         facts = [f'{own:+.1f}% to their own holding' if side == 'BUY' else f'{own:.1f}% of their own holding'] if own is not None and pd.notna(own) else []
         if move is not None:
-            facts.append(f'paid {kit.price(r["avg_price"])} · {move:+.1f}% since')
+            facts.append(f'paid {kit.price(r["avg_price"])}' + (' (split-adjusted)' if r.get('split_adjusted') else '') + f' · {move:+.1f}% since')
         if r['days'] > 1:
             facts.append(f'on {r["days"]} trading days')
         if net_of(r):   # the same decision-maker traded the other way in the period (17 Dec 2026)

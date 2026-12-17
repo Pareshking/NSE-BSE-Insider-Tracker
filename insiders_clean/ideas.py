@@ -50,27 +50,33 @@ MEASURED_BY = {'Promoter buying': 'promoter_buy', 'Director or KMP buying': 'off
                'Spotlight': 'spotlight', 'Promoter selling': 'promoter_sell'}
 
 
-def _shares_out(sh: pd.DataFrame | None) -> dict:
-    """ISIN -> total shares in the latest shareholding XBRL."""
+def _shares_out(sh: pd.DataFrame | None, today: bool = False) -> dict:
+    """ISIN -> total shares in the latest shareholding XBRL; with `today`, on today's basis where the table carries a
+    `split_factor` for the quarter end (a split or bonus since: shares / factor; blank where it is not known which)."""
     if sh is None or sh.empty or 'total_shares' not in sh:
         return {}
-    # Only the three columns read: copying all sixty took half a second over Today's 22 calls (22 Oct).
-    s = sh[['isin', 'quarter_end']].dropna(subset=['isin']).assign(total=pd.to_numeric(sh['total_shares'], errors='coerce'))
-    s = s.dropna(subset=['total']).sort_values('quarter_end').drop_duplicates('isin', keep='last')
-    return dict(zip(s['isin'], s['total']))
+    return _latest_shares(sh, 'total_shares', today)
+
+
+def _latest_shares(sh: pd.DataFrame, col: str, today: bool) -> dict:
+    # Only the columns read: copying all sixty took half a second over Today's 22 calls (22 Oct).
+    s = sh[['isin', 'quarter_end']].dropna(subset=['isin']).assign(n=pd.to_numeric(sh[col], errors='coerce'))
+    s = s.dropna(subset=['n'])
+    if today and 'split_factor' in sh:
+        s['n'] = s['n'] / pd.to_numeric(sh.loc[s.index, 'split_factor'], errors='coerce')
+    s = s.sort_values('quarter_end').drop_duplicates('isin', keep='last')
+    return dict(zip(s['isin'], s['n']))
 
 
 PRIOR_DAYS = 365
 ROUTINE_MONTHS = 6   # traded in 6 or more of the 12 months before: routine
 
 
-def _promoter_shares(sh: pd.DataFrame | None) -> dict:
-    """ISIN -> the promoter group's shares in the latest shareholding XBRL."""
+def _promoter_shares(sh: pd.DataFrame | None, today: bool = False) -> dict:
+    """ISIN -> the promoter group's shares in the latest shareholding XBRL (`today` as in _shares_out)."""
     if sh is None or sh.empty or 'promoter_shares' not in sh:
         return {}
-    s = sh[['isin', 'quarter_end']].dropna(subset=['isin']).assign(p=pd.to_numeric(sh['promoter_shares'], errors='coerce'))
-    s = s.dropna(subset=['p']).sort_values('quarter_end').drop_duplicates('isin', keep='last')
-    return dict(zip(s['isin'], s['p']))
+    return _latest_shares(sh, 'promoter_shares', today)
 
 
 def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | None = None,
@@ -95,9 +101,16 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # names; anyone else stands alone.
     named = (w['promoter_group_id'].map(lambda v: isinstance(v, str) and bool(v)) if 'promoter_group_id' in w
              else pd.Series(False, index=w.index))
+    # Shares on today's basis where the trades carry a split factor (ctx.with_split_factors; owner, 17 Dec 2026: Kapston's
+    # sales before and after its 1:5 split of 10 Dec averaged to Rs 277.7 against a close near Rs 151): shares / factor,
+    # so the average price compares with today's close; a trade whose factor is not known (more than one split since)
+    # leaves the decision's shares and average blank, never a mixed figure.
+    today = 'split_factor' in w
+    f = pd.to_numeric(w['split_factor'], errors='coerce') if today else pd.Series(1.0, index=w.index)
     w = w.assign(_row_pg=named | w['person_role'].isin(signals.PROMOTER_ROLES),
-                 _q=pd.to_numeric(w['quantity'], errors='coerce'), _v=pd.to_numeric(w['value'], errors='coerce'),
-                 _p=pd.to_numeric(w['pct_of_mcap'], errors='coerce'),
+                 _q=pd.to_numeric(w['quantity'], errors='coerce') / f, _v=pd.to_numeric(w['value'], errors='coerce'),
+                 _p=pd.to_numeric(w['pct_of_mcap'], errors='coerce'), _f=f,
+                 _adj=f.notna() & f.ne(1), _unclear=f.isna(),
                  _to=pd.to_datetime(w['trade_date_to'], errors='coerce'), _from=pd.to_datetime(w['trade_date_from'], errors='coerce'))
     first = w.drop_duplicates(['isin', 'person_id'])
     pg = first.set_index(['isin', 'person_id'])['_row_pg']
@@ -115,7 +128,8 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     out = g.agg(company=('company', 'last'), nse_symbol=('nse_symbol', 'last'), promoter_group=('_row_pg', 'any'),
                 value=('_v', 'sum'), shares=('_q', 'sum'), pct_mcap=('_p', 'sum'), days=('_day', 'nunique'),
                 first=('seen', 'min'), last=('seen', 'max'), trade_from=('_from', 'min'), trade_to=('_to', 'max'),
-                filings=('seen', 'size')).reset_index()
+                filings=('seen', 'size'), split_adjusted=('_adj', 'any'), _unclear=('_unclear', 'any')).reset_index()
+    out['shares'] = out['shares'].where(~out['_unclear'])
     # per-group lists, set while `out` is still in the groupby's order (rows go once netted)
     out['roles'] = g['person_role'].agg(lambda s: sorted(set(s))).to_numpy()
     out['people'] = g['person_name'].agg(lambda s: list(dict.fromkeys(s))).to_numpy()
@@ -131,7 +145,8 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # persons who filed a holding before), summed over the decision-maker's entities. The size of the bet against the
     # insider's own position, whatever the company's size (owner, 23 Oct).
     # Net of the other side: shares traded on this side less the other side's, per person (17 Dec 2026).
-    hb = pd.to_numeric(both['holding_before'], errors='coerce') if 'holding_before' in both else pd.Series(float('nan'), index=both.index)
+    hb = (pd.to_numeric(both['holding_before'], errors='coerce') / both['_f'] if 'holding_before' in both
+          else pd.Series(float('nan'), index=both.index))
     earliest = both.assign(_hb=hb).sort_values(['_from', 'seen'], kind='stable').drop_duplicates(['isin', 'person_id'])
     signed = both['_q'].where(both['side'] == side, -both['_q'])
     person = (earliest[['isin', 'person_id', 'dm', '_hb']].rename(columns={'_hb': 'before'})
@@ -146,7 +161,7 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # holds): shares traded over the promoter shares of the latest shareholding pattern (a quarter end, before
     # most trades in the window; a trade before it is in both, so the change is then slightly understated). Blank
     # where the company has no shareholding pattern in the data.
-    grp = out['isin'].map(_promoter_shares(sh))
+    grp = out['isin'].map(_promoter_shares(sh, today))
     out['group_change'] = (out['shares'] / grp * 100).where(out['promoter_group'].astype(bool) & grp.gt(0))
     # Routine or first (investor check 13 Nov 2026: the Jindal family buys every month; a first buy in a year is news):
     # the months of the 12 before the window in which the company's promoters (or the same director) traded on the same side.
@@ -160,14 +175,15 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     by = {k: v for k, v in months.groupby('isin')}
     out['prior_months'] = [int((by[i].loc[by[i]['_pg'], '_m'] if pg else by[i].loc[by[i]['person_id'].isin(p), '_m']).nunique())
                            if i in by else 0 for i, p, pg in zip(out['isin'], out['_pid'], out['promoter_group'].astype(bool))]
-    total = out['isin'].map(_shares_out(sh))
+    total = out['isin'].map(_shares_out(sh, today))
     by_shares = total.gt(0) & out['shares'].notna()   # a net amount with no net shares (rupees and shares disagree) goes by value
     out['pct_of_company'] = (out['shares'] / total * 100).where(by_shares, out['pct_mcap'])
     out['pct_basis'] = by_shares.map({True: 'shares', False: 'value'})
     out['days'] = out['days'].astype(int)
     out['promoter_group'] = out['promoter_group'].astype(bool)
     out['side'] = side
-    return out.drop(columns=['pct_mcap', '_pid']).reset_index(drop=True)
+    out['price_basis'] = 'today' if today else 'trade'   # avg_price on today's basis (split-adjusted) or as traded
+    return out.drop(columns=['pct_mcap', '_pid', '_unclear']).reset_index(drop=True)
 
 
 def _net(out: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:

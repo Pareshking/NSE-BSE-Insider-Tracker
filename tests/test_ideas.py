@@ -604,3 +604,35 @@ def test_netting_is_per_decision_maker_and_a_small_net_falls_under_the_bar():
     sh = pd.DataFrame({'isin': ['INE439E01022'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e6]})
     n = ideas.decisions(novalue, ref, 'BUY', sh, 7)
     assert len(n) == 1 and n.iloc[0]['shares'] == 2000 and abs(n.iloc[0]['pct_of_company'] - 0.2) < 1e-9 and pd.isna(n.iloc[0]['value'])
+
+
+# ---- shares on one basis across a split (owner, 17 Dec 2026: Kapston) ------------------------------------------------
+
+def _kap(q, price, day, f):
+    return {**_sk('Srikanth Kodali', 'promoter', 'SELL', q, price, day=day, isin='INE542Z01010'), 'company': 'Kapston',
+            'nse_symbol': 'KAPSTON', 'split_factor': f}
+
+
+def test_a_decision_across_a_split_adds_shares_on_todays_basis():
+    """Kapston split Rs 5 shares into Re 1 shares on 10 Dec 2026. The promoter's sales of 20 Nov, 5 Dec (before) and 11 Dec
+    (after) averaged Rs 277.7 unadjusted, against a close near Rs 151 and a 52-week high near Rs 152: '-54.8% since'.
+    On today's basis the pre-split shares are five times as many and the average is Rs 125.2."""
+    t = pd.DataFrame([_kap(50372, 534.92, '2026-11-20', 0.2), _kap(100000, 583.25, '2026-12-05', 0.2),
+                      _kap(343638, 151.02, '2026-12-11', 1.0)])
+    ref = pd.Timestamp('2026-12-16')
+    raw = ideas.decisions(t.drop(columns='split_factor'), ref, 'SELL', None, 30).iloc[0]
+    assert abs(raw['avg_price'] - 277.66) < 0.01 and raw['price_basis'] == 'trade'     # what the page showed
+    r = ideas.decisions(t, ref, 'SELL', None, 30).iloc[0]
+    assert r['shares'] == 50372 * 5 + 100000 * 5 + 343638 and r['split_adjusted'] and r['price_basis'] == 'today'
+    assert abs(r['avg_price'] - r['value'] / r['shares']) < 1e-9 and abs(r['avg_price'] - 125.21) < 0.01
+    # % of the company: the September pattern counted the old Rs 5 shares, so it is put on today's basis too
+    sh = pd.DataFrame({'isin': ['INE542Z01010'], 'quarter_end': ['2026-09-30'], 'total_shares': [1e7], 'promoter_shares': [6.5e6],
+                       'split_factor': [0.2]})
+    s = ideas.decisions(t, ref, 'SELL', sh, 30).iloc[0]
+    assert abs(s['pct_of_company'] - r['shares'] / 5e7 * 100) < 1e-9 and abs(s['group_change'] - r['shares'] / 3.25e7 * 100) < 1e-9
+
+
+def test_a_trade_whose_split_basis_is_unknown_blanks_the_average_rather_than_mixing():
+    t = pd.DataFrame([_kap(1000, 500.0, '2026-12-05', float('nan')), _kap(5000, 100.0, '2026-12-11', 1.0)])
+    r = ideas.decisions(t, pd.Timestamp('2026-12-16'), 'SELL', None, 30).iloc[0]
+    assert pd.isna(r['shares']) and pd.isna(r['avg_price']) and r['value'] == 1000 * 500.0 + 5000 * 100.0

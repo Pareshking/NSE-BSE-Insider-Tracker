@@ -55,8 +55,14 @@ Found while reading a week of the site's own data for the sample front page (art
    director's) buys and sales made public on the same day (`track._net_side`), so a churn day is no longer a promoter
    buy; `RULES_VERSION` 2026-12-17, so the forward record marks rows from this rule on. Expect the Evidence numbers to
    move slightly at the next Precompute. Not netted yet: spotlight and cluster (buys only, per person).
-2. Kapston: one decision mixing trades before and after a split or bonus (average Rs 277.7 against a 52-week high near
-   Rs 152, "-54.8% since").
+2. **Shares on one basis across a split, done.** Kapston's promoter sold on 20 Nov and 5 Dec (Rs 5 shares) and on 11 Dec
+   (Re 1 shares, after the 1:5 split of 10 Dec); the decision averaged Rs 277.7 as traded and read "-54.8% since"
+   against Rs 151. The site now sets each eligible trade's split factor (and each shareholding quarter's) once on the
+   context (`ctx.with_split_factors`); `ideas.decisions` adds shares on today's basis, so the average is Rs 125.2 and
+   "Since" is measured against it without a second factor (`price_basis` 'today'); % of the company and the group's
+   holding change use the pattern's share count on the same basis. A trade whose basis is unknown (two splits since)
+   blanks the decision's shares and average rather than mixing. Marked "adj." on the tables. Checked on fixtures from
+   the filings; the real Kapston rows show at the next Site preview.
 3. Stakes: "No pledge filings in the period" for 10-16 Dec.
 4. Results missing for Hatsun (stops at Dec 2025), Kovai Medical, Kilburn, M.K. Exim, Vijay Solvex.
 5. Then: a nightly cards step (buy / research / avoid per company, with reasons) and a new Ideas page beside the

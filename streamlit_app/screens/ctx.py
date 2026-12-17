@@ -64,12 +64,15 @@ def _shared() -> Ctx:
     deals = _display_columns(store.table('deals'))
     if not deals.empty:
         deals['date'] = pd.to_datetime(deals['date'], errors='coerce')
+    prices = store.prices()
+    sh = with_bse(store.table('shareholding'), store.table('bse_shareholding'))
+    elig, sh = with_split_factors(elig, sh, prices)
     return Ctx(trades=trades, eligible=elig, deals=deals, securities=store.table('securities'),
                sast=with_bse(store.table('sast'), store.table('bse_sast')),
                actions=with_bse(store.table('actions'), store.table('bse_actions')), meetings=store.table('meetings'),
-               shareholding=with_bse(store.table('shareholding'), store.table('bse_shareholding')),
+               shareholding=sh,
                preferential=store.table('preferential'),
-               rights=store.table('rights'), prices=store.prices(), ref=signals.as_of(trades), latest=store.latest(),
+               rights=store.table('rights'), prices=prices, ref=signals.as_of(trades), latest=store.latest(),
                marks=_marks(elig), results=store.table('results'), encumbrances=store.table('encumbrances'))
 
 
@@ -139,6 +142,20 @@ def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to'
     f = pd.to_numeric(df['isin'].map(p['last_split_factor']), errors='coerce')
     after = split.notna() & (when.isna() | (when < split))
     return one.where(~after, f).where(~(after & (when.isna() | (n > 1))))
+
+
+def with_split_factors(elig: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`split_factor` on each eligible trade (its trade day) and each shareholding row (its quarter end): the factor
+    that puts that day's price on today's basis, so ideas.decisions adds shares bought before and after a split or
+    bonus on one basis (owner, 17 Dec 2026: Kapston's 1:5 split of 10 Dec gave a sale averaging Rs 277.7 against a
+    close near Rs 151). On shallow copies: the store's cached tables are not copied or changed."""
+    if not elig.empty and 'isin' in elig:
+        elig = elig.copy(deep=False)
+        elig['split_factor'] = split_since(elig, prices).to_numpy()
+    if not sh.empty and 'isin' in sh and 'quarter_end' in sh:
+        sh = sh.copy(deep=False)
+        sh['split_factor'] = split_since(sh, prices, 'quarter_end').to_numpy()
+    return elig, sh
 
 
 def with_flags(df: pd.DataFrame) -> pd.DataFrame:

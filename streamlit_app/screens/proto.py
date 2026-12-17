@@ -384,7 +384,8 @@ def insider_why(x: pd.DataFrame, px: dict, ctx, side: str) -> str:
     if side == 'BUY':
         below = 0
         for r in x.to_dict('records'):
-            _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], (px.get(r['isin']) or {}).get('latest_close'))
+            _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], (px.get(r['isin']) or {}).get('latest_close'),
+                                      r.get('price_basis', 'trade'))
             below += int(move is not None and move < 0)
         out += f'; {below} now trade below what the insiders paid' if below else ''
     return out + '.'
@@ -402,7 +403,7 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
     rows = []
     for r in d.to_dict('records'):
         p = px.get(r['isin']) or {}
-        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'))
+        _, move = moves._paid_now(ctx, r['isin'], r['avg_price'], r['trade_to'], p.get('latest_close'), r.get('price_basis', 'trade'))
         lag = (pd.Timestamp(r['last']).normalize() - pd.Timestamp(r['trade_to']).normalize()).days if pd.notna(r['trade_to']) else None
         buy = r['side'] == 'BUY'
         who_kind = 'Promoter' if r['promoter_group'] else 'Director/KMP'
@@ -433,7 +434,9 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
             'adv': _num(day_multiple(r['value'], p.get('adv_20d')), '{:.1f}×'),
             # the promoter group's stake is the base for a promoter decision, the person's own for a director (13 Nov)
             'own': _num(own, '{:+.1f}%') if buy else _num(-own if kit._finite(own) is not None else own, '{:+.1f}%'),
-            'avg': _num(r['avg_price'], '₹{:,.1f}'),
+            # on today's basis where a split or bonus came in or after the trades (17 Dec 2026, Kapston), so it compares with the close
+            'avg': _num(r['avg_price'], '₹{:,.1f}') + (' <span class="mute" title="Shares and price on today\'s basis after a split or bonus">adj.</span>'
+                                                       if r.get('split_adjusted') and kit._finite(r.get('avg_price')) is not None else ''),
             'since': (f'<span class="{("up" if move > 0 else "dn" if move < 0 else "") if buy else ""}">{move:+.1f}%</span>' if move is not None else '<span class="mute">–</span>'),
             'days': str(r['days']),
             'when': esc(kit.day(r['trade_to'], with_year=False)) if pd.notna(r['trade_to']) else '–',
