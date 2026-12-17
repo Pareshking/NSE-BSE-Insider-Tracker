@@ -251,8 +251,8 @@ def results_company(r2, syms: list[str]) -> int:
             if sec[c].dtype == object:
                 hit |= sec[c].astype(str).str.upper().eq(sym)
         s = sec[hit]
-        show('securities', s, [c for c in ('isin', 'nse_symbol', 'bse_code', 'bse_symbol', 'display_name', 'listed_on', 'series',
-                                           'market_cap') if c in s])
+        show('securities', s, [c for c in ('isin', 'nse_symbol', 'bse_code', 'name_source', 'nse_market_cap', 'bse_market_cap',
+                                           'bse_group', 'is_sme', 'market_cap') if c in s])
         isins, codes = set(s['isin'].dropna()), set(s['bse_code'].dropna().astype(str)) if 'bse_code' in s else set()
         if not arch.empty:
             a = arch[arch['isin'].isin(isins) | arch['symbol'].astype(str).str.upper().eq(sym)] if 'isin' in arch \
