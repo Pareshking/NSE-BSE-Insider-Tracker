@@ -23,7 +23,6 @@ DAYS = 7
 # On Today a SAST filing made public more than this many days after its trade is counted, not listed: it is on Stakes,
 # with the amber "late" chip at the same 14 days (13 Nov 2026 at 30; 14 from 19 Nov 2026, docs/DESIGN_V3.md)
 SAST_LATE_DAYS = 14
-TODAY_DEAL_MCAP = 500e7   # ₹500 Cr: smaller companies' deals stay on the Deals page, not on Today (13 Nov 2026)
 
 
 def _unconfirmed(stream: str) -> str:
@@ -150,13 +149,10 @@ def today():
     d, clubbed = _decisions(ctx, DAYS, ref)
     dl = ctx.deals
     dl = dl[(dl['date'] > ref - pd.Timedelta(days=DAYS)) & (dl['date'] <= ref)] if not dl.empty else dl
-    # Today ranks deals by % of the company, which puts small SME names on top (investor check 13 Nov 2026: three of
-    # the top four were SME stocks traded between the same two funds); on Today only companies of TODAY_DEAL_MCAP and
-    # up, the rest counted and on the Deals page.
-    mc = pd.to_numeric(dl['market_cap'], errors='coerce') if 'market_cap' in dl else pd.Series(float('nan'), index=dl.index)
-    tiny = mc.lt(TODAY_DEAL_MCAP)
-    n_tiny = int(dl.loc[tiny, 'isin'].nunique()) if not dl.empty else 0
-    drows, churn, small = _deal_rows(dl[~tiny]) if not dl.empty else ([], 0, 0)
+    # Deals in every company the site shows (Rs 100 Cr and up), ranked by % of the company (owner, 17 Dec 2026: "drop
+    # the 500 Cr gate"; from 13 Nov only companies of Rs 500 Cr and up were on Today, because ranking by % of the company
+    # had put SME stocks traded between the same two funds at the top).
+    drows, churn, small = _deal_rows(dl) if not dl.empty else ([], 0, 0)
     drows.sort(key=lambda x: -(kit._finite(x['pct']) or 0))
     srows = []
     sa, n_late, n_held = _today_sast(ctx.sast, ref)
@@ -213,13 +209,12 @@ def today():
         nm0 = names.get(t0.get('isin')) or t0.get('company') or ''
         _qa('Where did big blocks change hands?', f'{esc(str(nm0))}: {t0["pct"]:.2f}% of the company' if kit._finite(t0.get('pct')) is not None
             else esc(str(nm0)),
-            f'{len(drows)} deals of ₹1 Cr and over in companies of ₹{TODAY_DEAL_MCAP / 1e7:,.0f} Cr and up, largest first by share of the company.',
+            f'{len(drows)} deals of ₹1 Cr and over, largest first by share of the company.',
             'blocks')
     else:
         _qa('Where did big blocks change hands?', 'No deal of ₹1 Cr or more', anchor='blocks')
     st.html(_deal_table(drows, names, limit=10))
-    st.html(_more('deals', f'All deals; here {churn} market-maker legs and {small} under ₹1 Cr clubbed, '
-                           f'{n_tiny} companies under ₹{TODAY_DEAL_MCAP / 1e7:,.0f} Cr left to the Deals page'))
+    st.html(_more('deals', f'All deals; here {churn} market-maker legs and {small} under ₹1 Cr clubbed'))
 
     # 4. thresholds
     left = [f'{n_late} made public over {SAST_LATE_DAYS} days after the trade'] if n_late else []
