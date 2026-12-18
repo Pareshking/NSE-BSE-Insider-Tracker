@@ -86,8 +86,10 @@ def test_the_week_sorts_into_buy_research_avoid_and_not_a_signal():
     assert 'Director buy · first in 12 months' == c['GOKEX']['label'] and '+15.8% at 6 months' in c['GOKEX']['evidence']
     assert any('96.3% of promoter shares pledged' in x for x in c['GOKEX']['check']) and any('Already at its 52-week high' in x for x in c['GOKEX']['check'])
     assert c['GOKEX']['lakh_shares'] == 107 and round(c['GOKEX']['move_since'], 1) == round((930 / 863.6 - 1) * 100, 1)
-    # Thomas Cook: the largest promoter buy, but revenue is falling -> research, and the card says why
-    assert c['THOMASCOOK']['verdict'] == 'research' and 'revenue -6.3%' in c['THOMASCOOK']['open']
+    # Thomas Cook: the largest promoter buy, but revenue is falling -> research, and the card says why; its thin record is
+    # said too, after the real question
+    assert c['THOMASCOOK']['verdict'] == 'research' and c['THOMASCOOK']['open'].startswith('revenue -6.3%')
+    assert 'a thin edge for this kind' in c['THOMASCOOK']['open']
     # Hero Motors: a director's sale of Rs 26.8 Cr, the warning that holds in the record -> avoid
     assert c['HEROMOTORS']['verdict'] == 'avoid' and c['HEROMOTORS']['signal'] == 'officer_sell'
     assert c['HEROMOTORS']['evidence_kind'] == 'drag' and '58.3% of their own holding' in c['HEROMOTORS']['what']
@@ -100,9 +102,9 @@ def test_the_week_sorts_into_buy_research_avoid_and_not_a_signal():
     # Emcure: the promoters hold 77.8%, over the cap: their sale is supply, not a view
     assert c['EMCURE']['verdict'] == 'not_a_signal' and 'over the 75% cap' in c['EMCURE']['open']
     # Lincoln: a promoter's first buy, 30% under the high, revenue up, profit flat; promoter buys lead Nifty 500 by only
-    # +6.5% at 6 months (+5.3% far under the high) -> research, with the thin edge as the question (real data, 17 Dec: 41 of
-    # 51 "buys" were such)
-    assert c['LINCOLN']['verdict'] == 'research' and c['LINCOLN']['signal'] == 'promoter_buy'
+    # +6.5% at 6 months (+5.3% far under the high), its only question -> also bought (real data, 17 Dec: 41 of 51 "buys"
+    # were such; owner, 18 Dec: "move thin-edge and routine buys into an also bought list")
+    assert c['LINCOLN']['verdict'] == 'also_bought' and c['LINCOLN']['signal'] == 'promoter_buy'
     assert 'a thin edge for this kind in our record (+6.5% against Nifty 500 at 6 months, 60% beat it)' in c['LINCOLN']['open']
     assert any('times a normal day' in x for x in c['LINCOLN']['why'])
     # Xpro: a fund's 1.65% in a deal -> research, with the record against fund deal buys in small caps said
@@ -119,7 +121,7 @@ def test_a_company_with_no_results_is_still_a_buy_with_a_check_and_a_routine_buy
     px = prices([('INE_KOV', 'KOVAI', 7131.5, 7285.0, 7803e7, 3e7), ('INE_NCL', 'NCLIND', 168.59, 200.0, 763e7, 1e7)])
     out = by_company(cards.build(t, REF, None, px, None, None, pd.DataFrame(), SUMMARY))
     assert out['KOVAI']['verdict'] == 'buy' and any('No results in our data' in x for x in out['KOVAI']['check'])
-    assert out['NCLIND']['verdict'] == 'research' and 'routine buying (8 of the 12 months before)' in out['NCLIND']['open']
+    assert out['NCLIND']['verdict'] == 'also_bought' and 'routine buying (8 of the 12 months before)' in out['NCLIND']['open']
 
 
 def test_surveillance_sends_a_buy_to_research_and_gsm_to_avoid():

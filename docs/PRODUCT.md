@@ -241,7 +241,7 @@ As on `main`, 21 Nov 2026 (`streamlit_app/app.py`). The tables behind each: `doc
 |---|---|
 | Dashboard (default, first in the bar, 19 Nov) | Who is buying what, and should I look? Insider net, FPI, DII, mutual funds, bulk/block deals, results profit up, SAST crossings as KPI cards; monthly flows; where insiders and funds agree; insider buying leaders; funds bought and sold; FPI sectors; the next 7 days |
 | Today `/today` | What happened on one day (a past day can be picked), as questions and answers, with the market's flows in one line |
-| Ideas `/ideas` (17 Dec) | Which companies to buy, research or avoid this week, and why: one card per company from the last 30 days of insider filings and 14 of deals |
+| Ideas `/ideas` (17 Dec) | Which companies to buy, research or avoid this week, and why: one card per company from the last 30 days of insider filings and 14 of deals; buying with only a thin record or routine buying in a collapsed "Also bought" table (18 Dec) |
 | Insiders | Which decision-makers bought or sold in the open market, sized as % of the company and × a day's trading |
 | Funds | What mutual funds and NPS pension funds bought and sold at the month end, house by house and scheme by scheme, by size and industry |
 | Deals | Bulk and block deals by real buyers and sellers, both sides of a block as one deal |

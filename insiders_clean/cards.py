@@ -12,11 +12,12 @@ Buy: a promoter group or a director/KMP put net money in on the market in the la
   (ideas._qualifies, netted against their own sales), and the signal kind is measured ahead of Nifty 500 in our record
   (evidence.verdict 'leaning_positive') by BUY_MIN_EXCESS_6M points or more at 6 months, the stock is not already
   MOVED_MIN% above the insider's price, and nothing below sends it to research or avoid.
-Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, routine
-  buying, ASM surveillance, a kind ahead by less than BUY_MIN_EXCESS_6M at 6 months, already MOVED_MIN% above the
-  insider's price, a pledge of PLEDGE_RESEARCH% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the
-  company or more, a kind not measured ahead), or an
-  investor's net deal buying of DEAL_MIN_PCT% of the company or more in DEAL_WINDOW days. The open question is said.
+Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, ASM
+  surveillance, already MOVED_MIN% above the insider's price, a pledge of PLEDGE_RESEARCH% or more of promoter shares
+  that is PLEDGED_COMPANY_MIN% of the company or more, a kind not measured ahead), or an investor's net deal buying of
+  DEAL_MIN_PCT% of the company or more in DEAL_WINDOW days. The open question is said.
+Also bought: the same buying whose only questions are routine buying (ideas.ROUTINE_MONTHS of the 12 months before)
+  or a kind ahead of Nifty 500 by less than BUY_MIN_EXCESS_6M at 6 months: listed for reference, not a reason to act.
 Avoid: a director or KMP net seller of OFFICER_SELL_MIN or more (the one warning that holds in our record); a promoter
   group net seller of PROMOTER_EXIT_PCT% of the company or more by choice; GSM, ESM or IBC; insider buying under a
   pledge of PLEDGE_AVOID% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the company or more; a "buy" whose
@@ -55,7 +56,7 @@ PROFIT_FALL = -25.0         # % on a year ago
 CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
 CAP_NEAR = 2.0              # points from the cap
 LAKH = 1e5
-MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10}
+MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10, 'also_bought': 0}   # also bought: a collapsed table
 AVOID_FLAGS = ('GSM', 'ESM', 'IBC')
 RESEARCH_FLAGS = ('ASM',)
 TRUSTEE = re.compile(r'\btrustee', re.IGNORECASE)
@@ -349,7 +350,9 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                 c['check'].append('SME board: shares trade in fixed lots; check the lot against ₹1 lakh.')
             c['check'] += checks
             # what sends it to research or avoid
-            reasons_avoid, reasons_research = [], list(opens)
+            # `soft`: the questions that alone do not make a research card (owner, 18 Dec 2026: "move thin-edge and routine
+            # buys into an also bought list"): routine buying, a kind whose record is thin
+            reasons_avoid, reasons_research, soft = [], list(opens), []
             # a pledge is weighed by the share of the company it covers (Gokaldas, Dec 2026: 96% of a 9.2% promoter stake is
             # 8.9% of the company, a question for the reader, not a reason to pass)
             pledged_company = pledge * ph / 100 if pledge is not None and ph is not None else None
@@ -376,12 +379,12 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                 reasons_research.append('on NSE\'s ' + ', '.join(f for f in fl if any(k in f for k in RESEARCH_FLAGS))
                                         + ' surveillance list')
             if routine:
-                reasons_research.append(f'routine buying ({r["prior_months"]} of the 12 months before): less news than a first buy')
+                soft.append(f'routine buying ({r["prior_months"]} of the 12 months before): less news than a first buy')
             if ev['kind'] != 'leaning_positive':
                 reasons_research.append(f'this kind is not measured ahead in our record ({ev["tag"].lower()})')
             elif ev['x6'] is None or ev['x6'] < BUY_MIN_EXCESS_6M:
                 # real data, 17 Dec 2026: plain promoter buys (+6.5% at 6 months, 55% beat it at 3) made 41 of 51 "buys"
-                reasons_research.append(f'a thin edge for this kind in our record ({ev["x6"]:+.1f}% against Nifty 500 at 6 months, '
+                soft.append(f'a thin edge for this kind in our record ({ev["x6"]:+.1f}% against Nifty 500 at 6 months, '
                                         f'{ev["b6"]:.0f}% beat it): what makes this one worth it' if ev['x6'] is not None else
                                         'no 6-month read for this kind in our record yet: what makes this one worth it')
             if move is not None and move >= MOVED_MIN:
@@ -392,7 +395,9 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             if reasons_avoid:   # what to check before buying does not apply to a company to avoid
                 c.update(verdict='avoid', open='; '.join(reasons_avoid), check=[], sort=(1, -value))
             elif reasons_research:
-                c.update(verdict='research', open='; '.join(reasons_research), sort=(0, -pct))
+                c.update(verdict='research', open='; '.join(reasons_research + soft), sort=(0, -pct))
+            elif soft:
+                c.update(verdict='also_bought', open='; '.join(soft), sort=(0, -pct))
             else:
                 c.update(verdict='buy', sort=(_RANK.get(ev['kind'], 9), -(ev['m6'] or -99), -pct))
             add(c)
@@ -468,7 +473,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
     rows = []
     for isin, cs in cards.items():
         # one card per company: avoid outranks buy outranks research; a not-a-signal sale stands beside the others
-        order = {'avoid': 0, 'buy': 1, 'research': 2}
+        order = {'avoid': 0, 'buy': 1, 'research': 2, 'also_bought': 3}
         main = sorted([c for c in cs if c['verdict'] in order], key=lambda c: order[c['verdict']])
         if main:
             top = main[0]
