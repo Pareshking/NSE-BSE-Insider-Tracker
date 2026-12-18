@@ -77,7 +77,7 @@ Conventions used below:
   (`collectors.*.client`) need requests. `collectors.nse_events.run_daily` imports boto3 through `scripts/r2_writer.py`.
 - **Python** 3.12 on the workflows (3.11 compile check; the site runs 3.11). `requirements.txt`: boto3, requests,
   pandas <3, pyarrow, html5lib, lxml, beautifulsoup4, selenium, bseindia, bse, nse[server], pymupdf, xlrd, openpyxl;
-  Playwright is installed separately by the fund-house workflows; the site adds streamlit 1.67.0.
+  Playwright is installed separately by the fund-house workflows; the site adds streamlit 1.68.0.
 - **Parsers are pure** (bytes/JSON in, DataFrame out; no network, R2 or environment): `collectors/nse_events/parsers.py`,
   `collectors/bse/parsers.py`, `insiders_clean/prices.py`, `results.py`, `industry.py`, `mf_holdings.py`. Not pure:
   the clients and `collectors/mf_portfolios/apis*.py`/`find.py` (network by design); `houses.py` reads today's date at
