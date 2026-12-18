@@ -698,10 +698,13 @@ ideas_page.render()
     h = ' '.join(e.proto.body for e in at.get('html'))
     n = cards.counts(out)
     order = [f'Buy candidates ({n["buy"]})', f'Research queue ({n["research"]})', f'Avoid, or sell if you hold ({n["avoid"]})',
-             f'Big sales that are not signals ({n["not_a_signal"]})']
+             f'Big sales that are not signals ({n["not_a_signal"]})', f'Also bought ({n["also_bought"]})']
     at_ = [h.index(f'>{x}</h2>') for x in order]
     assert at_ == sorted(at_)
-    assert h.count('class="v4-idea ') == len(out)
+    # full cards for every verdict but also bought, which is one collapsed table (owner, 18 Dec 2026)
+    assert h.count('class="v4-idea ') == len(out) - n['also_bought']
+    assert [e.label for e in at.expander] == [f'Show {n["also_bought"]} company']
+    assert 'Lincoln' in h and 'thin record (+6.5% at 6 months)' in h and 'class="ds-list"' in h
     assert 'Gokaldas &lt;Exports&gt;' in h and 'Gokaldas <Exports>' not in h
     assert '₹1 lakh ≈ 107 shares' in h and '<b>Open question:</b> revenue -6.3%' in h and "lender&#x27;s trustee" in h
     assert '<b>Check first:</b>' in h and 'href="/track-record"' in h and 'href="/company?symbol=GOKEX"' in h

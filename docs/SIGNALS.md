@@ -81,13 +81,14 @@ The Ideas page sorts each company into one card. The rule book is the module's d
 | Verdict | When |
 |---|---|
 | Buy candidate | A promoter group or director/KMP put net money in on the market in 30 days, past the decision bar; the best applicable kind (director/KMP buys, promoter buys, near-high and far-below cells, cluster, spotlight) is measured ahead of Nifty 500 by 10 points or more at 6 months (`BUY_MIN_EXCESS_6M`; on 17 Dec director/KMP buys +15.8% and promoter buys near the high +13.6%); the stock is not already 15%+ above the insider's price; nothing below applies |
-| Research | The same buying with a question open: revenue falling, profit down 25% or more, routine buying (6 of 12 months), ASM, a pledge of 20%+ of promoter shares that is 10%+ of the company, a kind not measured ahead or ahead by less than 10 points at 6 months (plain promoter buys +6.5%), already 15%+ above the insider's price; or one investor's net bulk/block buying of 1%+ of the company in 14 days |
+| Research | The same buying with a question open: revenue falling, profit down 25% or more, ASM, a pledge of 20%+ of promoter shares that is 10%+ of the company, a kind not measured ahead, already 15%+ above the insider's price; or one investor's net bulk/block buying of 1%+ of the company in 14 days. A thin record or routine buying is said after the real question |
+| Also bought (18 Dec 2026) | The same buying whose only questions are routine buying (6 of 12 months) or a kind ahead by less than 10 points at 6 months (plain promoter buys +6.5%): one collapsed table at the foot of the page, for reference, never stamped |
 | Avoid | A director/KMP net sale of Rs 1 Cr+ past the bar (the one warning that holds in the record); a promoter group's voluntary net sale of 0.5%+ of the company; GSM, ESM or IBC; buying under a pledge of 50%+ of promoter shares that is 10%+ of the company; a buy whose other side is a lender's trustee or the buyer's own HUF |
 | Not a signal | A promoter sale placed with 2+ buyers, forced by the 75% cap, or by a government |
 
 Checks on the card, never a verdict: a smaller pledge, already at the 52-week high, SME lots, the promoters within 2
 points of the 75% cap, no results in our data (or filed with BSE only, not read). One card per company: avoid
-outranks buy outranks research. Each night's buy and avoid cards go into `ledger/ideas/<run time>.parquet`
+outranks buy outranks research outranks also bought. Each night's buy and avoid cards go into `ledger/ideas/<run time>.parquet`
 (write-once, `cards.ledger_rows`): a company is stamped again only when its verdict changes or 30 days pass. The
 thresholds are one week's hand reading, not fitted; a change bumps `CARDS_VERSION`.
 

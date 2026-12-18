@@ -6,6 +6,8 @@ each buy and avoid into ledger/ideas/ so the record can check them later. Every 
 liquidity never rank a card lower (Rs 1 lakh a stock)."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import streamlit as st
 from data import store
@@ -28,6 +30,9 @@ SECTIONS = [
      'under a large pledge, a buy where no owner changed, or a stock on NSE\'s GSM, ESM or IBC list.'),
     ('not_a_signal', 'Big sales that are not signals',
      'Supply, not a view on the company: a sale placed with several buyers, a sale the 75% cap forces, a government stake sale.'),
+    ('also_bought', 'Also bought',
+     'Insider buying past the bar whose only question is a thin record for its kind or routine buying (owner, 18 Dec 2026). '
+     'For reference: not a reason to buy on its own.'),
 ]
 OPEN_WORD = {'buy': '', 'research': 'Open question', 'avoid': 'Why avoid', 'not_a_signal': 'Why it is not a signal'}
 TONE = {'up': 'up', 'dn': 'dn', 'wn': 'wn', 'mut': 'mut'}
@@ -121,9 +126,42 @@ def card_html(c: dict) -> str:
     return f'<div class="v4-idea {v}">' + ''.join(parts) + '</div>'
 
 
+def _why_short(text) -> str:
+    """'thin record (+7.9% at 6 months)', 'routine (8 of 12 months)' from an also-bought card's reasons."""
+    out = []
+    for part in str(text or '').split('; '):
+        m = re.match(r'routine buying \((\d+) of the 12 months', part)
+        t = re.search(r'\(([+-][\d.]+)% against Nifty 500 at 6 months', part)
+        out.append(f'routine ({m.group(1)} of 12 months)' if m else f'thin record ({t.group(1)}% at 6 months)' if t
+                   else 'no 6-month record' if part.startswith('no 6-month') else part)
+    return '; '.join(x for x in out if x)
+
+
+def also_html(x: pd.DataFrame) -> str:
+    """The also-bought cards as one quiet table (trusted HTML; values from the data escaped)."""
+    rows = []
+    for c in x.to_dict('records'):
+        sym = c.get('nse_symbol')
+        name = esc(str(c.get('company') or sym or c['isin']))
+        href = kit.company_href(sym) if sym else ''
+        move = _f(c.get('move_since'))
+        rows.append({'co': (f'<a href="{esc(href, quote=True)}" target="_self">{name}</a>' if href else name)
+                     + (f' <span class="mono">{esc(str(sym))}</span>' if sym else ''),
+                     'kind': esc(str(c.get('label') or '')), 'val': esc(kit.rupees(c['value'])) if _f(c.get('value')) is not None else '–',
+                     'pct': f'{c["pct_of_company"]:.2f}%' if _f(c.get('pct_of_company')) is not None else '–',
+                     'move': f'{move:+.1f}%' if move is not None else '–', 'why': esc(_why_short(c.get('open')))})
+    return ds.list_html(rows, [ds.Col('co', 'Company'), ds.Col('kind', 'Kind', phone=False), ds.Col('val', 'Bought', right=True),
+                               ds.Col('pct', '% of co.', right=True), ds.Col('move', 'Since paid', right=True, phone=False),
+                               ds.Col('why', 'Why here')])
+
+
 def _section(rows: pd.DataFrame, verdict: str, title: str, sub: str) -> None:
     x = rows[rows['verdict'] == verdict]
     ds.section(f'{title} ({len(x)})' if len(x) else title, sub)
+    if verdict == 'also_bought' and not x.empty:
+        with ds.inside(), st.expander(f'Show {len(x)} {"company" if len(x) == 1 else "companies"}'):
+            st.html(also_html(x))
+        return
     if x.empty:
         ds.empty('None this week.' if verdict != 'buy' else
                  'No buy candidates this week: every insider buy past the bar has a question open (see the research queue).')
@@ -143,7 +181,7 @@ def render():
     ref = ctx.ref
     rows = _cards(ctx, str(ref))
     n = cards.counts(rows)
-    b, r, a, s = (n.get(k, 0) for k in ('buy', 'research', 'avoid', 'not_a_signal'))
+    b, r, a, s, o = (n.get(k, 0) for k in ('buy', 'research', 'avoid', 'not_a_signal', 'also_bought'))
     ds.head('Ideas', f'<b>{b}</b> to buy, <b>{r}</b> to research, <b>{a}</b> to avoid',
             [f'Insider filings of the 30 days to {kit.day(ref)}, bulk and block deals of 14, every company of ₹100 Cr and up. '
              'One card per company; the rules are fixed in advance and each buy and avoid is recorded nightly so the record '
@@ -151,7 +189,8 @@ def render():
     ds.stats([('Buy candidates', str(b), 'measured ahead, nothing open'),
               ('Research', str(r), 'one question open'),
               ('Avoid', str(a), 'a warning in the filings'),
-              ('Not signals', str(s), 'big sales that are supply')])
+              ('Not signals', str(s), 'big sales that are supply'),
+              ('Also bought', str(o), 'thin record or routine')])
     if rows.empty:
         ds.section('This week')
         ds.empty('No insider buying or selling past the decision bar in the last 30 days, and no investor buying 1% of a '
