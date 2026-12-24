@@ -49,6 +49,8 @@ Rs 4,510 Cr) was the Government's offer for sale. Built: government stake sales 
 totals, named in the nightly report), and the headline says when five companies made up 75% or more. Live once the clean tables are
 rebuilt (the nightly, or Clean only by hand). Open: check the filings' own mode and price (SAIL is stored at Rs 157.0 a share against
 a floor of Rs 148; NSE refused requests from the session's machine). Longer periods will move too: every such sale since Oct 2025 leaves.
+First rebuild (24 Dec): 22 rows, 12 sales at 11 companies. Five rows skipped the face-value check and showed a wrong value; fixed the
+same day, so those are held back again (the filing gives no price to put in).
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 

@@ -327,3 +327,16 @@ def test_the_pipeline_drops_held_and_esop_rows_and_counts_them(real_nse_rows, ma
     removed = rep.data['tables']['insider_trades']['removed']
     assert removed['held_mode_not_filed']['count'] == 1 and removed['esop_exercise']['count'] == 1
     assert 'flagged' not in rep.data['tables']['insider_trades'] or not rep.data['tables']['insider_trades']['flagged']
+
+
+def test_a_government_sale_valued_at_face_value_is_still_held_back(real_nse_rows, master, calendar, report):
+    # 24 Dec 2026: read as an offer for sale before the checks ran, five rows (Bank of Maharashtra: shares x Rs 10) skipped them
+    # and reached the site with a wrong value. The checks run on it as on any market trade; only then does it stop counting as one.
+    gov = dict(modeOfAcquisition='Market Sale', acqName='President of India', personCategory='Promoters', transactionType='Disposal',
+               beforeSharesNo='7042048', afterSharesNo='6942048', buyQuantity='', buyValue='', sellquantity='100000')
+    ranges = _ranges(ZEE_AUG)[0]
+    ok = _one(real_nse_rows, master, calendar, report, ranges, **gov, sellValue='10000000')
+    face = _one(real_nse_rows, master, calendar, report, ranges, **gov, sellValue='1000000')
+    for k in (ok, face):
+        assert k['kind'] == 'offer_for_sale' and not k['is_market'] and k['marks'] == 'government_offer_for_sale', k.to_dict()
+    assert ok['flags'] == '' and face['flags'] == 'valued_at_face_value'
