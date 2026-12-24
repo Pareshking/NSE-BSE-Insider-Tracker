@@ -40,6 +40,7 @@ from .entities import add_entity_columns, most_common
 from .history import BSE_INSIDER_SOURCE
 from .missing import is_missing, present
 from .securities import SecurityMaster, display_name
+from .signals import is_government_promoter
 
 # Below this many shares held before the trade, a % change in the person's
 # own holding is not shown: a small base turns an ordinary buy into a
@@ -782,6 +783,16 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df.loc[group_transfer, 'kind'] = 'inter_se'
     df.loc[group_transfer, 'is_market'] = False
     t['promoter_group_transfers_on_market'] = int(group_transfer.sum())
+    # The Government sells its stakes in listed companies by offer for sale on the exchange, and the filing can still say 'Market Sale':
+    # SAIL, 10-11 Dec 2026, President of India, 28,72,58,330 shares (6.95%), was 30% of the month's insider selling. A budget
+    # receipt, not an insider's view: the kind an offer for sale filed as one already has.
+    gov_sale = _true(df['kind'].eq('market') & df['side'].eq('SELL') & is_government_promoter(df))
+    df.loc[gov_sale, 'kind'] = 'offer_for_sale'
+    df.loc[gov_sale, 'is_market'] = False
+    g = df[gov_sale]
+    t['government_offers_for_sale'] = {'count': int(len(g)), 'examples': [
+        {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
+        for c, p, e, d, v in zip(g['company'], g['person_name'], g['exchange'], g['trade_date_to'], g['value'])][:25]}
     t['same_trade_two_names'] = same_trade_two_names(df)
 
     # --- flags: kept, but held back from rankings until checked ---
@@ -867,6 +878,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         marks[i].append('value_repaired')
     for i in np.flatnonzero(group_transfer.to_numpy()):
         marks[i].append('promoter_group_transfer')
+    for i in np.flatnonzero(gov_sale):
+        marks[i].append('government_offer_for_sale')
     df['flags'] = [','.join(f) for f in flags]
     df['marks'] = [','.join(m) for m in marks]
     df['needs_review'] = df['flags'] != ''

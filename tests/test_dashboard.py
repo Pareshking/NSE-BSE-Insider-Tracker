@@ -38,6 +38,18 @@ def test_insider_kpi_nets_buying_against_selling_and_counts_promoter_companies()
     assert len(k['spark']) == D.SPARK_WEEKS and sum(k['spark']) == pytest.approx(5e7 + 2e7 - 1e7 + 4e7 + 1e7)
 
 
+def test_the_headline_says_when_five_companies_made_up_most_of_the_selling():
+    big = [(f'B{i}', 'promoter', 'SELL', 1000e7, 3, None) for i in range(5)]
+    small = [(f'S{i}', 'promoter', 'SELL', 50e7, 4, None) for i in range(6)]
+    k = D.insider_kpi(trades(big + small + [('Z', 'promoter', 'SELL', 9e12, 40, None), ('O', 'other', 'SELL', 9e12, 3, None)]), REF, 30)
+    assert k['top']['companies'] == 11 and k['top']['share'] == pytest.approx(5000 / 5300 * 100)
+    assert 'in 30 days (five companies made up 94% of the selling)' in D.headline(k, None, None)
+    even = [(f'E{i}', 'promoter', 'BUY', 10e7, 3, None) for i in range(20)]
+    k = D.insider_kpi(trades(even), REF, 30)
+    assert k['top'] is None and 'made up' not in D.headline(k, None, None)
+    assert D.insider_kpi(trades(big + small[:4]), REF, 30)['top'] is None        # nine companies: five are most of it anyway
+
+
 def test_insider_kpi_says_nothing_without_data():
     assert D.insider_kpi(pd.DataFrame(), REF) is None
 

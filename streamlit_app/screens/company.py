@@ -182,11 +182,12 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
         decides = r.get('person_role') in signals.DECISION_ROLES
         what = (('Insider buy' if r['side'] == 'BUY' else 'Insider sell') if decides else 'Staff trade') if market else \
             'Pledge' if kind.startswith('pledge') else 'Other insider filing'
-        verb = ('bought' if r['side'] == 'BUY' else 'sold') if market else str(r.get('mode_raw') or kind.replace('_', ' ') or 'filed').lower()
+        priced = market or kind == 'offer_for_sale'    # sold on the exchange for money, so its rupees and price are said too
+        verb = ('bought' if r['side'] == 'BUY' else 'sold') if market else 'offer for sale' if kind == 'offer_for_sale' else str(r.get('mode_raw') or kind.replace('_', ' ') or 'filed').lower()
         rows.append(_row(r.get('broadcast_date'), what, str(r.get('person_name') or ''), kit.role(r.get('person_role')),
                          '' if market else verb,    # a market trade says buy or sell in "Filing"; anything else keeps its mode (a gift, an ESOP)
-                         r.get('value') if market else None, _signed(r) if market else None, _trade_facts(r), _link(r.get('source_url')),
-                         qty=r.get('quantity'), price=r.get('price') if market else None))
+                         r.get('value') if priced else None, _signed(r) if market else None, _trade_facts(r), _link(r.get('source_url')),
+                         qty=r.get('quantity'), price=r.get('price') if priced else None))
     blocks, d = deal_blocks(d)
     rows.extend(blocks)
     for r in (d.to_dict('records') if not d.empty else []):

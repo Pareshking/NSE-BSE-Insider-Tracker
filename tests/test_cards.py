@@ -193,3 +193,13 @@ def test_a_promoter_buy_near_the_high_is_a_buy_and_one_already_far_above_their_p
     c = by_company(cards.build(t, REF, None, px, None, None, None, SUMMARY))
     assert c['AARNAV']['verdict'] == 'buy' and c['AARNAV']['signal'] == 'promoter_buy_near_high'
     assert c['UPUP']['verdict'] == 'research' and 'already +31.6% above their price' in c['UPUP']['open']
+
+
+def test_a_government_offer_for_sale_is_still_said_as_supply():
+    t, px, s, *_ = week()
+    gov = pd.DataFrame([tr('INE_LIN', 'LINCOLN', 'President of India', 'promoter', 'SELL', 1_000_000, 540.0, '2026-12-14', mcap=1084e7)])
+    gov = gov.assign(kind='offer_for_sale', is_market=False, is_primary=True, needs_review=False, broadcast_date=gov['seen'])
+    c = cards.build(cards.with_government_sales(t.iloc[:0], gov, s, px), REF, s, px)
+    r = c[c['nse_symbol'].eq('LINCOLN')].iloc[0]
+    assert r['verdict'] == 'not_a_signal' and r['open'] == 'a government stake sale'
+    assert cards.with_government_sales(t, gov.iloc[:0], s, px) is t

@@ -252,3 +252,26 @@ def test_any_other_instrument_is_dropped_for_esop_and_reit_units_only(master, ca
     assert 'A Staff' not in out.index and 'B Sponsor' not in out.index
     assert 'C Holder' in out.index and 'not_equity_shares' not in out.loc['C Holder', 'flags']   # what is left of it is equity filed under a generic type
     assert 'D Holder' in out.index
+
+
+# --- The Government's stake sales are offers for sale (24 Dec 2026) --------------------------------------------------
+
+def test_a_government_stake_sale_filed_as_a_market_sale_is_an_offer_for_sale(master, calendar, report, code):
+    # Shaped like SAIL, 11 Dec 2026: President of India sold 28,72,58,330 shares; the site counted it as insider selling.
+    n = nse('President of India', 28_72_58_330, 45_10_00_00_000, '2026-08-10', '2026-08-10', mode='Market Sale', tt='Disposal',
+            cat='Promoters', b=2_68_47_14_550, app='1')
+    b_ = bse(code, 'President of India', 28_72_58_330, 45_10_00_00_000, '10/08/2026', mode='Market Sale', tt='Disposal',
+             cat='Promoters', b=2_68_47_14_550)
+    fund = nse('Government of Singapore', 1_000, 1_570_000, '2026-08-10', '2026-08-10', mode='Market Sale', tt='Disposal', cat='Other',
+               b=5_000, app='2')
+    own = nse('A Promoter', 2_000, 3_140_000, '2026-08-10', '2026-08-10', mode='Market Sale', tt='Disposal', cat='Promoters', b=9_000, app='3')
+    buy = nse('Governor of Gujarat', 3_000, 4_710_000, '2026-08-10', '2026-08-10', cat='Promoters', b=50_000, app='4')
+    out = run(master, calendar, report, [n, fund, own, buy], [b_])
+    gov = out[out['person_name'].eq('President of India')]
+    assert len(gov) and set(gov['kind']) == {'offer_for_sale'} and not gov['is_market'].any()
+    assert gov['is_primary'].sum() == 1 and gov['marks'].str.contains('government_offer_for_sale').all()
+    assert set(signals.eligible(out)['person_name']) == {'Government of Singapore', 'A Promoter', 'Governor of Gujarat'}
+    said = report.data['tables']['insider_trades']['government_offers_for_sale']
+    assert said['count'] == len(gov) and said['examples'][0]['value_cr'] == 4510.0
+    g = signals.government_sales(out)
+    assert list(g['person_name']) == ['President of India'] and g['is_market'].all()   # still there for the Ideas page
