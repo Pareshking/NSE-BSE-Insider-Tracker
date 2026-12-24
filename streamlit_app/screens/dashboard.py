@@ -531,7 +531,9 @@ def flows_chart(months: pd.DataFrame, unit: str = 'Month'):
     base = alt.Chart(months).encode(
         x=alt.X('label:N', sort=list(dict.fromkeys(months['label'])), title=None, axis=alt.Axis(labelAngle=0, grid=False, labelOverlap='greedy')),
         xOffset=alt.XOffset('series:N', sort=domain))
-    bars = base.mark_bar(cornerRadius=2, size=14 if months['label'].nunique() * len(domain) <= 36 else 9).encode(
+    widest = 14 if months['label'].nunique() * len(domain) <= 36 else 9
+    # never wider than its own slot, so on a phone no bar covers its neighbour
+    bars = base.mark_bar(cornerRadius=2, size=alt.expr(f"min({widest}, bandwidth('xOffset'))")).encode(
         y=alt.Y('net_cr:Q', title=None, axis=alt.Axis(format='~s', tickCount=5, labelExpr="'₹' + datum.label + ' Cr'")),
         color=alt.Color('series:N', scale=alt.Scale(domain=domain, range=rng)),
         stroke=alt.Stroke('series:N', scale=alt.Scale(domain=domain, range=rng)),   # legend=None here would take the colour legend with it

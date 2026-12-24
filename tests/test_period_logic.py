@@ -114,6 +114,7 @@ def test_only_the_bar_the_data_starts_inside_is_marked_part():
     enc = c['layer'][0]['encoding']
     assert enc['fillOpacity']['condition']['test'] == enc['strokeWidth']['condition']['test'] == 'datum.part'
     assert 'legend' not in enc['stroke'] and enc['stroke']['scale'] == enc['color']['scale']   # one legend; None on either hides both
+    assert c['layer'][0]['mark']['size'] == {'expr': "min(14, bandwidth('xOffset'))"}   # capped at its slot: no overlap on a phone
     rows = [r for v in c['datasets'].values() for r in v if 'covers' in r]
     assert [r['part'] for r in rows] == [True, False] and rows[0]['covers'].startswith('18 Nov 2026 to')
 
