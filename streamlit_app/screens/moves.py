@@ -23,7 +23,7 @@ DEAL_MIN_PCT = ideas.FUND_NET_PCT   # a deal shown at 0.25% of the company and u
 DEAL_MIN_VALUE = ideas.BIG_VALUE    # ... or Rs 25 Cr and up; the rest clubbed
 NOT_MARKET = {'esop': 'ESOP allotments and exercises', 'gift': 'gifts', 'off_market': 'off-market and inter-se transfers',
               'preferential': 'preferential allotments (see Raises)', 'pledge': 'pledges (see Risks)', 'pledge_release': 'pledge releases',
-              'pledge_invoke': 'pledge invocations', 'scheme': 'schemes of arrangement', 'conversion': 'conversions', 'other': 'other non-market filings'}
+              'pledge_invoke': 'pledge invocations', 'scheme': 'schemes of arrangement', 'conversion': 'conversions', 'offer_for_sale': 'offers for sale (the Government\'s stake sales too)', 'other': 'other non-market filings'}
 # Why a kind matters, where it is not measured on our own history: what the published studies found (docs/PRODUCT.md,
 # "What the research found"), or the plain rule. Never our opinion.
 WHY = {

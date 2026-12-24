@@ -335,6 +335,10 @@ Insider trades (`insiders_clean/insider.py`):
   type, holding unchanged) is the copy of the NSE pledge of the same person and dates and takes its kind
   (`pledge_quantity_from_bse`). A block or bulk deal is a market trade. Promoter-group buys and sales of one size
   on one day are an inter-se transfer (`promoter_group_transfers_on_market`).
+- **The Government's stake sales** (24 Dec 2026): a market sale by a promoter named President of India, Government of ... or
+  Governor of ... is read as an offer for sale, whatever mode the filing names: the way the Government sells listed stakes. Marked
+  `government_offer_for_sale`, counted with company and value as `government_offers_for_sale`. Out of every insider total; the
+  Ideas page still shows it as "Supply, not a view" (`signals.government_sales`). A government buy keeps its kind.
 
 ## Data checks (insider filings, from the 09 Oct brief)
 

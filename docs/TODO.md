@@ -42,6 +42,14 @@ Foreign investors, and its tooltip gives the days it covers.
 On a phone each bar now keeps to its own slot (they were 14 px whatever the width, so neighbours overlapped),
 and the legend takes two rows ("DIIs (NSE)" was cut off).
 
+## Insider headline: the Government's sale and concentration, 24 Dec 2026 (owner: "check the biggest sales behind that headline")
+
+The Dashboard said insiders were net sellers of Rs 14,232 Cr in 30 days; six sales were 94% of the selling and the largest (SAIL,
+Rs 4,510 Cr) was the Government's offer for sale. Built: government stake sales are offers for sale in the clean layer (out of the
+totals, named in the nightly report), and the headline says when five companies made up 75% or more. Live once the clean tables are
+rebuilt (the nightly, or Clean only by hand). Open: check the filings' own mode and price (SAIL is stored at Rs 157.0 a share against
+a floor of Rs 148; NSE refused requests from the session's machine). Longer periods will move too: every such sale since Oct 2025 leaves.
+
 ## Early schedule slots, 11 Dec 2026 (owner)
 
 On 9 and 10 Dec GitHub started every scheduled run in this repo 12-14 hours late (the nightly due 18:07 UTC started

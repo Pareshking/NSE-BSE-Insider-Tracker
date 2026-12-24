@@ -22,6 +22,8 @@ DECISION_ROLES = ('promoter', 'promoter_group', 'director', 'kmp')
 PROMOTER_ROLES = ('promoter', 'promoter_group')
 # Institutional client types (insiders_clean/participants.INSTITUTIONAL, kept here to avoid an import cycle)
 FUND_TYPES = ('mutual_fund', 'insurer', 'pension', 'bank', 'fpi', 'pms_aif', 'fund_other')
+# The Government as promoter: 'President of India' at central public companies, a state's 'Governor of ...'
+GOVERNMENT = re.compile(r'president of india|government of|governor of', re.IGNORECASE)
 _CORPORATE = re.compile(r'\b(limited|ltd|llp|private|pvt|trust|holdings?|investments?|ventures?|'
                         r'enterprises?|capital|fund|corporation|company|inc)\b', re.IGNORECASE)
 
@@ -56,6 +58,19 @@ def eligible(trades: pd.DataFrame) -> pd.DataFrame:
     t['is_token'] = (t['person_role'].isin(PROMOTER_ROLES) & (t['side'] == 'BUY')
                      & (t['value'] < TOKEN_MAX_VALUE) & (t['market_cap'] > TOKEN_MIN_MCAP))
     return t
+
+
+def is_government_promoter(t: pd.DataFrame) -> pd.Series:
+    return t['person_role'].isin(PROMOTER_ROLES) & t['person_name'].astype('string').str.contains(GOVERNMENT, na=False)
+
+
+def government_sales(trades: pd.DataFrame) -> pd.DataFrame:
+    """The Government's stake sales, shaped as `eligible` rows. They are offers for sale (insider.clean_insider), so `eligible`
+    and every total leave them out; the Ideas page still says them, as supply and not a view (cards.py)."""
+    if trades is None or trades.empty or not {'kind', 'side', 'person_role', 'person_name'} <= set(trades.columns):
+        return pd.DataFrame()
+    t = trades[trades['kind'].eq('offer_for_sale') & trades['side'].eq('SELL') & is_government_promoter(t=trades)]
+    return eligible(t.assign(is_market=True)) if len(t) else pd.DataFrame()
 
 
 def family_key(person_name, person_id) -> str:

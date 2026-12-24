@@ -44,7 +44,7 @@ def _cards(_ctx, ref_key: str) -> pd.DataFrame:
     """Tonight's cards from the site's own tables (the same rules the nightly ledger step stamps)."""
     ctx = _ctx
     _, _, names = moves.lookups(ctx)
-    return cards.build(ctx.eligible, ctx.ref, ctx.shareholding, ctx.prices, ctx.deals, store.table('tradability'), ctx.results,
+    return cards.build(cards.with_government_sales(ctx.eligible, ctx.trades, ctx.shareholding, ctx.prices), ctx.ref, ctx.shareholding, ctx.prices, ctx.deals, store.table('tradability'), ctx.results,
                        store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'))
 
 

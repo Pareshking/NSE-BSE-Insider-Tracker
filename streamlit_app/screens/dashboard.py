@@ -102,6 +102,25 @@ def _promoter_mask(x: pd.DataFrame) -> pd.Series:
     return named | x['person_role'].isin(signals.PROMOTER_ROLES)
 
 
+CONCENTRATED_TOP, CONCENTRATED_SHARE = 5, 75.0   # said when this many companies made up this % of the rupees bought or sold
+
+
+def concentration(elig: pd.DataFrame | None, ref, days: int, side: str) -> dict | None:
+    """The share of `side`'s rupees in the period that the CONCENTRATED_TOP largest companies made up (the rows and the window of
+    ideas.insider_breadth). None when it is under CONCENTRATED_SHARE, or when twice as many companies did not trade (the largest
+    five of six are always most of it)."""
+    x = _decision_rows(elig, ref)
+    if x.empty:
+        return None
+    x = x[x['side'].eq(side) & (x['seen'] > pd.Timestamp(ref) - pd.Timedelta(days=days))]
+    by = pd.to_numeric(x['value'], errors='coerce').groupby(x['isin']).sum().sort_values(ascending=False)
+    by = by[by > 0]
+    if len(by) < 2 * CONCENTRATED_TOP:
+        return None
+    share = by.head(CONCENTRATED_TOP).sum() / by.sum() * 100
+    return {'share': float(share), 'top': CONCENTRATED_TOP, 'companies': len(by), 'side': side} if share >= CONCENTRATED_SHARE else None
+
+
 def insider_kpi(elig: pd.DataFrame | None, ref, days: int = INSIDER_DAYS) -> dict | None:
     """Decision-makers' open-market buying less selling (token buys out) over `days` and the period before
     (ideas.insider_breadth), the companies where a promoter bought, and weekly sparklines of both."""
@@ -123,7 +142,8 @@ def insider_kpi(elig: pd.DataFrame | None, ref, days: int = INSIDER_DAYS) -> dic
     for k in range(SPARK_WEEKS, 0, -1):
         lo, hi = end - pd.Timedelta(days=7 * k), end - pd.Timedelta(days=7 * (k - 1))
         weeks_pc.append(float(pb.loc[(pb['seen'] >= lo) & (pb['seen'] < hi), 'isin'].nunique()))
-    return {'net': b['buy_value'] - b['sell_value'], 'buy': b['buy_value'], 'sell': b['sell_value'],
+    net = b['buy_value'] - b['sell_value']
+    return {'net': net, 'top': concentration(elig, ref, days, 'BUY' if net >= 0 else 'SELL'), 'buy': b['buy_value'], 'sell': b['sell_value'],
             'buy_companies': b['buy_companies'],
             'net_before': (before['buy_value'] - before['sell_value']) if before else None,
             'promoter_companies': cos(ref - d, end), 'promoter_companies_before': cos(ref - 2 * d, ref - d) if before else None,
@@ -499,7 +519,8 @@ def headline(ins: dict | None, fpi: dict | None, mf: dict | None, span: str = 'i
     parts = []
     if ins:
         n = ins['net']
-        parts.append(f'Insiders were net {"buyers" if n >= 0 else "sellers"} of <b>{esc(kit.rupees(abs(n)))}</b> {span}')
+        parts.append(f'Insiders were net {"buyers" if n >= 0 else "sellers"} of <b>{esc(kit.rupees(abs(n)))}</b> {span}'
+                     + (f' (five companies made up {top["share"]:.0f}% of the {"buying" if n >= 0 else "selling"})' if (top := ins.get('top')) else ''))
     if fpi and fpi.get('mtd') is not None:
         word = 'bought' if fpi['mtd'] >= 0 else 'sold'
         where = ' in the market' if fpi.get('secondary') else ''

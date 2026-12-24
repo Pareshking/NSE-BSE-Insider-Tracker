@@ -60,7 +60,7 @@ MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10, 'also_bought'
 AVOID_FLAGS = ('GSM', 'ESM', 'IBC')
 RESEARCH_FLAGS = ('ASM',)
 TRUSTEE = re.compile(r'\btrustee', re.IGNORECASE)
-GOVERNMENT = re.compile(r'president of india|government of|governor of', re.IGNORECASE)
+GOVERNMENT = signals.GOVERNMENT
 _CORPORATE = re.compile(r'\b(limited|ltd|llp|private|pvt|trust|holdings?|investments?|ventures?|capital|enterprises?|'
                         r'industries|finance|fund|bank)\b', re.IGNORECASE)
 
@@ -492,6 +492,15 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
     return out[COLUMNS + ['rank']].reset_index(drop=True)
 
 
+def with_government_sales(elig: pd.DataFrame, trades: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
+    """The eligible rows and the Government's stake sales, for the 'Supply, not a view' cards only."""
+    g = signals.government_sales(trades)
+    if g.empty:
+        return elig
+    g, _ = slim.with_split_factors(g, sh, prices)
+    return pd.concat([elig, g], ignore_index=True) if elig is not None and not elig.empty else g
+
+
 def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame | None,
                 universe: set | None = None) -> pd.DataFrame:
     """The cards from the clean tables as R2 holds them (`clean`: name -> DataFrame, a missing table left out), prepared
@@ -508,6 +517,7 @@ def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame 
     if 'bse_shareholding' in clean:
         sh = bse_events.with_bse(sh, clean['bse_shareholding'])
     elig, sh = slim.with_split_factors(elig, sh, prices if prices is not None else empty)
+    elig = with_government_sales(elig, trades, sh, prices if prices is not None else empty)
     sec = clean.get('securities')
     names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and {'isin', 'display_name'} <= set(sec.columns)
              else {})

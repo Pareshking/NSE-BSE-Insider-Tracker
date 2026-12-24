@@ -421,6 +421,11 @@ def main():
         print(f'  insider price check (market): {checks["price"]["market"]}; price layer {price_info}')
         print(f'  insider holding-only disclosures: {checks["holding_only"]["count"]} '
               f'(filed as {checks["holding_only"]["filed_as"]})')
+    gov = report['tables'].get('insider_trades', {}).get('government_offers_for_sale')
+    if gov:
+        print(f'  government stake sales read as offers for sale (NSE and BSE rows counted apart): {gov["count"]}')
+        for g in gov['examples']:
+            print(f'    {g["company"]} ({g["exchange"]}, {g["trade_date_to"]}): {g["person"]}, Rs {g["value_cr"]} Cr')
     if report.get('promoter_group_link'):
         print(f'  promoter-group link: {report["promoter_group_link"]}')
     for kind, r in report.get('issues', {}).items():
