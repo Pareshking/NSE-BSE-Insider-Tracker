@@ -286,6 +286,8 @@ FLAG_WORDS = {
     'price_far_outside_day_range': "price far outside the day's range",
     'price_outside_day_range': "price a little outside the day's range",
     'value_repaired': "value put right from the day's prices (the filed value is kept)",
+    'government_offer_for_sale': "the Government's stake sale, read as an offer for sale: not counted as insider selling",
+    'value_at_face_value_left_out': 'filed at face value, so the value is left out',
     'missing_price_or_quantity': 'no price or no shares', 'missing_side': 'no side', 'date_in_future': 'deal dated in the future',
 }
 

@@ -31,7 +31,7 @@ READ = {'leaning_positive': 'Ahead', 'drag': 'Behind', 'no_edge': 'No edge', 'fe
 # Timeline kinds shown until switched off; the rest (ESOPs, gifts, transfers) on request.
 QUIET = ('Other insider filing', 'Staff trade')
 # The timeline opens on the decisions that moved money; the rest is one tap away (design V3, owner 23 Oct).
-MONEY = ('Insider buy', 'Insider sell', 'Bulk deal', 'Block deal', 'SAST', 'Preferential issue', 'Rights issue', 'QIP', 'Buyback')
+MONEY = ('Insider buy', 'Insider sell', 'Offer for sale', 'Bulk deal', 'Block deal', 'SAST', 'Preferential issue', 'Rights issue', 'QIP', 'Buyback')
 DEAL_MARK_MIN = 5e7   # Rs 5 crore: a bulk or block deal smaller than this is not drawn on the price line
 
 
@@ -167,6 +167,27 @@ def _months(start, end) -> int | None:
     return None if pd.isna(a) or pd.isna(b) else (b.year - a.year) * 12 + b.month - a.month + 1
 
 
+def government_sales(t: pd.DataFrame) -> pd.DataFrame:
+    """The company's sales by the Government as promoter, one row each (`seen`, `day`), oldest first. The clean layer reads them as
+    offers for sale, so no insider figure has them; the page names them wherever it would say nobody sold (24 Dec 2026: SAIL)."""
+    if t is None or t.empty or 'kind' not in t:
+        return pd.DataFrame()
+    g = t[t['kind'].eq('offer_for_sale') & t['side'].eq('SELL') & t['is_primary'].astype('boolean').fillna(False) & signals.is_government_promoter(t)]
+    return g.assign(seen=pd.to_datetime(g['broadcast_date'], errors='coerce'), day=pd.to_datetime(g['trade_date_to'], errors='coerce')).sort_values('day')
+
+
+def government_text(g: pd.DataFrame) -> str:
+    """'the Government sold ₹4,510 Cr by offer for sale on 11 Dec 2026'; in shares when a filing gives no usable value."""
+    if g is None or g.empty:
+        return ''
+    v = pd.to_numeric(g['value'], errors='coerce')
+    size = kit.rupees(v.sum()) if v.notna().all() else f'{kit.shares(pd.to_numeric(g["quantity"], errors="coerce").sum())} shares'
+    days = g['day'].dropna().dt.normalize().unique()
+    when = '' if not len(days) else f' on {kit.day(days[-1])}' if len(days) == 1 else f', the last on {kit.day(days[-1])}'
+    how = 'by offer for sale' if len(days) < 2 else f'in {len(days)} offers for sale'
+    return f'the Government sold {size} {how}{when}' + ('' if v.notna().all() else ' (the filing gives no usable price)')
+
+
 def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
     """Every filing of the company, one row each, newest first: insider filings (one per trade, not per
     exchange copy), bulk and block deals, SAST disclosures, issues, buybacks, corporate actions, board
@@ -181,7 +202,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
         # kind, one tap away, so 37 small staff sales of HCLTECH do not bury the promoters' own trades (12 Nov).
         decides = r.get('person_role') in signals.DECISION_ROLES
         what = (('Insider buy' if r['side'] == 'BUY' else 'Insider sell') if decides else 'Staff trade') if market else \
-            'Pledge' if kind.startswith('pledge') else 'Other insider filing'
+            'Pledge' if kind.startswith('pledge') else 'Offer for sale' if kind == 'offer_for_sale' else 'Other insider filing'
         priced = market or kind == 'offer_for_sale'    # sold on the exchange for money, so its rupees and price are said too
         verb = ('bought' if r['side'] == 'BUY' else 'sold') if market else 'offer for sale' if kind == 'offer_for_sale' else str(r.get('mode_raw') or kind.replace('_', ' ') or 'filed').lower()
         rows.append(_row(r.get('broadcast_date'), what, str(r.get('person_name') or ''), kit.role(r.get('person_role')),
@@ -742,6 +763,9 @@ def render():
     signed_mcap = (prom['pct_of_mcap'] * prom['side'].map({'BUY': 1, 'SELL': -1})).sum() if not prom.empty else 0.0
 
     sold = prom[prom['side'] == 'SELL']
+    gov = government_sales(t)
+    gov_year = gov[gov['seen'] > ctx.ref - pd.Timedelta(days=365)] if not gov.empty else gov
+    said = lambda x: x[:1].upper() + x[1:]  # noqa: E731
     cheap = ideas.issue_events(raises.get('Preferential issue'), ctx.ref, mine_sh, days=365, allottees=store.table('preferential_allottees'))
     tp = t[t['is_primary'].astype('boolean').fillna(False)] if not t.empty else t
     late = (tp[(pd.to_datetime(tp['broadcast_date'], errors='coerce') > ctx.ref - pd.Timedelta(days=365))
@@ -764,12 +788,14 @@ def render():
     flags = cg.red_flags(pledge, tflags if isinstance(tflags, list) else None, tnotes if isinstance(tnotes, list) else None,
                          len(late), list(cheap.loc[cheap['list'] == 'warn', 'sentence']) if not cheap.empty else [],
                          cg.results_doubts(ctx.results, isin), float(sold['value'].sum()) if not sold.empty else 0.0,
-                         pd.to_numeric(sold['pct_of_mcap'], errors='coerce').sum() if not sold.empty else None, enc)
+                         pd.to_numeric(sold['pct_of_mcap'], errors='coerce').sum() if not sold.empty else None, enc,
+                         government=said(government_text(gov_year)))
     since = []
     if not mix.empty:
         gap = max((pd.Timestamp(ctx.ref) - pd.Timestamp(mix['quarter'].max())).days, 0)
         since = cg.since_filing(cg.insider_flow(e, ctx.ref, gap), cg.deal_flow(d_real, ctx.ref, gap), mix['quarter'].max(), ctx.ref)
-    chips = cg.chips(ins, fm, delta, dflow, flags, _insider_evidence(ins, summary), _month, cg.insider_flow(e, ctx.ref, 365))
+    chips = cg.chips(ins, fm, delta, dflow, flags, _insider_evidence(ins, summary), _month, cg.insider_flow(e, ctx.ref, 365),
+                     government=bool(not gov.empty and (gov['seen'] > ctx.ref - pd.Timedelta(days=ins['days'])).any()))
     sentence, lean = cg.verdict(chips, flags, dflow)
 
     # ---- The verdict band: the answer in one sentence, the groups behind it as chips ----
@@ -785,7 +811,10 @@ def render():
     if kit._finite(mcap):
         quote.append(f'{esc(kit.rupees(mcap))} market cap' + (f' · {esc(str(pr["mcap_bucket"]))}' if pr is not None and isinstance(pr.get('mcap_bucket'), str) else ''))
     dek = (f'Latest decision: {latest["who"]} ({latest["role"]}) {"bought" if latest["side"] == "BUY" else "sold"} {kit.rupees(latest["value"])} '
-           f'on the market, made public {kit.day(latest["seen"])}.' if latest else 'No promoter, director or KMP has traded on the market in our data.')
+           f'on the market, made public {kit.day(latest["seen"])}.' if latest else
+           f'No {"other " if not gov.empty else ""}promoter, director or KMP has traded on the market in our data.')
+    if not gov.empty:
+        dek = f'{said(government_text(gov))}; not counted as insider selling. {dek}'
     st.html(v4.head_html('', esc(sentence), dek, eyebrow_html=' · '.join(ident), tone={'accumulating': 'up', 'leaving': 'down', 'mixed': 'warn'}.get(lean, 'flat'),
                          lead_html=f'<div class="v4-name">{esc(str(name))}</div><div class="v4-quote">{" <span class=sep>·</span> ".join(quote)}</div>')
             + _chips_html(chips)
@@ -846,7 +875,7 @@ def render():
         top = max(flows[:2], key=lambda x: abs(x[1]))
         proto._qa('Who put money in, and who took it out?',
                   (f'{"Promoters" if top[0] == "Promoters" else "Directors"} {"put in" if top[1] > 0 else "took out"} net {esc(kit.rupees(abs(top[1])))}'
-                   if top[1] else 'No promoter or director traded'),
+                   if top[1] else 'No promoter or director traded' + (', apart from the Government\'s offer for sale' if not gov_year.empty else '')),
                   'Net open-market money over 12 months, each rupee once.', 'co-money')
         st.html(cg_charts.delta_bars([(label, v, note) for label, v, note in flows], fmt=lambda v: kit.rupees(v, signed=True)))
 
@@ -866,7 +895,8 @@ def render():
                 if not dmw.empty else '',
                 'deals': cg_charts.split_bar(dlr.loc[dlr['side'] == 'BUY', 'value'].sum(), dlr.loc[dlr['side'] == 'SELL', 'value'].sum())
                 if not dlr.empty else ''}
-        proto.company_tables(ctx, isin, sym, rng=rng, bars=bars)
+        proto.company_tables(ctx, isin, sym, rng=rng, bars=bars,
+                             government=said(government_text(gov[rng.mask(gov['seen'])])) if not gov.empty else '')
     if other:
         ds.section('Raises, pledges and big holders', '12 months')
         ds.stories(other)

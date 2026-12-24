@@ -341,9 +341,10 @@ class Flag:
 
 
 def red_flags(pledge=None, trade_flags=None, trade_notes=None, late: int = 0, cheap: list | None = None, doubts: int = 0,
-              promoter_sold: float = 0.0, promoter_sold_pct=None, encumbered=None) -> list[Flag]:
+              promoter_sold: float = 0.0, promoter_sold_pct=None, encumbered=None, government: str = '') -> list[Flag]:
     """Every standing check, in the order a reader weighs them. `trade_flags` None means the stock is not in NSE's
-    tradability list (not known), [] means nothing flagged."""
+    tradability list (not known), [] means nothing flagged. `government`: the Government's offers for sale in 12 months, in words
+    (supply, not an insider's view: said, never a warning)."""
     out = []
     p = _num(pledge)
     if p is None:
@@ -371,9 +372,9 @@ def red_flags(pledge=None, trade_flags=None, trade_notes=None, late: int = 0, ch
                     f"{doubts} filing{'s' * (doubts != 1)} whose quarter is above its own year to date" if doubts
                     else 'No filing contradicts itself'))
     sold_pct = _num(promoter_sold_pct)
-    out.append(Flag('Promoter selling', 'warn' if promoter_sold > 0 else 'pass',
+    out.append(Flag('Promoter selling', 'warn' if promoter_sold > 0 else 'info' if government else 'pass',
                     (f'{_cr(promoter_sold)} sold on the market in 12 months' + (f', {sold_pct:.2f}% of the company' if sold_pct else ''))
-                    if promoter_sold > 0 else 'None on the market in 12 months'))
+                    + (f'; also: {government}' if government else '') if promoter_sold > 0 else government or 'None on the market in 12 months'))
     return out
 
 
@@ -405,9 +406,10 @@ def _side(v: float, floor: float) -> int:
 
 
 def chips(ins: dict, fm: dict | None, delta: pd.DataFrame | None, deals: dict, flags: list[Flag],
-          insider_evidence: str = '', month_label=None, ins_year: dict | None = None) -> list[Chip]:
+          insider_evidence: str = '', month_label=None, ins_year: dict | None = None, government: bool = False) -> list[Chip]:
     """The verdict band's chips, each with its evidence status. A group whose data is missing says so (tone 'na').
-    `ins_year`: the same insider flow over 12 months, named on the chip when the 90 days are quiet."""
+    `ins_year`: the same insider flow over 12 months, named on the chip when the 90 days are quiet.
+    `government`: the Government sold by offer for sale in the same days (not an insider trade, but not nothing)."""
     out = []
     m = _side(ins['net'], INSIDER_MIN)
     if ins['rows']:
@@ -418,6 +420,8 @@ def chips(ins: dict, fm: dict | None, delta: pd.DataFrame | None, deals: dict, f
         if ins_year and ins_year['rows']:
             note = (f'none in {ins["days"]} days; 12 months: net {signed_cr(ins_year["net"])}' if ins_year['net']
                     else f'none in {ins["days"]} days; 12 months: ₹0 net')
+        if government:
+            note += "; the Government's offer for sale is not counted"
     out.append(Chip('insiders', f'Insiders, {ins["days"]} days', val, note, 'up' if m > 0 else 'down' if m < 0 else 'flat',
                     insider_evidence or 'Not measured', m))
     if fm is None:
@@ -470,7 +474,7 @@ def chips(ins: dict, fm: dict | None, delta: pd.DataFrame | None, deals: dict, f
         out.append(Chip('flags', 'Red flags', 'None', f'{len(warn)} to check: ' + ', '.join(f.name.lower() for f in warn), 'warn',
                         'Checks below'))
     else:
-        out.append(Chip('flags', 'Red flags', 'None', 'every check passed' if all(f.level == 'pass' for f in flags)
+        out.append(Chip('flags', 'Red flags', 'None', 'every check passed' if all(f.level in ('pass', 'info') for f in flags)
                         else 'some checks not known', 'pass', 'Checks below'))
     return out
 

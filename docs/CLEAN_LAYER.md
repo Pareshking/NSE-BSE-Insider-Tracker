@@ -339,7 +339,8 @@ Insider trades (`insiders_clean/insider.py`):
   Governor of ... is read as an offer for sale, whatever mode the filing names: the way the Government sells listed stakes. Marked
   `government_offer_for_sale`, counted with company and value as `government_offers_for_sale`. Out of every insider total; the
   Ideas page still shows it as "Supply, not a view" (`signals.government_sales`). A government buy keeps its kind. The data checks run on it as on
-  a market trade, so a row valued at face value is still held back.
+  a market trade; one valued at face value stays with its shares and without its rupees (`value_at_face_value_left_out`,
+  `value_filed` keeps the filed figure). The company page names these sales wherever it would say nobody sold.
 
 ## Data checks (insider filings, from the 09 Oct brief)
 

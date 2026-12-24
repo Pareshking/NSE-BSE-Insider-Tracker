@@ -50,7 +50,8 @@ totals, named in the nightly report), and the headline says when five companies 
 rebuilt (the nightly, or Clean only by hand). Open: check the filings' own mode and price (SAIL is stored at Rs 157.0 a share against
 a floor of Rs 148; NSE refused requests from the session's machine). Longer periods will move too: every such sale since Oct 2025 leaves.
 First rebuild (24 Dec): 22 rows, 12 sales at 11 companies. Five rows skipped the face-value check and showed a wrong value; fixed the
-same day, so those are held back again (the filing gives no price to put in).
+same day, so the value no longer shows. SAIL's page then said no promoter had sold: company pages now name the Government's sales (in shares
+where the value is not usable), and an offer for sale is its own kind in "Every filing", shown without picking it.
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 

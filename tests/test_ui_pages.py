@@ -708,3 +708,37 @@ ideas_page.render()
     assert 'Gokaldas &lt;Exports&gt;' in h and 'Gokaldas <Exports>' not in h
     assert '₹1 lakh ≈ 107 shares' in h and '<b>Open question:</b> revenue -6.3%' in h and "lender&#x27;s trustee" in h
     assert '<b>Check first:</b>' in h and 'href="/track-record"' in h and 'href="/company?symbol=GOKEX"' in h
+
+
+def test_company_page_names_the_governments_offer_for_sale(data_dir, monkeypatch, tmp_path):
+    """24 Dec 2026: SAIL's page said no promoter had sold, two weeks after the Government sold Rs 4,510 Cr of it."""
+    import shutil
+    d = tmp_path / 'data'
+    shutil.copytree(data_dir, d)
+    f = next(d.rglob('insider_trades.parquet'))
+    t = pd.read_parquet(f)
+    z = t.index[t['nse_symbol'].eq('ZEEL')]
+    t = t.drop(z[1:])
+    row = {'person_name': 'President of India', 'person_role': 'promoter', 'kind': 'offer_for_sale', 'side': 'SELL', 'is_market': False,
+           'is_primary': True, 'needs_review': False, 'value': 4510e7, 'flags': '', 'broadcast_date': t['broadcast_date'].max()}
+    for k, v in row.items():
+        t.loc[z[0], k] = v
+    t.to_parquet(f, index=False)
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(d))
+    at = AppTest.from_string(APP_PATHS + """
+import streamlit as st
+st.cache_data.clear(); st.cache_resource.clear()   # not another test's tables
+st.query_params['symbol'] = 'ZEEL'
+from ui import theme
+theme.inject()
+from screens import company
+company.render()
+st.cache_data.clear(); st.cache_resource.clear()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    h = ' '.join(e.proto.body for e in at.get('html'))
+    assert h.count('The Government sold ₹4,510 Cr by offer for sale on') >= 3        # the head, the check, under the empty table
+    assert 'No other promoter, director or KMP has traded' in h and 'None on the market in 12 months' not in h
+    assert 'Offer for sale' in {o.split(' · ')[0] for w in at.get('button_group') for o in w.options}
+    assert h.split('>Every filing<')[1].count('Offer for sale') >= 1                 # drawn without being picked
