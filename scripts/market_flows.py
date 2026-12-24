@@ -323,8 +323,12 @@ def run(r2, day: date, start: date | None, end: date, sources, nse: NSEClient | 
     sec_hist = store(r2, 'nsdl_sector', got.get('nsdl_sector'), ('fortnight_end', 'sector'), 'fortnight_end')
     sectors = build_sectors(sec_hist)
     put_parquet(r2, SECTOR_KEY, sectors)
-    report['clean'] = {'rows': int(len(table)), 'latest': latest_by_source(table),
-                       'days': {s: int(g['date'].nunique()) for s, g in table.groupby('source')},
+    held = table[table['net_cr'].notna()]   # a SEBI day with nothing bought or sold is kept blank (market_flows.build)
+    blank = table[table['net_cr'].isna()]
+    report['clean'] = {'rows': int(len(table)), 'latest': latest_by_source(held),
+                       'days': {s: int(g['date'].nunique()) for s, g in held.groupby('source')},
+                       'no_trades_reported': {f'{s} {seg}': sorted(str(d.date()) for d in g['date'])
+                                              for (s, seg), g in blank.groupby(['source', 'segment'])},
                        'sector_rows': int(len(sectors)),
                        'sector_latest': str(sectors['fortnight_end'].max().date()) if len(sectors) else None}
     put(r2, f'clean/reports/market_flows/{day.isoformat()}.json', json.dumps(report, indent=2, default=str).encode(),

@@ -55,6 +55,35 @@ def flows():
     return pd.DataFrame(rows)
 
 
+def test_a_blank_mutual_fund_day_is_left_out_and_named():
+    f = pd.concat([flows(), pd.DataFrame([{'date': '2026-11-05', 'source': 'sebi', 'segment': 'equity', 'category': 'mf',
+                                           'net_cr': None}])], ignore_index=True)
+    d = D.flow_days(f, 'sebi', 'mf', ('equity',))
+    assert list(d['date']) == [pd.Timestamp('2026-11-04')] and d['net_cr'].iloc[0] == 55.0
+    assert D.blank_days(f, 'sebi', 'mf', 'equity') == [pd.Timestamp('2026-11-05')]
+    assert D.blank_days(flows(), 'sebi', 'mf', 'equity') == [] and D.blank_days(None, 'sebi', 'mf', 'equity') == []
+
+
+def test_the_daily_flows_tab_names_the_day_without_mutual_fund_figures():
+    from streamlit.testing.v1 import AppTest
+
+    def page(rows, grain):
+        import pandas as pd
+        import streamlit as st
+        from screens import dashboard
+        st.session_state.setdefault('dash_flow_grain', grain)
+        dashboard._flows_tile(pd.DataFrame(rows))
+    rows = flows().to_dict('records') + [{'date': '2026-11-05', 'source': 'sebi', 'segment': 'equity', 'category': 'mf', 'net_cr': None}]
+    said = 'SEBI shows no mutual fund share trades for 05 Nov'
+    for grain, there in (('day', True), ('month', False)):
+        at = AppTest.from_function(page, args=(rows, grain), default_timeout=30).run()
+        assert not at.exception
+        body = ' '.join(h.proto.body for h in at.get('html'))
+        assert (said in body) is there, body
+        if there:
+            assert 'Mutual funds +₹55 Cr (04 Nov)' in body or 'Mutual funds +₹55.00 Cr (04 Nov)' in body, body
+
+
 def test_fpi_month_to_date_from_nsdl_equity_and_the_latest_nse_day():
     k = D.fpi_kpi(flows())
     assert k['month'] == '2026-11' and k['mtd'] == pytest.approx(-35.0) and k['mtd_days'] == 2

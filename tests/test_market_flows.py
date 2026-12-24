@@ -137,6 +137,25 @@ def test_build_keeps_window_and_latest_fetch():
     assert t['date'].min() == pd.Timestamp('2026-11-18') and list(t.columns) == M.COLUMNS
 
 
+def test_a_sebi_day_with_no_trades_is_blank_not_zero():
+    row = {'segment': 'equity', 'category': 'mf', 'source': 'sebi', 'provisional': False, 'date_basis': 'trade'}
+    old = pd.DataFrame([{**row, 'date': '2026-12-17', 'buy_cr': 12456.29, 'sell_cr': 10895.99, 'net_cr': 1560.30},
+                        {**row, 'date': '2026-12-18', 'buy_cr': 0.0, 'sell_cr': 0.0, 'net_cr': 0.0},
+                        {**row, 'date': '2026-11-06', 'buy_cr': 0.0, 'sell_cr': 0.01, 'net_cr': -0.01},
+                        {**row, 'date': '2026-12-16', 'buy_cr': 500.0, 'sell_cr': 500.0, 'net_cr': 0.0},
+                        {**row, 'date': '2026-12-18', 'source': 'nsdl', 'category': 'fpi', 'buy_cr': 0.0, 'sell_cr': 0.0, 'net_cr': 0.0}])
+    old['date'] = pd.to_datetime(old['date'])
+    net = M.build(old).set_index(['source', 'date'])['net_cr']
+    assert net.isna().sum() == 2 and pd.isna(net['sebi', pd.Timestamp('2026-12-18')]) and pd.isna(net['sebi', pd.Timestamp('2026-11-06')])
+    assert net['sebi', pd.Timestamp('2026-12-16')] == 0      # bought and sold alike: a real zero
+    assert net['nsdl', pd.Timestamp('2026-12-18')] == 0      # the rule is SEBI's alone
+    late = old[(old['source'] == 'sebi') & (old['date'] == '2026-12-18')].assign(buy_cr=900.0, sell_cr=800.0, net_cr=100.0)
+    assert M.build(M.merge(old, late)).set_index(['source', 'date'])['net_cr']['sebi', pd.Timestamp('2026-12-18')] == 100
+
+    from screens.market_flows import flows_line
+    assert flows_line(M.build(old[old['source'] == 'sebi'])) == 'Mutual funds bought ₹1,560 Cr of equity on 17 Dec (SEBI)'
+
+
 # ---- the collector, end to end against a fake R2 and the real answers ----------------------
 
 class Resp:
@@ -195,6 +214,7 @@ def test_nightly_run_writes_archive_clean_tables_and_report(run_once):
     t = pd.read_parquet(io.BytesIO(r2.objects[F.CLEAN_KEY]))
     assert list(t.columns) == M.COLUMNS
     assert report['clean']['latest'] == {'nse': '2026-11-18', 'nsdl': '2026-11-18', 'sebi': '2026-11-04'}
+    assert report['clean']['no_trades_reported'] == {}
     # this month and last asked of NSDL and SEBI; both fakes answer November, so the rows are kept once
     assert t[t['source'] == 'nsdl'].duplicated(['date', 'segment']).sum() == 0
     s = pd.read_parquet(io.BytesIO(r2.objects[F.SECTOR_KEY]))

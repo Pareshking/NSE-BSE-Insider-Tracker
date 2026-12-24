@@ -39,6 +39,7 @@ SECTOR_COLUMNS = ['fortnight_end', 'period_start', 'sector', 'net_equity_cr', 'n
                   'net_total_usd_mn', 'auc_equity_cr', 'auc_total_cr', 'prev_net_equity_cr', 'prev_period_start',
                   'prev_period_end']
 NET_TOL = 0.02          # Rs crore: buy - sell may differ from the printed net by rounding only
+SEBI_NO_TRADES = 1.0    # Rs crore, bought plus sold: under this SEBI's row says nothing was reported (see `build`)
 MONTH_TOL = 1.0         # Rs crore: the days of a month against the source's month total
 
 NSE_SEGMENTS = {'fiidiiTradeReact': 'cash_nse_bse_msei', 'fiidiiTradeNse': 'cash_nse'}
@@ -288,7 +289,12 @@ def merge(old: pd.DataFrame | None, new: pd.DataFrame, keys=('date', 'source', '
 
 
 def build(archive: pd.DataFrame | None, since: str = '2025-10-08') -> pd.DataFrame:
-    """The clean table from every archived row: product window, the clean columns, newest first."""
+    """The clean table from every archived row: product window, the clean columns, newest first.
+
+    SEBI prints a row of zeros (or 0.01) for a day it has no mutual fund trades for: a holiday, or a day not reported.
+    That is not a net of zero, so the row stays with its three figures blank. Of 300 dates from Oct 2025 to 18 Dec 2026,
+    seven had under Rs 0.03 Cr of shares bought and sold; the smallest of the others had Rs 84 Cr bought. The archive
+    keeps what SEBI printed, and a later fetch with real figures replaces it."""
     if archive is None or archive.empty:
         return pd.DataFrame(columns=COLUMNS)
     df = archive.copy()
@@ -296,6 +302,7 @@ def build(archive: pd.DataFrame | None, since: str = '2025-10-08') -> pd.DataFra
     df = df[df['date'] >= pd.Timestamp(since)]
     for c in ('buy_cr', 'sell_cr', 'net_cr'):
         df[c] = pd.to_numeric(df[c], errors='coerce').astype(float)
+    df.loc[df['source'].eq('sebi') & (df['buy_cr'] + df['sell_cr'] < SEBI_NO_TRADES), ['buy_cr', 'sell_cr', 'net_cr']] = float('nan')
     df['provisional'] = df['provisional'].astype(bool)
     df = df.drop_duplicates(['date', 'source', 'segment', 'category'], keep='last')
     return df[COLUMNS].sort_values(['date', 'source', 'segment', 'category'],

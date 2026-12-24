@@ -138,14 +138,21 @@ def _flows(df: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def flow_days(df: pd.DataFrame | None, source: str, category: str, segments) -> pd.DataFrame:
-    """date, net_cr of one source and category, on the first of `segments` it has, oldest first."""
-    f = _flows(df)
+    """date, net_cr of one source and category, on the first of `segments` it has, oldest first. A day whose net is
+    blank (SEBI reports no trades for it, `blank_days`) is not a net of zero: it is left out."""
+    f = _flows(df).dropna(subset=['net_cr'])
     rows = f[(f['source'] == source) & (f['category'] == category)]
     for seg in segments:
         part = rows[rows['segment'] == seg]
         if not part.empty:
             return part.groupby('date', as_index=False)['net_cr'].sum().sort_values('date').assign(segment=seg)
     return pd.DataFrame(columns=['date', 'net_cr', 'segment'])
+
+
+def blank_days(df: pd.DataFrame | None, source: str, category: str, segment: str) -> list[pd.Timestamp]:
+    """The days the source lists with no trades reported (a blank net), oldest first."""
+    f = _flows(df)
+    return sorted(f.loc[(f['source'] == source) & (f['category'] == category) & (f['segment'] == segment) & f['net_cr'].isna(), 'date'].unique())
 
 
 def flow_months(days: pd.DataFrame) -> pd.DataFrame:
@@ -733,6 +740,10 @@ def _flows_tile(flows):
            + 'FPIs from NSDL\'s custodian reports (reporting dates)'
            + (', bought and sold on the exchanges (IPOs, QIPs and other primary allotments left out); ' if secondary else '; ')
            + 'mutual funds from SEBI (about two weeks behind); ')
+    if grain == 'day':   # named, so a missing bar is not read as a net of zero
+        gone = [d for d in blank_days(flows, 'sebi', 'mf', 'equity') if m['start'].min() <= d <= newest]
+        if gone:
+            why += f'SEBI shows no mutual fund share trades for {", ".join(kit.day(d, with_year=False) for d in gone)}, so no bar; '
     why += ('DIIs from NSE\'s provisional figures, which give only the latest day, so their bars hold only the days kept since the nightly began.'
             if not dii_d.empty else 'DIIs: NSE gives the latest day only and none is kept yet.')
     head.html(_q('Is foreign or domestic money coming in?', esc(' · '.join(ans)) + f' <span class="dash-when">{esc(pl.when_text(newest, grain))}</span>',
