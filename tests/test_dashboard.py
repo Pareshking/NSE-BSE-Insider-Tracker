@@ -84,6 +84,27 @@ def test_the_daily_flows_tab_names_the_day_without_mutual_fund_figures():
             assert 'Mutual funds +₹55 Cr (04 Nov)' in body or 'Mutual funds +₹55.00 Cr (04 Nov)' in body, body
 
 
+def test_the_flows_headline_says_when_a_source_starts_inside_the_bar():
+    from streamlit.testing.v1 import AppTest
+
+    def page(rows, grain):
+        import pandas as pd
+        import streamlit as st
+        from screens import dashboard
+        st.session_state.setdefault('dash_flow_grain', grain)
+        dashboard._flows_tile(pd.DataFrame(rows))
+    said = {}
+    for grain in ('day', 'week', 'month', 'quarter'):
+        at = AppTest.from_function(page, args=(flows().to_dict('records'), grain), default_timeout=30).run()
+        assert not at.exception
+        body = ' '.join(h.proto.body for h in at.get('html'))
+        said[grain] = body
+        assert 'their bars start on 18 Nov 2026, the first day kept' in body and 'two weeks' not in body
+    assert '(since 18 Nov)' in said['quarter'] and '(since 18 Nov)' in said['month']      # DIIs: the quarter opens 1 Oct
+    assert 'since' not in said['day'] and 'since' not in said['week']                    # 18 Nov is a Wednesday: not a gap
+    assert said['quarter'].count('(since ') == 2 and 'since 03 Oct' not in said['quarter']   # FPIs from 3 Oct: whole; SEBI from 4 Nov
+
+
 def test_fpi_month_to_date_from_nsdl_equity_and_the_latest_nse_day():
     k = D.fpi_kpi(flows())
     assert k['month'] == '2026-11' and k['mtd'] == pytest.approx(-35.0) and k['mtd_days'] == 2

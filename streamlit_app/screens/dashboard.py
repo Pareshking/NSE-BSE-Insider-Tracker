@@ -729,22 +729,25 @@ def _flows_tile(flows):
     m = pl.cut_buckets(pd.concat([pl.flow_buckets(d, grain).assign(series=name) for name, d in series], ignore_index=True), grain)
     newest = m['start'].max()
     ans = []
-    for name, _ in series:   # each source's own latest bucket, named when it is an older one (SEBI runs two weeks behind)
+    for name, d in series:   # each source's own latest bucket, named when it is an older one (SEBI runs behind) or begins before the source's data
         own = m[m['series'] == name]
         if len(own):
             r = own.iloc[-1]
-            ans.append(f'{name.split(" (")[0]} {crore(r["net_cr"])}' + ('' if r['start'] == newest else f' ({r["label"]})'))
+            since = pl.part_first(d, own.tail(1))
+            said = ([] if r['start'] == newest else [r['label']]) + ([f'since {kit.day(since, with_year=False)}'] if since is not None else [])
+            ans.append(f'{name.split(" (")[0]} {crore(r["net_cr"])}' + (f' ({", ".join(said)})' if said else ''))
     first = pl.part_first(pd.concat([d for _, d in series]), m)
     why = (f'Net equity buying a {grain}, ₹ crore' + ('' if grain == 'day' else f'; the latest {grain} is to date') + '. '
            + (f'The first bar starts on {kit.day(first)}, where the data does. ' if first is not None else '')
            + 'FPIs from NSDL\'s custodian reports (reporting dates)'
            + (', bought and sold on the exchanges (IPOs, QIPs and other primary allotments left out); ' if secondary else '; ')
-           + 'mutual funds from SEBI (about two weeks behind); ')
+           + 'mutual funds from SEBI (some days behind); ')
     if grain == 'day':   # named, so a missing bar is not read as a net of zero
         gone = [d for d in blank_days(flows, 'sebi', 'mf', 'equity') if m['start'].min() <= d <= newest]
         if gone:
             why += f'SEBI shows no mutual fund share trades for {", ".join(kit.day(d, with_year=False) for d in gone)}, so no bar; '
-    why += ('DIIs from NSE\'s provisional figures, which give only the latest day, so their bars hold only the days kept since the nightly began.'
+    why += ('DIIs from NSE\'s provisional figures, which give only the latest day, so their bars start on '
+            + kit.day(dii_d['date'].min()) + ', the first day kept.'
             if not dii_d.empty else 'DIIs: NSE gives the latest day only and none is kept yet.')
     head.html(_q('Is foreign or domestic money coming in?', esc(' · '.join(ans)) + f' <span class="dash-when">{esc(pl.when_text(newest, grain))}</span>',
                  esc(why), 'flows', ('Context, not a stock signal', '')))
