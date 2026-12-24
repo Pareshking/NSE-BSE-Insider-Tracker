@@ -522,17 +522,22 @@ def _chart_base(chart):
 
 
 def flows_chart(months: pd.DataFrame, unit: str = 'Month'):
-    """Diverging bars per month (or day, week, quarter: `unit`), one colour per series (sign shows the direction)."""
+    """Diverging bars per month (or day, week, quarter: `unit`), one colour per series (sign shows the direction). A bar the data
+    starts inside (`part`, period_logic.flow_buckets) is pale with an outline: it is not a whole period."""
     import altair as alt
     domain = list(dict.fromkeys(months['series']))
     rng = [{'FPIs (NSDL)': C['series-fpi'], 'Mutual funds (SEBI)': C['series-mf'], 'DIIs (NSE)': C['series-dii']}[s] for s in domain]
+    months = months.assign(covers=[kit.day(a) if a == b else f'{kit.day(a)} to {kit.day(b)}' for a, b in zip(months['first'], months['last'])])
     base = alt.Chart(months).encode(
         x=alt.X('label:N', sort=list(dict.fromkeys(months['label'])), title=None, axis=alt.Axis(labelAngle=0, grid=False, labelOverlap='greedy')),
         xOffset=alt.XOffset('series:N', sort=domain))
     bars = base.mark_bar(cornerRadius=2, size=14 if months['label'].nunique() * len(domain) <= 36 else 9).encode(
         y=alt.Y('net_cr:Q', title=None, axis=alt.Axis(format='~s', tickCount=5, labelExpr="'₹' + datum.label + ' Cr'")),
         color=alt.Color('series:N', scale=alt.Scale(domain=domain, range=rng)),
-        tooltip=[alt.Tooltip('series:N', title='Who'), alt.Tooltip('label:N', title=unit),
+        stroke=alt.Stroke('series:N', scale=alt.Scale(domain=domain, range=rng)),   # legend=None here would take the colour legend with it
+        fillOpacity=alt.condition('datum.part', alt.value(0.25), alt.value(1)),
+        strokeWidth=alt.condition('datum.part', alt.value(1.5), alt.value(0)),
+        tooltip=[alt.Tooltip('series:N', title='Who'), alt.Tooltip('label:N', title=unit), alt.Tooltip('covers:N', title='Covers'),
                  alt.Tooltip('net_cr:Q', title='Net ₹ Cr', format=',.0f'), alt.Tooltip('days:Q', title='Days in the data')])
     zero = alt.Chart(pd.DataFrame({'y': [0]})).mark_rule(color=C['ink-4'], strokeWidth=1).encode(y='y:Q')
     return _chart_base((bars + zero).properties(height=260))
@@ -739,6 +744,7 @@ def _flows_tile(flows):
     first = pl.part_first(pd.concat([d for _, d in series]), m)
     why = (f'Net equity buying a {grain}, ₹ crore' + ('' if grain == 'day' else f'; the latest {grain} is to date') + '. '
            + (f'The first bar starts on {kit.day(first)}, where the data does. ' if first is not None else '')
+           + pl.part_note(m, grain)
            + 'FPIs from NSDL\'s custodian reports (reporting dates)'
            + (', bought and sold on the exchanges (IPOs, QIPs and other primary allotments left out); ' if secondary else '; ')
            + 'mutual funds from SEBI (some days behind); ')
