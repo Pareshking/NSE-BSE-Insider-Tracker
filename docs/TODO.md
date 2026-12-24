@@ -34,8 +34,9 @@ DII by sector (the forum's second table) is not collected; its source is not kno
 
 Found on the live site after the merge, 24 Dec: the Daily tab showed "Mutual funds ₹0 (18 Dec)". SEBI prints zeros for a day it has
 no trades for (shares: 7 of 300 dates since Oct 2025, among them 1, 4 and 18 Dec 2026). The clean table now keeps such a day blank, the
-report names it, and the Daily tab shows the last day with figures and names the days without. Live once the table is next rebuilt
-(the nightly, or Market flows by hand); done when the Daily tab reads 17 Dec or later with a real figure.
+report names it, and the Daily tab shows the last day with figures and names the days without. Done and checked live 24 Dec (#372).
+Same section, 24 Dec: a source whose data starts inside the latest bar says so in the headline ("DIIs ... (since 18 Nov)" on the Quarterly
+tab: NSE gives the latest day only, so DIIs begin with the nightly), and the fixed "about two weeks behind" for SEBI is gone.
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 

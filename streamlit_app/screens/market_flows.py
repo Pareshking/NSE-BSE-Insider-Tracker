@@ -2,7 +2,7 @@
 
 Reads `market_flows` (scripts/market_flows.py; columns in docs/DATA_DICTIONARY.md). Each source has its own
 latest day (NSE's provisional figures are out the same evening, NSDL's custodian figures the next day, SEBI's
-mutual fund figures about two weeks later), so each part of the line names its own date. Not placed on a page yet."""
+mutual fund figures days to two weeks later), so each part of the line names its own date. Not placed on a page yet."""
 from __future__ import annotations
 
 import pandas as pd
