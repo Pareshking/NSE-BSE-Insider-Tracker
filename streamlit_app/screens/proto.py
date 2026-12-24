@@ -1120,11 +1120,12 @@ def calendar():
 # ---- Company: the same dense tables, one company, 12 months (R8) ------------------------------------------------------
 
 def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.Range | None = None,
-                   bars: dict | None = None) -> None:
+                   bars: dict | None = None, government: str = '') -> None:
     """Insider decisions, deals and SAST stake changes of one company, as on the topic pages, over `rng` (the company
     page's date control) or the `days` days to the as-of date. Every decision is listed (no size bar: on its own page a
     company's small decisions are the story); market makers, inter-se transfers and moves under 0.1% stay counted. `bars`: HTML under
-    the insider and deal headings (the Company page's bought-against-sold bars, 19 Nov 2026)."""
+    the insider and deal headings (the Company page's bought-against-sold bars, 19 Nov 2026). `government`: the Government's
+    offers for sale over the dates in words, said under the table that leaves them out."""
     bars = bars or {}
     ref = pd.Timestamp(ctx.ref)
     if rng is not None:
@@ -1141,7 +1142,9 @@ def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.
     d = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     st.html(f'<h2 class="dt-h2">Insider decisions <span>promoters, directors and KMP · open market · {span} · each decision added up</span></h2>' + bars.get('insiders', ''))
     st.html(_insider_table(ctx, d, px, names, company_col=False) if not d.empty
-            else f'<p class="dt-empty">No promoter, director or KMP traded on the market, {span}.</p>')
+            else f'<p class="dt-empty">No {"other " if government else ""}promoter, director or KMP traded on the market, {span}.</p>')
+    if government:
+        st.html(f'<p class="dt-foot">{esc(government)}; not counted as insider selling.</p>')
 
     dl = ctx.deals[ctx.deals['isin'] == isin] if isin and not ctx.deals.empty else ctx.deals.iloc[0:0]
     dl = dl[rng.mask(dl['date'])] if not dl.empty else dl

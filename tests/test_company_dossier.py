@@ -77,3 +77,33 @@ def test_company_view_keeps_every_event_with_its_kinds_and_reads():
     assert pros.iloc[1]['reads']['Promoter buying'] == 'drag'                                  # a tag, the row stays
     assert pros.iloc[0]['reads'] == {'Big investor in': 'not_measured'}
     assert list(cons['kind']) == ['Pledge created']
+
+
+def _gov(day, value, qty, who='President of India', kind='offer_for_sale', primary=True):
+    return {'person_name': who, 'person_role': 'promoter', 'kind': kind, 'side': 'SELL', 'is_primary': primary, 'value': value, 'quantity': qty,
+            'broadcast_date': day, 'trade_date_to': day}
+
+
+def test_the_company_page_names_the_governments_sales():
+    from screens.company import government_sales, government_text
+    t = pd.DataFrame([_gov('2026-12-11', 45_10e7, 28_72_58_330), _gov('2026-12-11', 45_10e7, 28_72_58_330, primary=False),
+                      _gov('2026-12-12', 1e9, 5, who='A Promoter'), _gov('2026-12-12', 1e9, 5, kind='market')])
+    g = government_sales(t)
+    assert len(g) == 1 and government_text(g) == 'the Government sold ₹4,510 Cr by offer for sale on 11 Dec 2026'
+    two = government_sales(pd.DataFrame([_gov('2026-12-11', 45_10e7, 10), _gov('2026-02-12', 90e7, 10)]))
+    assert government_text(two) == 'the Government sold ₹4,600 Cr in 2 offers for sale, the last on 11 Dec 2026'
+    none = government_text(government_sales(pd.DataFrame([_gov('2025-12-03', None, 46_15_70_000)])))
+    assert '46,15,70,000 shares' in none and 'no usable price' in none and '₹' not in none
+    assert government_text(government_sales(t.iloc[2:])) == '' and government_sales(pd.DataFrame()).empty
+
+
+def test_the_checks_and_the_chip_say_the_governments_sale_without_a_warning():
+    from screens import company_glance as cg
+    said = 'The Government sold ₹4,510 Cr by offer for sale on 11 Dec 2026'
+    f = {x.name: x for x in cg.red_flags(0.0, [], [], government=said)}
+    assert (f['Promoter selling'].level, f['Promoter selling'].text) == ('info', said)
+    both = {x.name: x for x in cg.red_flags(0.0, [], [], promoter_sold=5e7, government=said)}['Promoter selling']
+    assert both.level == 'warn' and said in both.text
+    ref = pd.Timestamp('2026-12-23')
+    c = {x.key: x for x in cg.chips(cg.insider_flow(pd.DataFrame(), ref), None, None, cg.deal_flow(pd.DataFrame(), ref), list(f.values()), government=True)}
+    assert "Government's offer for sale is not counted" in c['insiders'].note and c['flags'].note == 'every check passed'

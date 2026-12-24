@@ -789,10 +789,6 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     gov_sale = _true(df['kind'].eq('market') & df['side'].eq('SELL') & is_government_promoter(df))
     # `is_market` stays until the checks below have run: it is a trade at a market price, so a value filed at face value is held as before.
     df.loc[gov_sale, 'kind'] = 'offer_for_sale'
-    g = df[gov_sale]
-    t['government_offers_for_sale'] = {'count': int(len(g)), 'examples': [
-        {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
-        for c, p, e, d, v in zip(g['company'], g['person_name'], g['exchange'], g['trade_date_to'], g['value'])][:25]}
     t['same_trade_two_names'] = same_trade_two_names(df)
 
     # --- flags: kept, but held back from rankings until checked ---
@@ -869,7 +865,10 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # (the price check and its repairs ran above, before the flags that read the value)
     pc = df['price_check']
     market = df['is_market'].astype(bool)
-    flag(market & pc.eq('face_value'), 'valued_at_face_value')
+    # A government sale valued at face value stays, without its rupees (blanked below, once the exchanges' copies are paired): it is in
+    # no total, and dropping it made the company's page say its promoter had not sold (Bank of Maharashtra, Dec 2025).
+    gov_face = gov_sale & _true(pc.eq('face_value'))
+    flag(market & pc.eq('face_value') & ~gov_face, 'valued_at_face_value')
     flag(market & pc.isin(['far_below', 'far_above']), 'price_far_outside_day_range')
     marks = [[] for _ in range(len(df))]
     for i in np.flatnonzero(_true(market & pc.isin(['below', 'above']))):
@@ -880,6 +879,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         marks[i].append('promoter_group_transfer')
     for i in np.flatnonzero(gov_sale):
         marks[i].append('government_offer_for_sale')
+    for i in np.flatnonzero(gov_face):
+        marks[i].append('value_at_face_value_left_out')
     df.loc[gov_sale, 'is_market'] = False
     df['flags'] = [','.join(f) for f in flags]
     df['marks'] = [','.join(m) for m in marks]
@@ -933,6 +934,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     t['nse_bse_copies'] = {'linked': len(pairs),
                            'linked_bse_nightly_on_span': int(bse_night.loc[[j for _, j in pairs]].sum()) if pairs else 0,
                            'bse_refiled': len(refiled)}
+
+    df.loc[gov_face, ['value', 'price', 'pct_of_mcap', 'signed_value']] = np.nan   # `value_filed` keeps what was filed
+    g = df[gov_sale]
+    t['government_offers_for_sale'] = {'count': int(len(g)), 'without_value': int(gov_face.sum()), 'examples': [
+        {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
+        for c, p, e, d, v in zip(g['company'], g['person_name'], g['exchange'], g['trade_date_to'], g['value'])][:25]}
 
     # Pledges netted per company and filing day (13 Nov 2026, from the raw exchange data): Embassy Developments' promoter
     # group released 9.79 cr shares and pledged 6.79 cr + 3.00 cr again on one filing, Rs 1,021.6 cr of rows whose pledged

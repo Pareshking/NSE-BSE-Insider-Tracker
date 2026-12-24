@@ -69,7 +69,9 @@ def government_sales(trades: pd.DataFrame) -> pd.DataFrame:
     and every total leave them out; the Ideas page still says them, as supply and not a view (cards.py)."""
     if trades is None or trades.empty or not {'kind', 'side', 'person_role', 'person_name'} <= set(trades.columns):
         return pd.DataFrame()
-    t = trades[trades['kind'].eq('offer_for_sale') & trades['side'].eq('SELL') & is_government_promoter(t=trades)]
+    # one filed at face value has no rupees to say
+    t = trades[trades['kind'].eq('offer_for_sale') & trades['side'].eq('SELL') & is_government_promoter(t=trades)
+               & pd.to_numeric(trades['value'], errors='coerce').gt(0)]
     return eligible(t.assign(is_market=True)) if len(t) else pd.DataFrame()
 
 

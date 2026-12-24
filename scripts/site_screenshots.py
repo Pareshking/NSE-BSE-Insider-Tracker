@@ -18,7 +18,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 PAGES = [('', 'dashboard'), ('today', 'today'), ('ideas', 'ideas'), ('insiders', 'insiders'), ('deals', 'deals'), ('stakes', 'stakes'), ('situations', 'situations'),
-         ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('company?symbol=PARAS', 'company-paras'), ('data-health', 'data-health'),
+         ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('company?symbol=PARAS', 'company-paras'), ('company?symbol=SAIL', 'company-sail'), ('data-health', 'data-health'),
          ('watchlist?watch=HAVELLS,JSL,HCLTECH,TITAN', 'watchlist'), ('raises', 'raises'), ('risks', 'risks'),
          ('investors', 'investors'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('glossary', 'glossary'), ('method', 'method'), ('track-record', 'evidence'), ('filings-all', 'filings'), ('data', 'data'), ('market', 'old-market-address'),
          ('proto-today', 'old-proto-address'),
@@ -34,7 +34,7 @@ CLICK = {'holders-90d': '90 days', 'foreign-investors-ytd': 'YTD'}   # the secto
 WIDTHS = {'desktop': (1440, 2600), 'phone': (390, 2200)}
 # Long pages get a tall window: Streamlit scrolls inside its own container, so a full-page shot stops at the window's
 # height and the lower sections were never seen on real data (19 Nov 2026).
-TALL = {'foreign-investors': 7000, 'foreign-investors-ytd': 7000, 'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'dashboard': 7000,
+TALL = {'foreign-investors': 7000, 'foreign-investors-ytd': 7000, 'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'company-sail': 9000, 'dashboard': 7000,
         'entity-sbi-mf': 5000, 'holders-90d': 3000, 'insiders': 6000, 'insiders-1m': 7000, 'deals': 6000, 'stakes': 5000}
 # The page head the preview waits for: the older heads are `.head`, the redesign's (ui/v4.py) is `.v4-head`. Waiting on one
 # alone made every rebuilt page "never render" after 90 s (28 Nov 2026).
