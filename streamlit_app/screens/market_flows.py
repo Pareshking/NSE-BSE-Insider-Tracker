@@ -25,7 +25,7 @@ def _did(category: str, net) -> str:
 
 def _latest(df: pd.DataFrame, source: str, segments) -> pd.DataFrame:
     """Rows of the first of `segments` the source has, on that segment's latest day."""
-    rows = df[df['source'] == source]
+    rows = df[(df['source'] == source) & df['net_cr'].notna()]   # blank: a day SEBI reports no trades for
     for seg in segments:
         part = rows[rows['segment'] == seg]
         if not part.empty:

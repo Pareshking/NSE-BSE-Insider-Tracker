@@ -32,6 +32,11 @@ owner found on a forum in all 244 month cells compared, and the site's YTD by se
 -1,16,660 Cr for 1 Jan to 15 Dec against NSDL's daily equity total (every route) of -1,16,656; the exchange route alone is -2,04,108.
 DII by sector (the forum's second table) is not collected; its source is not known.
 
+Found on the live site after the merge, 24 Dec: the Daily tab showed "Mutual funds ₹0 (18 Dec)". SEBI prints zeros for a day it has
+no trades for (shares: 7 of 300 dates since Oct 2025, among them 1, 4 and 18 Dec 2026). The clean table now keeps such a day blank, the
+report names it, and the Daily tab shows the last day with figures and names the days without. Live once the table is next rebuilt
+(the nightly, or Market flows by hand); done when the Daily tab reads 17 Dec or later with a real figure.
+
 ## Early schedule slots, 11 Dec 2026 (owner)
 
 On 9 and 10 Dec GitHub started every scheduled run in this repo 12-14 hours late (the nightly due 18:07 UTC started
