@@ -787,8 +787,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # SAIL, 10-11 Dec 2026, President of India, 28,72,58,330 shares (6.95%), was 30% of the month's insider selling. A budget
     # receipt, not an insider's view: the kind an offer for sale filed as one already has.
     gov_sale = _true(df['kind'].eq('market') & df['side'].eq('SELL') & is_government_promoter(df))
+    # `is_market` stays until the checks below have run: it is a trade at a market price, so a value filed at face value is held as before.
     df.loc[gov_sale, 'kind'] = 'offer_for_sale'
-    df.loc[gov_sale, 'is_market'] = False
     g = df[gov_sale]
     t['government_offers_for_sale'] = {'count': int(len(g)), 'examples': [
         {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
@@ -880,6 +880,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         marks[i].append('promoter_group_transfer')
     for i in np.flatnonzero(gov_sale):
         marks[i].append('government_offer_for_sale')
+    df.loc[gov_sale, 'is_market'] = False
     df['flags'] = [','.join(f) for f in flags]
     df['marks'] = [','.join(m) for m in marks]
     df['needs_review'] = df['flags'] != ''

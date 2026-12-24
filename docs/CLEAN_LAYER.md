@@ -338,7 +338,8 @@ Insider trades (`insiders_clean/insider.py`):
 - **The Government's stake sales** (24 Dec 2026): a market sale by a promoter named President of India, Government of ... or
   Governor of ... is read as an offer for sale, whatever mode the filing names: the way the Government sells listed stakes. Marked
   `government_offer_for_sale`, counted with company and value as `government_offers_for_sale`. Out of every insider total; the
-  Ideas page still shows it as "Supply, not a view" (`signals.government_sales`). A government buy keeps its kind.
+  Ideas page still shows it as "Supply, not a view" (`signals.government_sales`). A government buy keeps its kind. The data checks run on it as on
+  a market trade, so a row valued at face value is still held back.
 
 ## Data checks (insider filings, from the 09 Oct brief)
 
