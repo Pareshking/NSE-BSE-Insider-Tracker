@@ -39,6 +39,8 @@ Same section, 24 Dec: a source whose data starts inside the latest bar says so i
 tab: NSE gives the latest day only, so DIIs begin with the nightly), and the fixed "about two weeks behind" for SEBI is gone.
 A bar the data starts inside (DIIs in November and Oct–Dec 26, every source in Oct–Dec 25) is pale with an outline, on the Dashboard and
 Foreign investors, and its tooltip gives the days it covers.
+On a phone each bar now keeps to its own slot (they were 14 px whatever the width, so neighbours overlapped),
+and the legend takes two rows ("DIIs (NSE)" was cut off).
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 
