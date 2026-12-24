@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pandas as pd
 from ui import kit, v4
+from ui.dates import PRODUCT_START
 from ui.kit import esc
 from ui.theme import C
 
@@ -76,11 +77,12 @@ def weekly(df: pd.DataFrame | None, when: str, ref, weeks: int = SPARK_WEEKS, va
 class Window:
     """The period of the insider, deal and SAST figures: `days` to `end`, both counted, and its words."""
 
-    def __init__(self, end, days: int):
+    def __init__(self, end, days: int, preset: str = ''):
         self.end, self.days = pd.Timestamp(end).normalize(), int(days)
-        self.short = f'{self.days} days' if self.days != 1 else '1 day'
-        self.span = f'in {self.short}'
-        self.before = f'vs the {self.short} before'
+        count = f'{self.days} days' if self.days != 1 else '1 day'
+        self.short = {'ytd': 'year to date', '1y': '1 year'}.get(preset, count)
+        self.span = {'ytd': 'this year', '1y': 'in a year'}.get(preset, f'in {count}')
+        self.before = f'vs the {count} before'
 
 
 # ---- 1. KPI figures -------------------------------------------------------------------------------------------------
@@ -306,9 +308,11 @@ def sast_kpi(sa: pd.DataFrame | None, ref, days: int = SAST_DAYS) -> dict | None
         return None
     now, prev = sast_moves(sa, ref, days), sast_moves(sa, pd.Timestamp(ref) - pd.Timedelta(days=days), days)
     c, p = now[now['cross'] != ''], prev[prev['cross'] != '']
+    # a period before that starts ahead of the product window is no comparison (a year against the weeks held before it)
+    reaches = pd.Timestamp(ref) - pd.Timedelta(days=2 * days) >= pd.Timestamp(PRODUCT_START)
     sm = sast_moves(sa, ref, 7 * SPARK_WEEKS)
     spark = weekly(sm[sm['cross'] != ''], '_f', ref)
-    return {'n': len(c), 'in': int(c['up'].sum()), 'out': int((~c['up'].astype(bool)).sum()), 'before': len(p),
+    return {'n': len(c), 'in': int(c['up'].sum()), 'out': int((~c['up'].astype(bool)).sum()), 'before': len(p) if reaches else None,
             'spark': spark}
 
 
@@ -510,18 +514,18 @@ def _chart_base(chart):
         labelPadding=6).configure_legend(labelColor=C['ink-2'], title=None, orient='top', symbolType='square', labelFontSize=12)
 
 
-def flows_chart(months: pd.DataFrame):
-    """Diverging monthly bars, one colour per series (sign shows the direction)."""
+def flows_chart(months: pd.DataFrame, unit: str = 'Month'):
+    """Diverging bars per month (or day, week, quarter: `unit`), one colour per series (sign shows the direction)."""
     import altair as alt
     domain = list(dict.fromkeys(months['series']))
     rng = [{'FPIs (NSDL)': C['series-fpi'], 'Mutual funds (SEBI)': C['series-mf'], 'DIIs (NSE)': C['series-dii']}[s] for s in domain]
     base = alt.Chart(months).encode(
-        x=alt.X('label:N', sort=list(dict.fromkeys(months['label'])), title=None, axis=alt.Axis(labelAngle=0, grid=False)),
+        x=alt.X('label:N', sort=list(dict.fromkeys(months['label'])), title=None, axis=alt.Axis(labelAngle=0, grid=False, labelOverlap='greedy')),
         xOffset=alt.XOffset('series:N', sort=domain))
-    bars = base.mark_bar(cornerRadius=2, size=14).encode(
+    bars = base.mark_bar(cornerRadius=2, size=14 if months['label'].nunique() * len(domain) <= 36 else 9).encode(
         y=alt.Y('net_cr:Q', title=None, axis=alt.Axis(format='~s', tickCount=5, labelExpr="'₹' + datum.label + ' Cr'")),
         color=alt.Color('series:N', scale=alt.Scale(domain=domain, range=rng)),
-        tooltip=[alt.Tooltip('series:N', title='Who'), alt.Tooltip('label:N', title='Month'),
+        tooltip=[alt.Tooltip('series:N', title='Who'), alt.Tooltip('label:N', title=unit),
                  alt.Tooltip('net_cr:Q', title='Net ₹ Cr', format=',.0f'), alt.Tooltip('days:Q', title='Days in the data')])
     zero = alt.Chart(pd.DataFrame({'y': [0]})).mark_rule(color=C['ink-4'], strokeWidth=1).encode(y='y:Q')
     return _chart_base((bars + zero).properties(height=260))
@@ -596,8 +600,8 @@ def render():
     from ui import dates
     elig = ctx.eligible
     rng = dates.range_picker('dashboard', *dates.bounds(elig['seen'] if elig is not None and 'seen' in elig else None,
-                                                         hi=ctx.ref), default='1m', presets=('1w', '1m', '3m', '6m'))
-    w = Window(rng.end_ts, rng.days)
+                                                         hi=ctx.ref), default='1m', presets=('1w', '1m', '3m', '6m', 'ytd', '1y'))
+    w = Window(rng.end_ts, rng.days, rng.preset)
     ins = insider_kpi(elig, w.end, w.days)
     fpi = fpi_kpi(flows)
     mf = mf_kpi(stock)
@@ -608,11 +612,11 @@ def render():
               + v4.jump_html([('flows', 'Market flows'), ('agree', 'Where the smart money agrees'), ('leaders', 'Insider buying'),
                               ('funds', 'Funds'), ('fpi-sectors', 'FPI sectors'), ('coming', 'Coming up')]))
     _safe(_kpis, ctx, ref, w, summary, flows, stock, ins, fpi, mf)
-    _safe(_flows_tile, flows)
+    st.fragment(_safe)(_flows_tile, flows)          # a tab redraws its own section, not the page
     _safe(_agree_tile, ctx, ref, stock, names)
     _safe(_leaders_tile, ctx, w, px, names, summary)
-    _safe(_funds_tile, ctx, stock, names)
-    _safe(_fpi_sector_tile)
+    st.fragment(_safe)(_funds_tile, ctx, stock, names)
+    st.fragment(_safe)(_fpi_sector_tile)
     _safe(_coming_tile, ctx, ref)
 
 
@@ -701,32 +705,39 @@ def _kpis(ctx, ref, w, summary, flows, stock, ins, fpi, mf):
 
 def _flows_tile(flows):
     import streamlit as st
+    from ui import dates
+
+    from screens import period_logic as pl
     fpi_d = flow_days(flows, 'nsdl', 'fpi', ('equity_exchange', 'equity'))   # the secondary market where NSDL's routes are held
     secondary = not fpi_d.empty and fpi_d['segment'].iloc[0] == 'equity_exchange'
     mf_d = flow_days(flows, 'sebi', 'mf', ('equity',))
     dii_d = flow_days(flows, 'nse', 'dii', NSE_SEGMENTS)
-    parts = []
-    for name, d in (('FPIs (NSDL)', fpi_d), ('Mutual funds (SEBI)', mf_d), ('DIIs (NSE)', dii_d)):
-        m = flow_months(d)
-        if not m.empty:
-            parts.append(m.assign(series=name))
-    if not parts:
+    series = [(name, d) for name, d in (('FPIs (NSDL)', fpi_d), ('Mutual funds (SEBI)', mf_d), ('DIIs (NSE)', dii_d)) if not d.empty]
+    if not series:
         st.html(_q('Is foreign or domestic money coming in?', 'Not collected yet',
                    'The market flows (NSE, NSDL, SEBI) fill in after the first nightly run.', 'flows'))
         return
-    m = pd.concat(parts, ignore_index=True)
-    months = sorted(m['month'].unique())[-12:]
-    m = m[m['month'].isin(months)].assign(label=lambda f: f['month'].map(lambda x: pd.Period(x, 'M').strftime('%b %y')))
-    last = m[m['month'] == months[-1]].set_index('series')['net_cr']
-    ans = ' · '.join(f'{s.split(" (")[0]} {crore(v)}' for s, v in last.items())
-    why = (f'Net equity buying a month, ₹ crore. {_month(months[-1])} is to date. FPIs from NSDL\'s custodian reports (reporting dates)'
+    head = st.empty()   # the answer follows the tabs under it
+    grain = dates.period_tabs('dash_flow_grain', pl.GRAINS, 'month', 'Flows by')
+    m = pl.cut_buckets(pd.concat([pl.flow_buckets(d, grain).assign(series=name) for name, d in series], ignore_index=True), grain)
+    newest = m['start'].max()
+    ans = []
+    for name, _ in series:   # each source's own latest bucket, named when it is an older one (SEBI runs two weeks behind)
+        own = m[m['series'] == name]
+        if len(own):
+            r = own.iloc[-1]
+            ans.append(f'{name.split(" (")[0]} {crore(r["net_cr"])}' + ('' if r['start'] == newest else f' ({r["label"]})'))
+    first = pl.part_first(pd.concat([d for _, d in series]), m)
+    why = (f'Net equity buying a {grain}, ₹ crore' + ('' if grain == 'day' else f'; the latest {grain} is to date') + '. '
+           + (f'The first bar starts on {kit.day(first)}, where the data does. ' if first is not None else '')
+           + 'FPIs from NSDL\'s custodian reports (reporting dates)'
            + (', bought and sold on the exchanges (IPOs, QIPs and other primary allotments left out); ' if secondary else '; ')
            + 'mutual funds from SEBI (about two weeks behind); ')
     why += ('DIIs from NSE\'s provisional figures, which give only the latest day, so their bars hold only the days kept since the nightly began.'
             if not dii_d.empty else 'DIIs: NSE gives the latest day only and none is kept yet.')
-    st.html(_q('Is foreign or domestic money coming in?', esc(ans) + f' <span class="dash-when">in {pd.Period(months[-1], "M").strftime("%B")} so far</span>',
-               esc(why), 'flows', ('Context, not a stock signal', '')))
-    st.altair_chart(flows_chart(m), width='stretch')
+    head.html(_q('Is foreign or domestic money coming in?', esc(' · '.join(ans)) + f' <span class="dash-when">{esc(pl.when_text(newest, grain))}</span>',
+                 esc(why), 'flows', ('Context, not a stock signal', '')))
+    st.altair_chart(flows_chart(m, grain.capitalize()), width='stretch')
 
 
 def _agree_tile(ctx, ref, stock, names):
@@ -797,7 +808,10 @@ def _leaders_tile(ctx, w, px, names, summary):
 def _funds_tile(ctx, stock, names):
     import streamlit as st
     from data import store
+    from ui import dates
 
+    from screens import funds_logic as fl
+    from screens import period_logic as pl
     from screens.proto import _company, _table
     s = mf_kind(stock)
     if s.empty:
@@ -805,17 +819,26 @@ def _funds_tile(ctx, stock, names):
                    'The fund houses\' month-end portfolios fill this in after their first collection.', 'funds', ('Not measured', '')))
         return
     month = s['month'].max()
-    bought, sold = mf_month_lists(stock, month)
+    held = fl.months(s)
+    spans = {k: k for k in fl.RANGES if fl.range_months(k, month) <= len(held)}
+    head = st.empty()   # the answer follows the tabs under it
+    span = dates.period_tabs('dash_fund_span', spans, 'Month', 'Funds period')
+    win = fl.window(held, month, fl.range_months(span, month))
+    many = len(win) > 1
+    src = pl.fund_window(s, win) if many else stock
+    when = f'{_month(win[0])} to {_month(month)}' if many else _month(month)
+    bought, sold = mf_month_lists(src, month)
     sec = ctx.securities
     syms = dict(zip(sec['isin'], sec['nse_symbol'])) if sec is not None and not sec.empty and 'nse_symbol' in sec else {}
-    st.html(_q('What are fund managers buying?', esc(', '.join((names.get(i) or n) for i, n in zip(bought['isin'].head(3), bought['name'].head(3))) or 'No net buying'),
-               esc(f'Every mutual fund scheme, index funds and ETFs too, {_month(month)} month-end against the month before, at the month-end price.'),
+    head.html(_q('What are fund managers buying?', esc(', '.join((names.get(i) or n) for i, n in zip(bought['isin'].head(3), bought['name'].head(3))) or 'No net buying'),
+               esc(f'Every mutual fund scheme, index funds and ETFs too, {when} month-end{"s added up, each" if many else ""} against the month before, at the month-end price.'),
                'funds', ('Not measured', '')))
 
     def tbl(x):
-        return _table([('co', 'Company', 'l'), ('net', 'Net', 'r'), ('h', 'Houses + / −', 'r ph')],
+        up, dn = ('months_bought', 'months_sold') if many else ('houses_adding', 'houses_cutting')
+        return _table([('co', 'Company', 'l'), ('net', 'Net', 'r'), ('h', 'Months + / −' if many else 'Houses + / −', 'r ph')],
                       [{'co': _company(names.get(r['isin']) or r.get('name'), syms.get(r['isin'])), 'net': f'<b>{esc(crore(r["_n"]))}</b>',
-                        'h': f'<span class="up">{int(r["houses_adding"])}</span> / <span class="dn">{int(r["houses_cutting"])}</span>'}
+                        'h': f'<span class="up">{int(r[up])}</span> / <span class="dn">{int(r[dn])}</span>'}
                        for r in x.to_dict('records')])
     left, right = st.columns(2, gap='large')
     with left:
@@ -823,13 +846,13 @@ def _funds_tile(ctx, stock, names):
     with right:
         st.html('<p class="dash-sub-h">Sold most</p>' + (tbl(sold) if len(sold) else '<p class="dt-empty">None of ₹1 Cr or more.</p>'))
     smap, source = sector_map(store.industry_table(), sec)
-    g, unplaced = mf_by_sector(stock, smap, month)
+    g, unplaced = mf_by_sector(src, smap, month)
     if g.empty:
-        st.html('<p class="dt-empty">No sector to group the month\'s buying by: neither the industry table nor the security master has one.</p>')
+        st.html('<p class="dt-empty">No sector to group the buying by: neither the industry table nor the security master has one.</p>')
     else:
         where = 'the official classification (NSE, else BSE, else Value Research)' if source == 'industry' else 'the security master'
         st.html(f'<p class="dash-sub-h">Net by sector <span>the 10 largest either way · sector from {where}'
-                + (f'; {unplaced * 100:.0f}% of the month\'s moves have no sector and are left out' if unplaced >= 0.01 else '') + '</span></p>')
+                + (f'; {unplaced * 100:.0f}% of the moves have no sector and are left out' if unplaced >= 0.01 else '') + '</span></p>')
         st.html(hbar_chart(g, 'sector', 'net_cr'))
     st.html(_foot('/funds', 'Funds: bought, sold, new positions and exits'))
 
@@ -837,20 +860,25 @@ def _funds_tile(ctx, stock, names):
 def _fpi_sector_tile():
     import streamlit as st
     from data import store
-    end, x = fpi_sectors(store.table('fpi_sector_flows'))
-    if x.empty:
+    from ui import dates
+
+    from screens import period_logic as pl
+    df = store.table('fpi_sector_flows')
+    periods = pl.sector_periods(df)
+    if not periods:
         st.html(_q('Where are foreign investors putting money?', 'Not collected yet',
                    'NSDL\'s fortnightly sector-wise FPI report fills this in after the market flows job reads it.', 'fpi-sectors',
                    ('Context, not a stock signal', '')))
         return
-    start = pd.to_datetime(x['period_start'].iloc[0], errors='coerce') if 'period_start' in x else pd.NaT
+    head = st.empty()   # the answer follows the tabs under it
+    w = pl.sector_window(df, dates.period_tabs('dash_sector_span', periods, pl.SECTOR_DEFAULT, 'Sector period'))
+    x = w['x']
     top_in = x[x['net_equity_cr'] > 0].head(2)['sector'].tolist()
     top_out = x[x['net_equity_cr'] < 0].sort_values('net_equity_cr').head(2)['sector'].tolist()
     ans = ('In: ' + ', '.join(top_in) if top_in else 'No sector bought') + ('; out: ' + ', '.join(top_out) if top_out else '')
-    span = f'{start:%d %b} to {end:%d %b %Y}' if pd.notna(start) else f'the fortnight to {end:%d %b %Y}'
-    st.html(_q('Where are foreign investors putting money?', esc(ans),
-               esc(f'Net FPI equity investment by sector, {span} (NSDL, fortnightly; BSE\'s sector names). The total of all sectors: '
-                   f'{crore(x["net_equity_cr"].sum())}.'), 'fpi-sectors', ('Context, not a stock signal', '')))
+    head.html(_q('Where are foreign investors putting money?', esc(ans),
+                 esc(f'Net FPI equity investment by sector, {pl.sector_span(w)} (NSDL, fortnightly, so no day or week; BSE\'s sector names). '
+                     f'The total of all sectors: {crore(x["net_equity_cr"].sum())}, IPOs and other primary buying included.'), 'fpi-sectors', ('Context, not a stock signal', '')))
     top = fpi_top(x)
     if len(top) < len(x):
         st.html(f'<p class="dash-sub-h">The {len(top)} largest either way <span>of {len(x)} sectors</span></p>')

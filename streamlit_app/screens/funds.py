@@ -457,7 +457,7 @@ def render():
                                      help='Active leaves out index funds, ETFs and funds of funds, which buy what their index '
                                           'holds. Every scheme counts them too.') or 'Every scheme'
     passive = scope == 'Every scheme'
-    win = fl.window(mf_ms, month, fl.RANGES[span])
+    win = fl.window(mf_ms, month, fl.range_months(span, month))
 
     names_by_key, not_collected = _house_names()
     house_keys = sorted(ch.loc[ch['month'].isin(win), 'amc'].unique()) if ch is not None and not ch.empty else []

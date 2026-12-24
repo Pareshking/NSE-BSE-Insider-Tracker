@@ -22,7 +22,7 @@ import pandas as pd
 
 MIN_NET_CR = 1.0           # a stock's net buying or selling under Rs 1 Cr is counted, not listed
 COMPLETE_SHARE = 0.9       # a month is complete when at least this share of the most houses ever compared is in it
-RANGES = {'Month': 1, '3 months': 3, '6 months': 6, '12 months': 12}
+RANGES = {'Month': 1, '3 months': 3, '6 months': 6, 'YTD': None, '12 months': 12}   # YTD: from January
 LEVELS = ('macro', 'sector', 'industry', 'basic_industry')
 LEVEL_LABEL = {'macro': 'Macro sector', 'sector': 'Sector', 'industry': 'Industry', 'basic_industry': 'Basic industry'}
 UNCLASSIFIED = 'Not classified'
@@ -74,6 +74,11 @@ def default_month(ch: pd.DataFrame | None, ms: list[str] | None = None) -> str |
         return ms[0]
     top = max(n.values())
     return next((m for m in ms if n.get(m, 0) >= COMPLETE_SHARE * top), ms[0])
+
+
+def range_months(span: str, month: str) -> int:
+    """How many month-ends a RANGES choice holds, ending on `month` (YYYY-MM): YTD is January to it."""
+    return RANGES[span] or int(month[5:7])
 
 
 def window(ms: list[str], month: str, n: int) -> list[str]:

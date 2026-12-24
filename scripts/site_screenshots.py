@@ -26,15 +26,15 @@ PAGES = [('', 'dashboard'), ('today', 'today'), ('ideas', 'ideas'), ('insiders',
          ('insiders?range=1m', 'insiders-1m'), ('deals?from=2026-10-01&to=2026-10-31', 'deals-custom'),
          ('today?day=2026-11-10', 'today-past-day'), ('calendar?range=3m', 'calendar-3m'),
          ('entity?id=sbi-mutual-fund', 'entity-sbi-mf'), ('ownership', 'holders'), ('investor-flows', 'investor-flows'),
-         ('ownership', 'holders-90d')]
+         ('ownership', 'holders-90d'), ('foreign-investors', 'foreign-investors-ytd')]
 # A period button pressed before the screenshot, where the default period is often empty.
-CLICK = {'holders-90d': '90 days'}
+CLICK = {'holders-90d': '90 days', 'foreign-investors-ytd': 'YTD'}   # the sector tabs are the first with a YTD
 # Tall viewports: Streamlit scrolls inside its own container, so a "full page"
 # screenshot would stop at the first screen.
 WIDTHS = {'desktop': (1440, 2600), 'phone': (390, 2200)}
 # Long pages get a tall window: Streamlit scrolls inside its own container, so a full-page shot stops at the window's
 # height and the lower sections were never seen on real data (19 Nov 2026).
-TALL = {'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'dashboard': 7000,
+TALL = {'foreign-investors': 7000, 'foreign-investors-ytd': 7000, 'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'dashboard': 7000,
         'entity-sbi-mf': 5000, 'holders-90d': 3000, 'insiders': 6000, 'insiders-1m': 7000, 'deals': 6000, 'stakes': 5000}
 # The page head the preview waits for: the older heads are `.head`, the redesign's (ui/v4.py) is `.v4-head`. Waiting on one
 # alone made every rebuilt page "never render" after 90 s (28 Nov 2026).
