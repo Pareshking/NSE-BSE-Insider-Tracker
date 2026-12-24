@@ -111,13 +111,15 @@ def when_text(start, grain: str) -> str:
 
 
 def flow_buckets(days: pd.DataFrame | None, grain: str = 'month') -> pd.DataFrame:
-    """Daily rows (date, net_cr) summed per bucket, oldest first: `start`, `net_cr`, `days` reported, `last` day, `label`."""
+    """Daily rows (date, net_cr) summed per bucket, oldest first: `start`, `net_cr`, `days` reported, `first` and `last`
+    day, `label`, and `part`: the bucket the data starts inside, so it holds only the rest of its period."""
     if days is None or days.empty:
-        return pd.DataFrame(columns=['start', 'net_cr', 'days', 'last', 'label'])
+        return pd.DataFrame(columns=['start', 'net_cr', 'days', 'first', 'last', 'label', 'part'])
     d = pd.to_datetime(days['date'])
     g = days.assign(start=d.dt.to_period(_FREQ[grain]).dt.start_time, date=d).groupby('start', as_index=False)
-    out = g.agg(net_cr=('net_cr', 'sum'), days=('date', 'nunique'), last=('date', 'max'))
-    return out.assign(label=out['start'].map(lambda t: bucket_label(t, grain)))
+    out = g.agg(net_cr=('net_cr', 'sum'), days=('date', 'nunique'), first=('date', 'min'), last=('date', 'max'))
+    return out.assign(label=out['start'].map(lambda t: bucket_label(t, grain)),
+                      part=out['start'].eq(out['start'].min()) & (part_first(days, out.head(1)) is not None))
 
 
 def cut_buckets(parts: pd.DataFrame, grain: str) -> pd.DataFrame:
@@ -133,6 +135,11 @@ def part_first(days: pd.DataFrame, shown: pd.DataFrame) -> pd.Timestamp | None:
     first = pd.Timestamp(days['date'].min())
     # a bucket that opens on a weekend or a holiday is whole: only a gap longer than that is said
     return first if first - pd.Timestamp(shown['start'].min()) > pd.Timedelta(days=5) else None
+
+
+def part_note(shown: pd.DataFrame, grain: str) -> str:
+    """The key to the chart's pale bars (dashboard.flows_chart), '' when none is shown."""
+    return f'A pale, outlined bar holds only part of its {grain}, from where the data starts. ' if len(shown) and shown['part'].any() else ''
 
 
 NET_PERIODS = {'day': '1D', '1w': '1W', '1m': '1M', '3m': '3M', '6m': '6M', 'ytd': 'YTD', '1y': '1Y'}

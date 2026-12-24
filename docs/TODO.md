@@ -37,6 +37,8 @@ no trades for (shares: 7 of 300 dates since Oct 2025, among them 1, 4 and 18 Dec
 report names it, and the Daily tab shows the last day with figures and names the days without. Done and checked live 24 Dec (#372).
 Same section, 24 Dec: a source whose data starts inside the latest bar says so in the headline ("DIIs ... (since 18 Nov)" on the Quarterly
 tab: NSE gives the latest day only, so DIIs begin with the nightly), and the fixed "about two weeks behind" for SEBI is gone.
+A bar the data starts inside (DIIs in November and Oct–Dec 26, every source in Oct–Dec 25) is pale with an outline, on the Dashboard and
+Foreign investors, and its tooltip gives the days it covers.
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 

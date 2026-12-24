@@ -98,6 +98,26 @@ def test_flow_buckets_keep_every_rupee_and_match_the_monthly_figures():
     assert len(m) == 12 and pl.part_first(d, m) is None
 
 
+def test_only_the_bar_the_data_starts_inside_is_marked_part():
+    d = days()
+    q = pl.flow_buckets(d, 'quarter')
+    assert q['part'].tolist() == [True] + [False] * (len(q) - 1) and q['first'].iloc[0] == T('2025-10-08')
+    late = d[d['date'] >= '2026-11-18']   # DIIs: kept from 18 Nov
+    m = pl.flow_buckets(late, 'month')
+    assert m['label'].tolist() == [pl.bucket_label(T('2026-11-01'), 'month'), pl.bucket_label(T('2026-12-01'), 'month')]
+    assert m['part'].tolist() == [True, False]
+    assert not pl.flow_buckets(late, 'day')['part'].any() and not pl.flow_buckets(late, 'week')['part'].any()
+    assert not pl.flow_buckets(d[d['date'] >= '2026-06-03'], 'month')['part'].any()   # a few days late: a weekend or holiday
+    assert 'part of its month' in pl.part_note(m, 'month') and pl.part_note(m[~m['part']], 'month') == ''
+    # the mark reaches the chart, and only that bar's
+    c = D.flows_chart(m.assign(series='DIIs (NSE)')).to_dict()
+    enc = c['layer'][0]['encoding']
+    assert enc['fillOpacity']['condition']['test'] == enc['strokeWidth']['condition']['test'] == 'datum.part'
+    assert 'legend' not in enc['stroke'] and enc['stroke']['scale'] == enc['color']['scale']   # one legend; None on either hides both
+    rows = [r for v in c['datasets'].values() for r in v if 'covers' in r]
+    assert [r['part'] for r in rows] == [True, False] and rows[0]['covers'].startswith('18 Nov 2026 to')
+
+
 def test_period_nets_end_on_the_last_day_and_leave_out_what_the_data_does_not_reach():
     n = {r['label']: r for r in pl.period_nets(days())}
     assert list(n) == ['1D', '1W', '1M', '3M', '6M', 'YTD', '1Y']

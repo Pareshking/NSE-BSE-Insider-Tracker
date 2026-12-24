@@ -116,6 +116,7 @@ def _flows_section(flows: pd.DataFrame, fpi: dict | None) -> None:
            + (f'{kit.plural(int(cur["days"]), "day")} in the latest {grain}, ' if grain != 'day' else '') + f'to {kit.day(cur["last"], with_year=False)}'
            + ('. The stock exchange route only: IPOs, QIPs and other primary allotments are left out. ' if secondary else '. ')
            + (f'The first bar starts on {kit.day(first)}, where the data does. ' if first is not None else '')
+           + pl.part_note(mm, grain)
            + 'Market-wide: NSDL does not say which stocks.')
     if fpi and fpi.get('nse_net') is not None:
         why += (f' NSE\'s provisional figure for {kit.day(fpi["nse_day"], with_year=False)} (the exchanges\' cash market, same '
