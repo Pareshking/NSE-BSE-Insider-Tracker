@@ -3,10 +3,12 @@ on required pages").
 
 Two shapes:
 
-- `range_picker`: quick presets (the latest day, 1W, 1M, 3M, 6M, 1Y, since the product start of 8 Oct 2025) and
+- `range_picker`: quick presets (the latest day, 1W, 1M, 3M, 6M, YTD, 1Y, since the product start of 8 Oct 2025) and
   "Custom", which reveals a date-range input. `forward=True` is the Calendar's: the presets run from the data's date
   into the future (the next week, month, three months).
 - `day_picker`: one date, for a page about a single day (Today).
+- `period_tabs`: the same row of tabs for one chart or section whose periods come from its own source (fortnights,
+  month-ends, quarters); it stays out of the address, which carries the page's range only.
 
 Both are clamped to the data's real first and last dates and to the product window (transactions from 8 Oct 2025,
 insiders_clean/pipeline.py), keep the choice per page in session_state (it outlives a visit to another page), and put it
@@ -32,6 +34,7 @@ PRESETS = {
     '1m': ('1M', pd.DateOffset(months=1)),
     '3m': ('3M', pd.DateOffset(months=3)),
     '6m': ('6M', pd.DateOffset(months=6)),
+    'ytd': ('YTD', None),   # from 1 January, as on paresh.streamlit.app; not the financial year (April)
     '1y': ('1Y', pd.DateOffset(years=1)),
     'all': (f'Since {PRODUCT_START.day} {PRODUCT_START:%b %Y}', None),
 }
@@ -147,6 +150,8 @@ def preset_range(code: str, lo, hi, forward: bool = False) -> tuple[date, date]:
         return hi, hi
     if code == 'all':
         return lo, hi
+    if code == 'ytd':
+        return clamp(hi.replace(month=1, day=1), hi, lo, hi)
     start = (pd.Timestamp(hi) - off + pd.Timedelta(days=1)).date()
     return clamp(start, hi, lo, hi)
 
@@ -272,6 +277,25 @@ def range_picker(key: str, lo, hi, default: str = '1w', forward: bool = False, p
     if caption:
         st.caption(f'Showing {label(r, forward)}.')
     return r
+
+
+def period_tabs(key: str, options: dict, default, label: str = 'Period', help: str | None = None):
+    """One row of tabs for a single chart: `options` is {value: name}. Returns the value; the choice outlives a visit to
+    another page (Streamlit drops a widget's state when its page is left). One option or none: nothing is drawn."""
+    if not options:
+        return default
+    default = default if default in options else next(iter(options))
+    if len(options) == 1:
+        return default
+    sk = f'_pt_{key}'
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = st.session_state.get(sk) if st.session_state.get(sk) in options else default
+    with st.container(key=f'pt_{key}'):
+        v = st.segmented_control(label, list(options), format_func=options.get, key=key, required=True, help=help,
+                                 label_visibility='collapsed')
+    v = v if v in options else default
+    st.session_state[sk] = v
+    return v
 
 
 def day_picker(key: str, lo, hi, caption: str | None = None) -> date:

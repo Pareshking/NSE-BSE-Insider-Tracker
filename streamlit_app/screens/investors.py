@@ -13,7 +13,7 @@ from ui.kit import Col, Tile
 from insiders_clean import investors, participants, signals
 from screens.ctx import load
 
-PERIODS = {7: '7 days', 30: '30 days', 90: '90 days'}
+PERIODS = {7: '7 days', 30: '30 days', 90: '90 days', 182: '6 months', 365: '1 year'}
 WHO = ['Funds and institutions', 'Include unclear types']
 STANDING = ('Bulk and block deals only: most fund buying is not disclosed this way. The type of an investor is read from its '
             'name, never confirmed.')

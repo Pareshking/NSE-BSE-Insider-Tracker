@@ -136,12 +136,12 @@ window (from 8 Oct 2025).
 
 | Page (address) | Tables | Date control |
 |---|---|---|
-| Dashboard (`/`, default) | `insider_trades`, `deals`, `sast`, `results`, `market_flows`, `fpi_sector_flows`, `mf_stock_month`, `industry` (else `securities` sectors), `meetings`, `actions`, track summary | range, default 1M (insider, deal and SAST figures; funds, flows and results keep their own periods) |
+| Dashboard (`/`, default) | `insider_trades`, `deals`, `sast`, `results`, `market_flows`, `fpi_sector_flows`, `mf_stock_month`, `industry` (else `securities` sectors), `meetings`, `actions`, track summary | range, default 1M (insider, deal and SAST figures); own tabs on flows (day, week, month, quarter), funds (month-ends) and FPI sectors (fortnights); results keep their season |
 | Today (`/today`) | the ctx set, `market_flows`, `mf_stock_month` | one day |
 | Ideas (`/ideas`, 17 Dec 2026) | the ctx set (eligible insider trades, `shareholding` with BSE's, `deals`, `results`, price summary), `tradability`, `bse_results_filed`, track summary; its buy and avoid cards are stamped nightly into `ledger/ideas/` (precompute) | none: the last 30 days of filings, 14 of deals, 90 for others' selling |
 | Insiders (`/insiders`) | `insider_trades`, price summary | range |
-| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, `mf_unread` (stocks held mostly by houses we don't read), price summary | month end, or 3/6/12-month windows |
-| Foreign investors (`/foreign-investors`, 28 Nov 2026) | `market_flows` (NSDL daily, NSE latest day), `fpi_sector_flows`, company snapshot (`fpi`, `fpi_change_pts`, `fpi_quarter`, `market_cap`, `mcap_bucket`), `public_holders` (type `fpi`), `deals` (client type `fpi`, month to date / 30 / 90 days), `industry`, price summary | none: each part names its own date (flows by day, sectors by fortnight, holdings by quarter end) |
+| Funds (`/funds`) | `mf_stock_month`, `mf_changes`, `mf_scheme_month`, `mf_scheme_moves`, `mf_scheme_coverage`, `industry`, `deals` (month to date), `shareholding`, `mf_unread` (stocks held mostly by houses we don't read), price summary | month end, or 3/6/12-month windows, or YTD |
+| Foreign investors (`/foreign-investors`, 28 Nov 2026) | `market_flows` (NSDL daily, NSE latest day), `fpi_sector_flows`, company snapshot (`fpi`, `fpi_change_pts`, `fpi_quarter`, `market_cap`, `mcap_bucket`), `public_holders` (type `fpi`), `deals` (client type `fpi`, month to date, 1W to 1Y), `shareholding` (FPI % two and four quarters back), `industry`, price summary | tabs per part, cut as its source is released: flows by day, week, month or quarter; sectors a fortnight, 1M (default) to 1Y; holdings 1, 2 or 4 quarters; deals month to date, 1W to 1Y |
 | Deals (`/deals`) | `deals` | range |
 | Stakes (`/stakes`) | `sast`, `bse_sast`, `encumbrances`, `bse_reg31` (BSE's Reg 31 filings, listed with the PDF, not read) | range |
 | Situations (`/situations`) | `tenders`, `rights`, `qip`, `preferential` | range, default 3M |

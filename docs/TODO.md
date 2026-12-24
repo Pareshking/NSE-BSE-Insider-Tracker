@@ -19,6 +19,14 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Period tabs on charts, 24 Dec 2026 (owner: "1D, 1W, Month, quarter, YTD etc views"; "our charts should be based on source data release or structure")
+
+Built: `ui/dates.period_tabs` and `screens/period_logic.py`; YTD (from 1 January) added to the shared date control and Funds.
+A tab redraws its own section only. The tabs of each part are in `docs/DATA_TO_PAGES.md`. Rules: no period finer than the
+source's release (NSDL sectors are fortnightly: no day or week, opens on 1M); a period the data does not reach is not offered;
+a missing fortnight is named. Left alone on purpose: Ideas and the Dashboard's "smart money agrees" (their windows are part of
+the rule), results (a season), coming up (the Calendar has the longer view). Open: check the tabs on real data in the Site preview.
+
 ## Early schedule slots, 11 Dec 2026 (owner)
 
 On 9 and 10 Dec GitHub started every scheduled run in this repo 12-14 hours late (the nightly due 18:07 UTC started
