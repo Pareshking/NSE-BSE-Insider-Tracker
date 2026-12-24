@@ -148,7 +148,7 @@ def _sectors_section() -> None:
     top_out = x[x['net_equity_cr'] < 0].sort_values('net_equity_cr').head(3)['sector'].tolist()
     ans = ('In: ' + _names_list(top_in, 3) if top_in else 'No sector bought') + ('; out: ' + _names_list(top_out, 3) if top_out else '')
     why = (f'Net FPI equity investment by sector, {pl.sector_span(w)} (NSDL, fortnightly, published a few days after; BSE\'s sector names). '
-           f'All sectors together: {dash.crore(x["net_equity_cr"].sum())}. NSDL gives no daily or weekly figure by sector, so a fortnight is '
+           f'All sectors together: {dash.crore(x["net_equity_cr"].sum())}, IPOs, QIPs and other primary buying included, so it is not the exchange-only figure above. NSDL gives no daily or weekly figure by sector, so a fortnight is '
            'the shortest period.' + (' Each fortnight is as the next report restated it.' if w['n'] > 1 else ''))
     with head.container():
         v4.question('Which sectors are foreign investors buying?', ans + ' ' + v4.chip('Context, not a stock signal'), why, 'sectors')

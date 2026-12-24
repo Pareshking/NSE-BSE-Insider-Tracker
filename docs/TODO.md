@@ -25,7 +25,12 @@ Built: `ui/dates.period_tabs` and `screens/period_logic.py`; YTD (from 1 January
 A tab redraws its own section only. The tabs of each part are in `docs/DATA_TO_PAGES.md`. Rules: no period finer than the
 source's release (NSDL sectors are fortnightly: no day or week, opens on 1M); a period the data does not reach is not offered;
 a missing fortnight is named. Left alone on purpose: Ideas and the Dashboard's "smart money agrees" (their windows are part of
-the rule), results (a season), coming up (the Calendar has the longer view). Open: check the tabs on real data in the Site preview.
+the rule), results (a season), coming up (the Calendar has the longer view). Checked 24 Dec on real data (Site preview, run 51506664205).
+
+Sector figures reconciled 24 Dec 2026: NSDL's 24 reports (31 Dec 2025 to 15 Dec 2026) read afresh through our parser equal a table the
+owner found on a forum in all 244 month cells compared, and the site's YTD by sector. The sectors include primary buying: they add to
+-1,16,660 Cr for 1 Jan to 15 Dec against NSDL's daily equity total (every route) of -1,16,656; the exchange route alone is -2,04,108.
+DII by sector (the forum's second table) is not collected; its source is not known.
 
 ## Early schedule slots, 11 Dec 2026 (owner)
 

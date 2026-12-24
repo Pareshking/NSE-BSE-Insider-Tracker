@@ -878,7 +878,7 @@ def _fpi_sector_tile():
     ans = ('In: ' + ', '.join(top_in) if top_in else 'No sector bought') + ('; out: ' + ', '.join(top_out) if top_out else '')
     head.html(_q('Where are foreign investors putting money?', esc(ans),
                  esc(f'Net FPI equity investment by sector, {pl.sector_span(w)} (NSDL, fortnightly, so no day or week; BSE\'s sector names). '
-                     f'The total of all sectors: {crore(x["net_equity_cr"].sum())}.'), 'fpi-sectors', ('Context, not a stock signal', '')))
+                     f'The total of all sectors: {crore(x["net_equity_cr"].sum())}, IPOs and other primary buying included.'), 'fpi-sectors', ('Context, not a stock signal', '')))
     top = fpi_top(x)
     if len(top) < len(x):
         st.html(f'<p class="dash-sub-h">The {len(top)} largest either way <span>of {len(x)} sectors</span></p>')

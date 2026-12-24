@@ -183,6 +183,7 @@ def test_foreign_investors_tabs_change_the_answer_and_the_dates(fpi_site, long_f
     at = _app(monkeypatch, root, 'foreign_investors')
     h = _html(at)
     assert '16 Nov to 15 Dec 2026, 2 fortnights added up' in h and 'in December so far' in h and 'Net over each period to 23 Dec 2026' in h
+    assert 'other primary buying included, so it is not the exchange-only figure above' in h
     assert '01 Dec to 15 Dec 2026 (NSDL' in _press(at, 'fi_sector_span', 'fn')
     assert '01 Jan to 15 Dec 2026, 23 fortnights added up' in _press(at, 'fi_sector_span', 'ytd')
     assert 'in the week from 21 Dec so far' in _press(at, 'fi_flow_grain', 'week')
