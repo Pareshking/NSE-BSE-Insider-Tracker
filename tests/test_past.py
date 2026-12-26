@@ -46,3 +46,12 @@ def test_past_buys_are_counted_once_a_run_and_few_say_nothing():
     assert '2 past buys' in s and '+3.0%' in s and 'ahead 1 of 2' in s and 'too few' in s
     y = pd.DataFrame({'year': [2020, 2022], 'bought': [5e7, 0], 'sold': [0, 2e7]})
     assert [(b['label'], b['value']) for b in cp.yearly(y, None)] == [('2020', 5e7), ('2021', 0.0), ('2022', -2e7)]
+
+
+def test_jumps_are_taken_out_of_the_line_and_nothing_else():
+    import pandas as pd
+    from research_test import without_jumps
+    px = pd.DataFrame({'isin': ['A'] * 4 + ['B'] * 2, 'adj': [100.0, 200.0, 210.0, 105.0, 50.0, 55.0]})
+    jump = pd.Series([None, 1.0, None, -0.5, None, None], dtype=float)
+    got = without_jumps(px, jump)['adj'].round(6).tolist()
+    assert got == [100.0, 100.0, 105.0, 105.0, 50.0, 55.0]

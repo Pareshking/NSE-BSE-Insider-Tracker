@@ -151,6 +151,64 @@ def show(df, cols, title):
         print(df[cols].round(1).to_string(index=False), flush=True)
 
 
+def without_jumps(px: pd.DataFrame, jump: pd.Series) -> pd.DataFrame:
+    """px with every one-day move of over 40% taken out of the line, up and down alike, for cases and peers."""
+    later = jump.where(jump.notna(), 0).add(1)[::-1].groupby(px['isin'][::-1]).cumprod()[::-1]
+    after = later / jump.where(jump.notna(), 0).add(1)      # the jumps after this session, not its own
+    return px.assign(adj=px['adj'] * after)
+
+
+def checks(ev, m, panel, px, close) -> None:
+    """Could the result be something else? Asked after the first result was seen (26 Dec 2026), so none of it changes a
+    verdict: jumps the adjustment may have missed, strength near the high without any insider, and a few large winners."""
+    h = lt.DECIDES
+    j = px.groupby('isin')['adj'].pct_change()
+    near = px.groupby('isin')['date'].diff().dt.days.between(0, 10)
+    jump = j.where((j.abs() > 0.4) & near)
+    prev = px.groupby('isin')['close'].shift()
+    x = px.assign(jump=jump, prev=prev, reset=(px['prev_close'] / prev - 1).abs() > 0.1)[jump.notna()].copy()
+    r, c = panel.sessions.searchsorted(x['date']), panel.lines.get_indexer(x['isin'])
+    x['buyable'] = np.array([panel.ok[min(a, len(panel.sessions) - 1), b] for a, b in zip(r, c)], dtype=bool)
+    say(f'jumps over 40%: {len(x)}; in buyable shares {int(x["buyable"].sum())}; of those the exchange reset the base price on '
+        f'{int((x["buyable"] & x["reset"]).sum())}; price under Rs 5 {int((x["close"] < 5).sum())}')
+    show(x[x['buyable']].sort_values('value', ascending=False).head(25), ['date', 'symbol', 'prev', 'prev_close', 'close', 'jump', 'reset'],
+         'THE LARGEST OF THEM')
+    calm = lt.Panel(without_jumps(px, jump))
+    hi = close.rolling(250, min_periods=120).max().to_numpy()
+    with np.errstate(invalid='ignore', divide='ignore'):
+        off = panel.close / hi - 1
+    rng, picks = np.random.default_rng(5), []
+    for name, ok in (('any_near_high', panel.ok & (off >= -0.05)), ('any_far_below', panel.ok & (off <= -0.30))):
+        a, b = np.nonzero(ok)
+        i = rng.integers(0, len(a), 5000)
+        picks.append(pd.DataFrame({'isin': panel.lines[b[i]], 'day': panel.sessions[a[i]], 'value': np.nan, 'signal': name}))
+    nh = ev[ev['signal'] == 'promoter_buy_near_high'][['isin', 'day']].assign(_n=True)
+    plain = ev[ev['signal'] == 'promoter_buy'].merge(nh, on=['isin', 'day'], how='left')
+    plain = plain[plain['_n'].isna()].drop(columns='_n').assign(signal='promoter_buy_not_near_high')
+    more = lt.space(pd.concat([*picks, plain], ignore_index=True), panel.sessions)
+    both = {'as measured': pd.concat([m, lt.measure(more, panel)], ignore_index=True),
+            'jumps taken out': lt.measure(pd.concat([ev, more], ignore_index=True), calm)}
+    out = []
+    for way, d in both.items():
+        s = lt.summary(d, panel if way == 'as measured' else calm)
+        out.append(s[s['part'].isin(['all', 'early', 'late']) & s['horizon'].eq(h)].assign(way=way))
+    s = pd.concat(out)
+    show(s.pivot_table(index='signal', columns=['way', 'part'], values='mean').round(1).reset_index().set_axis(
+        ['signal'] + [f'{a[:4]} {b}' for a, b in s.pivot_table(index='signal', columns=['way', 'part'], values='mean').columns], axis=1),
+        ['signal', 'as m all', 'as m early', 'as m late', 'jump all', 'jump early', 'jump late'], 'SIX MONTHS WITH THE JUMPS TAKEN OUT')
+    rows = []
+    for sig, g in both['as measured'].groupby('signal'):
+        v = g[f'gross_{h}'].dropna().to_numpy() - (0 if sig in lt.SALES else lt.COST_PCT)
+        if len(v) < 100:
+            continue
+        top = np.sort(v)[::-1][:max(1, len(v) // 20)]
+        draw = rng.choice(v, size=(4000, 25)).mean(1)
+        rows.append({'signal': sig, 'cases': len(v), 'mean': v.mean(), 'without_best_5pct': np.sort(v)[:-len(top)].mean(), 'lost_over_20': (v < -20).mean() * 100,
+                     'won_over_50': (v > 50).mean() * 100, 'baskets_of_25_ahead': (draw > 0).mean() * 100})
+    show(pd.DataFrame(rows), ['signal', 'cases', 'mean', 'without_best_5pct', 'lost_over_20', 'won_over_50', 'baskets_of_25_ahead'],
+         'HOW MUCH RESTS ON THE WINNERS (percent of cases; baskets drawn at random from the ten years)')
+
+
 def run(st: Store) -> pd.DataFrame:
     nse, bse = load_prices(st)
     say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
@@ -208,6 +266,7 @@ def run(st: Store) -> pd.DataFrame:
     today = set(lt.line_of(uni.loc[uni['in_universe'].astype(bool), 'isin']))
     a = lt.audit(ev, panel, nifty, today)
     show(a, list(a.columns), 'THE SITE\'S METHOD AND EACH CORRECTION (six months, no costs)')
+    checks(ev, m, panel, px, close)
     st.put('research/results/events.parquet', m.drop(columns=['p']))
     st.put('research/results/summary.parquet', s)
     st.put('research/results/audit.parquet', a)
