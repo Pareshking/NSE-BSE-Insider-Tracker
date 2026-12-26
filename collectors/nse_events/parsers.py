@@ -196,7 +196,7 @@ CA_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'series', 'purpose', 'sub
 _PURPOSES = [
     (r'buy\s*-?\s*back', 'buyback'),
     (r'\bbonus\b', 'bonus'),
-    (r'split|sub-?division', 'split'),
+    (r'\bspli?t|sub-?division', 'split'),
     (r'spin\s*-?\s*off|de-?merger', 'demerger'),
     (r'reduction\s+of\s+(?:share\s+)?capital|capital\s+reduction', 'capital_reduction'),
     (r'scheme\s+of\s+arrangement|amalgamation', 'scheme'),
@@ -235,7 +235,7 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
                 continue
         ratio = re.search(r'(\d+)\s*:\s*(\d+)', subject)
         price = re.search(r'(?:premium|@|price)[^0-9]*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
-        fv = re.search(r'from\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s+r[se]\.?\s*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
+        fv = re.search(r'fro?m\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s+r[se]\.?\s*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
         divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*per\s*sh', subject, re.IGNORECASE)]
         out.append({
             'event_id': _id('ca', r.get('symbol'), r.get('series'), subject, r.get('exDate'), r.get('recDate')),

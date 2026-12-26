@@ -106,3 +106,32 @@ def test_a_signal_holds_only_when_both_parts_do():
     for bad in (row('late', -0.5, 4, 1), row('late', 0.5, 4, -1), row('late', 0.5, 4, 1, 29)):
         assert lt.verdict(pd.DataFrame([row('early', 1, 5, 2), bad]), 'promoter_buy') == 'not shown to work'
     assert lt.verdict(good.assign(signal='promoter_sell'), 'promoter_sell') == 'not shown to work'
+
+
+def test_splits_filed_in_older_words_and_beside_a_bonus_are_read():
+    from insiders_clean import adjust
+    a = pd.DataFrame([
+        ('J', 'other', '04-Jan-2017', None, 'Fv Splt Frm Rs 10 To Re 1'),
+        ('B', 'bonus', '08-Sep-2016', '1:1', 'Bonus 1:1/Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 2/- Per Share'),
+        ('C', 'bonus', '08-Sep-2016', '1:1', 'Bonus 1:1/Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 2/- Per Share'),
+        ('C', 'split', '08-Sep-2016', None, 'Stock Split From Rs 10 To Rs 2'),
+        ('D', 'bonus', '08-Sep-2016', '1:1', 'Bonus 1:1'),
+        ('E', 'dividend', '08-Sep-2016', None, 'Dividend - Rs 2 Per Share')], columns=['isin', 'purpose', 'ex_date', 'ratio', 'subject'])
+    a['ex_date'] = pd.to_datetime(a['ex_date'], format='%d-%b-%Y')
+    e = adjust.expected_factors(a).set_index('isin')
+    assert e['expected'].round(6).drop('E').to_dict() == {'B': 0.1, 'C': 0.1, 'D': 0.5, 'J': 0.1}
+    assert np.isnan(e.at['E', 'expected']) and not e.at['E', 'split_bonus']
+
+
+def test_a_scheme_is_a_demerger_only_when_the_fall_is_past_any_band():
+    from insiders_clean import adjust
+    days = pd.bdate_range('2018-01-08', periods=4)
+    px = pd.concat([pd.DataFrame({'exchange': 'NSE', 'isin': i, 'symbol': i, 'series': 'EQ', 'date': days, 'close': [100.0, 100, c, c],
+                                  'prev_close': [100.0, 100, 100, c], 'value': 1e7, 'volume': 1e5}) for i, c in (('BIG', 40.0), ('SMALL', 85.0))])
+    acts = pd.DataFrame({'isin': ['BIG', 'SMALL'], 'purpose': 'scheme', 'ex_date': days[2], 'subject': 'Scheme Of Arrangement'})
+    live = adjust.implied_factors(px, actions=acts)
+    assert not live['kind'].eq('demerger').any()
+    f = adjust.implied_factors(px, actions=acts, scheme_fall=adjust.SCHEME_FALL)
+    f = f[f['date'].eq(days[2])].set_index('isin')
+    assert f.at['BIG', 'kind'] == 'demerger' and f.at['BIG', 'factor'] == 0.4
+    assert f.at['SMALL', 'kind'] != 'demerger'

@@ -47,7 +47,7 @@ def one_series(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.DataFrame:
 def adjusted(px: pd.DataFrame, actions: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(px with `adj`, factors). The site's own rule for which resets are splits, bonuses and demergers (adjust.py)."""
     acts = actions.assign(isin=line_of(actions['isin'])) if actions is not None and len(actions) else actions
-    f = adjust.implied_factors(px, actions=acts)
+    f = adjust.implied_factors(px, actions=acts, scheme_fall=adjust.SCHEME_FALL)
     use = f['factor'].where(f['kind'].isin(adjust.KIND_ADJUSTED) & (f['factor'] > 0), 1.0).fillna(1.0)
     f = f.assign(_f=use).sort_values(['isin', 'date'], ascending=[True, False])
     after = f.groupby('isin', sort=False)['_f'].cumprod() / f['_f']      # factors of every later session
