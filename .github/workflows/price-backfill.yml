@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-nse-early, save-bse, test, signal-only, frameworks, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-bse, bse-old-list, test, signal-only, frameworks, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -33,7 +33,7 @@ permissions:
 # The research runs touch only research/ and one artifact. The one that asks NSE keeps to the shared line, so NSE is never
 # asked by two runs at once; the others have their own.
 concurrency:
-  group: ${{ (inputs.research == 'save-bse' || inputs.research == 'test' || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}', inputs.research) || 'r2-archive-writes' }}
+  group: ${{ (inputs.research == 'save-bse' || inputs.research == 'bse-old-list' || inputs.research == 'test' || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}-{1}', inputs.research, inputs.research == 'bse-old-list' && inputs.from || '') || 'r2-archive-writes' }}
   cancel-in-progress: false
 
 jobs:
@@ -55,11 +55,15 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           WHAT: ${{ inputs.research }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
         run: |
           case "$WHAT" in
             save-nse) python -u scripts/research_save.py --what nse ;;
             # 2010-2015, under research/early/
             save-nse-early) python -u scripts/research_save.py --what nse-early ;;
+            # the list of insider filings under the 1992 rules (needs from and to: whole months, 2010-01-01 to 2015-05-31)
+            bse-old-list) python -u scripts/bse_old_insider.py --from "$FROM" --to "$TO" ;;
             save-bse) python -u scripts/research_save.py --what bse ;;
             # then the nightly record as it would read with these results: writes nothing
             test) python -u scripts/research_test.py && python -u scripts/precompute_slim.py --dry-run ;;

@@ -25,8 +25,9 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 - **Done**: Rs 500 Cr as the floor for "Worth reading" (owner, 26 Dec: "yes, limit it to 500 Cr").
 - **Started**: history from 2010 (owner, 26 Dec: "Have a data from 2010 onwards so we can have proper Backtest"). Reading what the exchanges serve for 2010-2015 first: NSE's
   insider filings begin 19 Nov 2015; BSE keeps the disclosures under the 1992 rules on a page of their own. Prices, index closes, corporate actions and deals: being saved under
-  `research/early/` (`docs/CLEAN_LAYER.md`). **Insider filings before 19 Nov 2015 are the gap**: without them the main signal cannot be tested there. BSE refused an automated visit to the old-rules
-  page; the owner is asked to look whether it gives a download.
+  `research/early/` (`docs/CLEAN_LAYER.md`). Insider filings before
+  Nov 2015 are in neither insider feed, but BSE's announcements have them as PDFs, mostly scans: **the list is being collected; next, a pilot of about 300 to see how many can be read and
+  checked** (`docs/CLEAN_LAYER.md`, "Insider filings of 2010 to 2015").
 - Next: the backtest on the Evidence page, with random companies beside it and the fading lead; rights issues adjusted on the live site as in the history.
 - Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
   shareholding filings are read (their older XBRL needs its own reader).

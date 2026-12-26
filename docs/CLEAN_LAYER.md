@@ -586,6 +586,14 @@ dry run; dry run is the default and writes nothing), or locally:
   days a year tried, run 51961497377): prices every year, but **no ISIN in the file until some time between Feb and Jul 2011** (stored blank, with exchange-traded funds in among the companies); index closes
   from some time between Feb and Jul 2012; corporate actions every year; pledges from 2014 (Feb 2013 empty). It had no SAST Reg 29 filing, no shareholding pattern and no market cap file in the months tried.
   BSE's price files are not at the address used from 2016. BSE's insider feed answers 2,814 rows for Feb 2016 and none for Feb 2010 or Feb 2012.
+- **Insider filings of 2010 to 2015** (owner, 26 Dec 2026: "find workaround and do it"). NSE's insider feed holds none before 19 Nov 2015 (every quarter from 2010 asked, run 51963221222); BSE's starts in
+  the second quarter of 2015. BSE refused an automated browser on its own page for them, so that page is left alone. **Its announcements feed, which the nightly reads, has them from 2010**: about 2,500 to 3,600 filings
+  a month in its "Insider Trading / SAST" category (Aug 2011 to Feb 2015), about two in three under the insider rules of 1992. Before that category they sit among all the day's announcements. The PDF is at
+  `xml-data/corpfiling/CorpAttachment/{year}/{month}/` (`PDFFLAG` 2).
+  - Step 1, `scripts/bse_old_insider.py` (Price backfill, research = `bse-old-list`): the list, whole days only, to `research/early/bse/insider_list/`.
+  - Step 2, not built: reading the PDFs. Of 18 tried 17 are scans (forms C and D: quantity, value, dates, holding before and after, mode). Tesseract reads the page but slips on digits (10,000 as 110,000), so a filing
+    counts only if holding before and after agree with the quantity, and value over quantity with the day's price; otherwise it is "not read", with the reason. A pilot must show the share that passes before
+    all are fetched. **The forms carry PANs and home addresses: neither is ever stored, logged or shown.**
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`
