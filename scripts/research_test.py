@@ -283,6 +283,67 @@ def against(st: Store) -> None:
     print('CSV\n' + x.round(4).to_csv(index=False, sep='~') + 'END', flush=True)
 
 
+def signal_only(ins, panel, close, st: Store, sme: dict) -> None:
+    """docs/PORTFOLIO_TEST.md, "Insider buying alone": no rule about the price. Reads only."""
+    ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
+    ix['date'] = pd.to_datetime(ix['date'])
+    level = lambda name: ix[ix['symbol'].str.lower() == name].drop_duplicates('date').set_index('date')['close'].sort_index().reindex(panel.sessions).ffill()  # noqa: E731
+    start = int(panel.sessions.searchsorted(pd.Timestamp('2020-01-01')))
+    t = st.read('clean/current/insider_trades.parquet')
+    now = track.events(t.assign(isin=lt.line_of(t['isin'])), None, close)
+    c = ['isin', 'day', 'signal', 'value']
+    ev = pd.concat([ins.loc[ins['day'] < NEW_FROM, c], now.loc[now['day'] >= NEW_FROM, c]], ignore_index=True)
+    ev = lt.space(ev[ev['isin'].isin(panel.lines) & ev['signal'].isin([*pt.ANY_BUY, *pt.KINDS, *track.SALES])], panel.sessions)
+    m = lt.measure(ev[~ev['signal'].isin(track.SALES)].reset_index(drop=True), panel)
+    out = ev[ev['signal'].isin(track.SALES)]
+    sold = set(zip(panel.sessions.searchsorted(out['day'], side='right').tolist(), [panel.col[i] for i in out['isin']]))
+
+    def pick(kinds, strong_first=False):      # main board only: SME lots are beyond Rs 1 lakh a name
+        e = pt.entries(m, panel, kinds, strong_first)
+        return e[[panel.sessions[p] > sme.get(panel.lines[k], pd.Timestamp(0)) for p, k in zip(e['p'], e['c'])]].reset_index(drop=True)
+    e = pick(pt.ANY_BUY)
+    since = e[e['p'] >= start]
+    say(f'buys since 2020: {since["signal"].value_counts().to_dict()}; companies {since["c"].nunique()}; sales made public {len(sold)}')
+    go = lambda x, **k: pt.simulate(x, panel.close, panel.sessions, start, **k)  # noqa: E731
+    main = go(e)
+    runs = {'THE ANSWER: any insider buy, 25 slots, 6 months': main, 'every buy held, no slots': pt.follow_all(e, panel.close, panel.sessions, start),
+            'sold when insiders sell, else kept': go(e, hold=10 ** 6, sold=sold), 'six months, or when insiders sell': go(e, sold=sold),
+            '20 slots': go(e, slots=20), '30 slots': go(e, slots=30), '50 slots': go(e, slots=50), '12 months': go(e, hold=252), 'after tax': go(e, tax=True)}
+    for k in pt.ANY_BUY:
+        runs[f'only: {track.SIGNALS[k]}'] = go(pick((k,)))
+        runs[f'only, every buy, no slots: {k}'] = pt.follow_all(pick((k,)), panel.close, panel.sessions, start)
+    runs['for comparison: near-high and cluster (the last test)'] = go(pick(pt.KINDS, True))
+    rows = [{'portfolio': k, **pt.stats(r['eq']), 'held': r['held'].mean(), **({'trades': len(r['trades']), 'won': (r['trades']['ret'] > 0).mean() * 100,
+             'middle_trade': r['trades']['ret'].median() * 100, 'average_trade': r['trades']['ret'].mean() * 100, 'no_slot': r['no_slot']} if 'trades' in r else {})}
+            for k, r in runs.items()]
+    index = {k: level(k.lower()).iloc[start:].dropna() for k in ('Nifty 500', 'Nifty Smallcap 250', 'Nifty Midcap 150')}
+    t = pd.DataFrame(rows + [{'portfolio': k, **pt.stats(v)} for k, v in index.items()])
+    show(t, list(t.columns), f'INSIDER BUYING ALONE, {panel.sessions[start]:%d %b %Y} TO {panel.sessions[-1]:%d %b %Y}, MAIN BOARD, percent')
+    y = pd.DataFrame({k: pt.by_year(r['eq']) for k, r in runs.items()} | {k: pt.by_year(v) for k, v in index.items()}).T.reset_index(names='portfolio')
+    show(y, list(y.columns), 'YEAR BY YEAR, percent')
+    # with more buys than slots, which ones got in is luck
+    luck = np.random.default_rng(3)
+    a = np.array([pt.stats(go(e.assign(_l=luck.random(len(e))).sort_values(['p', '_l']))['eq'])['a_year'] for _ in range(100)])
+    say(f'names taken in a random order, 100 times: middle {np.median(a):.1f}% a year, 5th to 95th {np.quantile(a, .05):.1f} to {np.quantile(a, .95):.1f}')
+    rows = []
+    for y0 in range(2020, 2026):
+        s0 = int(panel.sessions.searchsorted(pd.Timestamp(f'{y0}-01-01')))
+        rows.append({'begun': y0, 'slots_25': pt.stats(pt.simulate(e, panel.close, panel.sessions, s0)['eq'])['a_year'],
+                     'every_buy': pt.stats(pt.follow_all(e, panel.close, panel.sessions, s0)['eq'])['a_year'],
+                     **{k: pt.stats(level(k).iloc[s0:])['a_year'] for k in ('nifty 500', 'nifty smallcap 250')}})
+    show(pd.DataFrame(rows), list(rows[0]), 'BEGUN IN EACH YEAR, percent a year to today')
+    rng, pool = np.random.default_rng(20), panel.ok & np.isfinite(panel.close)
+    every = lambda x: pt.follow_all(x, panel.close, panel.sessions, start)  # noqa: E731
+    for name, f, mine in (('25 slots', go, main), ('every buy', every, runs['every buy held, no slots'])):
+        a = np.array([pt.stats(f(pt.look_alikes(since, pool, panel, rng))['eq'])['a_year'] for _ in range(100)])
+        x = pt.stats(mine['eq'])['a_year']
+        say(f'{name}: 100 portfolios of random companies of the same size of trading: middle {np.median(a):.1f}% a year, 5th to 95th {np.quantile(a, .05):.1f} to '
+            f'{np.quantile(a, .95):.1f}; insiders {x:.1f}, ahead of {(a < x).mean() * 100:.0f}%')
+    w = pd.concat([main['trades'].nlargest(5, 'made'), main['trades'].nsmallest(5, 'made')])
+    show(w.assign(company=[SYMBOL.get(panel.lines[k], panel.lines[k]) for k in w['c']], bought=panel.sessions[w['p']], pct=w['ret'] * 100),
+         ['company', 'signal', 'bought', 'pct'], 'FIVE BEST AND FIVE WORST TRADES BY MONEY')
+
+
 def portfolio(m, panel, close, st: Store, sme: dict, px) -> None:
     """docs/PORTFOLIO_TEST.md."""
     ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
@@ -360,7 +421,7 @@ SYMBOL: dict = {}
 NEW_FROM = '2026-01-01'      # the stored filings end the day before
 
 
-def run(st: Store) -> pd.DataFrame:
+def run(st: Store, alone: bool = False) -> pd.DataFrame | None:
     nse, bse = load_prices(st)
     say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
     find = lt.symbol_lines(nse)
@@ -387,6 +448,8 @@ def run(st: Store) -> pd.DataFrame:
     close = pd.DataFrame(panel.exact, index=panel.sessions, columns=panel.lines)
     ins = track.events(t, None, close)
     say(f'insider events {ins["signal"].value_counts().to_dict()}')
+    if alone:
+        return signal_only(ins, panel, close, st, sme)
     deals = clean_all_deals(st, find, names)
     who = t[['isin', 'person_id']].assign(seen=pd.to_datetime(t['broadcast_date'])).dropna()
     d = lt.deal_events(deals, who, panel.sessions)
@@ -431,4 +494,8 @@ def run(st: Store) -> pd.DataFrame:
 
 if __name__ == '__main__':
     import r2_writer
-    (splits if '--splits' in sys.argv else against if '--against' in sys.argv else run)(Store(r2_writer.r2_client(), r2_writer.BUCKET))
+    store = Store(r2_writer.r2_client(), r2_writer.BUCKET)
+    if '--signal-only' in sys.argv:
+        run(store, alone=True)
+    else:
+        (splits if '--splits' in sys.argv else against if '--against' in sys.argv else run)(store)

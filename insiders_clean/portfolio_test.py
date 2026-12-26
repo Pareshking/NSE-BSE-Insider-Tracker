@@ -7,21 +7,23 @@ import pandas as pd
 
 KINDS = ('promoter_buy_near_high', 'cluster')
 SLOTS, HOLD, COST = 25, 126, 0.0025        # each side: 0.5 points for the round trip, as in the ten-year test
+ANY_BUY = ('promoter_buy', 'officer_buy', 'spotlight', 'cluster')   # insiders buying, whatever the price has done
 TAX_CHANGE = pd.Timestamp('2024-07-23')    # short-term gains 15% before, 20% from; long-term (over a year) 10%, then 12.5%
 
 
-def entries(m: pd.DataFrame, panel, kinds=KINDS) -> pd.DataFrame:
-    """What could be bought, in the order it is taken when slots are short: the stronger kind first, then the larger buy."""
+def entries(m: pd.DataFrame, panel, kinds=KINDS, strong_first: bool = True) -> pd.DataFrame:
+    """What could be bought, in the order it is taken when slots are short: the stronger kind first (unless not), then the larger buy."""
     e = m[m['signal'].isin(kinds) & (m['p'] >= 0)].copy()
-    e['c'], e['o'] = [panel.col[i] for i in e['isin']], e['signal'].map({k: i for i, k in enumerate(kinds)})
+    e['c'], e['o'] = [panel.col[i] for i in e['isin']], e['signal'].map({k: i if strong_first else 0 for i, k in enumerate(kinds)})
     return e.sort_values(['p', 'o', 'value'], ascending=[True, True, False], na_position='last')[['p', 'c', 'signal', 'size']].reset_index(drop=True)
 
 
 def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, start: int, slots: int = SLOTS, hold: int = HOLD, cost: float = COST,
-             idle: np.ndarray | None = None, tax: bool = False) -> dict:
+             idle: np.ndarray | None = None, tax: bool = False, sold: set = frozenset()) -> dict:
     """Buys at the close of the entry session, 1/slots of the portfolio each while a slot is free; sells at the close `hold` sessions
     later, or at the last price if it no longer trades. A company already held is not bought again. Idle money earns nothing,
-    or `idle` (a daily growth factor per session). `tax`: each year's net gains taxed on 31 March, losses carried forward."""
+    or `idle` (a daily growth factor per session). `tax`: each year's net gains taxed on 31 March, losses carried forward.
+    `sold`: (session, line) at which insiders' selling was public; the holding is sold then."""
     n, cash, held, trades, full = len(sessions), 1.0, {}, [], 0
     by = {p: g for p, g in e[e['p'] >= start].groupby('p')}
     eq, inside = np.full(n, np.nan), np.zeros(n)
@@ -34,7 +36,7 @@ def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, sta
         if tax and year is not None and fy != year and gain > 0:
             cash, gain = cash - gain, 0.0
         year = fy
-        for c in [c for c, h in held.items() if p >= h['p'] + hold]:
+        for c in [c for c, h in held.items() if p >= h['p'] + hold or (p > h['p'] and (p, c) in sold)]:
             h = held.pop(c)
             got = h['units'] * close[p, c] * (1 - cost)
             cash += got
@@ -55,6 +57,26 @@ def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, sta
         eq[p], inside[p] = cash + sum(h['units'] * close[p, c] for c, h in held.items()), len(held)
     return {'eq': pd.Series(eq[start:], index=sessions[start:]), 'held': pd.Series(inside[start:], index=sessions[start:]),
             'trades': pd.DataFrame(trades), 'no_slot': full}
+
+
+def follow_all(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, start: int, hold: int = HOLD, cost: float = COST) -> dict:
+    """No slots: on the first session of each month the money is spread equally over every company with a buy in the last `hold` sessions."""
+    n, month = len(sessions), sessions.year * 12 + sessions.month
+    w, eq, inside = {}, np.full(n, np.nan), np.zeros(n)
+    v = 1.0
+    p0, c0 = e['p'].to_numpy(), e['c'].to_numpy()
+    for p in range(start, n):
+        if p > start and w:
+            grown = {c: x * close[p, c] / close[p - 1, c] for c, x in w.items()}
+            v = v - sum(w.values()) + sum(grown.values())
+            w = grown
+        if p == start or month[p] != month[p - 1]:
+            now = np.unique(c0[(p0 <= p) & (p0 > p - hold) & (p0 >= start)])
+            new = {int(c): v / len(now) for c in now}
+            v2 = v - cost * sum(abs(new.get(c, 0) - w.get(c, 0)) for c in new.keys() | w.keys())
+            w, v = {c: x * v2 / v for c, x in new.items()}, v2
+        eq[p], inside[p] = v, len(w)
+    return {'eq': pd.Series(eq[start:], index=sessions[start:]), 'held': pd.Series(inside[start:], index=sessions[start:])}
 
 
 def stats(eq: pd.Series) -> dict:

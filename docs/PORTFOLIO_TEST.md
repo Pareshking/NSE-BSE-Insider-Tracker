@@ -63,3 +63,17 @@ trades won.
   took no part in choosing the signals.
 - Remus (-73%, June 2024) is an SME split NSE's list lacks, a false loss; no other trade has a day of over 30%.
 - Names in a random order on days with more names than slots: 37.7 to 41.4.
+
+# Insider buying alone, no rule about the price
+
+Asked 26 Dec 2026 (owner: "Need a different Backtest, ignore near high etc rules, follow only signal"). **Written before the run.** Workflow: research =
+`signal-only`; reads only.
+
+- **What it buys**: any insider buy the site records, whatever the price has done: a promoter or 5%+ owner (Rs 25 lakh or more), a director or KMP (the same),
+  one person buying 0.15%+ of the company, two or more decision-makers. No near-high rule and no kind preferred: with more names than slots the larger buy goes first.
+- As before: 25 equal slots, bought at the first close after it was public, sold after six months, 0.25% each way, main board only, liquid enough to buy
+  (Rs 10 lakh a day), from the first session of 2020.
+- That line is **the answer**. Beside it: every buy held with no slots (spread equally on the first session of each month over all companies with a buy in the
+  last six months), since 25 slots take only a part of the buys and which part is luck; sold when insiders' selling is made public instead of after six months;
+  20, 30 and 50 slots; twelve months; after tax; each kind alone.
+- **Is it the insiders?** 100 portfolios that buy random companies of the same size of trading on the same days.
