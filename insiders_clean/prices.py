@@ -47,6 +47,39 @@ def parse_udiff(body: bytes, exchange: str | None = None) -> pd.DataFrame:
     return df[COLUMNS]
 
 
+# The files before UDiFF (July 2024 and earlier), read on real files 26 Dec 2026: NSE's cm{DDMMMYYYY}bhav.csv and BSE's
+# EQ_ISINCODE_{DDMMYY}.CSV. BSE's carries no date in some years, so the day asked for is written; NSE's own is checked.
+_OLD = {'NSE': {'symbol': 'symbol', 'series': 'series', 'tottrdqty': 'volume', 'tottrdval': 'value', 'prevclose': 'prev_close'},
+        'BSE': {'sc_code': 'symbol', 'sc_group': 'series', 'sc_name': 'name', 'isin_code': 'isin', 'no_of_shrs': 'volume',
+                'net_turnov': 'value', 'prevclose': 'prev_close'}}
+
+
+def parse_old_bhav(body: bytes, exchange: str, day) -> pd.DataFrame:
+    """One day's file from before UDiFF, in the columns both layouts share. Raises ValueError on an unknown layout or a
+    file dated another day."""
+    exchange = exchange.upper()
+    raw = pd.read_csv(io.BytesIO(csv_bytes(body)), dtype=str, keep_default_na=False)
+    raw.columns = [c.strip().lower() for c in raw.columns]
+    df = raw.rename(columns=_OLD[exchange])
+    need = ['isin', 'symbol', 'series', 'open', 'high', 'low', 'close', 'prev_close', 'volume', 'value']
+    missing = [c for c in need if c not in df.columns]
+    if missing:
+        raise ValueError(f'not a {exchange} price file from before UDiFF, missing columns: {missing}')
+    day = pd.Timestamp(day).normalize()
+    if exchange == 'NSE' and len(df):
+        filed = pd.to_datetime(df['timestamp'].str.strip().iloc[0], format='%d-%b-%Y', errors='coerce')
+        if filed != day:
+            raise ValueError(f'file dated {filed}, asked for {day}')
+    df = df[need].copy()
+    for c in ('isin', 'symbol', 'series'):
+        df[c] = df[c].str.strip()
+    for c in need[3:]:
+        df[c] = pd.to_numeric(df[c].str.replace(',', '', regex=False).replace('', pd.NA), errors='coerce')
+    df.insert(0, 'exchange', exchange)
+    df.insert(0, 'date', day)
+    return df
+
+
 # The UDiFF columns `COLUMNS` does not take (owner, 21 Nov 2026: every raw field reaches a table): BizDt, Sgmt,
 # FinInstrmTp, XpryDt, FininstrmActlXpryDt, StrkPric, OptnTp, UndrlygPric, OpnIntrst, ChngInOpnIntrst, SsnId,
 # NewBrdLotQty, Rmks, Rsvd1-4, and any column a later file adds. Their own table, not the price layer: the price

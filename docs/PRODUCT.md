@@ -193,7 +193,7 @@ reader can't get by scrolling the exchange pages:
   but retention stays a dry run until the multi-year archive is stable.
   (08 Oct 2026) Since then: the dated `raw/` and `canonical/` snapshots older than 14 days were deleted
   once by hand (owner, 14 Nov: "Delete it"); raw results XBRL and filing text were deleted and raw text gzipped on 15 Nov
-  (owner: "bring it to 1 GB or less"; 11.9 GB to 3.53 GB; 2.29 GB on 21 Nov 2026); raw retention as decided on 21 Nov above.
+  (owner: "bring it to 1 GB or less"; 11.9 GB to 3.53 GB; 2.29 GB on 21 Nov 2026; limit raised to 4 GB by the owner on 26 Dec 2026 for the long history); raw retention as decided on 21 Nov above.
 - **History**: only the last one year (from about 08 Oct 2025); the site
   grows daily from there. NSE insider filings up to 02 May 2026 come from
   the backfill (NSE's new system starts 03 May 2026 and the nightly job
