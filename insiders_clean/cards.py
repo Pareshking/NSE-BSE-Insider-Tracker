@@ -78,7 +78,11 @@ SIGNAL_WORDS = {'promoter_buy': 'Promoter buys', 'promoter_buy_near_high': 'Prom
                 'promoter_buy_far_below_high': 'Promoter buys 30%+ under the 52-week high', 'officer_buy': 'Director/KMP buys',
                 'cluster': 'Two or more decision-makers buying', 'spotlight': 'One person buying 0.15%+ of the company',
                 'officer_sell': 'Director/KMP sales', 'promoter_sell': 'Promoter sales',
-                'fund_deal_buy': 'Fund bulk/block buys in small caps'}
+                'fund_deal_buy': 'Fund bulk/block buys in small caps', 'dom_fund_buy': 'Domestic funds\' bulk/block buys',
+                'fpi_buy': 'Foreign funds\' bulk/block buys', 'person_buy': 'Individuals\' bulk/block buys',
+                'company_buy': 'Companies\' bulk/block buys'}
+# whose deal it is -> the kind the ten-year test measured (longtest.by_type)
+DEAL_KIND = {**{k: 'dom_fund_buy' for k in signals.FUND_TYPES if k != 'fpi'}, 'fpi': 'fpi_buy', 'individual': 'person_buy', 'corporate': 'company_buy'}
 _RANK = {'leaning_positive': 0, 'no_edge': 1, 'few': 2, 'not_measured': 3, 'drag': 4}
 COLUMNS = ['isin', 'nse_symbol', 'company', 'verdict', 'label', 'chips', 'what', 'why', 'evidence', 'evidence_kind',
            'evidence_tag', 'signal', 'check', 'open', 'side', 'value', 'pct_of_company', 'avg_price', 'price_basis',
@@ -87,6 +91,12 @@ COLUMNS = ['isin', 'nse_symbol', 'company', 'verdict', 'label', 'chips', 'what',
 
 
 # ---- small formatters (the site's units: ui/kit.py, which this package cannot import) ----------------------------------
+
+def _strength(ev: dict, *then) -> tuple:
+    """The order of the cards of one section: the strength of the signal first (owner, 26 Dec 2026: "signal strength is most important"):
+    a kind that held before one that did not, then its average lead at 6 months, unmeasured last; `then` breaks ties."""
+    return (0 if ev['kind'] == 'leaning_positive' else 1, -ev['m6'] if ev.get('m6') is not None else 99.0, *then)
+
 
 def _rs(v) -> str:
     v = _f(v)
@@ -422,11 +432,12 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             if reasons_avoid:   # what to check before buying does not apply to a company to avoid
                 c.update(verdict='avoid', open='; '.join(reasons_avoid), check=[], sort=(1, -value))
             elif reasons_research:
-                c.update(verdict='research', open='; '.join(reasons_research + soft), sort=(0, -pct))
+                c.update(verdict='research', open='; '.join(reasons_research + soft),
+                         sort=_strength(ev, len(reasons_research), -pct))
             elif soft:
-                c.update(verdict='also_bought', open='; '.join(soft), sort=(0, -pct))
+                c.update(verdict='also_bought', open='; '.join(soft), sort=_strength(ev, 0, -pct))
             else:
-                c.update(verdict='buy', sort=(_RANK.get(ev['kind'], 9), -(ev['m6'] or -99), -pct))
+                c.update(verdict='buy', sort=_strength(ev, 0, -pct))
             add(c)
 
     # -- insider selling ---------------------------------------------------------------------------------------------------
@@ -477,8 +488,14 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
         fund = r.get('client_type') in signals.FUND_TYPES
         ev = ev_of('fund_deal_buy') if fund and small else {'signal': '', 'kind': 'not_measured', 'tag': 'Not measured',
                                                                           'line': 'An investor\'s deal buying is not measured in our record.', 'm6': None}
+        kind = DEAL_KIND.get(r.get('client_type'))
+        if kind and evidence.ten_years(summary, kind) is not None:
+            ev = ev_of(kind)
         move = (close / price - 1) * 100 if close and price else None
         opens = []
+        if ev['signal'] == kind and ev['m6'] is not None and ev['m6'] < 0:
+            opens.append(f'deals of this kind made {-ev["m6"]:.1f}% less than similar shares over 6 months in the ten-year test: buy on the '
+                         'business, not the deal')
         if ev['kind'] == 'drag':
             opens.append('fund bulk buys in small caps have lagged similar shares in our record: buy on the business, not the deal')
         if move is not None and move >= 15:
@@ -492,7 +509,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                  what=f'{r["client_name"]} bought {r["net_pct"]:.2f}% of the company ({_rs(r["net_value"])}) in bulk or block deals'
                       + (f' at about {_px(price)}' if price else '') + f', to {_day(r["last"])}.',
                  open='; '.join(opens) or 'who the investor is and why now: a deal is one buyer\'s view',
-                 sort=(1, -float(r['net_pct'])))
+                 sort=_strength(ev, len(opens), -float(r['net_pct'])))
         c['why'] = [gtext + '.'] if gtext else []
         c['check'] = checks
         add(c)

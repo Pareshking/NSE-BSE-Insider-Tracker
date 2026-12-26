@@ -106,6 +106,10 @@ The Ideas page sorts each company into one card. The rule book is the module's d
 | Avoid | A director/KMP net sale of Rs 1 Cr+ past the bar (the one warning that holds in the record); a promoter group's voluntary net sale of 0.5%+ of the company; GSM, ESM or IBC; buying under a pledge of 50%+ of promoter shares that is 10%+ of the company; a buy whose other side is a lender's trustee or the buyer's own HUF |
 | Not a signal | A promoter sale placed with 2+ buyers, forced by the 75% cap, or by a government |
 
+Order within a section (owner, 26 Dec 2026: "signal strength is most important"; one strong name is enough, none is fine, nothing is added to fill
+a list): a kind that held in the ten years first, then its average lead at six months, then fewer open questions, then the share of the
+company bought. Deal cards carry the ten-year result of who dealt (`cards.DEAL_KIND`).
+
 Checks on the card, never a verdict: a smaller pledge, already at the 52-week high, SME lots, the promoters within 2
 points of the 75% cap, no results in our data (or filed with BSE only, not read). One card per company: avoid
 outranks buy outranks research outranks also bought. Each night's buy and avoid cards go into `ledger/ideas/<run time>.parquet`

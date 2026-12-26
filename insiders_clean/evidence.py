@@ -29,7 +29,11 @@ def with_ten_years(summary: pd.DataFrame, long: pd.DataFrame | None) -> pd.DataF
         return summary
     d = long[(long['part'] == 'all') & (long['horizon'] == '6M') & (long['signal'] != 'random')].drop_duplicates('signal')
     t = d[['signal', 'verdict', 'mean', 'low', 'high', 'median', 'beat', 'cases']]
-    return summary.merge(t.rename(columns={c: f'ten_{c}' for c in t.columns if c != 'signal'}), on='signal', how='left')
+    t = t.rename(columns={c: f'ten_{c}' for c in t.columns if c != 'signal'})
+    # a kind only the ten-year test has (individuals', companies' and foreign funds' deals): a row with no cases of our own
+    only = t[~t['signal'].isin(summary['signal'])].assign(horizon='6M', cases=0)
+    out = summary.merge(t, on='signal', how='left')
+    return pd.concat([out, only], ignore_index=True) if len(only) else out
 
 
 def ten_years(summary: pd.DataFrame | None, signal: str) -> dict | None:

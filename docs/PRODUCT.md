@@ -48,6 +48,9 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **Strength, not count** (owner, 26 Dec 2026: "even 1 name is good if it's strong signal"; "signal strength is most important"). No list has a
+  target length; every section is ordered by the measured strength of its signal.
+
 - **"Worth reading" takes two kinds only: promoters buying near the 52-week high, and two or more decision-makers buying** (owner, 26 Dec 2026,
   "Ok" to the proposal after the ten-year result). The other kinds that held go to research (`docs/LONG_TEST.md`).
 

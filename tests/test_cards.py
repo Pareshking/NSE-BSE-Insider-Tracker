@@ -242,3 +242,24 @@ def test_a_plain_owner_buy_that_held_in_the_ten_years_goes_to_research():
     px = prices([('INE_P', 'PLAIN', 80.0, 100.0, 1000e7, 1e7)])
     c = by_company(cards.build(t, REF, None, px, None, None, None, s))['PLAIN']
     assert c['verdict'] == 'research' and 'a weaker kind of buy' in c['open']
+
+
+def test_research_is_ranked_by_the_strength_of_the_signal_and_deals_carry_their_ten_year_result():
+    from insiders_clean import evidence
+    long = pd.DataFrame([{'signal': s, 'part': 'all', 'horizon': '6M', 'verdict': v, 'mean': m, 'low': m - 1, 'high': m + 1, 'median': 0.0, 'beat': 50.0,
+                          'cases': 400} for s, v, m in (('promoter_buy', 'holds', 3.8), ('promoter_buy_near_high', 'holds', 11.2),
+                                                        ('officer_buy', 'not shown to work', 4.5), ('person_buy', 'not shown to work', -6.9))])
+    ten = evidence.with_ten_years(SUMMARY, long)
+    assert evidence.ten_years(ten, 'person_buy')['mean'] == -6.9
+    t = pd.DataFrame([tr('INE_D', 'DIRBIG', 'Dir', 'director', 'BUY', 5000000, 100.0, '2026-12-10', mcap=1000e7),       # 5% of the company
+                      tr('INE_P', 'OWNER', 'Owner Promoter', 'promoter', 'BUY', 600000, 80.0, '2026-12-10', mcap=1000e7),
+                      tr('INE_H', 'HIGH', 'High Promoter', 'promoter', 'BUY', 400000, 80.0, '2026-12-10', mcap=1000e7)])  # near the high, 25% up since
+    px = prices([('INE_D', 'DIRBIG', 100.0, 200.0, 1000e7, 1e7), ('INE_P', 'OWNER', 80.0, 100.0, 1000e7, 1e7), ('INE_H', 'HIGH', 100.0, 101.0, 1000e7, 1e7),
+                 ('INE_X', 'DEALCO', 50.0, 80.0, 1000e7, 1e7)])
+    deals = pd.DataFrame([{'isin': 'INE_X', 'company': 'Dealco', 'nse_symbol': 'DEALCO', 'client_id': 'p', 'client_name': 'Some Person', 'client_type': 'individual',
+                           'side': 'BUY', 'quantity': 12000000, 'value': 60e7, 'pct_of_mcap': 6.0, 'market_cap': 1000e7, 'date': pd.Timestamp('2026-12-14'),
+                           'is_primary': True, 'client_is_market_maker': False, 'client_is_promoter': False, 'price': 50.0}])
+    out = cards.build(t, REF, None, px, deals, None, None, ten)
+    r = out[out['verdict'] == 'research'].sort_values('rank')
+    assert list(r['nse_symbol']) == ['HIGH', 'OWNER', 'DIRBIG', 'DEALCO']
+    assert 'made 6.9% less than similar shares' in r.iloc[-1]['open']
