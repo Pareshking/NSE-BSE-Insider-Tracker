@@ -110,12 +110,16 @@ def events(trades: pd.DataFrame, deals: pd.DataFrame | None, close: pd.DataFrame
         today = t[t['day'] == d]
         if today.empty or not (today['side'] == 'BUY').any():
             continue
-        sp = signals.spotlight(t[t['seen'] <= end], end)
+        # Only what these two can read: the 90 days before, of the companies with a buy made public today (the others are
+        # dropped just below). Same events, without re-reading the whole table each day (26 Dec 2026, ten years of filings).
+        near = t[(t['seen'] <= end) & (t['seen'] > end - pd.Timedelta(days=91))
+                 & t['isin'].isin(set(today.loc[today['side'] == 'BUY', 'isin']))]
+        sp = signals.spotlight(near, end)
         for isin in set(sp['isin']) & set(today.loc[today['side'] == 'BUY', 'isin']):
             if (isin, d) not in seen_spot:
                 seen_spot.add((isin, d))
                 rows.append({'isin': isin, 'day': pd.Timestamp(d), 'signal': 'spotlight'})
-        cl = signals.clusters(t[t['seen'] <= end], end)
+        cl = signals.clusters(near, end)
         if not cl.empty:
             for isin in set(cl.loc[pd.to_datetime(cl['last_seen']).dt.normalize() == d, 'isin']):
                 if (isin, d) not in seen_clus:

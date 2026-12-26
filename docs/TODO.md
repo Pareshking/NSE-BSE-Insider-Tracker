@@ -36,8 +36,10 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    - Bulk deals 1,28,901 rows and block deals 9,523 for 2016-2025. Bulk one-way buys by a name read as a mutual fund: 634 in ten years.
    - SAST Reg 29, Reg 31 pledges, corporate actions: answered in each year. Shareholding lists too; their XBRL links start
      between Jul 2017 and Jul 2018, and our parser read none of the 21 sampled files (older layout): holders over 1% need a parser.
-   Next: store prices, corporate actions and deals under `research/` (asked, waiting on the owner), then size before 2024.
-3. Test on it: delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
+   Storing since 26 Dec (owner: "yes, save the prices and deals and run the first test"; limit raised to 4 GB; "my idea was the site will
+   have better historical data"): `scripts/research_save.py` (NSE and BSE prices 2016-2024, index closes, corporate actions from 2016)
+   and the deals of 2016-2025. After the test: put the history itself on the site (company pages first).
+3. Test (`docs/LONG_TEST.md`: rules written before the first run, and eight faults found in the present method): delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
    455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
    earlier years and checked once on the later.
 4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
