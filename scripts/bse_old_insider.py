@@ -111,7 +111,7 @@ def main(argv=None) -> int:
             print(f'  {first:%Y-%m}: already', flush=True)
         elif time.time() - began > a.minutes * 60:
             print(f'TIME UP before {first:%Y-%m}: run again to go on', flush=True)
-            return 1
+            return 1 if bad else 0        # a planned stop is not a failure
         else:
             try:
                 df, how = month_of(bse, first, nxt - timedelta(days=1))

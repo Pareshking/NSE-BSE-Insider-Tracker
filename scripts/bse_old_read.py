@@ -102,7 +102,7 @@ def main(argv=None) -> int:
                     continue
                 if time.time() - began > a.minutes * 60:
                     print(f'TIME UP before {first:%Y-%m}-{n + 1}: run again to go on', flush=True)
-                    return 1
+                    return 1 if bad else 0        # a planned stop is not a failure
                 try:
                     got = read_part(bse, pool, part)
                 except Blocked as e:
