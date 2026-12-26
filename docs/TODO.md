@@ -48,8 +48,8 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    earlier years and checked once on the later.
    **Run 26 Dec** (51910273705, checks 51911945321): four of fifteen hold, all insider buys: promoter near the 52-week high (+11.1 at six
    months), 2+ decision-makers (+6.7), one person 0.15%+ (+4.2), promoter or owner (+3.7, only +1.8 in 2022-25). Director buys, sales, funds'
-   deals and big investors do not. Tables in `docs/LONG_TEST.md`. Open: (a) splits missed in 2016-2020 (Bajaj Finance, JSW Steel, Avanti Feeds and
-   others) still draw as falls on company pages; (b) the dry run puts 52 companies under Worth reading: whether plain owner buys should
+   deals and big investors do not. Tables in `docs/LONG_TEST.md`. Splits missed in 2016-2018
+   corrected the same day and the test run again (51913940583): no verdict changed. Open: the dry run puts 52 companies under Worth reading: whether plain owner buys should
    stay there is the owner's decision.
 4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
    that failed too, by year, on Evidence; only what holds on the later years may rank a company on Ideas.

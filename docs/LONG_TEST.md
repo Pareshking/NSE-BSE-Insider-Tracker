@@ -101,3 +101,14 @@ None of this changes a verdict or a rule above.
 - **A few winners.** Without the best 5% of cases: near high +3.4, cluster -0.2, owner -2.2, one person -2.6. Of baskets of 25 cases drawn at
   random, ahead of peers: near high 89%, cluster 78%, owner 69%, one person 68%, random companies 48%. Too kind: 25 picks bought in
   the same months move together, and these are drawn across ten years.
+
+## Run again with the missed splits corrected, 26 Dec 2026 (run 51913940583)
+
+Reason: the look at the prices (run 51913477714) found splits worded "Fv Splt Frm Rs 10 To Re 1" not read, a bonus and split filed in one line
+read as the bonus alone, and demergers filed only as "Scheme Of Arrangement" left out (taken as one here when the ex-date's close is
+under 0.75 of the previous close; the live site keeps to filed demergers). 23 splits and 15 demergers more are applied; falls of over 40%
+left went from 783 to 748. The other moves have mostly nothing filed near them, or are under Rs 5; rights issues stay unadjusted by rule.
+
+**No verdict changed.** Six months, first run then this one: near high 11.1, 11.2; cluster 6.7, 6.8; one person 4.2, 4.2; owner 3.7, 3.8; director
+buy 4.6, 4.5; owner sale -3.3, -3.2; control -0.1, -0.1. Any share 30%+ below its high -3.8, now -5.2 (a new draw of random days as well).
+The numbers on the site are this run's.
