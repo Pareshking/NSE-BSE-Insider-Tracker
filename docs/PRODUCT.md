@@ -202,8 +202,13 @@ reader can't get by scrolling the exchange pages:
 - **Study universe: Rs 100 Cr market cap and up** (owner, 12 Oct 2026: about 30%
   of listed companies are ones the owner will never invest in or study). Collection
   and raw stay complete; the clean step writes `clean/current/universe.parquet` and
-  the site cuts every table to it on read; the track record, forward record and
-  basket use the same list, by latest market cap (owner, 18 Oct)
+  the site cuts every table to it on read; the track record and forward
+  record take the same line on the **day of the event** (26 Dec 2026, owner: "we need to fix everything"; by latest market
+  cap from 18 Oct, which left out companies that had since collapsed)
+- **A signal is judged on the average, against shares that traded as much that day, over ten years where the filings reach**
+  (26 Dec 2026, `docs/LONG_TEST.md`). The ten-year verdict outranks our own year's; failures are shown on Evidence too.
+- **Ten-year history on the company page** (owner, 26 Dec 2026): what insiders and big investors did from 2016 to 7 Oct 2025
+  and what the share did after, in its own files, never mixed into the live tables
   (`insiders_clean/universe.py`).
 - **Morning brief is a page on the site** (owner, 12 Oct 2026): no email or
   messages; the watchlist comes from Streamlit secrets or the page address.

@@ -59,7 +59,8 @@ jobs:
           case "$WHAT" in
             save-nse) python -u scripts/research_save.py --what nse ;;
             save-bse) python -u scripts/research_save.py --what bse ;;
-            test) python -u scripts/research_test.py ;;
+            # then the nightly record as it would read with these results: writes nothing
+            test) python -u scripts/research_test.py && python -u scripts/precompute_slim.py --dry-run ;;
           esac
   prices:
     if: inputs.research == '' || inputs.research == 'no'

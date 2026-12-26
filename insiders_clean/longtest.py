@@ -8,15 +8,14 @@ import numpy as np
 import pandas as pd
 
 from . import adjust, signals, track
+from .panel import CAP_PCT, ENTRY_WAIT, GROUPS, LOOK, MIN_DAILY_VALUE, MIN_TRADED, Panel, interval  # noqa: F401
+from .panel import measure as _measure
+from .symbols import line_of, symbol_lines  # noqa: F401
 
 HORIZONS = {'1M': 21, '3M': 63, '6M': 126, '12M': 252}
 DECIDES = '6M'
 SPLIT_YEAR = 2022              # rules judged on the years before it, then once on it and after
 COST_PCT = 0.5
-CAP_PCT = 300.0
-LOOK, MIN_TRADED, MIN_DAILY_VALUE = 60, 40, 10e5
-GROUPS, MOVE_GROUPS, MOVE_SESSIONS = 5, 3, 126
-ENTRY_WAIT = 5
 PROVEN_MIN, PROVEN_PCT = 5, 5.0
 MIN_CASES = 30
 DOMESTIC = ('mutual_fund', 'insurer', 'pension', 'pms_aif')
@@ -26,10 +25,6 @@ LABELS = {**{k: v for k, v in track.SIGNALS.items() if k not in ('window_open_bu
           'proven_buy': 'Big investor with a good record so far buys', 'unproven_buy': 'Big investor without one buys',
           'fund_sell': 'Fund sells in a bulk or block deal', 'random': 'Control: companies picked at random'}
 SALES = ('promoter_sell', 'officer_sell', 'fund_sell')
-
-
-def line_of(isin: pd.Series) -> pd.Series:
-    return isin.astype(str).str[:9]
 
 
 # --- prices -----------------------------------------------------------------
@@ -61,95 +56,7 @@ def adjusted(px: pd.DataFrame, actions: pd.DataFrame | None) -> tuple[pd.DataFra
     return out, f.drop(columns='_f')
 
 
-class Panel:
-    """Sessions x lines: adjusted close carried forward, what traded, and each day's buyable groups."""
-
-    def __init__(self, px: pd.DataFrame, min_lines: int = 300):
-        on_nse = px[px['src'] == 'NSE'] if 'src' in px else px
-        n = on_nse.groupby('date')['isin'].size()
-        self.sessions = pd.DatetimeIndex(n[n >= min_lines].index).sort_values()
-        self.lines = pd.Index(sorted(px['isin'].unique()))
-        self.col = {k: i for i, k in enumerate(self.lines)}
-        p = px[px['date'].isin(self.sessions)]
-        r, c = self.sessions.get_indexer(p['date']), self.lines.get_indexer(p['isin'])
-        shape = (len(self.sessions), len(self.lines))
-
-        def grid(v):
-            g = np.full(shape, np.nan)
-            g[r, c] = np.asarray(v, dtype=float)
-            return g
-        self.exact = grid(p['adj'])
-        self.close = pd.DataFrame(self.exact, index=self.sessions, columns=self.lines).ffill().to_numpy()
-        self.raw = pd.DataFrame(grid(p['close']), index=self.sessions, columns=self.lines).ffill()
-        self.traded = np.isfinite(self.exact)
-        self.last = np.where(self.traded.any(0), shape[0] - 1 - self.traded[::-1].argmax(0), -1)
-        locked = (p['open'].eq(p['high']) & p['high'].eq(p['low']) & (p['close'] > p['prev_close'] * 1.015)).to_numpy()
-        self.locked_up = grid(locked) == 1
-        val = pd.DataFrame(np.nan_to_num(grid(p['value'])))
-        med = val.rolling(LOOK, min_periods=LOOK).median().to_numpy()
-        days = pd.DataFrame(self.traded.astype(float)).rolling(LOOK, min_periods=LOOK).sum().to_numpy()
-        self.ok = (np.nan_to_num(med) >= MIN_DAILY_VALUE) & (np.nan_to_num(days) >= MIN_TRADED)
-        self.med, self._g, self._m = med, {}, {}
-
-    def groups(self, p: int) -> tuple[np.ndarray, np.ndarray]:
-        """Per line at session p: its traded-value group (0 the least traded; -1 not buyable), and that group cut again by
-        the past six months' move (-1 without six months of prices)."""
-        if p not in self._g:
-            g = np.full(len(self.lines), -1)
-            m = g.copy()
-            i = np.flatnonzero(self.ok[p])
-            if len(i) >= GROUPS * MOVE_GROUPS:
-                g[i] = pd.Series(self.med[p, i]).rank(method='first').sub(1).floordiv(len(i) / GROUPS).astype(int).clip(0, GROUPS - 1)
-                if p >= MOVE_SESSIONS:
-                    mv = self.close[p] / self.close[p - MOVE_SESSIONS]
-                    for k in range(GROUPS):
-                        j = np.flatnonzero((g == k) & np.isfinite(mv))
-                        if len(j) >= MOVE_GROUPS:
-                            m[j] = k * MOVE_GROUPS + pd.Series(mv[j]).rank(method='first').sub(1).floordiv(len(j) / MOVE_GROUPS) \
-                                .astype(int).clip(0, MOVE_GROUPS - 1)
-            self._g[p] = (g, m)
-        return self._g[p]
-
-    def ret(self, p: int, h: int) -> np.ndarray:
-        """Percent from session p to p+h for every line, at the last price traded by then, cut at CAP_PCT."""
-        with np.errstate(invalid='ignore', divide='ignore'):
-            return np.minimum((self.close[p + h] / self.close[p] - 1) * 100, CAP_PCT)
-
-    def peers(self, p: int, h: int) -> tuple[np.ndarray, np.ndarray]:
-        """Average return from p to p+h of each traded-value group, and of each group by past move."""
-        if (p, h) not in self._m:
-            r, out = self.ret(p, h), []
-            for g, k in zip(self.groups(p), (GROUPS, GROUPS * MOVE_GROUPS)):
-                j = (g >= 0) & np.isfinite(r)
-                n = np.bincount(g[j], minlength=k)
-                with np.errstate(invalid='ignore', divide='ignore'):
-                    out.append(np.where(n > 0, np.bincount(g[j], weights=r[j], minlength=k) / n, np.nan))
-            self._m[(p, h)] = tuple(out)
-        return self._m[(p, h)]
-
-
 # --- which company a filing is about ------------------------------------------
-
-def symbol_lines(nse: pd.DataFrame):
-    """(symbol, day) -> line, from the price files: the company that used the symbol that day; for a symbol taken later, the
-    company that uses it if it was trading then (NSE lists old filings under the present symbol). None when neither."""
-    n = nse.assign(line=line_of(nse['isin']))
-    span = n.groupby(['symbol', 'line'])['date'].agg(['min', 'max']).reset_index()
-    by = {s: list(zip(g['min'], g['max'], g['line'])) for s, g in span.groupby('symbol')}
-    life = n.groupby('line')['date'].agg(['min', 'max'])
-    life = {k: (a, b) for k, a, b in zip(life.index, life['min'], life['max'])}
-    near = pd.Timedelta(days=15)
-
-    def find(symbol, day):
-        c = by.get(str(symbol).strip().upper(), [])
-        if pd.isna(day):
-            return None
-        hit = [x for a, b, x in c if a - near <= day <= b + near]
-        if not hit:
-            hit = [x for _, _, x in c if life[x][0] - near <= day <= life[x][1] + near]
-        return hit[0] if len(set(hit)) == 1 else None
-    return find
-
 
 class LineMaster:
     """Stands in for securities.SecurityMaster where the symbol has already been turned into its line."""
@@ -157,7 +64,7 @@ class LineMaster:
     def __init__(self, names: dict):
         self.names = names
 
-    def resolve(self, exchange, symbol=None, isin=None, name=None):
+    def resolve(self, exchange, symbol=None, isin=None, name=None, day=None):
         return (symbol, 'symbol') if symbol in self.names else (None, 'unmatched')
 
     def record(self, isin):
@@ -193,7 +100,7 @@ def market_caps(line: pd.Series, day: pd.Series, held: pd.Series, pct: pd.Series
 # --- events -------------------------------------------------------------------
 
 def deal_events(deals: pd.DataFrame, insider_names: pd.DataFrame, sessions: pd.DatetimeIndex) -> pd.DataFrame:
-    """Per client, company and day, the deals that count: isin, day, client, type, value (net, + a buy). `insider_names`:
+    """Per client, company and day, the deals that count: isin, day, client, name, type, value (net, + a buy). `insider_names`:
     isin, person_id, seen of every filing."""
     d = deals[deals['isin'].notna() & ~deals['client_is_market_maker'].astype(bool) & ~deals['needs_review'].astype(bool)].copy()
     d['day'] = pd.to_datetime(d['date']).dt.normalize()
@@ -202,7 +109,7 @@ def deal_events(deals: pd.DataFrame, insider_names: pd.DataFrame, sessions: pd.D
     d = d[~(seen <= d['day'] + pd.Timedelta(days=10))]
     key = d['investor_group_id'] if 'investor_group_id' in d else d['client_id']
     d['client'] = key.where(key.notna(), d['client_id'])
-    g = d.groupby(['isin', 'day', 'client', 'client_type'], as_index=False)['signed_value'].sum()
+    g = d.groupby(['isin', 'day', 'client', 'client_type'], as_index=False).agg(signed_value=('signed_value', 'sum'), name=('client_name', 'first'))
     return g.rename(columns={'client_type': 'type', 'signed_value': 'value'})
 
 
@@ -251,55 +158,7 @@ def space(ev: pd.DataFrame, sessions: pd.DatetimeIndex) -> pd.DataFrame:
 # --- measuring ----------------------------------------------------------------
 
 def measure(ev: pd.DataFrame, panel: Panel) -> pd.DataFrame:
-    """Per event: `p` the entry session (-1 when it could not be bought, `why` says so), `gross_{h}` return less the average
-    of its traded-value group, `moved_{h}` less the group with the same past move, `stopped_{h}` no trade left by then."""
-    ev = ev.reset_index(drop=True).copy()
-    n = len(panel.sessions)
-    start = panel.sessions.searchsorted(ev['day'].to_numpy(), side='right')
-    col = np.array([panel.col.get(i, -1) for i in ev['isin']], dtype=int)
-    P, why = np.full(len(ev), -1), np.array(['ok'] * len(ev), dtype=object)
-    res = {f'{k}_{h}': np.full(len(ev), np.nan) for h in HORIZONS for k in ('ret', 'gross', 'moved', 'wiped')}
-    stop = {h: np.zeros(len(ev), dtype=bool) for h in HORIZONS}
-    size = np.full(len(ev), -1)
-    for i, (s, c) in enumerate(zip(start, col)):
-        if c < 0:
-            why[i] = 'no price'
-            continue
-        days = np.flatnonzero(panel.traded[s:s + ENTRY_WAIT, c])
-        if not len(days):
-            why[i] = 'did not trade within five sessions' if s < n else 'after the last price'
-            continue
-        p = s + days[0]
-        g, m = panel.groups(p)
-        if g[c] < 0:
-            why[i] = 'too little trading'
-            continue
-        if panel.locked_up[p, c]:
-            why[i] = 'locked at the upper band'
-            continue
-        P[i], size[i] = p, g[c]
-        for h, k in HORIZONS.items():
-            if p + k >= n:
-                continue
-            r = min((panel.close[p + k, c] / panel.close[p, c] - 1) * 100, CAP_PCT)
-            pg, pm = panel.peers(p, k)
-            res[f'ret_{h}'][i], res[f'gross_{h}'][i] = r, r - pg[g[c]]
-            if m[c] >= 0:
-                res[f'moved_{h}'][i] = r - pm[m[c]]
-            stop[h][i] = panel.last[c] < p + k - LOOK      # no trade in the last 60 sessions of the holding time
-            res[f'wiped_{h}'][i] = (-100.0 if stop[h][i] else r) - pg[g[c]]
-    return ev.assign(p=P, why=why, size=size, **res, **{f'stopped_{h}': v for h, v in stop.items()})
-
-
-def interval(x: np.ndarray, quarter: np.ndarray, draws: int = 2000, seed: int = 7) -> tuple[float, float]:
-    """90% range of the average, redrawing whole quarters (the cases of one quarter rise and fall together)."""
-    codes, q = pd.factorize(quarter)
-    if len(q) < 4:
-        return np.nan, np.nan
-    s, n = np.bincount(codes, weights=x), np.bincount(codes)
-    pick = np.random.default_rng(seed).integers(0, len(q), size=(draws, len(q)))
-    lo, hi = np.percentile(s[pick].sum(1) / n[pick].sum(1), [5, 95])
-    return float(lo), float(hi)
+    return _measure(ev, panel, HORIZONS)
 
 
 def summary(m: pd.DataFrame, panel: Panel) -> pd.DataFrame:

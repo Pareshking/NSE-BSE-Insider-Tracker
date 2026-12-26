@@ -2,7 +2,8 @@
 
 Reads research/ (scripts/research_save.py, scripts/nse_history_backfill.py --research), prices/daily/ and indices/daily/ for
 2025 on, and clean/current/universe.parquet. Writes research/results/{events,summary,audit}.parquet and
-artifacts/long_test.parquet (the summary, for the site). Asks no exchange.
+artifacts/long_test.parquet (the summary, for the Evidence page), and artifacts/past_*.parquet (insiders_clean/past.py, the
+history on the company pages). Asks no exchange.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from insiders_clean import day_range, longtest as lt, track  # noqa: E402
+from insiders_clean import day_range, longtest as lt, past, track  # noqa: E402
 from insiders_clean.calendar import Calendar  # noqa: E402
 from insiders_clean.dates import parse_dates  # noqa: E402
 from insiders_clean.deals import clean_deals  # noqa: E402
@@ -61,9 +62,10 @@ class Store:
         with ThreadPoolExecutor(8) as ex:
             return list(ex.map(lambda k: fix(self.read(k, columns)), self.keys(prefix)))
 
-    def put(self, key, df):
+    def put(self, key, df, rows=None):
         buf = io.BytesIO()
-        df.to_parquet(buf, index=False, compression='zstd')
+        df.to_parquet(buf, index=False, compression='zstd', row_group_size=rows)
+        say(f'{key}: {len(df)} rows, {buf.tell() / 1e6:.1f} MB')
         self.c.put_object(Bucket=self.b, Key=key, Body=buf.getvalue())
 
 
@@ -178,6 +180,10 @@ def run(st: Store) -> pd.DataFrame:
     who = t[['isin', 'person_id']].assign(seen=pd.to_datetime(t['broadcast_date'])).dropna()
     d = lt.deal_events(deals, who, panel.sessions)
     say(f'deals by an outside client: {len(d)} client-days, types {d["type"].value_counts().to_dict()}')
+    # the company pages' history first: what happened, whatever the test below says (row groups small, read by company)
+    st.put(past.KEYS['moves'], past.moves(t, d, panel), rows=5000)
+    st.put(past.KEYS['years'], past.years(t), rows=10000)
+    st.put(past.KEYS['prices'], past.prices(panel), rows=20000)
     ev = lt.space(pd.concat([ins[['isin', 'day', 'signal', 'value']], lt.by_type(d), lt.by_record(d, panel), lt.random_picks(panel)], ignore_index=True),
                   panel.sessions)
     m = lt.measure(ev, panel)

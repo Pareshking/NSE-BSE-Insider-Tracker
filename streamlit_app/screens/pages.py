@@ -50,13 +50,10 @@ def _record_line(kinds: list[str], summary) -> str:
     out = []
     for k in kinds:
         code = ideas.MEASURED_BY.get(k)
-        r3 = evidence._row(summary, code, '3M') if code and summary is not None and not summary.empty else None
-        if r3 is None:
-            continue
-        word = 'beaten' if r3['median'] > 0 else 'trailed'
-        out.append(f'{esc(k)} has {word} Nifty 500 by a median {abs(r3["median"]):.1f}% over 3 months '
-                   f'({r3["beat"]:.0f}% of {r3["n"]:,} cases beat it).')
-    return ' '.join(out) + (' Under a year of history, after costs, from the time the filing was made public.' if out else '')
+        v = evidence.verdict(summary, code) if code else {'kind': 'not_measured'}
+        if v['kind'] != 'not_measured':
+            out.append(f'<b>{esc(k)}</b> ({esc(v["span"])}): {esc(v["tag"].split(": ")[-1])}. {esc(v["said"])}.')
+    return ' '.join(out)
 
 
 def _why_line(stories: list) -> str:
@@ -97,7 +94,7 @@ def today():
               ('Pledges up', pledges, f'{len(risks) - pledges} cheap issues to promoters', 'warn', '/risks')])
     left, right = st.columns([1.6, 1], gap='medium')
     with left:
-        ds.section('Worth a look', 'Insider buys of a kind that has beaten Nifty 500 on our own history', '/insiders', 'All insider buys')
+        ds.section('Worth a look', 'Insider buys of a kind measured ahead of similar shares', '/insiders', 'All insider buys')
         ds.stories(firm[:SHORTLIST], 'No insider buy of a kind with a measured edge in this period.', detail=False)
         if firm:
             ds.record(_record_line(['Promoter buying'], summary))

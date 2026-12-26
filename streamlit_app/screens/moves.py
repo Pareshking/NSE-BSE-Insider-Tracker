@@ -98,7 +98,7 @@ def record(kind: str, summary) -> tuple[str, str]:
     v = evidence.verdict(summary, code)
     if v['kind'] == 'not_measured':
         return 'Not measured on our data yet', 'not_measured'
-    return v['text'].replace(evidence.CAVEAT, '').rstrip('.') + ' (under a year of history)', v['kind']
+    return f'{v["tag"].split(": ")[-1].capitalize()}. {v["said"]}. Measured on {v["span"]}', v['kind']
 
 
 def _flags(isins) -> dict:

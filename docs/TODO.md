@@ -39,6 +39,10 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    Storing since 26 Dec (owner: "yes, save the prices and deals and run the first test"; limit raised to 4 GB; "my idea was the site will
    have better historical data"): `scripts/research_save.py` (NSE and BSE prices 2016-2024, index closes, corporate actions from 2016)
    and the deals of 2016-2025. After the test: put the history itself on the site (company pages first).
+   Built 26 Dec (owner: "add the ten-year history to company pages meanwhile"): `insiders_clean/past.py` and the Company page's "What did they do
+   before?". It draws once the test run has written `artifacts/past_*.parquet`; rebuild by the same run (by hand, no schedule yet).
+   All eight faults corrected in the live record as well (`docs/LONG_TEST.md`); after the merge, run Clean only and then Precompute slim assets
+   once, or the Evidence labels read "not measured" until the nightly.
 3. Test (`docs/LONG_TEST.md`: rules written before the first run, and eight faults found in the present method): delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
    455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
    earlier years and checked once on the later.

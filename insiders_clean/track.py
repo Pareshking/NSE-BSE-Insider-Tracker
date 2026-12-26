@@ -3,25 +3,21 @@
 Built nightly by scripts/precompute_slim.py from the clean tables and the
 price layer; the site's Track record page only reads the result.
 
-Rules (docs/SIGNALS.md, "Track record"):
-- Clock starts on the day the filing was made public (`broadcast_date`).
-  The time of day is not in every filing, so entry is that day's close only
-  when it is a session AND the filing is NSE's (published during market hours
-  is not guaranteed either way) -- to stay cautious, entry is always the close
-  of the first session AFTER the broadcast day.
-- Returns from the entry close over 5, 21, 63 and 126 sessions; only complete
-  windows count. Excess = stock return minus Nifty 500 over the same sessions.
-- One event per company per signal per 21 sessions, so a run of tranches is
-  one decision, not twenty.
-- Costs: 0.25 percentage points off every return (round trip at a
-  zero-brokerage broker: STT, exchange charges, stamp duty, slippage).
+Rules (docs/SIGNALS.md, "Track record"; the same measure as the ten-year test, docs/LONG_TEST.md, since 26 Dec 2026):
+- Clock starts on the day the filing was made public (`broadcast_date`); entry is the first close after that day on which
+  the stock traded, within five sessions, unless it was locked at its upper band.
+- Judged against its peers (`peer_*`): the average of the shares that traded about as much that day (panel.py). Shown
+  beside it: the return less Nifty 500 (`excess_*`).
+- Exit at the last price traded by the end of 5, 21, 63 or 126 sessions, so a stock that stopped trading stays in; how
+  many stopped is counted. Only complete windows count.
+- Only companies worth Rs 100 Cr or more on the day itself, whatever they are worth now, and liquid enough to buy
+  (Rs 10 lakh a day); the rest are counted by reason (`why`).
+- One event per company per signal per 21 sessions, so a run of tranches is one decision, not twenty.
+- Costs: 0.5 points off every buy (round trip with slippage; many are small). None off a sale: a reader avoids it.
+- The average decides, with a 90% range from redrawing whole months; the median is shown.
 - Prices adjusted for splits, bonuses and filed demergers (adjust.KIND_ADJUSTED).
-- Size-matched excess as well: large caps against Nifty 100, mid caps Nifty
-  Midcap 150, small caps Nifty Smallcap 250, micro caps (and unbucketed) Nifty
-  Microcap 250. The size bucket is today's (NSE market-cap rank), not the one
-  on the event day: labelled as such.
-- Before the filing was public: the stock's move from the last trade date to
-  the day made public, and the lag in sessions (insider signals only).
+- Before the filing was public: the stock's move from the last trade date to the day made public, and the lag in
+  sessions (insider signals only).
 """
 from __future__ import annotations
 
@@ -29,12 +25,13 @@ import numpy as np
 import pandas as pd
 
 from . import signals
+from .panel import Panel, interval, measure
+from .universe import MIN_MARKET_CAP
 
 HORIZONS = {'1W': 5, '1M': 21, '3M': 63, '6M': 126}
-COST_PCT = 0.25
+COST_PCT = 0.5
 SPACING_SESSIONS = 21
 MIN_VALUE = 25e5  # Rs 25 lakh: below this a trade is not counted as a decision
-SIZE_INDEX = {'Large': 'Nifty 100', 'Mid': 'Nifty Midcap 150', 'Small': 'Nifty Smallcap 250', 'Micro': 'Nifty Microcap 250'}
 
 SIGNALS = {
     'promoter_buy': 'Promoter or 5%+ owner open-market buy (₹25 L+)',
@@ -48,6 +45,7 @@ SIGNALS = {
     'window_open_buy': 'Promoter or officer buy in the first 5 sessions after results (₹25 L+)',
     'fund_deal_buy': 'Bulk/block net buy by a real fund (small caps)',
 }
+SALES = ('promoter_sell', 'officer_sell')     # read by a holder or a would-be buyer: nobody pays costs to stay out
 
 
 def _space(ev: pd.DataFrame, sessions: pd.DatetimeIndex) -> pd.DataFrame:
@@ -78,8 +76,9 @@ def _net_side(t: pd.DataFrame) -> pd.Series:
 
 
 def events(trades: pd.DataFrame, deals: pd.DataFrame | None, close: pd.DataFrame) -> pd.DataFrame:
-    """One row per (signal, company, day made public): isin, day, signal, value."""
+    """One row per (signal, company, day made public): isin, day, signal, value, and `cap`, the market cap on the day."""
     t = signals.eligible(trades)
+    t['cap'] = signals.cap_on_the_day(t)
     t = t.dropna(subset=['isin', 'seen'])
     t['day'] = t['seen'].dt.normalize()
     big = t[(t['value'] >= MIN_VALUE) & ~t['is_token'] & _net_side(t)]
@@ -114,101 +113,97 @@ def events(trades: pd.DataFrame, deals: pd.DataFrame | None, close: pd.DataFrame
         # dropped just below). Same events, without re-reading the whole table each day (26 Dec 2026, ten years of filings).
         near = t[(t['seen'] <= end) & (t['seen'] > end - pd.Timedelta(days=91))
                  & t['isin'].isin(set(today.loc[today['side'] == 'BUY', 'isin']))]
+        caps = today.groupby('isin')['cap'].max()
         sp = signals.spotlight(near, end)
         for isin in set(sp['isin']) & set(today.loc[today['side'] == 'BUY', 'isin']):
             if (isin, d) not in seen_spot:
                 seen_spot.add((isin, d))
-                rows.append({'isin': isin, 'day': pd.Timestamp(d), 'signal': 'spotlight'})
+                rows.append({'isin': isin, 'day': pd.Timestamp(d), 'signal': 'spotlight', 'cap': caps.get(isin)})
         cl = signals.clusters(near, end)
         if not cl.empty:
             for isin in set(cl.loc[pd.to_datetime(cl['last_seen']).dt.normalize() == d, 'isin']):
                 if (isin, d) not in seen_clus:
                     seen_clus.add((isin, d))
-                    rows.append({'isin': isin, 'day': pd.Timestamp(d), 'signal': 'cluster'})
-    ev = pd.concat([x[['isin', 'day', 'signal', 'value', 'trade_date_to']] for x in out if not x.empty]
+                    rows.append({'isin': isin, 'day': pd.Timestamp(d), 'signal': 'cluster', 'cap': caps.get(isin)})
+    ev = pd.concat([x[['isin', 'day', 'signal', 'value', 'cap', 'trade_date_to']] for x in out if not x.empty]
                    + ([pd.DataFrame(rows)] if rows else []), ignore_index=True)
     if deals is not None and not deals.empty:
         d = deals.copy()
         d['date'] = pd.to_datetime(d['date'], errors='coerce')
         mm = d['client_is_market_maker'].astype('boolean').fillna(False)
         d = d[~mm & d['is_primary'].astype('boolean').fillna(False)
-              & (pd.to_numeric(d['market_cap'], errors='coerce') < signals.SMALL_CAP_MAX_MCAP)]
+              & (signals.cap_on_the_day(d) < signals.SMALL_CAP_MAX_MCAP)]
         if 'client_type' in d:   # funds only, as the signal's name says (audit W18)
             d = d[d['client_type'].isin(signals.FUND_TYPES)]
-        net = pd.to_numeric(d['signed_value'], errors='coerce').groupby([d['isin'], d['date']]).sum()
-        nb = net[net >= MIN_VALUE].reset_index().rename(columns={'date': 'day', 'signed_value': 'value'})
+        d = d.assign(signed_value=pd.to_numeric(d['signed_value'], errors='coerce'), cap=signals.cap_on_the_day(d))
+        net = d.groupby(['isin', 'date'], as_index=False).agg(value=('signed_value', 'sum'), cap=('cap', 'max'))
+        nb = net[net['value'] >= MIN_VALUE].rename(columns={'date': 'day'})
         ev = pd.concat([ev, nb.assign(signal='fund_deal_buy')], ignore_index=True)
     sessions = close.index
     return pd.concat([_space(g, sessions) for _, g in ev.groupby('signal')], ignore_index=True) if len(ev) else ev
 
 
-def forward_returns(ev: pd.DataFrame, close: pd.DataFrame, index_close: pd.Series,
-                    size_index: dict | None = None, bucket: dict | None = None) -> pd.DataFrame:
-    """Per event: entry date and price, then for each horizon the stock's
-    return, the index's return and the excess, net of costs (percent).
-    With `size_index` (index name -> closes) and `bucket` (ISIN -> size
-    bucket), also the excess over the size-matched index."""
+def big_enough(ev: pd.DataFrame) -> pd.Series:
+    """Worth Rs 100 Cr or more on the day of the event: a company that has since collapsed stays in the record, one that
+    has since grown past the line does not enter it."""
+    return pd.to_numeric(ev['cap'], errors='coerce').ge(MIN_MARKET_CAP)
+
+
+def forward_returns(ev: pd.DataFrame, panel: Panel, index_close: pd.Series) -> pd.DataFrame:
+    """Per event: `why` ('ok', or the reason it could not be bought), entry date and price, then for each horizon `ret_`
+    (percent, after costs), `peer_` (less its peers), `moved_` (less the peers with the same past move), `excess_` (less
+    Nifty 500) and `stopped_` (no trade in the last 60 sessions of the holding time)."""
     if ev.empty:
         return ev
-    sessions = close.index
-    idx = index_close.reindex(sessions).ffill()
-    sized = {k: v.reindex(sessions).ffill() for k, v in (size_index or {}).items()}
-    out = ev.copy()
-    out['size_bucket'] = out['isin'].map(bucket or {})
-    ff = close.ffill()
+    sessions = panel.sessions
+    idx = index_close.reindex(sessions).ffill().to_numpy(dtype=float)
+    ev = ev.reset_index(drop=True)
+    out = measure(ev, panel, HORIZONS)
+    cost = np.where(out['signal'].isin(SALES), 0.0, COST_PCT)
+    col = np.array([panel.col.get(i, 0) for i in out['isin']], dtype=int)
+    p = out.pop('p').to_numpy()
+    got = p >= 0
+    out['entry_date'] = pd.Series(sessions[np.where(got, p, 0)]).where(got)
+    out['entry_price'] = np.where(got, panel.close[np.where(got, p, 0), col], np.nan)
+    known = out['isin'].isin(panel.lines).to_numpy()
     if 'trade_date_to' in out:
         td = pd.to_datetime(out['trade_date_to'], errors='coerce')
-        p_trade = [ff[i].asof(t) if i in ff and pd.notna(t) and t >= sessions[0] else np.nan for i, t in zip(out['isin'], td)]
-        p_public = [ff[i].asof(d) if i in ff else np.nan for i, d in zip(out['isin'], out['day'])]
-        out['pre_move'] = (np.array(p_public, dtype=float) / np.array(p_trade, dtype=float) - 1) * 100
-        out['lag_sessions'] = [float(sessions.searchsorted(d, side='right') - sessions.searchsorted(t, side='right'))
-                               if pd.notna(t) else np.nan for d, t in zip(out['day'], td)]
-    pos = sessions.searchsorted(out['day'].to_numpy(), side='right')  # first session after the day made public
-    out['entry_date'] = [sessions[p] if p < len(sessions) else pd.NaT for p in pos]
-    entry = [close.at[sessions[p], i] if p < len(sessions) and i in close else np.nan for p, i in zip(pos, out['isin'])]
-    out['entry_price'] = entry
-    for name, n in HORIZONS.items():
-        stock, bench, size_b = [], [], []
-        for p, i, e0, b in zip(pos, out['isin'], entry, out['size_bucket']):
-            q = p + n
-            if q >= len(sessions) or i not in close or not np.isfinite(e0) or e0 <= 0:
-                stock.append(np.nan)
-                bench.append(np.nan)
-                size_b.append(np.nan)
-                continue
-            e1 = close.at[sessions[q], i]
-            stock.append((e1 / e0 - 1) * 100 if np.isfinite(e1) else np.nan)
-            bench.append((idx.iloc[q] / idx.iloc[p] - 1) * 100)
-            s_ix = sized.get(SIZE_INDEX.get(b, SIZE_INDEX['Micro']))
-            size_b.append((s_ix.iloc[q] / s_ix.iloc[p] - 1) * 100 if s_ix is not None else np.nan)
-        out[f'ret_{name}'] = np.array(stock) - COST_PCT
-        out[f'excess_{name}'] = out[f'ret_{name}'] - np.array(bench)
-        out[f'excess_sm_{name}'] = out[f'ret_{name}'] - np.array(size_b)
+        at = sessions.searchsorted(td.fillna(sessions[0]).to_numpy(), side='right') - 1
+        pub = sessions.searchsorted(out['day'].to_numpy(), side='right') - 1
+        ok = known & td.ge(sessions[0]).to_numpy() & (at >= 0) & (pub >= 0)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            move = (panel.close[np.maximum(pub, 0), col] / panel.close[np.maximum(at, 0), col] - 1) * 100
+        out['pre_move'] = np.where(ok, move, np.nan)
+        out['lag_sessions'] = np.where(td.notna(), pub - at, np.nan)
+    for h, n in HORIZONS.items():
+        q = np.minimum(np.where(got, p, 0) + n, len(sessions) - 1)
+        out[f'excess_{h}'] = out[f'ret_{h}'] - cost - (idx[q] / idx[np.where(got, p, 0)] - 1) * 100
+        out[f'ret_{h}'] -= cost
+        out[f'peer_{h}'] = out.pop(f'gross_{h}') - cost
+        out[f'moved_{h}'] -= cost
+        out[f'wiped_{h}'] -= cost
     return out
 
 
 def summary(fr: pd.DataFrame) -> pd.DataFrame:
-    """Per signal and horizon: cases, median and mean excess, share that beat
-    the index, and a rough 90% interval for the mean (overlapping windows and
-    same-day clustering make the true interval wider; shown as a guide)."""
+    """Per signal and horizon: cases; against peers the average, its 90% range (whole months redrawn), the median and the
+    share that beat them; the average with stopped stocks counted as worth nothing; and the same cases against Nifty 500."""
     rows = []
+    month = pd.to_datetime(fr['entry_date']).dt.strftime('%Y-%m')
     for sig, g in fr.groupby('signal'):
-        for name in HORIZONS:
-            x = g[f'excess_{name}'].dropna()
-            n = len(x)
-            se = x.std(ddof=1) / np.sqrt(n) if n > 1 else np.nan
-            rows.append({'signal': sig, 'label': SIGNALS.get(sig, sig), 'horizon': name, 'cases': n,
-                         'median_excess': x.median() if n else np.nan, 'mean_excess': x.mean() if n else np.nan,
-                         'beat_index': (x > 0).mean() * 100 if n else np.nan,
-                         'ci_low': x.mean() - 1.645 * se if n > 1 else np.nan,
-                         'ci_high': x.mean() + 1.645 * se if n > 1 else np.nan,
-                         'median_return': g[f'ret_{name}'].dropna().median() if n else np.nan,
-                         'median_excess_sm': g[f'excess_sm_{name}'].dropna().median() if f'excess_sm_{name}' in g and n else np.nan,
-                         'cases_sm': int(g[f'excess_sm_{name}'].notna().sum()) if f'excess_sm_{name}' in g else 0,
-                         'beat_size_index': (g[f'excess_sm_{name}'].dropna() > 0).mean() * 100
-                         if f'excess_sm_{name}' in g and g[f'excess_sm_{name}'].notna().any() else np.nan,
-                         'median_pre_move': g['pre_move'].dropna().median() if 'pre_move' in g and g['pre_move'].notna().any() else np.nan,
-                         'median_lag': g['lag_sessions'].dropna().median() if 'lag_sessions' in g and g['lag_sessions'].notna().any() else np.nan})
+        for h in HORIZONS:
+            d = g[g[f'peer_{h}'].notna()]
+            x, nifty, n = d[f'peer_{h}'], d[f'excess_{h}'].dropna(), len(d)
+            low, high = interval(x.to_numpy(), month[d.index].to_numpy()) if n else (np.nan, np.nan)
+            def mid(c):
+                return g[c].median() if c in g and g[c].notna().any() else np.nan
+            rows.append({'signal': sig, 'label': SIGNALS.get(sig, sig), 'horizon': h, 'cases': n, 'months': month[d.index].nunique(),
+                         'mean_peer': x.mean(), 'low': low, 'high': high, 'median_peer': x.median(),
+                         'beat_peer': (x > 0).mean() * 100 if n else np.nan, 'mean_same_move': d[f'moved_{h}'].mean(),
+                         'stopped': int(d[f'stopped_{h}'].sum()), 'mean_if_stopped_lost_all': d[f'wiped_{h}'].mean(),
+                         'median_excess': nifty.median(), 'mean_excess': nifty.mean(),
+                         'beat_index': (nifty > 0).mean() * 100 if len(nifty) else np.nan,
+                         'median_return': d[f'ret_{h}'].median(), 'median_pre_move': mid('pre_move'), 'median_lag': mid('lag_sessions')})
     return pd.DataFrame(rows)
 
 
@@ -220,7 +215,8 @@ def summary(fr: pd.DataFrame) -> pd.DataFrame:
 # version, and never edits a row. Outcomes are derived from those rows later,
 # by the same forward_returns as the backtest.
 
-RULES_VERSION = '2026-12-26'  # bump when a signal rule, threshold, spacing or cost changes
+RULES_VERSION = '2026-12-26.2'  # bump when a signal rule, threshold, spacing or cost changes
+# .12-26.2: size and token buys by the market cap on the day, and the verdict on the average against peers (docs/LONG_TEST.md).
 # .12-26: a director or KMP named in the promoter group or holding 5%+ counts with the promoters (signals.is_owner).
 # .12-17: a promoter group's (or a director's) buys and sales made public the same day are netted (_net_side).
 # .10-21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1).

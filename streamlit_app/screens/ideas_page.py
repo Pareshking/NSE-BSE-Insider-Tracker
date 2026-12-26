@@ -20,14 +20,14 @@ from ui.kit import esc
 
 SECTIONS = [
     ('buy', 'Worth reading',
-     'A reason to read about the company, not a call to buy: the record is short, and the signals recorded since October '
-     'have not yet proved it. Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind '
-     'our record measures ahead of Nifty 500, with nothing open.'),
+     'A reason to read about the company, not a call to buy.'
+     ' Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind '
+     'measured ahead of similar shares, with nothing open.'),
     ('research', 'Research queue',
      'The same buying with one question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
     ('avoid', 'Avoid, or sell if you hold',
-     'A director or KMP selling (the one warning that holds in our record), a promoter group selling by choice, buying '
+     'A director or KMP selling, a promoter group selling by choice, buying '
      'under a large pledge, a buy where no owner changed, or a stock on NSE\'s GSM, ESM or IBC list.'),
     ('not_a_signal', 'Big sales that are not signals',
      'Supply, not a view on the company: a sale placed with several buyers, a sale the 75% cap forces, a government stake sale.'),
@@ -132,7 +132,7 @@ def _why_short(text) -> str:
     out = []
     for part in str(text or '').split('; '):
         m = re.match(r'routine buying \((\d+) of the 12 months', part)
-        t = re.search(r'\(([+-][\d.]+)% against Nifty 500 at 6 months', part)
+        t = re.search(r'\(([+-][\d.]+)% against similar shares at 6 months', part)
         out.append(f'routine ({m.group(1)} of 12 months)' if m else f'thin record ({t.group(1)}% at 6 months)' if t
                    else 'no 6-month record' if part.startswith('no 6-month') else part)
     return '; '.join(x for x in out if x)
@@ -200,7 +200,7 @@ def render():
         for verdict, title, sub in SECTIONS:
             _section(rows, verdict, title, sub)
     ds.section('How to read a card')
-    ds.record('A card is a reason to look, not a forecast. The evidence line is how that kind of filing did against Nifty 500 '
-              'in our record (median, after costs), with its number of cases: <a href="/track-record" target="_self">Evidence</a>. '
+    ds.record('A card is a reason to look, not a forecast. The evidence line is how that kind of filing did against shares that trade '
+              'about as much (average, after costs), over ten years where tested and in our own record otherwise: <a href="/track-record" target="_self">Evidence</a>. '
               'Results, pledges and the 75% cap are facts from our tables; outside context (a sector cycle, tariffs, a '
               f'lawsuit) is not in the data, so read the check line. Rules version {esc(cards.CARDS_VERSION)}.')

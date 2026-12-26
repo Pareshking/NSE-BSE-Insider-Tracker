@@ -119,7 +119,7 @@ The plan of 08 Oct 2026, kept as written; the pages on the site now are in "The 
 | Insider trades | Checking filings in detail | S1, S2, S3, S8, S25 |
 | Deals & stakes | Following institutional money | S9, S10, S12, S24 later |
 | Capital raises | Dilution and funding terms | S14, S15, S16-S18, S18q |
-| Company | Deciding on one stock | S1, S7, S9, S12, S13, S14, S15, S16, S19, S20 for that company, one timeline |
+| Company | Deciding on one stock | S1, S7, S9, S12, S13, S14, S15, S16, S19, S20 for that company, one timeline; before 8 Oct 2025 the ten-year history (`artifacts/past_*.parquet`) |
 | Person or fund | Judging who is buying | S11, S21 for that name |
 | Track record | Trusting a signal | S21 |
 | Data | Trusting the numbers | S22 |

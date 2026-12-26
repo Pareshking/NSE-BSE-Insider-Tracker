@@ -742,3 +742,57 @@ st.cache_data.clear(); st.cache_resource.clear()
     assert 'No other promoter, director or KMP has traded' in h and 'None on the market in 12 months' not in h
     assert 'Offer for sale' in {o.split(' · ')[0] for w in at.get('button_group') for o in w.options}
     assert h.split('>Every filing<')[1].count('Offer for sale') >= 1                 # drawn without being picked
+
+
+def _page(monkeypatch, root, screen, **params):
+    import streamlit as st
+    st.cache_data.clear()       # another folder: nothing kept from the last one
+    st.cache_resource.clear()
+    monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(root))
+    at = AppTest.from_string(APP_PATHS + f"""
+import importlib
+import streamlit as st
+for k, v in {params!r}.items():
+    st.query_params[k] = v
+from ui import theme
+theme.inject()
+importlib.import_module('screens.{screen}').render()
+""", default_timeout=60)
+    at.run()
+    assert not at.exception, at.exception[0].value
+    return ' '.join(str(getattr(m, 'body', '') or getattr(m, 'value', '') or getattr(m.proto, 'body', '')) for m in at.get('html')) + ' '.join(
+        str(m.value) for m in at.markdown)
+
+
+def test_the_company_page_shows_what_was_done_before_the_live_tables(data_dir, monkeypatch, tmp_path):
+    """The ten-year history (insiders_clean/past.py), found by the first nine characters of the ISIN: HCL Tech's here is an
+    older ISIN of the same share."""
+    import shutil
+    root = tmp_path / 'site'
+    shutil.copytree(data_dir, root)
+    (root / 'artifacts').mkdir(exist_ok=True)
+    days = pd.date_range('2016-01-31', '2026-09-30', freq='ME')
+    pd.DataFrame({'line': 'INE860A01', 'date': days, 'close': [float(400 + 10 * i) for i in range(len(days))]}).to_parquet(root / 'artifacts' / 'past_prices.parquet')
+    pd.DataFrame({'line': 'INE860A01', 'year': [2019], 'owner': [True], 'bought': [5e8], 'sold': [0.0]}).to_parquet(root / 'artifacts' / 'past_years.parquet')
+    pd.DataFrame({'line': 'INE860A01', 'day': pd.to_datetime(['2019-05-06', '2020-03-02']), 'kind': ['insider', 'deal'], 'who': ['Old Holdco <b>', 'Some Fund'],
+                  'role': ['promoter', 'mutual_fund'], 'side': ['BUY', 'SELL'], 'value': [5e8, 9e8], 'pct': [0.4, None], 'price': [800.0, 900.0],
+                  'after_6M': [12.0, None], 'peer_6M': [7.5, None], 'after_12M': [20.0, None], 'peer_12M': [9.0, None]}).to_parquet(
+        root / 'artifacts' / 'past_moves.parquet')
+    page = _page(monkeypatch, root, 'company', symbol='HCLTECH')
+    assert 'What did they do before?' in page and 'Bought ₹50.00 Cr, sold' in page and '+7.5%' in page and 'too few' in page
+    assert 'Old Holdco &lt;b&gt;' in page
+    assert 'What did they do before?' not in _page(monkeypatch, data_dir, 'company', symbol='HCLTECH')      # no history yet: no section
+
+
+def test_the_evidence_page_shows_every_signal_tested_over_ten_years(data_dir, monkeypatch, tmp_path):
+    import shutil
+    root = tmp_path / 'site'
+    shutil.copytree(data_dir, root)
+    (root / 'artifacts').mkdir(exist_ok=True)
+    pd.DataFrame([{'signal': s, 'label': lab, 'part': p, 'horizon': '6M', 'cases': n, 'companies': 9, 'mean': m, 'low': m - 1, 'high': m + 1, 'median': 0.0,
+                   'beat': 50.0, 'stopped': 2, 'verdict': v, 'through': pd.Timestamp('2026-12-24')}
+                  for s, lab, m, v in (('cluster', 'Cluster', 3.0, 'holds'), ('fpi_buy', 'Foreign fund buys', -2.0, 'not shown to work'),
+                                       ('random', 'Control', 0.1, 'not shown to work'))
+                  for p, n in (('all', 900), ('early', 500), ('late', 400), ('2019', 90))]).to_parquet(root / 'artifacts' / 'long_test.parquet')
+    page = _page(monkeypatch, root, 'track_record')
+    assert 'Held in both halves: Cluster' in page and '1 of 2 signals tested' in page and 'Foreign fund buys' in page and 'picked at random' in page

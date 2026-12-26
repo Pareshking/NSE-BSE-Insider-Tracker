@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 from r2_writer import BUCKET, SECURITY_MASTER_PATH, TARGET_DATE, r2_client
 
-from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, trading_window, units
+from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, symbols, trading_window, units
 from insiders_clean.bse_events import with_bse
 from insiders_clean.calendar import Calendar, seed_state
 from insiders_clean.pipeline import PRODUCT_START, run
@@ -352,6 +352,11 @@ def main():
     vr_master = pd.read_csv(vr_path, dtype=str, keep_default_na=False) if vr_path.exists() else None
 
     ranges, price_info = load_price_ranges(client, run_day, notes)
+    try:
+        spans = symbols.load(lambda k: get(client, k), day_range.months_between(PRODUCT_START, run_day))
+    except Exception as e:  # noqa: BLE001 -- today's list still resolves most; noted, never a failed clean step
+        spans = None
+        notes.append(f'symbols by day not read ({type(e).__name__}: {e})')
     mcap_daily, mcap_info = load_market_cap_daily(client, run_day, notes)
     bse_caps, bse_caps_info = load_bse_caps(client, run_day, notes)
     group = read_parquet(client, 'clean/current/promoter_group.parquet')  # NSE events collector; None until its first run
@@ -363,7 +368,11 @@ def main():
         notes.append('no promoter-group lists yet (clean/current/promoter_group.parquet): no filing linked')
     tables, report = run(canonical, TARGET_DATE, calendar_state, vr_master=vr_master,
                          nse_lists=nse_lists(client, TARGET_DATE, notes), market_cap_rows=market_cap_rows,
-                         price_ranges=ranges, promoter_group=group, market_cap_daily=mcap_daily, bse_caps=bse_caps)
+                         price_ranges=ranges, promoter_group=group, market_cap_daily=mcap_daily, bse_caps=bse_caps, symbol_spans=spans)
+    for name in ('insider_trades', 'deals'):
+        if tables.get(name) is not None and 'security_match' in tables[name]:
+            how = tables[name]['security_match'].value_counts().to_dict()
+            print(f'{name}: company found by {how}')
     report['price_layer'] = price_info
     report['bse_market_cap_layer'] = bse_caps_info
     report['market_cap_layer'] = mcap_info

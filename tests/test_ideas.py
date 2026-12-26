@@ -54,7 +54,7 @@ def test_a_kind_measured_behind_the_index_still_shows_with_its_tag():
     """Owner, 21 Oct: evidence is a tag, never a filter (promoters buy for the quarters and years ahead)."""
     t = pd.DataFrame([row('INE333A01011', 'OFFICERCO', 'Kim Kmp', 'kmp', 'BUY', 400000, 100, '2026-10-10')])   # Rs 4 Cr
     behind = pd.DataFrame({'signal': ['officer_buy'] * 2, 'horizon': ['3M', '6M'], 'cases': [40, 35],
-                           'median_excess': [-3.0, -4.0], 'beat_index': [40.0, 38.0]})
+                           'mean_peer': [-3.0, -4.0], 'low': -9.0, 'high': -0.5, 'median_peer': 0.0, 'beat_peer': [40.0, 38.0]})
     look, _ = ideas.today([ideas.insider_events(t, REF, summary=behind)], behind)
     assert list(look['nse_symbol']) == ['OFFICERCO'] and look.iloc[0]['group'] == 'Insiders buying'
     assert look.iloc[0]['reads']['Director or KMP buying'] == 'drag'
@@ -106,7 +106,7 @@ def test_fund_buying_measured_behind_shows_tagged_behind():
                           'client_type': ['mutual_fund'], 'client_is_market_maker': [False], 'is_primary': [True], 'side': ['BUY'],
                           'pct_of_mcap': [0.6], 'value': [5e7], 'date': pd.to_datetime(['2026-10-14'])})
     behind = pd.DataFrame({'signal': ['fund_deal_buy'] * 2, 'horizon': ['3M', '6M'], 'cases': [174, 120],
-                           'median_excess': [-2.7, -3.1], 'beat_index': [41.0, 39.0]})
+                           'mean_peer': [-2.7, -3.1], 'low': -9.0, 'high': -0.5, 'median_peer': 0.0, 'beat_peer': [41.0, 39.0]})
     look, _ = ideas.today([ideas.fund_events(deals, None, REF)], behind)
     assert list(look['kind']) == ['Fund buying'] and look.iloc[0]['reads'] == {'Fund buying': 'drag'}
 

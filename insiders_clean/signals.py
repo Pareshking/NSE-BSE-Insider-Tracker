@@ -45,6 +45,13 @@ def as_of(trades: pd.DataFrame) -> pd.Timestamp | None:
     return d.max().normalize() if len(d) else None
 
 
+def cap_on_the_day(t: pd.DataFrame) -> pd.Series:
+    """The company's market cap on the trade's own day where it is dated, else the latest: a later rise or fall must not
+    change what a past trade was (26 Dec 2026, docs/LONG_TEST.md faults 1 and 5)."""
+    now = pd.to_numeric(t['market_cap'], errors='coerce') if 'market_cap' in t else pd.Series(float('nan'), index=t.index)
+    return pd.to_numeric(t['market_cap_at_trade'], errors='coerce').fillna(now) if 'market_cap_at_trade' in t else now
+
+
 def eligible(trades: pd.DataFrame) -> pd.DataFrame:
     # The rows picked first, then copied: copying the whole table to filter it doubled it in memory.
     flags = {c: trades[c].astype('boolean').fillna(False) for c in ('is_market', 'is_primary', 'needs_review')}
@@ -57,7 +64,7 @@ def eligible(trades: pd.DataFrame) -> pd.DataFrame:
     for c in ('value', 'pct_of_mcap', 'market_cap', 'signed_value'):
         t[c] = pd.to_numeric(t[c], errors='coerce')
     t['is_token'] = (t['person_role'].isin(PROMOTER_ROLES) & (t['side'] == 'BUY')
-                     & (t['value'] < TOKEN_MAX_VALUE) & (t['market_cap'] > TOKEN_MIN_MCAP))
+                     & (t['value'] < TOKEN_MAX_VALUE) & (cap_on_the_day(t) > TOKEN_MIN_MCAP))
     return t
 
 

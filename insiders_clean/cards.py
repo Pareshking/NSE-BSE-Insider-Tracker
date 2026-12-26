@@ -9,8 +9,9 @@ write-once ledger and the record can say later whether "buy" beat the index. The
 the sample front page of 17 Dec 2026:
 
 Buy (shown as 'Worth reading' since 26 Dec 2026: the record does not yet support the word buy): a promoter group or a director/KMP put net money in on the market in the last WINDOW days, past the decision bar
-  (ideas._qualifies, netted against their own sales), and the signal kind is measured ahead of Nifty 500 in our record
-  (evidence.verdict 'leaning_positive') by BUY_MIN_EXCESS_6M points or more at 6 months, the stock is not already
+  (ideas._qualifies, netted against their own sales), and the signal kind is measured ahead of its peers (evidence.verdict
+  'leaning_positive') by BUY_MIN_EDGE_TEN_YEARS points at 6 months where the ten-year test covers it, BUY_MIN_EDGE_6M
+  where only our own record does, the stock is not already
   MOVED_MIN% above the insider's price, and nothing below sends it to research or avoid.
   A director or KMP the promoter group names, or who already holds signals.OWNER_STAKE_PCT% of the company, is read on the
   owners' record, not the salaried directors' (26 Dec 2026: Hatsun's founder, filed as Director).
@@ -19,7 +20,7 @@ Research: the same buying where one question is open (revenue falling, profit do
   that is PLEDGED_COMPANY_MIN% of the company or more, a kind not measured ahead), or an investor's net deal buying of
   DEAL_MIN_PCT% of the company or more in DEAL_WINDOW days. The open question is said.
 Also bought: the same buying whose only questions are routine buying (ideas.ROUTINE_MONTHS of the 12 months before)
-  or a kind ahead of Nifty 500 by less than BUY_MIN_EXCESS_6M at 6 months: listed for reference, not a reason to act.
+  or a kind ahead of its peers by less than that: listed for reference, not a reason to act.
 Avoid: a director or KMP net seller of OFFICER_SELL_MIN or more (the one warning that holds in our record); a promoter
   group net seller of PROMOTER_EXIT_PCT% of the company or more by choice; GSM, ESM or IBC; insider buying under a
   pledge of PLEDGE_AVOID% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the company or more; a "buy" whose
@@ -39,7 +40,7 @@ import pandas as pd
 
 from . import bse_events, context, evidence, ideas, signals, slim
 
-CARDS_VERSION = '2026-12-26'
+CARDS_VERSION = '2026-12-26.2'   # .2: evidence on the average against peers, and the ten-year test where it covers the kind
 WINDOW = 30                 # days of insider filings a card reads
 DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
 DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
@@ -52,7 +53,8 @@ PLEDGED_COMPANY_MIN = 10.0  # ... and % of the company that is (under it a pledg
 PLEDGE_RESEARCH = 20.0
 NEAR_HIGH, FAR_BELOW = -0.05, -0.30     # off the 52-week high: the track record's two price cells
 AT_HIGH = -0.02
-BUY_MIN_EXCESS_6M = 10.0    # a buy needs its kind ahead of Nifty 500 by 10 points or more at 6 months (median, our record)
+BUY_MIN_EDGE_6M = 10.0      # a kind read on our own year only: 10 points or more ahead of its peers at 6 months, on average
+BUY_MIN_EDGE_TEN_YEARS = 3.0  # a kind that held in both halves of ten years: 3 points at 6 months (set 26 Dec 2026, before the result)
 MOVED_MIN = 15.0            # % the stock is already above the insider's price
 PROFIT_FALL = -25.0         # % on a year ago
 CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
@@ -109,30 +111,21 @@ def _day(v) -> str:
 
 # ---- evidence ----------------------------------------------------------------------------------------------------------
 
-def _row(summary, signal, horizon):
-    if summary is None or summary.empty:
-        return None
-    hit = summary[(summary['signal'] == signal) & (summary['horizon'] == horizon)]
-    if hit.empty or not int(hit['cases'].iloc[0] or 0):
-        return None
-    r = hit.iloc[0]
-    return float(r['median_excess']), float(r['beat_index']), int(r['cases'])
-
-
 def evidence_of(summary: pd.DataFrame | None, signal: str) -> dict:
-    """{'signal', 'kind', 'tag', 'line', 'm6' (6M median excess, else 3M, for ranking), 'x6' and 'b6' (the 6M median excess
-    and the share that beat the index, None without a 6M row)}: the measured read of one signal kind in plain numbers."""
+    """{'signal', 'kind', 'tag', 'line', 'm6' (average against peers at 6 months, else 3, for ranking), 'x6' (the same, None
+    without a 6-month row), 'bar' (what it must reach for a buy)}: the measured read of one signal kind in plain numbers.
+    The ten-year test speaks for the kinds it covers, our own record for the rest (evidence.py)."""
     v = evidence.verdict(summary, signal)
-    r3, r6 = _row(summary, signal, '3M'), _row(summary, signal, '6M')
     words = SIGNAL_WORDS.get(signal, signal)
-    if r3 is None:
-        line = f'{words}: not measured yet.'
-    else:
-        line = (f'{words}: {r3[0]:+.1f}% against Nifty 500 at 3 months ({r3[1]:.0f}% beat it)'
-                + (f', {r6[0]:+.1f}% at 6 months ({r6[1]:.0f}%)' if r6 else '') + f'; {r3[2]} cases'
-                + (' (few)' if r3[2] < evidence.MIN_CASES else '') + '.')
-    return {'signal': signal, 'kind': v['kind'], 'tag': v['tag'], 'line': line, 'm6': r6[0] if r6 else (r3[0] if r3 else None),
-            'x6': r6[0] if r6 else None, 'b6': r6[1] if r6 else None}
+    out = {'signal': signal, 'kind': v['kind'], 'tag': v['tag'], 'bar': BUY_MIN_EDGE_6M, 'm6': None, 'x6': None}
+    ten = evidence.ten_years(summary, signal)
+    if ten is not None:
+        out.update(bar=BUY_MIN_EDGE_TEN_YEARS, m6=float(ten['mean']), x6=float(ten['mean']))
+    elif v['kind'] != 'not_measured':
+        r3, r6 = evidence._row(summary, signal, '3M'), evidence._row(summary, signal, '6M')
+        out.update(m6=(r6 or r3)['mean'], x6=r6['mean'] if r6 else None)
+    said = v['said'][:1].lower() + v['said'][1:]
+    return {**out, 'line': f'{words}: not measured yet.' if v['kind'] == 'not_measured' else f'{words}, {v["span"]}: {said}.'}
 
 
 # ---- facts by company ---------------------------------------------------------------------------------------------------
@@ -387,10 +380,10 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                 soft.append(f'routine buying ({r["prior_months"]} of the 12 months before): less news than a first buy')
             if ev['kind'] != 'leaning_positive':
                 reasons_research.append(f'this kind is not measured ahead in our record ({ev["tag"].lower()})')
-            elif ev['x6'] is None or ev['x6'] < BUY_MIN_EXCESS_6M:
+            elif ev['x6'] is None or ev['x6'] < ev['bar']:
                 # real data, 17 Dec 2026: plain promoter buys (+6.5% at 6 months, 55% beat it at 3) made 41 of 51 "buys"
-                soft.append(f'a thin edge for this kind in our record ({ev["x6"]:+.1f}% against Nifty 500 at 6 months, '
-                                        f'{ev["b6"]:.0f}% beat it): what makes this one worth it' if ev['x6'] is not None else
+                soft.append(f'a thin edge for this kind in our record ({ev["x6"]:+.1f}% against similar shares at 6 months, '
+                                        f'{ev["bar"]:.0f} needed): what makes this one worth it' if ev['x6'] is not None else
                                         'no 6-month read for this kind in our record yet: what makes this one worth it')
             if move is not None and move >= MOVED_MIN:
                 reasons_research.append(f'already {move:+.1f}% above their price: our record measures from the day the filing was '
@@ -458,7 +451,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
         move = (close / price - 1) * 100 if close and price else None
         opens = []
         if ev['kind'] == 'drag':
-            opens.append('fund bulk buys in small caps have lagged Nifty 500 in our record: buy on the business, not the deal')
+            opens.append('fund bulk buys in small caps have lagged similar shares in our record: buy on the business, not the deal')
         if move is not None and move >= 15:
             opens.append(f'already {move:.1f}% above their price: such deals tend to give some back')
         qtr = quarter(isin)

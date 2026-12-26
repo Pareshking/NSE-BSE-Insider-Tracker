@@ -65,14 +65,17 @@ Shown as facts, not ranked as signals, until the signal lab measures them.
 | Rule | Value |
 |---|---|
 | Clock | Day the filing was made public (`broadcast_date`) |
-| Entry | Close of the first session after that day (cautious: not every filing has a time of day) |
+| Entry | First close after that day on which the stock traded, within 5 sessions, unless locked at its upper band |
 | Horizons | 5, 21, 63, 126 sessions (1W, 1M, 3M, 6M); complete windows only |
-| Benchmark | Nifty 500, same sessions (excess = stock minus index) |
-| Costs | 0.25 percentage points off every return |
+| Judged against | Peers: the average of the shares that traded about as much that day (five groups by median 60-session traded value). Nifty 500 is shown beside it (26 Dec 2026) |
+| Exit | The last price traded by the end of the window; how many stopped trading is counted |
+| Which companies | Worth Rs 100 Cr or more **on the day**, and Rs 10 lakh or more traded a day; the rest counted by reason |
+| Costs | 0.5 percentage points off every buy (0.25 until 26 Dec 2026, too little for small companies); none off a sale, which a reader only avoids |
 | De-duplication | One event per company per signal per 21 sessions |
 | Minimum size | Rs 25 lakh per trade; token buys excluded |
 | Net per day | A promoter group (one per company) or a director/KMP who bought and sold on the same day made public counts only on the side the rupees net to (17 Dec 2026, Skipper); a later day does not reach back |
-| Shown | Median excess, share that beat the index, cases; "few" under 30 cases |
+| Verdict | The average, with a 90% range from redrawing whole months: ahead or behind only when the range is on one side of zero, 30 cases or more. The median is shown |
+| Ten years first | A signal the ten-year test covers (`docs/LONG_TEST.md`) takes its verdict from there; our own year speaks for the rest |
 
 ## Owners and salaried insiders (26 Dec 2026)
 
@@ -97,9 +100,9 @@ The Ideas page sorts each company into one card. The rule book is the module's d
 
 | Verdict | When |
 |---|---|
-| Worth reading ("Buy candidate" until 26 Dec 2026; `buy` in the code and the ledger) | A promoter group or director/KMP put net money in on the market in 30 days, past the decision bar; the best applicable kind (director/KMP buys, promoter buys, near-high and far-below cells, cluster, spotlight) is measured ahead of Nifty 500 by 10 points or more at 6 months (`BUY_MIN_EXCESS_6M`; on 17 Dec director/KMP buys +15.8% and promoter buys near the high +13.6%); the stock is not already 15%+ above the insider's price; nothing below applies |
+| Worth reading ("Buy candidate" until 26 Dec 2026; `buy` in the code and the ledger) | A promoter group or director/KMP put net money in on the market in 30 days, past the decision bar; the best applicable kind (director/KMP buys, promoter buys, near-high and far-below cells, cluster, spotlight) is measured ahead of its peers: by 3 points or more at 6 months where the ten-year test covers it and it held (`BUY_MIN_EDGE_TEN_YEARS`), by 10 where only our own year does (`BUY_MIN_EDGE_6M`; until 26 Dec 2026 the median against Nifty 500); the stock is not already 15%+ above the insider's price; nothing below applies |
 | Research | The same buying with a question open: revenue falling, profit down 25% or more, ASM, a pledge of 20%+ of promoter shares that is 10%+ of the company, a kind not measured ahead, already 15%+ above the insider's price; or one investor's net bulk/block buying of 1%+ of the company in 14 days. A thin record or routine buying is said after the real question |
-| Also bought (18 Dec 2026) | The same buying whose only questions are routine buying (6 of 12 months) or a kind ahead by less than 10 points at 6 months (plain promoter buys +6.5%): one collapsed table at the foot of the page, for reference, never stamped |
+| Also bought (18 Dec 2026) | The same buying whose only questions are routine buying (6 of 12 months) or a kind ahead by less than that: one collapsed table at the foot of the page, for reference, never stamped |
 | Avoid | A director/KMP net sale of Rs 1 Cr+ past the bar (the one warning that holds in the record); a promoter group's voluntary net sale of 0.5%+ of the company; GSM, ESM or IBC; buying under a pledge of 50%+ of promoter shares that is 10%+ of the company; a buy whose other side is a lender's trustee or the buyer's own HUF |
 | Not a signal | A promoter sale placed with 2+ buyers, forced by the 75% cap, or by a government |
 
@@ -122,8 +125,8 @@ yet, so not ranked and no edge claimed. Track record can measure it from the
 
 Signals measured: promoter buy; promoter buy within 5% of / 30%+ below the
 52-week high; spotlight; cluster; director or KMP buy; promoter sale;
-director or KMP sale; real-fund net deal buy in small caps. Not yet: a
-size-matched benchmark (small and micro caps against their own indices).
+director or KMP sale; real-fund net deal buy in small caps. The size-matched
+index (today's size bucket) gave way to the peers of the day on 26 Dec 2026.
 
 
 ## Forward record (12 Oct 2026)

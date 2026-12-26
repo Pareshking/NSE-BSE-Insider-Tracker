@@ -180,7 +180,7 @@ def bridge_isins(prices: pd.DataFrame, max_gap_days: int = BRIDGE_GAP_DAYS) -> t
     p = prices.dropna(subset=cols)
     p = p[(p['isin'].astype(str).str.len() == 12) & (p['symbol'].astype(str).str.strip() != '')]
     span = p.groupby(['exchange', 'symbol', 'isin'], sort=False)['date'].agg(['min', 'max']).reset_index()
-    links, extra = {}, []
+    links, extra, had = {}, [], {}     # had: (exchange, ISIN) -> the prints it took from the ISINs before it
     for (ex, _), g in span.groupby(['exchange', 'symbol'], sort=False):
         if len(g) < 2:
             continue
@@ -190,11 +190,26 @@ def bridge_isins(prices: pd.DataFrame, max_gap_days: int = BRIDGE_GAP_DAYS) -> t
             if a.isin[:9] != b.isin[:9] or not (0 < gap <= max_gap_days) or links.get(a.isin, b.isin) != b.isin:
                 continue
             links[a.isin] = b.isin
-            extra.append(prices[(prices['exchange'] == ex) & (prices['isin'] == a.isin) & (prices['date'] < b.min)]
-                         .assign(isin=b.isin))
+            own = prices[(prices['exchange'] == ex) & (prices['isin'] == a.isin) & (prices['date'] < b.min)]
+            # split twice, A to B to C: C takes A's prints too, not only B's (26 Dec 2026)
+            moved = pd.concat([had[ex, a.isin], own] if (ex, a.isin) in had else [own]).assign(isin=b.isin)
+            had[ex, b.isin] = moved
+            extra.append(moved)
     if not extra:
         return prices, {}
     return pd.concat([prices, *extra], ignore_index=True), links
+
+
+def final_isin(links: dict) -> dict:
+    """{old ISIN: the ISIN its line trades under now}, following A to B to C."""
+    out = {}
+    for a in links:
+        b, seen = a, {a}
+        while b in links and links[b] not in seen:
+            b = links[b]
+            seen.add(b)
+        out[a] = b
+    return out
 
 
 def _action_on_session(s: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:

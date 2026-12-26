@@ -92,7 +92,7 @@ def test_a_big_investors_record_uses_only_deals_already_over(market):
 
 
 def test_an_insiders_own_deal_is_not_an_outside_investors():
-    base = {'client_is_market_maker': False, 'needs_review': False, 'client_type': 'individual', 'signed_value': 5e6, 'isin': 'A'}
+    base = {'client_is_market_maker': False, 'needs_review': False, 'client_type': 'individual', 'client_name': 'x', 'signed_value': 5e6, 'isin': 'A'}
     deals = pd.DataFrame([{**base, 'date': '2020-01-10', 'client_id': 'boss'}, {**base, 'date': '2020-01-10', 'client_id': 'other'}])
     who = pd.DataFrame({'isin': ['A'], 'person_id': ['boss'], 'seen': [pd.Timestamp('2020-01-14')]})
     assert lt.deal_events(deals, who, DAYS)['client'].tolist() == ['other']

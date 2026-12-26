@@ -65,9 +65,10 @@ def sections() -> list[tuple[str, str, str, str]]:
          'exchanges\' own daily files, adjusted for splits and bonuses, so changes are not distorted by them.'),
         ('evidence', 'What does the evidence label mean?',
          'It says whether acting on the same kind of signal has paid off before, never what a stock will do next.',
-         f'The result is the median return against the Nifty 500 after costs, measured from the time the filing was public, over 3 and '
-         f'6 months. Fewer than {evidence.MIN_CASES} cases is "too few". The history is under a year, so a label is a hint, not proof, and a '
-         f'signal with no result yet says "not measured". The Glossary defines each label.'),
+         f'The result is the average return after costs against shares that traded about as much that day, bought at the first close after '
+         f'the filing was public. A stock that stopped trading stays in at its last price, and a company counts by its size on the day, '
+         f'not today. Where ten years of filings cover the signal, it must hold in 2016 to 2021 and again in 2022 to 2025. The rest rest on our '
+         f'own year of filings: a likely range wholly on one side of zero makes an early read. Fewer than {evidence.MIN_CASES} cases is "too few".'),
         ('missing', 'What is not here yet?',
          'Holders over 1% for BSE-only companies, results for BSE-only companies, any holding between two quarter ends, and the debt and '
          'other non-equity lines of a mutual fund portfolio.',

@@ -20,6 +20,11 @@ years, it has these faults. The run prints each one's effect (`audit`).
 | 7 | A company that split twice keeps only one earlier ISIN's prices | Its line starts late | One line per issuer and share class (the first nine characters of the ISIN) |
 | 8 | The range of error treats every case as separate | Cases of one quarter move together, so the range is too narrow | Whole quarters are redrawn |
 
+**All eight are corrected on the live site too** (owner, 26 Dec: "we need to fix everything"; "everything means everything"), before any result of
+this test was seen: 1, 2, 3, 4, 8 in `track.py` (one measure for both, `panel.py`), 5 in `signals.eligible`, 6 in `symbols.py` and
+`securities.py`, 7 in `adjust.bridge_isins`. The live record redraws whole months, having too few quarters. Its cost rose to 0.5 points.
+The forward record's rows are untouched; their outcomes are measured the new way. The model basket keeps the rules it began with.
+
 Kept as it is: cleaning rules (`insider.py`, `deals.py`), the splits, bonuses and demergers rule (`adjust.py`), one event per company per
 signal in 21 sessions. Not adjusted, as on the site: rights issues and dividends (peers are treated the same).
 
@@ -36,14 +41,15 @@ are over is *proven* when those beat their peers by over 5 points on average and
 - Buyable: median daily traded value of Rs 10 lakh or more over 60 sessions, traded on 40 of them, not locked at the upper band at entry.
   Entry is the first close after the public day on which it traded, within five sessions.
 - 1, 3, 6 and 12 months. **Six months decides**; the others are shown.
-- Returns are cut at +300% for cases and peers alike. Buys pay 0.5 points for the round trip (the site takes 0.25; many are small).
+- Returns are cut at +300% for cases and peers alike. Buys pay 0.5 points for the round trip (many are small).
 - Second comparison: peers also matched on the past six months' move, since insiders buy what has fallen.
 
 ## What counts as working
 
 Rules are judged on 2016-2021 and then once on 2022-2025. A buy signal **holds** when its six-month average beats its peers in both parts
 with 30 cases or more and the 90% range above zero in both, and beats the peers with the same past move in both. A sale holds when the same is below zero.
-Anything else is **not shown to work**, including one that did well overall. About fifteen signals are tried, so one may pass by luck: a pass
+Anything else is **not shown to work**, including one that did well overall. On Ideas a kind that holds must also be 3 points or more ahead at six
+months to be "Worth reading"; a kind only our own year covers, 10 (as before). About fifteen signals are tried, so one may pass by luck: a pass
 is a reason to rank by it and keep recording forward, not a promise.
 
 A control of 5,000 random companies and days is measured beside them: it must come out at about nothing before costs, or the

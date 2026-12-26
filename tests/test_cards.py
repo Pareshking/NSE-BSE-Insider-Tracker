@@ -18,12 +18,12 @@ def tr(isin, sym, person, role, side, qty, price, day, mcap=5000e7, before=None,
 
 # a track summary: director buys and promoter buys ahead, director sales behind, fund deal buys behind
 SUMMARY = pd.DataFrame([
-    {'signal': s, 'horizon': h, 'cases': n, 'median_excess': m, 'beat_index': b} for s, h, n, m, b in [
+    {'signal': s, 'horizon': h, 'cases': n, 'mean_peer': m, 'low': m - 1, 'high': m + 1, 'median_peer': m, 'beat_peer': b} for s, h, n, m, b in [
         ('officer_buy', '3M', 47, 5.4, 62), ('officer_buy', '6M', 40, 15.8, 68),
         ('promoter_buy', '3M', 496, 1.6, 55), ('promoter_buy', '6M', 300, 6.5, 60),
         ('promoter_buy_far_below_high', '3M', 240, 1.3, 52), ('promoter_buy_far_below_high', '6M', 150, 5.3, 55),
         ('promoter_buy_near_high', '3M', 46, 1.2, 59), ('promoter_buy_near_high', '6M', 46, 13.6, 77),
-        ('officer_sell', '3M', 73, -4.7, 36), ('officer_sell', '6M', 50, -1.0, 45),
+        ('officer_sell', '3M', 73, -4.7, 36), ('officer_sell', '6M', 50, -1.6, 45),
         ('promoter_sell', '3M', 248, -2.8, 48), ('promoter_sell', '6M', 150, 1.2, 51),
         ('fund_deal_buy', '3M', 181, -4.2, 42), ('fund_deal_buy', '6M', 120, -7.0, 42)]])
 
@@ -83,7 +83,7 @@ def test_the_week_sorts_into_buy_research_avoid_and_not_a_signal():
     c = by_company(out)
     # Gokaldas: a director's first buy, measured ahead, business growing -> buy; the promoter's pledge is a check, not a block
     assert c['GOKEX']['verdict'] == 'buy' and c['GOKEX']['signal'] == 'officer_buy' and c['GOKEX']['evidence_kind'] == 'leaning_positive'
-    assert 'Director buy · first in 12 months' == c['GOKEX']['label'] and '+15.8% at 6 months' in c['GOKEX']['evidence']
+    assert 'Director buy · first in 12 months' == c['GOKEX']['label'] and 'average +15.8% against shares that trade about as much, over 6 months' in c['GOKEX']['evidence']
     assert any('96.3% of promoter shares pledged' in x for x in c['GOKEX']['check']) and any('Already at its 52-week high' in x for x in c['GOKEX']['check'])
     assert c['GOKEX']['lakh_shares'] == 107 and round(c['GOKEX']['move_since'], 1) == round((930 / 863.6 - 1) * 100, 1)
     # Thomas Cook: the largest promoter buy, but revenue is falling -> research, and the card says why; its thin record is
@@ -105,7 +105,7 @@ def test_the_week_sorts_into_buy_research_avoid_and_not_a_signal():
     # +6.5% at 6 months (+5.3% far under the high), its only question -> also bought (real data, 17 Dec: 41 of 51 "buys"
     # were such; owner, 18 Dec: "move thin-edge and routine buys into an also bought list")
     assert c['LINCOLN']['verdict'] == 'also_bought' and c['LINCOLN']['signal'] == 'promoter_buy'
-    assert 'a thin edge for this kind in our record (+6.5% against Nifty 500 at 6 months, 60% beat it)' in c['LINCOLN']['open']
+    assert 'a thin edge for this kind in our record (+6.5% against similar shares at 6 months, 10 needed)' in c['LINCOLN']['open']
     assert any('times a normal day' in x for x in c['LINCOLN']['why'])
     # Xpro: a fund's 1.65% in a deal -> research, with the record against fund deal buys in small caps said
     assert c['XPROINDIA']['verdict'] == 'research' and 'buy on the business, not the deal' in c['XPROINDIA']['open']

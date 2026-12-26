@@ -70,7 +70,7 @@ def test_company_view_keeps_every_event_with_its_kinds_and_reads():
         {'isin': 'X', 'list': 'look', 'kind': 'Big investor in', 'pct_of_company': 2.1, 'sentence': 'A Fund bought 2.10%', 'last': pd.Timestamp('2026-10-05')},
         {'isin': 'X', 'list': 'warn', 'kind': 'Pledge created', 'pct_of_company': 1.0, 'sentence': 'Promoters pledged a net 1.00%', 'last': pd.Timestamp('2026-10-07')}])
     behind = pd.DataFrame({'signal': ['promoter_buy'] * 2, 'horizon': ['3M', '6M'], 'cases': [80, 70],
-                           'median_excess': [-1.0, -2.0], 'beat_index': [45.0, 44.0]})
+                           'mean_peer': [-1.0, -2.0], 'low': -9.0, 'high': -0.5, 'median_peer': 0.0, 'beat_peer': [45.0, 44.0]})
     pros, cons = ideas.company_view([ev], behind)
     assert list(pros['sentence']) == ['A Fund bought 2.10%', 'Promoter group bought 0.40%']     # largest share first
     assert pros.iloc[1]['kinds'] == ['Promoter buying', 'Spotlight']
