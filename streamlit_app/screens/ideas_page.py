@@ -1,4 +1,4 @@
-"""Ideas: which companies to buy, research or avoid this week, and why (owner, 17 Dec 2026: "Which companies should I
+"""Ideas: which companies to read about first, research or avoid this week, and why (owner, 17 Dec 2026: "Which companies should I
 track? Why? Never got such answer"; "Research and buy both as it is for personal usage"; "Existing pages stays, add new
 page"). One card per company from insiders_clean/cards.py: what happened, why it matters, how far our record goes for
 that kind of filing, and what to check first. The rules are fixed and versioned there; the nightly precompute stamps
@@ -19,9 +19,10 @@ from ui import ds, kit
 from ui.kit import esc
 
 SECTIONS = [
-    ('buy', 'Buy candidates',
+    ('buy', 'Worth reading',
      'Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind our record measures ahead '
-     'of Nifty 500, with nothing open. ₹1 lakh each; read the check line first.'),
+     'of Nifty 500, with nothing open. A reason to read about the company, not a call to buy: the record is short, and the '
+     'signals recorded since October have not yet proved it.'),
     ('research', 'Research queue',
      'The same buying with one question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
@@ -164,7 +165,7 @@ def _section(rows: pd.DataFrame, verdict: str, title: str, sub: str) -> None:
         return
     if x.empty:
         ds.empty('None this week.' if verdict != 'buy' else
-                 'No buy candidates this week: every insider buy past the bar has a question open (see the research queue).')
+                 'Nothing worth reading first this week: every insider buy past the bar has a question open (see the research queue).')
         return
     top = cards.MAX.get(verdict, 10)
     recs = x.to_dict('records')
@@ -182,11 +183,11 @@ def render():
     rows = _cards(ctx, str(ref))
     n = cards.counts(rows)
     b, r, a, s, o = (n.get(k, 0) for k in ('buy', 'research', 'avoid', 'not_a_signal', 'also_bought'))
-    ds.head('Ideas', f'<b>{b}</b> to buy, <b>{r}</b> to research, <b>{a}</b> to avoid',
+    ds.head('Ideas', f'<b>{b}</b> worth reading, <b>{r}</b> to research, <b>{a}</b> to avoid',
             [f'Insider filings of the 30 days to {kit.day(ref)}, bulk and block deals of 14, every company of ₹100 Cr and up. '
-             'One card per company; the rules are fixed in advance and each buy and avoid is recorded nightly so the record '
+             'One card per company; the rules are fixed in advance and each first-section and avoid card is recorded nightly so the record '
              'can check them.'])
-    ds.stats([('Buy candidates', str(b), 'measured ahead, nothing open'),
+    ds.stats([('Worth reading', str(b), 'measured ahead, nothing open'),
               ('Research', str(r), 'one question open'),
               ('Avoid', str(a), 'a warning in the filings'),
               ('Not signals', str(s), 'big sales that are supply'),

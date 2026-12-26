@@ -8,10 +8,12 @@ The rules are fixed in advance and versioned (CARDS_VERSION), so the nightly ste
 write-once ledger and the record can say later whether "buy" beat the index. They encode the reading done by hand for
 the sample front page of 17 Dec 2026:
 
-Buy: a promoter group or a director/KMP put net money in on the market in the last WINDOW days, past the decision bar
+Buy (shown as 'Worth reading' since 26 Dec 2026: the record does not yet support the word buy): a promoter group or a director/KMP put net money in on the market in the last WINDOW days, past the decision bar
   (ideas._qualifies, netted against their own sales), and the signal kind is measured ahead of Nifty 500 in our record
   (evidence.verdict 'leaning_positive') by BUY_MIN_EXCESS_6M points or more at 6 months, the stock is not already
   MOVED_MIN% above the insider's price, and nothing below sends it to research or avoid.
+  A director or KMP the promoter group names, or who already holds signals.OWNER_STAKE_PCT% of the company, is read on the
+  owners' record, not the salaried directors' (26 Dec 2026: Hatsun's founder, filed as Director).
 Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, ASM
   surveillance, already MOVED_MIN% above the insider's price, a pledge of PLEDGE_RESEARCH% or more of promoter shares
   that is PLEDGED_COMPANY_MIN% of the company or more, a kind not measured ahead), or an investor's net deal buying of
@@ -37,7 +39,7 @@ import pandas as pd
 
 from . import bse_events, context, evidence, ideas, signals, slim
 
-CARDS_VERSION = '2026-12-17'
+CARDS_VERSION = '2026-12-26'
 WINDOW = 30                 # days of insider filings a card reads
 DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
 DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
@@ -298,9 +300,10 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             p = px.get(isin) or {}
             off = _f(p.get('pct_off_high'))
             pg = bool(g['promoter_group'].any())
+            own = bool(g['owner'].any())   # the promoters, or a director who already holds 5%+: measured with the owners
             cands = (['promoter_buy'] + (['promoter_buy_near_high'] if off is not None and off >= NEAR_HIGH else [])
-                     + (['promoter_buy_far_below_high'] if off is not None and off <= FAR_BELOW else [])) if pg else []
-            cands += ['officer_buy'] if (~g['promoter_group']).any() else []
+                     + (['promoter_buy_far_below_high'] if off is not None and off <= FAR_BELOW else [])) if own else []
+            cands += ['officer_buy'] if (~g['owner']).any() else []
             cands += (['cluster'] if isin in clus else []) + (['spotlight'] if isin in spot else [])
             ev = best(cands)
             value, pct = float(g['value'].sum(skipna=True)), float(g['pct_of_company'].sum(skipna=True))
@@ -311,6 +314,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             routine = int(r.get('prior_months') or 0) >= ideas.ROUTINE_MONTHS
             kind = 'Promoter buy' if pg and r['promoter_group'] else 'Director buy' if 'director' in r['roles'] else 'KMP buy' \
                 if 'kmp' in r['roles'] else 'Insider buy'
+            if r['owner'] and not r['promoter_group']:
+                kind = 'Owner-director buy'
             if isin in clus and g['dm'].nunique() < 2:
                 kind += ' · with others'
             c.update(side='BUY', value=value, pct_of_company=pct, avg_price=avg, price_basis=r.get('price_basis'),
@@ -423,7 +428,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                          evidence_kind='', evidence_tag='', sort=(0, -value))
                 add(c)
                 continue
-            if not pg and value >= OFFICER_SELL_MIN and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
+            if not r['owner'] and value >= OFFICER_SELL_MIN and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
                 ev = ev_of('officer_sell')
                 own = _f(r.get('own_change'))
                 c.update(verdict='avoid', label='Director sale' if 'director' in r['roles'] else 'KMP sale',
@@ -432,11 +437,11 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                          open='a director or KMP selling is the one warning that has held in our record' if ev['kind'] == 'drag'
                          else 'a director or KMP selling their own shares', sort=(0, -value))
                 add(c)
-            elif pg and pct >= PROMOTER_EXIT_PCT and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
+            elif r['owner'] and pct >= PROMOTER_EXIT_PCT and ideas._qualifies(pd.DataFrame([r])).iloc[0]:
                 ev = ev_of('promoter_sell')
-                c.update(verdict='avoid', label='Promoter selling', what=what, signal='promoter_sell', evidence=ev['line'],
+                c.update(verdict='avoid', label='Promoter selling' if pg else 'Owner-director selling', what=what, signal='promoter_sell', evidence=ev['line'],
                          evidence_kind=ev['kind'], evidence_tag=ev['tag'],
-                         open=f'the promoter group sold {pct:.2f}% of the company by choice', sort=(2, -value))
+                         open=f'{"the promoter group" if pg else "a director holding 5% or more"} sold {pct:.2f}% of the company by choice', sort=(2, -value))
                 add(c)
 
     # -- investors' deal buying ------------------------------------------------------------------------------------------

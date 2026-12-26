@@ -125,3 +125,16 @@ def test_a_buy_made_public_with_a_larger_sale_by_the_same_group_is_not_an_event(
     assert ('promoter_buy', d[10]) not in got and ('promoter_sell', d[10]) in got
     assert ('promoter_buy', d[40]) in got and ('officer_sell', d[40]) in got
     assert ('promoter_buy', d[70]) in got and ('promoter_sell', d[71]) in got
+
+
+def test_a_director_who_owns_five_percent_counts_with_the_owners():
+    """26 Dec 2026: the title filed does not decide the record; the stake before the trade (or the promoter list) does."""
+    close, _ = panel()
+    d = close.index
+    # Rs 1 Cr is 0.1% of the company for 1e5 shares, so 5e6 shares held is 5% and 4.9e6 is under it
+    rows = [dict(_filing('owner', 'director', 'BUY', 1e7, d[10]), holding_before=5e6),
+            dict(_filing('paid', 'director', 'BUY', 1e7, d[40], isin='B'), holding_before=4.9e6),
+            dict(_filing('named', 'kmp', 'SELL', 1e7, d[70]), holding_before=None, promoter_group_id='group:A')]
+    ev = track.events(pd.DataFrame(rows), None, close)
+    got = {(s, i) for s, i in zip(ev['signal'], ev['isin']) if s.startswith(('promoter_', 'officer_'))}
+    assert {('promoter_buy', 'A'), ('officer_buy', 'B'), ('promoter_sell', 'A')} <= got and ('officer_buy', 'A') not in got

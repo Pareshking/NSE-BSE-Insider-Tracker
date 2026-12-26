@@ -37,14 +37,14 @@ MIN_VALUE = 25e5  # Rs 25 lakh: below this a trade is not counted as a decision
 SIZE_INDEX = {'Large': 'Nifty 100', 'Mid': 'Nifty Midcap 150', 'Small': 'Nifty Smallcap 250', 'Micro': 'Nifty Microcap 250'}
 
 SIGNALS = {
-    'promoter_buy': 'Promoter open-market buy (₹25 L+)',
+    'promoter_buy': 'Promoter or 5%+ owner open-market buy (₹25 L+)',
     'promoter_buy_near_high': 'Promoter buy within 5% of the 52-week high',
     'promoter_buy_far_below_high': 'Promoter buy 30%+ below the 52-week high',
     'spotlight': 'One person buys 0.15%+ of market cap in 30 days',
     'cluster': '2+ decision-makers buying within 30 days',
-    'officer_buy': 'Director or KMP open-market buy (₹25 L+)',
-    'promoter_sell': 'Promoter open-market sale (₹25 L+)',
-    'officer_sell': 'Director or KMP open-market sale (₹25 L+)',
+    'officer_buy': 'Director or KMP under 5% open-market buy (₹25 L+)',
+    'promoter_sell': 'Promoter or 5%+ owner open-market sale (₹25 L+)',
+    'officer_sell': 'Director or KMP under 5% open-market sale (₹25 L+)',
     'window_open_buy': 'Promoter or officer buy in the first 5 sessions after results (₹25 L+)',
     'fund_deal_buy': 'Bulk/block net buy by a real fund (small caps)',
 }
@@ -72,7 +72,7 @@ def _net_side(t: pd.DataFrame) -> pd.Series:
     on 25 Nov). Only that day counts, so nothing made public later changes an event."""
     side = t['side'].map({'BUY': 1.0, 'SELL': -1.0})
     roles = t['person_role'].isin(signals.DECISION_ROLES) & side.notna() & ~t['is_token']
-    key = t['person_id'].astype(str).where(~t['person_role'].isin(signals.PROMOTER_ROLES), '__promoters__')
+    key = t['person_id'].astype(str).where(~signals.in_promoter_group(t), '__promoters__')
     net = (t['value'] * side).where(roles).groupby([t['isin'], t['day'], key]).transform('sum')
     return (net * side > 0).fillna(False).astype(bool)
 
@@ -83,7 +83,8 @@ def events(trades: pd.DataFrame, deals: pd.DataFrame | None, close: pd.DataFrame
     t = t.dropna(subset=['isin', 'seen'])
     t['day'] = t['seen'].dt.normalize()
     big = t[(t['value'] >= MIN_VALUE) & ~t['is_token'] & _net_side(t)]
-    prom, off = big['person_role'].isin(signals.PROMOTER_ROLES), big['person_role'].isin(['director', 'kmp'])
+    prom = signals.is_owner(big)   # promoters, and directors or KMP who hold 5% or more: owners, whatever title they filed
+    off = big['person_role'].isin(['director', 'kmp']) & ~prom
     out = [big[prom & (big['side'] == 'BUY')].assign(signal='promoter_buy'),
            big[off & (big['side'] == 'BUY')].assign(signal='officer_buy'),
            big[prom & (big['side'] == 'SELL')].assign(signal='promoter_sell'),
@@ -215,7 +216,8 @@ def summary(fr: pd.DataFrame) -> pd.DataFrame:
 # version, and never edits a row. Outcomes are derived from those rows later,
 # by the same forward_returns as the backtest.
 
-RULES_VERSION = '2026-12-17'  # bump when a signal rule, threshold, spacing or cost changes
+RULES_VERSION = '2026-12-26'  # bump when a signal rule, threshold, spacing or cost changes
+# .12-26: a director or KMP named in the promoter group or holding 5%+ counts with the promoters (signals.is_owner).
 # .12-17: a promoter group's (or a director's) buys and sales made public the same day are netted (_net_side).
 # .10-21: funds-only fund_deal_buy, one promoter group per company (audit W18, D1).
 # .2: window_open_buy added. .3: clusters count a company's promoter group once (shareholding pattern).

@@ -74,13 +74,30 @@ Shown as facts, not ranked as signals, until the signal lab measures them.
 | Net per day | A promoter group (one per company) or a director/KMP who bought and sold on the same day made public counts only on the side the rupees net to (17 Dec 2026, Skipper); a later day does not reach back |
 | Shown | Median excess, share that beat the index, cases; "few" under 30 cases |
 
+## Owners and salaried insiders (26 Dec 2026)
+
+The title on a filing does not say whose money it is: Hatsun's founder, about 55% of the company, files as Director. Signals
+now split by ownership (`signals.is_owner`), in the track record and on the Ideas cards:
+
+| Counted as | Who |
+|---|---|
+| Owner (`promoter_buy`, `promoter_sell` and their price cells) | A filer with a promoter role; one the shareholding pattern names in the promoter group; a director or KMP who held 5% or more of the company before the trade (`OWNER_STAKE_PCT`, the SAST disclosure line, not fitted) |
+| Salaried insider (`officer_buy`, `officer_sell`) | Every other director or KMP |
+
+The stake is read from the filing itself (holding before x the trade's price over the market cap at the trade date), so
+nothing later than the trade is used; where it cannot be worked out, the filed role stands. An owner-director outside the
+promoter list is not called a promoter: the card says "Owner-director buy", and they stay their own decision-maker. Their
+sale is a warning on the owners' floor (0.5% of the company), not the directors' Rs 1 Cr. The promoter list is matched on
+the same words in any order ("Chandramogan R G" is "R G Chandramogan"). `RULES_VERSION` and `CARDS_VERSION` 2026-12-26;
+every promoter and director figure moves at the next Precompute, so figures quoted before that day are on the old split.
+
 ## Ideas cards (17 Dec 2026, `insiders_clean/cards.py`, version `CARDS_VERSION`)
 
 The Ideas page sorts each company into one card. The rule book is the module's docstring; in short:
 
 | Verdict | When |
 |---|---|
-| Buy candidate | A promoter group or director/KMP put net money in on the market in 30 days, past the decision bar; the best applicable kind (director/KMP buys, promoter buys, near-high and far-below cells, cluster, spotlight) is measured ahead of Nifty 500 by 10 points or more at 6 months (`BUY_MIN_EXCESS_6M`; on 17 Dec director/KMP buys +15.8% and promoter buys near the high +13.6%); the stock is not already 15%+ above the insider's price; nothing below applies |
+| Worth reading ("Buy candidate" until 26 Dec 2026; `buy` in the code and the ledger) | A promoter group or director/KMP put net money in on the market in 30 days, past the decision bar; the best applicable kind (director/KMP buys, promoter buys, near-high and far-below cells, cluster, spotlight) is measured ahead of Nifty 500 by 10 points or more at 6 months (`BUY_MIN_EXCESS_6M`; on 17 Dec director/KMP buys +15.8% and promoter buys near the high +13.6%); the stock is not already 15%+ above the insider's price; nothing below applies |
 | Research | The same buying with a question open: revenue falling, profit down 25% or more, ASM, a pledge of 20%+ of promoter shares that is 10%+ of the company, a kind not measured ahead, already 15%+ above the insider's price; or one investor's net bulk/block buying of 1%+ of the company in 14 days. A thin record or routine buying is said after the real question |
 | Also bought (18 Dec 2026) | The same buying whose only questions are routine buying (6 of 12 months) or a kind ahead by less than 10 points at 6 months (plain promoter buys +6.5%): one collapsed table at the foot of the page, for reference, never stamped |
 | Avoid | A director/KMP net sale of Rs 1 Cr+ past the bar (the one warning that holds in the record); a promoter group's voluntary net sale of 0.5%+ of the company; GSM, ESM or IBC; buying under a pledge of 50%+ of promoter shares that is 10%+ of the company; a buy whose other side is a lender's trustee or the buyer's own HUF |

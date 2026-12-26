@@ -102,7 +102,7 @@ side does. Never by similarity; counts in the cleaning report under `promoter_gr
 |---|---|
 | `promoter_group_id` | `group:<ISIN>` when the filer is in that company's latest promoter-group list; blank otherwise (unlinked, or no list yet) |
 | `promoter_group_quarter` | Quarter end of the list the filing was linked through |
-| `promoter_group_key` | `name` (same key as filed) or `name_before_bracket` (HUF karta or trustees in brackets, or a former name) |
+| `promoter_group_key` | `name` (same key as filed), `name_before_bracket` (HUF karta or trustees in brackets, or a former name) or `name_word_order` (the same words in another order) |
 
 ## NSE corporate events (`collectors/nse_events/`)
 

@@ -697,7 +697,7 @@ ideas_page.render()
     assert not at.exception, at.exception[0].value if at.exception else ''
     h = ' '.join(e.proto.body for e in at.get('html'))
     n = cards.counts(out)
-    order = [f'Buy candidates ({n["buy"]})', f'Research queue ({n["research"]})', f'Avoid, or sell if you hold ({n["avoid"]})',
+    order = [f'Worth reading ({n["buy"]})', f'Research queue ({n["research"]})', f'Avoid, or sell if you hold ({n["avoid"]})',
              f'Big sales that are not signals ({n["not_a_signal"]})', f'Also bought ({n["also_bought"]})']
     at_ = [h.index(f'>{x}</h2>') for x in order]
     assert at_ == sorted(at_)

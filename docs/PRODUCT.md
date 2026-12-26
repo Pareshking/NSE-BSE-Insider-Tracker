@@ -48,6 +48,13 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **"Buy candidates" is now "Worth reading"; owners are told from salaried directors** (owner, 26 Dec 2026: "yes, start with
+  step 1"). On the Site preview of 24 Dec the promoter buys made public in Aug and Sep 2026 lagged Nifty 500 at 3 months (medians
+  -6.8% and -12.5%; 44 and 33 cases) and the model basket trailed it (+6.5% against +7.5% since 6 Oct), so the record does not
+  support the word buy. The rules behind the section are unchanged but for the owner split (`docs/SIGNALS.md`, "Owners and
+  salaried insiders"). A longer history for testing (from 2016) is being tried; if kept, it is stored apart and the site's
+  product window stays 8 Oct 2025.
+
 - **Held filings and ESOP exercises are not kept in the clean tables** (owner, 29 Nov 2026: "drop the 1,358 remaining items, rest with your
   recommendation"). A filing flagged for any reason (`needs_review`: company not found, warrants and preference shares, mode not filed, a price
   far outside the day's range, no value, a holding that contradicts the shares, ...) and an ESOP exercise are no part of `insider_trades`; each

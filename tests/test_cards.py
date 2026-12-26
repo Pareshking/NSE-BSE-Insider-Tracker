@@ -203,3 +203,17 @@ def test_a_government_offer_for_sale_is_still_said_as_supply():
     r = c[c['nse_symbol'].eq('LINCOLN')].iloc[0]
     assert r['verdict'] == 'not_a_signal' and r['open'] == 'a government stake sale'
     assert cards.with_government_sales(t, gov.iloc[:0], s, px) is t
+
+
+def test_an_owner_filed_as_director_is_read_on_the_owners_record():
+    """26 Dec 2026: Hatsun's founder (55% of the company) and M.K. Exim's Murlidhar Dialani (11%) filed as Director and
+    were 'buys' on the record of director buys. Gokaldas's director, under 2%, still is."""
+    t = pd.DataFrame([tr('INE_HAT', 'HATSUN', 'R G Chandramogan', 'director', 'BUY', 259350, 1112.93, '2026-12-03', mcap=24790e7, before=123293204),
+                      tr('INE_MKE', 'MKEXIM', 'Murlidhar Dialani', 'director', 'BUY', 65910, 53.01, '2026-12-10', mcap=214e7, before=4535409),
+                      tr('INE_GOK', 'GOKEX', 'Sivaramakrishnan Ganapathi', 'director', 'BUY', 457000, 863.6, '2026-12-10', mcap=6815e7, before=1400000)])
+    px = prices([('INE_HAT', 'HATSUN', 1016.2, 1270.0, 22636e7, 22e7), ('INE_MKE', 'MKEXIM', 46.0, 69.7, 186e7, 8e6),
+                 ('INE_GOK', 'GOKEX', 930.0, 932.0, 6815e7, 8e7)])
+    c = by_company(cards.build(t, REF, None, px, None, None, pd.DataFrame(), SUMMARY))
+    assert c['HATSUN']['verdict'] == c['MKEXIM']['verdict'] == 'also_bought'
+    assert c['HATSUN']['signal'].startswith('promoter_buy') and c['HATSUN']['label'].startswith('Owner-director buy')
+    assert c['GOKEX']['verdict'] == 'buy' and c['GOKEX']['signal'] == 'officer_buy' and c['GOKEX']['label'].startswith('Director buy')

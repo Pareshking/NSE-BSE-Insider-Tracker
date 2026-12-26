@@ -59,6 +59,7 @@ import r2_writer
 from insiders_clean import archive
 from insiders_clean.dates import parse_dates
 from insiders_clean.history import deal_rows, pit_row
+from insiders_clean.insider import classify_role
 
 HOME = 'https://www.nseindia.in/'
 PIT_URL = 'https://www.nseindia.in/api/corporates-pit'
@@ -395,6 +396,26 @@ class DrySink:
         pass
 
 
+def trial_line(key: str, rows: list[dict]) -> str:
+    """Dry run, insider: how usable a chunk is for measuring signals. Counts only, on the rows as filed (no cleaning):
+    market trades by promoters, directors and KMP, and how many carry what a return needs."""
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return f'  trial {key}: no rows'
+    role = df['personCategory'].map(classify_role)
+    m = df[df['modeOfAcquisition'].str.contains('market', case=False) & ~df['modeOfAcquisition'].str.contains('off', case=False)
+           & role.isin(['promoter', 'promoter_group', 'director', 'kmp'])]
+    n = lambda c: pd.to_numeric(m[c].str.replace(',', ''), errors='coerce')  # noqa: E731
+    value = n('buyValue').fillna(n('sellValue'))
+    big = value.ge(25e5)
+    pct = lambda s: f'{s.mean() * 100:.0f}%' if len(m) else '-'  # noqa: E731
+    seen = pd.to_datetime(df['broadcastDt'], errors='coerce', format='%d-%b-%Y %H:%M').dropna()
+    return (f'  trial {key}: decision-maker market trades {len(m)} at {m["symbol"].nunique()} companies; Rs 25 L+ buys '
+            f'{int((big & m["transactionType"].eq("Acquisition")).sum())}, sales {int((big & m["transactionType"].eq("Disposal")).sum())}; '
+            f'with public time {pct(m["broadcastDt"].str.contains(":"))}, value {pct(value.gt(0))}, holding before '
+            f'{pct(n("beforeSharesNo").notna())}; made public {seen.min():%d %b %Y} to {seen.max():%d %b %Y}')
+
+
 # --- the run ------------------------------------------------------------------
 
 def resolve_range(dataset, start, end, client) -> tuple[date, date, str | None]:
@@ -450,6 +471,8 @@ def run_dataset(dataset, start, end, http: NseHistory | None, sink, run_date, pa
                 info = {'rows_fetched': len(rows), 'rows_stored': 0 if frame is None else len(frame),
                         'round_trips_dropped': dropped,
                         'impossible_dates': impossible_dates(dataset, rows, run_date)}
+            if payloads is None and dataset == 'insider' and isinstance(sink, DrySink):
+                log(trial_line(key, rows))
             info = sink.store(key, a, b, frame, info)
         except Stopped as e:
             rep['stopped_at'] = {'chunk': key, 'reason': str(e)}

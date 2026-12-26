@@ -280,7 +280,8 @@ def test_dry_run_writes_nothing(monkeypatch, capsys):
                             client=r2, http=client(FakeNSE()))
     assert code == 0 and reports[0]['rows_fetched'] == 60 and reports[0]['rows_added'] == 0
     assert r2.objects == before
-    assert '2024-01-01..2024-03-31: fetched 60' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert '2024-01-01..2024-03-31: fetched 60' in out and 'trial 2024-01-01..2024-03-31: decision-maker market trades' in out
 
 
 def test_local_out_then_upload_from(tmp_path):

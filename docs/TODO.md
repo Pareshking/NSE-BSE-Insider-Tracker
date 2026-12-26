@@ -19,6 +19,18 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Evidence on a longer history, 26 Dec 2026 (owner: "yes, start with step 1 and the 2016 trial fetch")
+
+Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`). In order, next:
+1. **Trial fetch of NSE insider filings from Jan 2016** (NSE History Backfill, dry run, nothing written). Its log has a `trial`
+   line per quarter: decision-makers' market trades and how many carry a public time, a value and a holding.
+2. If it is usable: store it apart from the site's tables; prices before 2025 (the price backfill reads the UDiFF layout only),
+   splits and bonuses, market cap on the day.
+3. Test on it: delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
+   455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
+   earlier years and checked once on the later.
+4. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.
+
 ## Period tabs on charts, 24 Dec 2026 (owner: "1D, 1W, Month, quarter, YTD etc views"; "our charts should be based on source data release or structure")
 
 Built: `ui/dates.period_tabs` and `screens/period_logic.py`; YTD (from 1 January) added to the shared date control and Funds.
