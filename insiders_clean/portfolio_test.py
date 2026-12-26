@@ -19,11 +19,13 @@ def entries(m: pd.DataFrame, panel, kinds=KINDS, strong_first: bool = True) -> p
 
 
 def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, start: int, slots: int = SLOTS, hold: int = HOLD, cost: float = COST,
-             idle: np.ndarray | None = None, tax: bool = False, sold: set = frozenset()) -> dict:
+             idle: np.ndarray | None = None, tax: bool = False, sold: set = frozenset(),
+             stop: float | None = None) -> dict:
     """Buys at the close of the entry session, 1/slots of the portfolio each while a slot is free; sells at the close `hold` sessions
     later, or at the last price if it no longer trades. A company already held is not bought again. Idle money earns nothing,
     or `idle` (a daily growth factor per session). `tax`: each year's net gains taxed on 31 March, losses carried forward.
-    `sold`: (session, line) at which insiders' selling was public; the holding is sold then."""
+    `sold`: (session, line) at which insiders' selling was public; the holding is sold then. `stop`: sold at the close after
+    the first one this far below the highest close since it was bought."""
     n, cash, held, trades, full = len(sessions), 1.0, {}, [], 0
     by = {p: g for p, g in e[e['p'] >= start].groupby('p')}
     eq, inside = np.full(n, np.nan), np.zeros(n)
@@ -36,7 +38,11 @@ def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, sta
         if tax and year is not None and fy != year and gain > 0:
             cash, gain = cash - gain, 0.0
         year = fy
-        for c in [c for c, h in held.items() if p >= h['p'] + hold or (p > h['p'] and (p, c) in sold)]:
+        if stop is not None:
+            for c, h in held.items():
+                h['peak'] = max(h['peak'], close[p - 1, c])
+                h['fell'] = p - 1 > h['p'] and close[p - 1, c] < h['peak'] * (1 - stop)
+        for c in [c for c, h in held.items() if h.get('fell') or p >= h['p'] + hold or (p > h['p'] and (p, c) in sold)]:
             h = held.pop(c)
             got = h['units'] * close[p, c] * (1 - cost)
             cash += got
@@ -52,7 +58,7 @@ def simulate(e: pd.DataFrame, close: np.ndarray, sessions: pd.DatetimeIndex, sta
                 if len(held) >= slots or pay <= worth / slots / 2:
                     full += 1
                     continue
-                held[r.c] = {'units': pay * (1 - cost) / close[p, r.c], 'paid': pay, 'p': p, 'signal': r.signal}
+                held[r.c] = {'units': pay * (1 - cost) / close[p, r.c], 'paid': pay, 'p': p, 'signal': r.signal, 'peak': close[p, r.c]}
                 cash -= pay
         eq[p], inside[p] = cash + sum(h['units'] * close[p, c] for c, h in held.items()), len(held)
     return {'eq': pd.Series(eq[start:], index=sessions[start:]), 'held': pd.Series(inside[start:], index=sessions[start:]),
