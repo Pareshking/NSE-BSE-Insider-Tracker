@@ -20,9 +20,9 @@ from ui.kit import esc
 
 SECTIONS = [
     ('buy', 'Worth reading',
-     'Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind our record measures ahead '
-     'of Nifty 500, with nothing open. A reason to read about the company, not a call to buy: the record is short, and the '
-     'signals recorded since October have not yet proved it.'),
+     'A reason to read about the company, not a call to buy: the record is short, and the signals recorded since October '
+     'have not yet proved it. Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind '
+     'our record measures ahead of Nifty 500, with nothing open.'),
     ('research', 'Research queue',
      'The same buying with one question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
