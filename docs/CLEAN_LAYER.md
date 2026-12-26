@@ -591,9 +591,14 @@ dry run; dry run is the default and writes nothing), or locally:
   a month in its "Insider Trading / SAST" category (Aug 2011 to Feb 2015), about two in three under the insider rules of 1992. Before that category they sit among all the day's announcements. The PDF is at
   `xml-data/corpfiling/CorpAttachment/{year}/{month}/` (`PDFFLAG` 2).
   - Step 1, `scripts/bse_old_insider.py` (Price backfill, research = `bse-old-list`): the list, whole days only, to `research/early/bse/insider_list/`.
-  - Step 2, not built: reading the PDFs. Of 18 tried 17 are scans (forms C and D: quantity, value, dates, holding before and after, mode). Tesseract reads the page but slips on digits (10,000 as 110,000), so a filing
-    counts only if holding before and after agree with the quantity, and value over quantity with the day's price; otherwise it is "not read", with the reason. A pilot must show the share that passes before
-    all are fetched. **The forms carry PANs and home addresses: neither is ever stored, logged or shown.**
+  - Step 2, `scripts/bse_old_read.py` (research = `bse-old-read`; owner, 26 Dec 2026: "go ahead with the full read if the stricter version passes"): the PDFs, nearly all scans, read by tesseract to
+    `research/early/bse/insider_read/`. A trade is taken only when holding before, holding after and quantity, standing in the form's order, agree (`insiders_clean/old_insider_form.py`); every other filing has a
+    row "not read" with the reason. "Read" means at least one trade of the filing agrees: a second one on the same form may be missing.
+  - Test, bar set beforehand, 295 filings of 40 random days, 2010 to 2014: 150 gave a trade (51%; bar 40%). Of 30 compared by eye 29 were right (bar 29; the miss was a holding misread as zero, no longer taken, so
+    a first purchase from nil is not read either). All 34 labelled market buys compared by eye were (bar 9 in 10). By chance alone about 1 page in 90 has three numbers that agree.
+  - Before any backtest: value must be checked against quantity times the day's price (one of the 30 values lost a digit); whether the half not read differs by size of company; which filings are the
+    same trade told twice; and BSE codes put to ISINs, delisted companies included.
+  - **The forms carry PANs and home addresses: neither is ever stored, logged or shown.** Names are not kept either, only role words (promoter, director...). The PDFs stay on BSE's site.
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`
