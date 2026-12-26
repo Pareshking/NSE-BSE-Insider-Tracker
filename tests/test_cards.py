@@ -56,8 +56,8 @@ def week():
             cross='Abhishek Kamdar HUF'),
          tr('INE_EMC', 'EMCURE', 'Satish Mehta', 'promoter', 'SELL', 9000000, 1360.0, '2026-12-05', mcap=26000e7),
          tr('INE_LIN', 'LINCOLN', 'Lincoln Promoter', 'promoter', 'BUY', 133600, 537.4, '2026-12-16', mcap=1084e7),
-         tr('INE_AAR', 'AARNAV', 'Aarnav Promoter', 'promoter', 'BUY', 600000, 36.9, '2026-12-15', mcap=158e7)]
-    px = prices([('INE_AAR', 'AARNAV', 37.53, 37.6, 158e7, 0.5e7), ('INE_GOK', 'GOKEX', 930.0, 932.0, 6815e7, 8e7), ('INE_TC', 'THOMASCOOK', 138.13, 180.0, 6497e7, 20e7),
+         tr('INE_AAR', 'AARNAV', 'Aarnav Promoter', 'promoter', 'BUY', 600000, 36.9, '2026-12-15', mcap=600e7)]
+    px = prices([('INE_AAR', 'AARNAV', 37.53, 37.6, 600e7, 0.5e7), ('INE_GOK', 'GOKEX', 930.0, 932.0, 6815e7, 8e7), ('INE_TC', 'THOMASCOOK', 138.13, 180.0, 6497e7, 20e7),
                  ('INE_HERO', 'HEROMOTORS', 112.36, 150.0, 5104e7, 5e7), ('INE_STX', 'STEELXIND', 9.93, 14.0, 1267e7, 2e7),
                  ('INE_EMB', 'EMBDL', 51.69, 90.0, 7188e7, 30e7), ('INE_ONX', 'ONIXSOLAR', 302.8, 1110.0, 1500e7, 5e7),
                  ('INE_EMC', 'EMCURE', 1380.0, 1500.0, 26000e7, 50e7), ('INE_LIN', 'LINCOLN', 541.35, 758.0, 1084e7, 1.8e7),
@@ -187,9 +187,9 @@ def test_buying_while_others_sold_needs_one_percent_of_the_company():
 
 
 def test_a_promoter_buy_near_the_high_is_a_buy_and_one_already_far_above_their_price_is_research():
-    t = pd.DataFrame([tr('INE_AAR', 'AARNAV', 'Aarnav Promoter', 'promoter', 'BUY', 600000, 36.9, '2026-12-15', mcap=158e7),
+    t = pd.DataFrame([tr('INE_AAR', 'AARNAV', 'Aarnav Promoter', 'promoter', 'BUY', 600000, 36.9, '2026-12-15', mcap=600e7),
                       tr('INE_UP', 'UPUP', 'Dir Up', 'director', 'BUY', 100000, 155.0, '2026-11-18', mcap=1669e7)])
-    px = prices([('INE_AAR', 'AARNAV', 37.53, 37.6, 158e7, 0.5e7), ('INE_UP', 'UPUP', 204.0, 300.0, 1669e7, 3e7)])
+    px = prices([('INE_AAR', 'AARNAV', 37.53, 37.6, 600e7, 0.5e7), ('INE_UP', 'UPUP', 204.0, 300.0, 1669e7, 3e7)])
     c = by_company(cards.build(t, REF, None, px, None, None, None, SUMMARY))
     assert c['AARNAV']['verdict'] == 'buy' and c['AARNAV']['signal'] == 'promoter_buy_near_high'
     assert c['UPUP']['verdict'] == 'research' and 'already +31.6% above their price' in c['UPUP']['open']
@@ -211,7 +211,7 @@ def test_an_owner_filed_as_director_is_read_on_the_owners_record():
     t = pd.DataFrame([tr('INE_HAT', 'HATSUN', 'R G Chandramogan', 'director', 'BUY', 259350, 1112.93, '2026-12-03', mcap=24790e7, before=123293204),
                       tr('INE_MKE', 'MKEXIM', 'Murlidhar Dialani', 'director', 'BUY', 65910, 53.01, '2026-12-10', mcap=214e7, before=4535409),
                       tr('INE_GOK', 'GOKEX', 'Sivaramakrishnan Ganapathi', 'director', 'BUY', 457000, 863.6, '2026-12-10', mcap=6815e7, before=1400000)])
-    px = prices([('INE_HAT', 'HATSUN', 1016.2, 1270.0, 22636e7, 22e7), ('INE_MKE', 'MKEXIM', 46.0, 69.7, 186e7, 8e6),
+    px = prices([('INE_HAT', 'HATSUN', 1016.2, 1270.0, 22636e7, 22e7), ('INE_MKE', 'MKEXIM', 46.0, 69.7, 600e7, 8e6),
                  ('INE_GOK', 'GOKEX', 930.0, 932.0, 6815e7, 8e7)])
     c = by_company(cards.build(t, REF, None, px, None, None, pd.DataFrame(), SUMMARY))
     assert c['HATSUN']['verdict'] == c['MKEXIM']['verdict'] == 'also_bought'
@@ -263,3 +263,12 @@ def test_research_is_ranked_by_the_strength_of_the_signal_and_deals_carry_their_
     r = out[out['verdict'] == 'research'].sort_values('rank')
     assert list(r['nse_symbol']) == ['HIGH', 'OWNER', 'DIRBIG', 'DEALCO']
     assert 'made 6.9% less than similar shares' in r.iloc[-1]['open']
+
+
+def test_a_company_under_500_crore_or_of_unknown_size_is_research_not_worth_reading():
+    t = pd.DataFrame([tr(f'INE_{s}', s, f'{s} Promoter', 'promoter', 'BUY', 600000, 80.0, '2026-12-10', mcap=600e7) for s in ('BIG', 'SMALL', 'NOSIZE')])
+    px = prices([('INE_BIG', 'BIG', 80.0, 80.0, 500e7, 1e7), ('INE_SMALL', 'SMALL', 80.0, 80.0, 499e7, 1e7), ('INE_NOSIZE', 'NOSIZE', 80.0, 80.0, None, 1e7)])
+    c = by_company(cards.build(t, REF, None, px, None, None, None, SUMMARY))
+    assert c['BIG']['verdict'] == 'buy'
+    assert c['SMALL']['verdict'] == 'research' and 'worth ₹499.00 Cr: only companies of ₹500 Cr or more' in c['SMALL']['open']
+    assert c['NOSIZE']['verdict'] == 'research' and 'market cap not known' in c['NOSIZE']['open']

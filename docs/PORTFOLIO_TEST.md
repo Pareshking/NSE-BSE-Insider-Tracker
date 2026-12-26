@@ -63,3 +63,35 @@ trades won.
   took no part in choosing the signals.
 - Remus (-73%, June 2024) is an SME split NSE's list lacks, a false loss; no other trade has a day of over 30%.
 - Names in a random order on days with more names than slots: 37.7 to 41.4.
+
+# Insider buying alone, no rule about the price
+
+Asked 26 Dec 2026 (owner: "Need a different Backtest, ignore near high etc rules, follow only signal"). **Written before the run.** Workflow: research =
+`signal-only`; reads only.
+
+- **What it buys**: any insider buy the site records, whatever the price has done: a promoter or 5%+ owner (Rs 25 lakh or more), a director or KMP (the same),
+  one person buying 0.15%+ of the company, two or more decision-makers. No near-high rule and no kind preferred: with more names than slots the larger buy goes first.
+- As before: 25 equal slots, bought at the first close after it was public, sold after six months, 0.25% each way, main board only, liquid enough to buy
+  (Rs 10 lakh a day), from the first session of 2020.
+- That line is **the answer**. Beside it: every buy held with no slots (spread equally on the first session of each month over all companies with a buy in the
+  last six months), since 25 slots take only a part of the buys and which part is luck; sold when insiders' selling is made public instead of after six months;
+  20, 30 and 50 slots; twelve months; after tax; each kind alone.
+- **Is it the insiders?** 100 portfolios that buy random companies of the same size of trading on the same days.
+
+## Result, 26 Dec 2026 (runs 51957105067, and 51957738478 for Rs 500 Cr and up)
+
+Percent a year, 1 Jan 2020 to 24 Dec 2026, waiting money in cash.
+
+| | All sizes | Worst fall | Rs 500 Cr or more on the day | Worst fall |
+|---|---|---|---|---|
+| **Any insider buy, 25 slots, six months (the answer)** | **21.4** | -47.4 | **23.2** | -47.7 |
+| Every insider buy, no slots | 27.5 | -47.7 | 25.7 | -48.9 |
+| Two or more together, 25 slots | 25.1 | -26.2 | 20.0 | -17.3 |
+| Near-high and together (the earlier test) | 39.1 | -29.7 | 37.8 | -21.7 |
+| Nifty 500 / Smallcap 250 | 13.3 / 20.4 | -38.3 / -43.8 | | |
+
+- **The signal with no rule about the price did not clearly work in 25 slots**: ahead of 74% of random portfolios (80% from Rs 500 Cr). Buying all of them was ahead of
+  100% (97%), by 4 to 6 points a year, so there is information, spread thin.
+- **It has not worked lately**: begun in 2024, 1.1 a year (-0.4 from Rs 500 Cr) against 6.8 for the Nifty 500 and 8.2 for the Smallcap 250.
+- **The largest buy first is not a good rule**: names in a random order made 27.9 (24.5 from Rs 500 Cr). A cluster or a 0.15% build-up carries no single
+  value, so it went last on a crowded day.

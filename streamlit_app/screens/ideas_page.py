@@ -22,9 +22,9 @@ SECTIONS = [
     ('buy', 'Worth reading',
      'A reason to read about the company, not a call to buy.'
      ' In the last 30 days a promoter bought near the 52-week high, or two or more decision-makers '
-     'bought: the two strongest kinds in our ten-year test. Past the decision bar, with nothing open.'),
+     'bought: the two strongest kinds in our ten-year test. Companies worth ₹500 Cr or more, past the decision bar, with nothing open.'),
     ('research', 'Research queue',
-     'Insider buying of a weaker kind or with a question open, or an investor buying 1% of the company or more in deals. The open question '
+     'Insider buying of a weaker kind, in a company under ₹500 Cr or with a question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
     ('avoid', 'Avoid, or sell if you hold',
      'A director or KMP selling, a promoter group selling by choice, buying '

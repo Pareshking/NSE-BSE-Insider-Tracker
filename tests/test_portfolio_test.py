@@ -52,3 +52,18 @@ def test_the_history_takes_out_rights_and_large_dividends_but_not_a_guessed_bonu
     assert adj['INE000B01'].tolist() == [80.0] * 4
     assert adj['INE000C01'].tolist() == [10.0, 10.0, 5.1, 5.1]      # base halved, nothing filed, same ISIN: a fall
     assert adj['INE000D01'].tolist() == [100.0] * 4         # the foreign institutions' window is not the price
+
+
+def test_insiders_selling_ends_a_holding():
+    r = pt.simulate(ev((1, 0, 'cluster')), np.full((10, 2), 100.0), DAYS, 0, slots=2, hold=99, cost=0.0, sold={(1, 0), (4, 0), (3, 1)})
+    assert r['held'].tolist() == [0, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+
+
+def test_every_buy_is_spread_equally_at_the_start_of_each_month():
+    days = pd.bdate_range('2020-01-30', periods=10)     # 30 Jan, 31 Jan, 3 Feb ...
+    close = np.full((10, 2), 100.0)
+    close[5:, 0] = 200.0
+    r = pt.follow_all(ev((1, 0, 'cluster'), (2, 1, 'cluster')), close, days, 0, hold=20, cost=0.0)
+    assert r['held'].tolist() == [0, 0] + [2] * 8 and r['eq'].round(6).tolist() == [1.0] * 5 + [1.5] * 5
+    paid = pt.follow_all(ev((1, 0, 'cluster')), np.full((10, 1), 100.0), days, 0, hold=20, cost=0.01)
+    assert round(paid['eq'].iloc[-1], 6) == 0.99
