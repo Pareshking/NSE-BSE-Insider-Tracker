@@ -29,31 +29,95 @@ SALES = ('promoter_sell', 'officer_sell', 'fund_sell')
 
 # --- prices -----------------------------------------------------------------
 
+# A share's own market. NSE also prints other windows under the same ISIN (IL, foreign institutions trading at a premium: HDFCBANK 2016 at
+# 1,146 beside 984 in EQ); they stand only when none of these printed that day.
+MAIN_SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ')
+LARGE_DIVIDEND = 0.10       # of the last close: money back to the holder, not a fall
+# Taken from the owner's other project (Pareshking/Paresh: data/nse_prices/notes.json and its long price file, checked there against several sources),
+# found by comparing 28.5 lakh closes on 26 Dec 2026: actions that NSE's list lacks or files without saying what they were.
+KNOWN = {('INE529F01', '2018-08-29'): 10.0,       # SIGIND 1:10 consolidation
+         ('INE792Z01', '2019-07-09'): 2 / 3,      # SIRCA, SME list
+         ('INE358U01', '2019-07-25'): 5 / 7,      # ZOTA, SME list
+         ('INE0J5801', '2023-11-02'): 5 / 9,      # JSLL bonus 4:5, SME list
+         ('INE0J5801', '2025-06-12'): 0.2,        # JSLL split 10 to 2, SME list
+         ('INE0FFK01', '2024-02-02'): 1 / 3,      # NPST, SME list
+         ('INE266D01', '2024-04-10'): 0.5,        # GRAUWEIL bonus 1:1, while NSE had withdrawn dealings
+         ('INE189B01', '2022-06-06'): 0.89}       # STYRENIX special dividend
+KNOWN_BY_SYMBOL = {('ABIRLANUVO', '2016-01-20'): 0.4662, ('GRASIM', '2017-07-19'): 0.8029, ('ADANIENT', '2018-09-06'): 0.776,
+                   ('CESC', '2018-10-30'): 0.826, ('AGI', '2019-08-19'): 0.263}       # demergers, at the ex-date's own fall
+
+
 def one_series(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.DataFrame:
-    """One row per line and day: NSE's most traded regular series, and BSE's for a day a company that has been on NSE did
+    """One row per line and day: NSE's own market (MAIN_SERIES, the most traded), and BSE's for a day a company that has been on NSE did
     not trade there (so one that left NSE keeps its price). Marked exchange 'NSE' throughout, as one run of prices."""
     n = adjust.regular_series(nse)
-    n = n.assign(isin=line_of(n['isin']), src='NSE')
+    n = n.assign(full=n['isin'], isin=line_of(n['isin']), src='NSE')
     parts = [n]
     if bse is not None and len(bse):
-        b = bse.assign(isin=line_of(bse['isin']), src='BSE')
+        b = bse.assign(full=bse['isin'], isin=line_of(bse['isin']), src='BSE')
         parts.append(b[b['isin'].isin(set(n['isin']))])
     p = pd.concat(parts, ignore_index=True)
-    p = p[p['close'] > 0].assign(_r=lambda d: d['src'].ne('NSE').astype(int), value=lambda d: d['value'].fillna(0))
+    main = p['series'].astype(str).str.strip().str.upper().isin(MAIN_SERIES) if 'series' in p else True
+    p = p[p['close'] > 0].assign(_r=np.where(p['src'].ne('NSE'), 2, np.where(main, 0, 1))[p['close'] > 0], value=lambda d: d['value'].fillna(0))
     p = p.sort_values(['isin', 'date', '_r', 'value'], ascending=[True, True, True, False]).drop_duplicates(['isin', 'date'])
     return p.drop(columns='_r').assign(exchange='NSE', series='EQ').reset_index(drop=True)
 
 
 def adjusted(px: pd.DataFrame, actions: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(px with `adj`, factors). The site's own rule for which resets are splits, bonuses and demergers (adjust.py)."""
+    """(px with `adj`, factors). The site's own rule for which resets are splits, bonuses and demergers (adjust.py), with what ten
+    years of NSE's action list allow: a clean ratio with nothing filed counts only when the ISIN changed that day or the price is
+    BSE's (penny shares reset after a halt read as bonuses), and rights issues, dividends of 10% or more and KNOWN are taken out."""
     acts = actions.assign(isin=line_of(actions['isin'])) if actions is not None and len(actions) else actions
     f = adjust.implied_factors(px, actions=acts, scheme_fall=adjust.SCHEME_FALL)
+    f = history_factors(f, px, acts)
     use = f['factor'].where(f['kind'].isin(adjust.KIND_ADJUSTED) & (f['factor'] > 0), 1.0).fillna(1.0)
     f = f.assign(_f=use).sort_values(['isin', 'date'], ascending=[True, False])
     after = f.groupby('isin', sort=False)['_f'].cumprod() / f['_f']      # factors of every later session
     out = px.merge(f.assign(_m=after)[['isin', 'date', '_m']], on=['isin', 'date'], how='left')
     out['adj'] = out['close'] * out.pop('_m').fillna(1.0)
     return out, f.drop(columns='_f')
+
+
+def history_factors(f: pd.DataFrame, px: pd.DataFrame, acts: pd.DataFrame | None) -> pd.DataFrame:
+    f = f.sort_values(['isin', 'date']).reset_index(drop=True)
+    if {'full', 'src'} <= set(px):
+        f = f.merge(px[['isin', 'date', 'full', 'src']], on=['isin', 'date'], how='left')
+        same = f['full'].eq(f.groupby('isin')['full'].shift()) & f['src'].eq('NSE')
+        f.loc[same & f['kind_basis'].eq('ratio'), ['kind', 'kind_basis']] = 'other_large', 'nothing_filed'
+        f = f.drop(columns=['full', 'src'])
+    done = f['kind'].isin(adjust.KIND_ADJUSTED)
+    if acts is not None and len(acts):
+        num = lambda c: pd.to_numeric(acts[c], errors='coerce') if c in acts else pd.Series(np.nan, index=acts.index)  # noqa: E731
+        r = acts['ratio'].astype(str).str.extract(r'^(\d+):(\d+)$').astype(float) if 'ratio' in acts else pd.DataFrame({0: num('x'), 1: num('x')})
+        a = pd.DataFrame({'isin': acts['isin'], 'ex': pd.to_datetime(acts['ex_date'], errors='coerce').dt.normalize(), 'purpose': acts['purpose'],
+                          'new': r[0], 'held': r[1], 'at': num('rights_issue_price'), 'div': num('dividend_per_share')}).dropna(subset=['isin', 'ex'])
+        a['div'] = a['div'].where(a['purpose'].eq('dividend'))
+        a = a[(a['purpose'].eq('rights') & a['at'].notna() & a['new'].gt(0)) | a['div'].gt(0)]
+        a = a.sort_values('ex').astype({'ex': 'datetime64[ns]'})
+        left = f.reset_index()[['index', 'isin', 'date']].sort_values('date').astype({'date': 'datetime64[ns]'})
+        hit = pd.merge_asof(a, left, left_on='ex', right_on='date', by='isin', direction='forward', tolerance=pd.Timedelta(days=10)).dropna(subset=['index'])
+        for i, g in hit.groupby(hit['index'].astype(int)):
+            was, now = f.at[i, 'last_close'], f.at[i, 'close']
+            if done[i] or not was > 0:
+                continue
+            x, basis = 1.0, []
+            q = g[g['purpose'].eq('rights') & (g['at'] < was)].drop_duplicates(['new', 'held', 'at'])
+            if len(q):
+                q = q.iloc[0]
+                x, basis = (q['held'] * was + q['new'] * q['at']) / ((q['held'] + q['new']) * was), ['rights']
+            d = g.drop_duplicates(['purpose', 'div'])['div'].sum()
+            if d >= LARGE_DIVIDEND * was and was - now >= d / 2:
+                x, basis = x * now / (now + d), basis + ['large_dividend']
+            if basis:
+                f.loc[i, ['factor', 'kind', 'kind_basis']] = x, 'split_bonus', '+'.join(basis)
+    day = f['date'].dt.strftime('%Y-%m-%d')
+    sym = f['symbol'].astype(str) if 'symbol' in f else pd.Series('', index=f.index)
+    want = {d for _, d in (*KNOWN, *KNOWN_BY_SYMBOL)}
+    for i in f.index[day.isin(want)]:
+        x = KNOWN.get((f.at[i, 'isin'], day[i])) or KNOWN_BY_SYMBOL.get((sym[i], day[i]))
+        if x:
+            f.loc[i, ['factor', 'kind', 'kind_basis']] = x, 'split_bonus', 'known'
+    return f
 
 
 # --- which company a filing is about ------------------------------------------

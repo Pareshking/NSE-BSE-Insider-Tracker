@@ -21,7 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from insiders_clean import adjust, day_range, longtest as lt, past, track  # noqa: E402
+from insiders_clean import adjust, day_range, longtest as lt, past, portfolio_test as pt, track  # noqa: E402
 from insiders_clean.calendar import Calendar  # noqa: E402
 from insiders_clean.dates import parse_dates  # noqa: E402
 from insiders_clean.deals import clean_deals  # noqa: E402
@@ -281,11 +281,54 @@ def against(st: Store) -> None:
     print('CSV\n' + x.round(4).to_csv(index=False, sep='~') + 'END', flush=True)
 
 
+def portfolio(m, panel, close, st: Store) -> None:
+    """docs/PORTFOLIO_TEST.md."""
+    ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
+    ix['date'] = pd.to_datetime(ix['date'])
+    level = lambda name: ix[ix['symbol'].str.lower() == name].drop_duplicates('date').set_index('date')['close'].sort_index().reindex(panel.sessions).ffill()  # noqa: E731
+    start = int(panel.sessions.searchsorted(pd.Timestamp('2020-01-01')))
+    n500 = level('nifty 500')
+    grow = (n500 / n500.shift()).fillna(1).to_numpy()
+    e, alone, four = pt.entries(m, panel), pt.entries(m, panel, pt.KINDS[:1]), pt.entries(m, panel, (*pt.KINDS, 'spotlight', 'promoter_buy'))
+    go = lambda ev, **k: pt.simulate(ev, panel.close, panel.sessions, start, **k)  # noqa: E731
+    main = go(e)
+    best = main['trades'].nlargest(5, 'made')
+    less = e[~pd.MultiIndex.from_frame(e[['p', 'c']]).isin(pd.MultiIndex.from_frame(best[['p', 'c']]))]
+    runs = {'THE ANSWER: 25 slots, 6 months': main, '20 slots': go(e, slots=20), '30 slots': go(e, slots=30), '12 months': go(e, hold=252),
+            'waiting money in Nifty 500': go(e, idle=grow), 'after tax': go(e, tax=True), 'near-high buys alone': go(alone), 'all four kinds': go(four),
+            'without its five best trades': go(less)}
+    rows = [{'portfolio': k, **pt.stats(r['eq']), 'held': r['held'].mean(), 'trades': len(r['trades']), 'won': (r['trades']['ret'] > 0).mean() * 100,
+             'middle_trade': r['trades']['ret'].median() * 100, 'no_slot': r['no_slot']} for k, r in runs.items()]
+    index = {k: level(k.lower()).iloc[start:].dropna() for k in ('Nifty 500', 'Nifty Smallcap 250', 'Nifty Midcap 150')}
+    rows += [{'portfolio': k, **pt.stats(v)} for k, v in index.items() if len(v)]
+    t = pd.DataFrame(rows)
+    show(t, list(t.columns), f'PORTFOLIO FROM {panel.sessions[start]:%d %b %Y} TO {panel.sessions[-1]:%d %b %Y}, percent')
+    y = pd.DataFrame({k: pt.by_year(r['eq']) for k, r in runs.items()} | {k: pt.by_year(v) for k, v in index.items() if len(v)}).T.reset_index(names='portfolio')
+    show(y, list(y.columns), 'YEAR BY YEAR, percent')
+    say(f'companies held at each year end: { {int(k): int(v) for k, v in main["held"].groupby(main["held"].index.year).last().items()} }')
+    w = pd.concat([best, main['trades'].nsmallest(5, 'made')])
+    w = w.assign(company=[SYMBOL.get(panel.lines[c], panel.lines[c]) for c in w['c']], bought=panel.sessions[w['p']], sold=panel.sessions[w['out']], ret=w['ret'] * 100)
+    show(w, ['company', 'signal', 'bought', 'sold', 'ret'], 'FIVE BEST AND FIVE WORST TRADES BY MONEY')
+    hi = close.rolling(250, min_periods=120).max().to_numpy()
+    with np.errstate(invalid='ignore', divide='ignore'):
+        near = panel.close / hi >= 0.95
+    rng = np.random.default_rng(20)
+    for name, pool in (('random companies of the same size of trading', panel.ok & np.isfinite(panel.close)), ('the same, within 5% of their high', panel.ok & near)):
+        a = np.array([pt.stats(go(pt.look_alikes(e, pool, panel, rng))['eq'])['a_year'] for _ in range(200)])
+        mine = pt.stats(main['eq'])['a_year']
+        say(f'200 portfolios of {name}: middle {np.median(a):.1f}% a year, 5th to 95th {np.quantile(a, .05):.1f} to {np.quantile(a, .95):.1f}; '
+            f'the insider portfolio ({mine:.1f}) is ahead of {(a < mine).mean() * 100:.0f}%; ahead of Nifty 500: {(a > pt.stats(index["Nifty 500"])["a_year"]).mean() * 100:.0f}%')
+
+
+SYMBOL: dict = {}
+
+
 def run(st: Store) -> pd.DataFrame:
     nse, bse = load_prices(st)
     say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
     find = lt.symbol_lines(nse)
     names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
+    SYMBOL.update(names)
     acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
     px = lt.one_series(nse, bse)
     del nse, bse
@@ -339,6 +382,7 @@ def run(st: Store) -> pd.DataFrame:
     a = lt.audit(ev, panel, nifty, today)
     show(a, list(a.columns), 'THE SITE\'S METHOD AND EACH CORRECTION (six months, no costs)')
     checks(ev, m, panel, px, close)
+    portfolio(m, panel, close, st)
     st.put('research/results/events.parquet', m.drop(columns=['p']))
     st.put('research/results/summary.parquet', s)
     st.put('research/results/audit.parquet', a)
