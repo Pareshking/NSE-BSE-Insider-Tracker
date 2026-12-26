@@ -13,6 +13,8 @@ Buy (shown as 'Worth reading' since 26 Dec 2026: the record does not yet support
   'leaning_positive') by BUY_MIN_EDGE_TEN_YEARS points at 6 months where the ten-year test covers it, BUY_MIN_EDGE_6M
   where only our own record does, the stock is not already
   MOVED_MIN% above the insider's price, and nothing below sends it to research or avoid.
+  Since 26 Dec 2026 only two kinds can be here (BUY_KINDS): a promoter's buy near the 52-week high on the day it was made public,
+  and two or more decision-makers buying. Another kind that is ahead goes to research, or to also bought when it is routine.
   A director or KMP the promoter group names, or who already holds signals.OWNER_STAKE_PCT% of the company, is read on the
   owners' record, not the salaried directors' (26 Dec 2026: Hatsun's founder, filed as Director).
 Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, ASM
@@ -38,9 +40,10 @@ import re
 
 import pandas as pd
 
-from . import bse_events, context, evidence, ideas, signals, slim
+from . import bse_events, context, evidence, ideas, signals, slim, track
 
-CARDS_VERSION = '2026-12-26.2'   # .2: evidence on the average against peers, and the ten-year test where it covers the kind
+# .2: evidence on the average against peers, and the ten-year test where it covers the kind. .3: BUY_KINDS; near the high on the day of the filing
+CARDS_VERSION = '2026-12-26.3'
 WINDOW = 30                 # days of insider filings a card reads
 DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
 DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
@@ -55,6 +58,9 @@ NEAR_HIGH, FAR_BELOW = -0.05, -0.30     # off the 52-week high: the track record
 AT_HIGH = -0.02
 BUY_MIN_EDGE_6M = 10.0      # a kind read on our own year only: 10 points or more ahead of its peers at 6 months, on average
 BUY_MIN_EDGE_TEN_YEARS = 3.0  # a kind that held in both halves of ten years: 3 points at 6 months (set 26 Dec 2026, before the result)
+# The only kinds that can be 'buy' (owner, 26 Dec 2026, after the ten-year result was seen; docs/LONG_TEST.md): owner and one-person buys
+# held too, but made under 2% since 2022, and owner buys away from the high +0.7%.
+BUY_KINDS = ('promoter_buy_near_high', 'cluster')
 MOVED_MIN = 15.0            # % the stock is already above the insider's price
 PROFIT_FALL = -25.0         # % on a year ago
 CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
@@ -134,6 +140,22 @@ def _prices(prices: pd.DataFrame | None) -> dict:
     if prices is None or prices.empty or 'isin' not in prices:
         return {}
     return prices.drop_duplicates('isin').set_index('isin').to_dict('index')
+
+
+def off_high_when_public(t: pd.DataFrame, ref: pd.Timestamp, days: int, history: pd.DataFrame) -> dict:
+    """{isin: [distance from the 52-week high on each day an owner's buy of track.MIN_VALUE or more was made public]}: the day the
+    ten-year test read it (track.events), not today, when the stock may have run up since. `history`: slim.price_history."""
+    b = t[(t['side'] == 'BUY') & ~t['is_token'] & (t['value'] >= track.MIN_VALUE) & (t['seen'] <= ref)
+          & (t['seen'] > ref - pd.Timedelta(days=days))]
+    b = b[signals.is_owner(b)] if len(b) else b
+    h = history[history['isin'].isin(set(b['isin']))]
+    out: dict = {}
+    for isin, g in h.groupby('isin', sort=False):
+        c = g.assign(date=pd.to_datetime(g['date'])).set_index('date')['close'].astype(float).sort_index()
+        off = c / c.rolling(250, min_periods=120).max() - 1
+        seen = [_f(off.asof(d)) for d in b.loc[b['isin'].eq(isin), 'seen'].dt.normalize().unique()]
+        out[isin] = [x for x in seen if x is not None]
+    return out
 
 
 def _holding(sh: pd.DataFrame | None) -> dict:
@@ -234,10 +256,11 @@ def _growth(q: dict | None, bse_last=None) -> tuple[str, list, list]:
 def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, prices: pd.DataFrame | None = None,
           deals: pd.DataFrame | None = None, trad: pd.DataFrame | None = None, results: pd.DataFrame | None = None,
           summary: pd.DataFrame | None = None, names: dict | None = None, days: int = WINDOW,
-          bse_filed: pd.DataFrame | None = None) -> pd.DataFrame:
+          bse_filed: pd.DataFrame | None = None, history: pd.DataFrame | None = None) -> pd.DataFrame:
     """Cards to `ref` from the eligible insider table (signals.eligible; with `split_factor` the prices are on today's
     basis), the shareholding table, the price summary (slim.COLUMNS), deals, today's tradability flags, results, the
-    track summary and BSE's results filings (bse_results_filed). One row per company and verdict, ranked within each
+    track summary, BSE's results filings (bse_results_filed) and the daily closes (`history`, slim.price_history; without them
+    the distance from the high is today's). One row per company and verdict, ranked within each
     verdict (`sort`)."""
     names = names or {}
     bse_last = {}
@@ -248,6 +271,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
     buys = ideas.decisions(t, ref, 'BUY', sh, days) if t is not None and not t.empty else pd.DataFrame()
     sells = ideas.decisions(t, ref, 'SELL', sh, days) if t is not None and not t.empty else pd.DataFrame()
     clus, spot = ideas.marked(t, ref) if t is not None and not t.empty else (set(), set())
+    then = off_high_when_public(t, ref, days, history) if history is not None and len(history) and t is not None and not t.empty else None
     dn = _deal_net(deals, t, ref, DEAL_WINDOW)
     # results cut once to the companies that can get a card, one frame each (a scan of the whole table per company took
     # 2 s of the page's 4 on real data, Site preview 17 Dec 2026)
@@ -266,7 +290,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
         return seen_ev[signal]
 
     def best(signals_):
-        return min((ev_of(x) for x in signals_), key=lambda e: (_RANK.get(e['kind'], 9), -(e['m6'] if e['m6'] is not None else -99)))
+        return min((ev_of(x) for x in signals_), key=lambda e: (_RANK.get(e['kind'], 9), e['signal'] not in BUY_KINDS, -(e['m6'] if e['m6'] is not None else -99)))
     supply = _deal_net(deals, t, ref, SUPPLY_WINDOW)
     sold_by_others = supply[supply['net_pct'] < 0].groupby('isin').agg(pct=('net_pct', 'sum'), value=('net_value', 'sum'))
     sold_by_others = sold_by_others[sold_by_others['pct'] <= -SUPPLY_MIN_PCT]   # others' net selling of 1%+ of the company
@@ -294,8 +318,9 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             off = _f(p.get('pct_off_high'))
             pg = bool(g['promoter_group'].any())
             own = bool(g['owner'].any())   # the promoters, or a director who already holds 5%+: measured with the owners
-            cands = (['promoter_buy'] + (['promoter_buy_near_high'] if off is not None and off >= NEAR_HIGH else [])
-                     + (['promoter_buy_far_below_high'] if off is not None and off <= FAR_BELOW else [])) if own else []
+            at = then.get(isin, []) if then is not None else [off] if off is not None else []
+            cands = (['promoter_buy'] + (['promoter_buy_near_high'] if any(x >= NEAR_HIGH for x in at) else [])
+                     + (['promoter_buy_far_below_high'] if any(x <= FAR_BELOW for x in at) else [])) if own else []
             cands += ['officer_buy'] if (~g['owner']).any() else []
             cands += (['cluster'] if isin in clus else []) + (['spotlight'] if isin in spot else [])
             ev = best(cands)
@@ -385,6 +410,10 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                 soft.append(f'a thin edge for this kind in our record ({ev["x6"]:+.1f}% against similar shares at 6 months, '
                                         f'{ev["bar"]:.0f} needed): what makes this one worth it' if ev['x6'] is not None else
                                         'no 6-month read for this kind in our record yet: what makes this one worth it')
+            elif ev['signal'] not in BUY_KINDS:
+                (soft if routine else reasons_research).append(
+                    'a weaker kind of buy: only promoters buying near the 52-week high, or two or more decision-makers buying, are strong enough '
+                    'in the ten-year test to be worth reading on their own')
             if move is not None and move >= MOVED_MIN:
                 reasons_research.append(f'already {move:+.1f}% above their price: our record measures from the day the filing was '
                                         'made public, not from here')
@@ -500,7 +529,7 @@ def with_government_sales(elig: pd.DataFrame, trades: pd.DataFrame, sh: pd.DataF
 
 
 def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame | None,
-                universe: set | None = None) -> pd.DataFrame:
+                universe: set | None = None, history: pd.DataFrame | None = None) -> pd.DataFrame:
     """The cards from the clean tables as R2 holds them (`clean`: name -> DataFrame, a missing table left out), prepared
     the way the site prepares them (streamlit_app/screens/ctx.py: eligible rows, BSE shareholding added, split factors),
     cut to `universe` (ISINs of Rs 100 Cr and up) when given. For the nightly ledger step, so it stamps what the page shows."""
@@ -520,7 +549,7 @@ def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame 
     names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and {'isin', 'display_name'} <= set(sec.columns)
              else {})
     out = build(elig, signals.as_of(trades), sh, prices, clean.get('deals'), clean.get('tradability'), clean.get('results'),
-                summary, names, bse_filed=clean.get('bse_results_filed'))
+                summary, names, bse_filed=clean.get('bse_results_filed'), history=history)
     return out[out['isin'].isin(universe)].reset_index(drop=True) if universe is not None and len(out) else out
 
 

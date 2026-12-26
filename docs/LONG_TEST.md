@@ -112,3 +112,10 @@ left went from 783 to 748. The other moves have mostly nothing filed near them, 
 **No verdict changed.** Six months, first run then this one: near high 11.1, 11.2; cluster 6.7, 6.8; one person 4.2, 4.2; owner 3.7, 3.8; director
 buy 4.6, 4.5; owner sale -3.3, -3.2; control -0.1, -0.1. Any share 30%+ below its high -3.8, now -5.2 (a new draw of random days as well).
 The numbers on the site are this run's.
+
+## Ideas narrowed after the result was seen, 26 Dec 2026 (owner's decision)
+
+The rule set before the test let any kind that held and led by 3 points be "Worth reading". That gave 52 companies. Now only near-high and
+cluster buys can be there; plain owner and one-person buys go to research (they made +1.8 and +1.9 since 2022). This choice used the later
+years, so those years no longer check it: only what is recorded from here on does. "Near the high" on a card is now read on the day the buy
+was made public, as in the test; it was read on today's price.

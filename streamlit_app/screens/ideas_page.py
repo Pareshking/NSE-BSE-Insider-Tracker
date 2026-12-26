@@ -21,10 +21,10 @@ from ui.kit import esc
 SECTIONS = [
     ('buy', 'Worth reading',
      'A reason to read about the company, not a call to buy.'
-     ' Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind '
-     'measured ahead of similar shares, with nothing open.'),
+     ' In the last 30 days a promoter bought near the 52-week high, or two or more decision-makers '
+     'bought: the two strongest kinds in our ten-year test. Past the decision bar, with nothing open.'),
     ('research', 'Research queue',
-     'The same buying with one question open, or an investor buying 1% of the company or more in deals. The open question '
+     'Insider buying of a weaker kind or with a question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
     ('avoid', 'Avoid, or sell if you hold',
      'A director or KMP selling, a promoter group selling by choice, buying '
@@ -40,13 +40,23 @@ TONE = {'up': 'up', 'dn': 'dn', 'wn': 'wn', 'mut': 'mut'}
 EVIDENCE_TONE = {'leaning_positive': 'up', 'drag': 'dn'}
 
 
+def _closes(ctx) -> pd.DataFrame:
+    """The daily closes of the companies with a buy in the cards' window only (the shared arrays, not another copy of the file)."""
+    t, hist = ctx.eligible, store.price_history()
+    if t is None or t.empty or not hist:
+        return pd.DataFrame()
+    want = set(t.loc[(t['side'] == 'BUY') & (t['seen'] > ctx.ref - pd.Timedelta(days=cards.WINDOW)), 'isin'].dropna()) & set(hist)
+    return pd.concat([pd.DataFrame({'isin': i, 'date': hist[i][0], 'close': hist[i][1]}) for i in sorted(want)]) if want else pd.DataFrame()
+
+
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
 def _cards(_ctx, ref_key: str) -> pd.DataFrame:
     """Tonight's cards from the site's own tables (the same rules the nightly ledger step stamps)."""
     ctx = _ctx
     _, _, names = moves.lookups(ctx)
     return cards.build(cards.with_government_sales(ctx.eligible, ctx.trades, ctx.shareholding, ctx.prices), ctx.ref, ctx.shareholding, ctx.prices, ctx.deals, store.table('tradability'), ctx.results,
-                       store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'))
+                       store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'),
+                       history=_closes(ctx))
 
 
 def _f(v):

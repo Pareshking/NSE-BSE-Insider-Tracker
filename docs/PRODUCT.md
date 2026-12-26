@@ -48,6 +48,9 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **"Worth reading" takes two kinds only: promoters buying near the 52-week high, and two or more decision-makers buying** (owner, 26 Dec 2026,
+  "Ok" to the proposal after the ten-year result). The other kinds that held go to research (`docs/LONG_TEST.md`).
+
 - **"Buy candidates" is now "Worth reading"; owners are told from salaried directors** (owner, 26 Dec 2026: "yes, start with
   step 1"). On the Site preview of 24 Dec the promoter buys made public in Aug and Sep 2026 lagged Nifty 500 at 3 months (medians
   -6.8% and -12.5%; 44 and 33 cases) and the model basket trailed it (+6.5% against +7.5% since 6 Oct), so the record does not

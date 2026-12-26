@@ -147,15 +147,17 @@ def forward(client, bucket, ev, close, pan, nifty, summ, now):
         print(f'basket: {len(pos)} positions, {int((pos["status"] == "open").sum()) if len(pos) else 0} open')
 
 
-def ideas_ledger(client, bucket, summary, clean, uni, summ) -> None:
+def ideas_ledger(client, bucket, summary, clean, uni, summ, history=None) -> None:
     """ledger/ideas/<run time>.parquet: tonight's buy and avoid cards (insiders_clean/cards.py, the rules the Ideas page
     draws with) not stamped for the same company and verdict in the last cards.STAMP_GAP_DAYS, with the close known
     tonight, so the record can later say whether "buy" beat Nifty 500 and "avoid" lagged it. Write-once: a file of the
     same name is never overwritten."""
-    now = cards.from_tables(clean, summary, summ, uni)
+    now = cards.from_tables(clean, summary, summ, uni, history)
     ledger = load_prefix(client, bucket, cards.LEDGER_PREFIX)
     run_at = pd.Timestamp.now(tz='UTC').floor('s')
     new = cards.ledger_rows(now, ledger, run_at)
+    if len(now):
+        print(f'ideas: worth reading by kind {now.loc[now["verdict"] == "buy", "signal"].value_counts().to_dict()}')
     print(f'ideas: cards {cards.counts(now)}; {len(new)} new ledger rows, {len(ledger)} in the record before')
     if not len(new):
         return
@@ -270,7 +272,7 @@ def main() -> int:
     try:
         if summ is None:   # no index prices tonight: the record as last written
             summ = pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key=TRACK_KEY)['Body'].read()))
-        ideas_ledger(client, bucket, summary, clean, uni, summ)
+        ideas_ledger(client, bucket, summary, clean, uni, summ, hist)
     except Exception as e:  # noqa: BLE001 -- the artifacts above are written; the run turns red
         print(f'ideas: FAILED ({type(e).__name__}: {e})')
         ideas_failed = True
