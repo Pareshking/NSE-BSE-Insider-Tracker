@@ -15,6 +15,7 @@ Buy (shown as 'Worth reading' since 26 Dec 2026: the record does not yet support
   MOVED_MIN% above the insider's price, and nothing below sends it to research or avoid.
   Since 26 Dec 2026 only two kinds can be here (BUY_KINDS): a promoter's buy near the 52-week high on the day it was made public,
   and two or more decision-makers buying. Another kind that is ahead goes to research, or to also bought when it is routine.
+  A company worth under BUY_MIN_MCAP, or whose size is not known, goes to research.
   A director or KMP the promoter group names, or who already holds signals.OWNER_STAKE_PCT% of the company, is read on the
   owners' record, not the salaried directors' (26 Dec 2026: Hatsun's founder, filed as Director).
 Research: the same buying where one question is open (revenue falling, profit down PROFIT_FALL% or more, ASM
@@ -43,7 +44,8 @@ import pandas as pd
 from . import bse_events, context, evidence, ideas, signals, slim, track
 
 # .2: evidence on the average against peers, and the ten-year test where it covers the kind. .3: BUY_KINDS; near the high on the day of the filing
-CARDS_VERSION = '2026-12-26.3'
+# .4: 'buy' only from BUY_MIN_MCAP
+CARDS_VERSION = '2026-12-26.4'
 WINDOW = 30                 # days of insider filings a card reads
 DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
 DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
@@ -61,6 +63,7 @@ BUY_MIN_EDGE_TEN_YEARS = 3.0  # a kind that held in both halves of ten years: 3 
 # The only kinds that can be 'buy' (owner, 26 Dec 2026, after the ten-year result was seen; docs/LONG_TEST.md): owner and one-person buys
 # held too, but made under 2% since 2022, and owner buys away from the high +0.7%.
 BUY_KINDS = ('promoter_buy_near_high', 'cluster')
+BUY_MIN_MCAP = 500e7        # Rs 500 Cr: a smaller company is research, not 'buy' (owner, 26 Dec 2026; docs/FRAMEWORKS.md)
 MOVED_MIN = 15.0            # % the stock is already above the insider's price
 PROFIT_FALL = -25.0         # % on a year ago
 CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
@@ -424,6 +427,9 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                 (soft if routine else reasons_research).append(
                     'a weaker kind of buy: only promoters buying near the 52-week high, or two or more decision-makers buying, are strong enough '
                     'in the ten-year test to be worth reading on their own')
+            if (c['market_cap'] or 0) < BUY_MIN_MCAP:
+                size = f'worth {_rs(c["market_cap"])}' if c['market_cap'] else 'market cap not known'
+                (soft if routine else reasons_research).append(f'{size}: only companies of ₹500 Cr or more are listed as worth reading')
             if move is not None and move >= MOVED_MIN:
                 reasons_research.append(f'already {move:+.1f}% above their price: our record measures from the day the filing was '
                                         'made public, not from here')
