@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-bse, test, splits, dry-run]
+        options: ['no', save-nse, save-bse, test, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -33,7 +33,7 @@ permissions:
 # The research runs touch only research/ and one artifact. The one that asks NSE keeps to the shared line, so NSE is never
 # asked by two runs at once; the others have their own.
 concurrency:
-  group: ${{ (inputs.research == 'save-bse' || inputs.research == 'test' || inputs.research == 'splits' || inputs.research == 'dry-run') && format('research-{0}', inputs.research) || 'r2-archive-writes' }}
+  group: ${{ (inputs.research == 'save-bse' || inputs.research == 'test' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}', inputs.research) || 'r2-archive-writes' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,6 +64,7 @@ jobs:
             # reads only: filed splits whose ratio is not read
             splits) python -u scripts/research_test.py --splits ;;
             # reads only: the nightly record and the Ideas cards as they would read
+            against) python -u scripts/research_test.py --against ;;
             dry-run) python -u scripts/precompute_slim.py --dry-run ;;
           esac
   prices:

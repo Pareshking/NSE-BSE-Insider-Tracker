@@ -241,6 +241,46 @@ def splits(st: Store) -> None:
     show(x[x['filed'].eq('')].sort_values('value', ascending=False).head(60), ['date', 'name', 'isin', 'prev', 'prev_close', 'close', 'move'], 'WITH NOTHING FILED')
 
 
+THEIRS = 'https://github.com/Pareshking/Paresh/releases/download/data-latest/nse_long_close.parquet'
+
+
+def against(st: Store) -> None:
+    """Read only (`--against`): our adjusted closes beside the owner's other project's (Pareshking/Paresh, nse_long_close: every stock
+    an index has listed, from 2008, adjusted there for splits, bonuses, demergers, rights and dividends of 10%+). Each session where
+    the two moves differ by more than 5% is a factor one of us has and the other has not."""
+    import urllib.request
+    b = pd.read_parquet(io.BytesIO(urllib.request.urlopen(THEIRS, timeout=120).read()))
+    nse, bse = load_prices(st)
+    names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol']
+    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    px, f = lt.adjusted(lt.one_series(nse, bse), acts)
+    kinds = f.dropna(subset=['factor']).set_index(['isin', 'date'])[['kind', 'kind_basis', 'factor']]
+    a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce')).dropna(subset=['ex_date'])
+    filed = {k: g for k, g in a.groupby('line')}
+    out, both, days = [], 0, 0
+    for line, g in px.groupby('isin', sort=False):
+        s = names.get(line)
+        if s not in b:
+            continue
+        m = g.set_index('date')[['adj', 'close']].join(b[s].rename('b'), how='inner').dropna()
+        if len(m) < 2:
+            continue
+        both, days = both + 1, days + len(m)
+        r = (m['adj'] / m['adj'].shift()) / (m['b'] / m['b'].shift())
+        for d in r.index[(np.log(r).abs() > np.log(1.05)).to_numpy()]:
+            k = m.index.get_loc(d)
+            q = filed.get(line)
+            q = q[(q['ex_date'] - d).abs().dt.days <= 7] if q is not None else []
+            kk = kinds.loc[(line, d)] if (line, d) in kinds.index else None
+            out.append({'line': line, 'symbol': s, 'date': d, 'before': m['close'].iloc[k - 1], 'close': m['close'].iloc[k],
+                        'ours': m['adj'].iloc[k] / m['adj'].iloc[k - 1], 'theirs': m['b'].iloc[k] / m['b'].iloc[k - 1],
+                        'we_did': '' if kk is None or kk['kind'] == 'none' else f'{kk["kind"]}/{kk["kind_basis"]}/{kk["factor"]:.3f}',
+                        'filed': ' | '.join(str(x)[:70] for x in q['subject']) if len(q) else ''})
+    x = pd.DataFrame(out).sort_values(['date', 'symbol'])
+    say(f'compared {both} shares of {len(b.columns)}, {days} sessions: {len(x)} moves differ by over 5%, in {x["symbol"].nunique()} shares')
+    print('CSV\n' + x.round(4).to_csv(index=False, sep='~') + 'END', flush=True)
+
+
 def run(st: Store) -> pd.DataFrame:
     nse, bse = load_prices(st)
     say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
@@ -309,4 +349,4 @@ def run(st: Store) -> pd.DataFrame:
 
 if __name__ == '__main__':
     import r2_writer
-    (splits if '--splits' in sys.argv else run)(Store(r2_writer.r2_client(), r2_writer.BUCKET))
+    (splits if '--splits' in sys.argv else against if '--against' in sys.argv else run)(Store(r2_writer.r2_client(), r2_writer.BUCKET))
