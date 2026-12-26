@@ -23,6 +23,7 @@ import re
 
 import pandas as pd
 
+from . import symbols
 from .missing import is_missing
 
 _SUFFIX_RE = re.compile(r'[\s,.]*\b(limited|ltd|ltd\.)\.?\s*$', re.IGNORECASE)
@@ -135,6 +136,7 @@ class SecurityMaster:
         self.bse_group_by_code: dict[str, str] = {}
         self.sme_isins: set[str] = set()
         self.main_board_isins: set[str] = set()
+        self.symbol_days = None      # symbols.SymbolDays: who used an NSE symbol on a day (use_symbol_days)
         nse_sme_isins, main_isins, bse_sme_isins = set(), set(), set()
         if nse_list is not None and not nse_list.empty and 'market' in nse_list:
             market = nse_list['market'].astype(str).str.strip().str.casefold()
@@ -212,8 +214,22 @@ class SecurityMaster:
             self._name_index = {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
         return self._name_index
 
-    def resolve(self, exchange: str, symbol=None, isin=None, name=None) -> tuple[str | None, str]:
-        """(isin, how). `how` is one of: native_isin, symbol, code, prefix, name, unmatched. `name` (the filing's company name) is
+    def use_symbol_days(self, spans: pd.DataFrame | None) -> None:
+        """NSE rows with a date are then looked up in that day's price file first (symbols.py), today's list second."""
+        self.symbol_days = symbols.SymbolDays(spans) if spans is not None and len(spans) else None
+        self._by_line, listed = {}, set(self.by_nse.values())
+        for i in self.records:      # the present ISIN of a line: the one NSE lists, where a split left two on record
+            if isinstance(i, str) and (i[:9] not in self._by_line or i in listed):
+                self._by_line[i[:9]] = i
+
+    def _on_the_day(self, symbol: str, day) -> str | None:
+        line = self.symbol_days.line(symbol, day)
+        if line is None:
+            return None
+        return self._by_line.get(line) or self.symbol_days.last_isin[line]
+
+    def resolve(self, exchange: str, symbol=None, isin=None, name=None, day=None) -> tuple[str | None, str]:
+        """(isin, how). `how` is one of: native_isin, symbol, symbol_on_the_day, code, prefix, name, unmatched. `day`: the trade's day. `name` (the filing's company name) is
         the last resort, taken only when it equals exactly one listed company's name once "Limited", "Ltd" and punctuation are
         set aside (owner, 28 Nov 2026: holds are to be solved, not left); never a guess between several."""
         if isin and isinstance(isin, str) and isin.strip():
@@ -231,6 +247,10 @@ class SecurityMaster:
             # BSE rows sometimes carry the alpha scrip ID; it may also be an
             # NSE symbol for a cross-listed company.
         hit = self.by_nse.get(key.upper())
+        if exchange == 'nse' and self.symbol_days is not None and day is not None and not pd.isna(day):
+            then = self._on_the_day(key, day)
+            if then and (not hit or then[:9] != hit[:9]):      # renamed since, reused by another company, or gone from today's list
+                return then, 'symbol_on_the_day'
         if hit:
             return hit, 'symbol'
         prefix = self._unique_prefix(key.upper())

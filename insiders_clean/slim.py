@@ -87,23 +87,37 @@ def adjusted_panels(px: pd.DataFrame, actions: pd.DataFrame | None = None):
     return close, open_, f
 
 
-def adjusted_and_raw(px: pd.DataFrame, actions: pd.DataFrame | None = None):
-    """adjusted_panels plus the unadjusted close panel of the same bridged prints (the price-jump audit compares
-    the two: insiders_clean/price_jumps.py)."""
+def adjust_prices(px: pd.DataFrame, actions: pd.DataFrame | None = None):
+    """(price rows with `adj`, the close on today's basis; factors; {old ISIN: new ISIN}). A split's new ISIN carries the
+    prints of every ISIN before it, and the actions filed under them."""
     px, links = adjust.bridge_isins(px)
     if links and actions is not None and len(actions) and 'isin' in actions:
-        # A split filed under the ISIN it replaces applies to the new ISIN's line, which now carries the old prints.
-        moved = actions[actions['isin'].isin(set(links))]
-        actions = pd.concat([actions, moved.assign(isin=moved['isin'].map(links))], ignore_index=True)
+        extra, moved = [], actions[actions['isin'].isin(set(links))]
+        while len(moved) and len(extra) < 10:      # A's split applies to B's line and, after a second one, to C's
+            moved = moved.assign(isin=moved['isin'].map(links))
+            extra.append(moved)
+            moved = moved[moved['isin'].isin(set(links))]
+        actions = pd.concat([actions, *extra], ignore_index=True)
     px = adjust.regular_series(px)
-    raw = price_panel(px, 'close')
     f = adjust.inherit_nse(adjust.implied_factors(px, actions=actions))
     adj = adjust.adjust_as_of(f, px[['exchange', 'isin', 'date', 'close']].dropna(), px['date'].max())
     px = px.merge(adj[['exchange', 'isin', 'date', 'adj_close']], on=['exchange', 'isin', 'date'], how='left')
-    ratio = (px['adj_close'] / px['close']).where(px['close'] > 0)
-    px['open'] = px['open'] * ratio
-    px['close'] = px['adj_close']
-    return price_panel(px, 'close'), price_panel(px, 'open'), f, raw
+    return px.rename(columns={'adj_close': 'adj'}), f, links
+
+
+def panels(px: pd.DataFrame):
+    """(adjusted close, adjusted open, unadjusted close) date x ISIN, from adjust_prices' rows."""
+    ratio = (px['adj'] / px['close']).where(px['close'] > 0)
+    p = px.assign(adj_open=px['open'] * ratio)
+    return price_panel(p, 'adj'), price_panel(p, 'adj_open'), price_panel(p, 'close')
+
+
+def adjusted_and_raw(px: pd.DataFrame, actions: pd.DataFrame | None = None):
+    """adjusted_panels plus the unadjusted close panel of the same bridged prints (the price-jump audit compares
+    the two: insiders_clean/price_jumps.py)."""
+    p, f, _ = adjust_prices(px, actions)
+    close, open_, raw = panels(p)
+    return close, open_, f, raw
 
 
 def bucket(rank: float) -> str | None:

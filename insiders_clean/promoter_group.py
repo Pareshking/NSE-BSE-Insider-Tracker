@@ -11,7 +11,8 @@ its karta or trustees in brackets ("VAKIL HUF (VARUN AMAR VAKIL)", "ACC AP
 TRUST (Urvashi ...)") and a filer may add a former name ("IRB Holding Private
 Limited (Formerly known as Mhaiskar Ventures Private Limited)"). Nothing is
 matched by similarity: a filer whose key is not in the list stays unlinked
-("JSL Overseas Holding LTF" for "... LTD" stays unlinked).
+("JSL Overseas Holding LTF" for "... LTD" stays unlinked). The same words in another
+order are the same name (`order_key`).
 
 The member list is the latest quarter we have, applied to every filing of the
 company in the window. Membership rarely changes between quarters, but a list
@@ -41,6 +42,13 @@ def alt_key(name) -> str | None:
         return None
     k = entity_key(s.split('(', 1)[0])
     return k if k and k != entity_key(s) else None
+
+
+def order_key(key) -> str | None:
+    """The words of a name's key in one order, so 'Chandramogan R G' (the pattern) and 'R G Chandramogan' (his filing) are
+    one name (Hatsun, 26 Dec 2026). Every word must be the same: a missing or respelt word is still no match."""
+    words = key.split('-') if isinstance(key, str) else []
+    return '-'.join(sorted(words)) if len(words) > 1 else None
 
 
 def _identity(filing: dict) -> dict:
@@ -116,7 +124,7 @@ def link(trades: pd.DataFrame, group: pd.DataFrame | None) -> tuple[pd.DataFrame
     """Adds `promoter_group_id` ('group:<ISIN>' when the filer is a member of
     that company's latest promoter-group list, else blank),
     `promoter_group_quarter` (the list's quarter) and `promoter_group_key`
-    ('name' or 'name_before_bracket'). Returns (trades, counts)."""
+    ('name', 'name_before_bracket' or 'name_word_order'). Returns (trades, counts)."""
     t = trades.copy()
     for c in ('promoter_group_id', 'promoter_group_quarter', 'promoter_group_key'):
         t[c] = None
@@ -133,17 +141,21 @@ def link(trades: pd.DataFrame, group: pd.DataFrame | None) -> tuple[pd.DataFrame
     by_name = pd.Series([p in exact for p in pairs], index=t.index)
     by_alt = pd.Series([p in alt or (f[1] is not None and (f in exact or f in alt)) for p, f in zip(pairs, filer_alt)],
                        index=t.index) & ~by_name
-    hit = by_name | by_alt
+    ordered = {(c, order_key(m)) for c, m in zip(lists['co'], lists['member_id'])} - {(c, None) for c in has}
+    by_order = pd.Series([(c, order_key(p)) in ordered for c, p in pairs], index=t.index, dtype=bool) & ~by_name & ~by_alt
+    hit = by_name | by_alt | by_order
     t.loc[hit, 'promoter_group_id'] = 'group:' + co[hit].astype(str)
     t.loc[hit, 'promoter_group_quarter'] = co[hit].map(quarter).dt.strftime('%Y-%m-%d')
     t.loc[by_name, 'promoter_group_key'] = 'name'
     t.loc[by_alt, 'promoter_group_key'] = 'name_before_bracket'
+    t.loc[by_order, 'promoter_group_key'] = 'name_word_order'
     listed = co.isin(has)
     rep = {'lists': int(len(has))}
     for label, roles in (('promoter_filings', PROMOTER_ROLES), ('director_kmp_filings', ('director', 'kmp'))):
         m = t['person_role'].isin(roles)
         rep[label] = {'all': int(m.sum()), 'company_has_list': int((m & listed).sum()),
-                      'linked': int((m & hit).sum()), 'linked_by_name_before_bracket': int((m & by_alt).sum())}
+                      'linked': int((m & hit).sum()), 'linked_by_name_before_bracket': int((m & by_alt).sum()),
+                      'linked_by_word_order': int((m & by_order).sum())}
     p = t['person_role'].isin(PROMOTER_ROLES) & listed
     rep['promoter_filings']['link_rate_where_listed'] = round(float(hit[p].mean()) * 100, 1) if p.any() else None
     un = t[p & ~hit].drop_duplicates(['isin', 'person_id'])

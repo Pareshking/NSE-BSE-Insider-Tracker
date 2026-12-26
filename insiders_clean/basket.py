@@ -23,10 +23,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .track import COST_PCT
-
 BASKET_VERSION = '2026-10-12'
 HOLD_SESSIONS = 63
+COST_PCT = 0.25     # fixed when the basket began; the track record's own cost rose to 0.5 on 26 Dec 2026, the basket's rules do not move
 EXCLUDE_FLAGS = ('asm', 'gsm', 'esm', 'ibc', 't2t', 'sme', 'band', 'circuit')
 
 

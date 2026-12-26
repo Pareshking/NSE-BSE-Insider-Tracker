@@ -48,6 +48,19 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **Strength, not count** (owner, 26 Dec 2026: "even 1 name is good if it's strong signal"; "signal strength is most important"). No list has a
+  target length; every section is ordered by the measured strength of its signal.
+
+- **"Worth reading" takes two kinds only: promoters buying near the 52-week high, and two or more decision-makers buying** (owner, 26 Dec 2026,
+  "Ok" to the proposal after the ten-year result). The other kinds that held go to research (`docs/LONG_TEST.md`).
+
+- **"Buy candidates" is now "Worth reading"; owners are told from salaried directors** (owner, 26 Dec 2026: "yes, start with
+  step 1"). On the Site preview of 24 Dec the promoter buys made public in Aug and Sep 2026 lagged Nifty 500 at 3 months (medians
+  -6.8% and -12.5%; 44 and 33 cases) and the model basket trailed it (+6.5% against +7.5% since 6 Oct), so the record does not
+  support the word buy. The rules behind the section are unchanged but for the owner split (`docs/SIGNALS.md`, "Owners and
+  salaried insiders"). A longer history for testing (from 2016) is being tried; if kept, it is stored apart and the site's
+  product window stays 8 Oct 2025.
+
 - **Held filings and ESOP exercises are not kept in the clean tables** (owner, 29 Nov 2026: "drop the 1,358 remaining items, rest with your
   recommendation"). A filing flagged for any reason (`needs_review`: company not found, warrants and preference shares, mode not filed, a price
   far outside the day's range, no value, a holding that contradicts the shares, ...) and an ESOP exercise are no part of `insider_trades`; each
@@ -186,7 +199,7 @@ reader can't get by scrolling the exchange pages:
   but retention stays a dry run until the multi-year archive is stable.
   (08 Oct 2026) Since then: the dated `raw/` and `canonical/` snapshots older than 14 days were deleted
   once by hand (owner, 14 Nov: "Delete it"); raw results XBRL and filing text were deleted and raw text gzipped on 15 Nov
-  (owner: "bring it to 1 GB or less"; 11.9 GB to 3.53 GB; 2.29 GB on 21 Nov 2026); raw retention as decided on 21 Nov above.
+  (owner: "bring it to 1 GB or less"; 11.9 GB to 3.53 GB; 2.29 GB on 21 Nov 2026; limit raised to 4 GB by the owner on 26 Dec 2026 for the long history); raw retention as decided on 21 Nov above.
 - **History**: only the last one year (from about 08 Oct 2025); the site
   grows daily from there. NSE insider filings up to 02 May 2026 come from
   the backfill (NSE's new system starts 03 May 2026 and the nightly job
@@ -195,8 +208,13 @@ reader can't get by scrolling the exchange pages:
 - **Study universe: Rs 100 Cr market cap and up** (owner, 12 Oct 2026: about 30%
   of listed companies are ones the owner will never invest in or study). Collection
   and raw stay complete; the clean step writes `clean/current/universe.parquet` and
-  the site cuts every table to it on read; the track record, forward record and
-  basket use the same list, by latest market cap (owner, 18 Oct)
+  the site cuts every table to it on read; the track record and forward
+  record take the same line on the **day of the event** (26 Dec 2026, owner: "we need to fix everything"; by latest market
+  cap from 18 Oct, which left out companies that had since collapsed)
+- **A signal is judged on the average, against shares that traded as much that day, over ten years where the filings reach**
+  (26 Dec 2026, `docs/LONG_TEST.md`). The ten-year verdict outranks our own year's; failures are shown on Evidence too.
+- **Ten-year history on the company page** (owner, 26 Dec 2026): what insiders and big investors did from 2016 to 7 Oct 2025
+  and what the share did after, in its own files, never mixed into the live tables
   (`insiders_clean/universe.py`).
 - **Morning brief is a page on the site** (owner, 12 Oct 2026): no email or
   messages; the watchlist comes from Streamlit secrets or the page address.

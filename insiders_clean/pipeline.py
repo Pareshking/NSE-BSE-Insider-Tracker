@@ -42,7 +42,7 @@ def apply_product_window(table: pd.DataFrame, date_col: str, name: str, report, 
 def run(canonical: dict, run_date: str, calendar_state: dict, vr_master: pd.DataFrame | None = None,
         nse_lists=(), market_cap_rows=None, price_ranges: pd.DataFrame | None = None,
         promoter_group: pd.DataFrame | None = None, market_cap_daily: pd.DataFrame | None = None,
-        bse_caps: tuple | None = None, drop_held: bool = True):
+        bse_caps: tuple | None = None, drop_held: bool = True, symbol_spans: pd.DataFrame | None = None):
     """
     canonical: {(exchange, category): DataFrame} as stored under canonical/
                in R2 (native + canonical_* columns).
@@ -57,11 +57,16 @@ def run(canonical: dict, run_date: str, calendar_state: dict, vr_master: pd.Data
     bse_caps: (shares in issue by ISIN and quarter, BSE closes) from market_cap.shares_frame and load_bse_closes;
                a company NSE does not list then has a market cap on the trade's day (shares x close). None: it keeps
                the latest.
+    symbol_spans: which ISIN printed under each NSE symbol, and when (insiders_clean.symbols.load); a filing is then
+               matched to the company that used the symbol on the trade's day. None: today's list only (noted).
     Returns ({table_name: DataFrame}, report_dict).
     """
     report = Report(run_date)
     master = SecurityMaster(vr_master=vr_master, nse_list=nse_list_frame(*nse_lists),
                             bse_list=bse_list_frame(market_cap_rows), market_cap_rows=market_cap_rows)
+    master.use_symbol_days(symbol_spans)
+    if master.symbol_days is None:
+        report.note("symbols looked up in today's list only: no price layer loaded")
     cal = Calendar.from_state(calendar_state)
     report.data['calendar'] = {'confirmed_through': cal.confirmed_through.isoformat(),
                                'first': cal.first.isoformat() if cal.first else None}

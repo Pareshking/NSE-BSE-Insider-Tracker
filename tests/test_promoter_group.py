@@ -352,3 +352,13 @@ def test_peek_summary_finds_a_member_over_100_and_a_filing_that_adds_up_to_too_m
     r = clean_peek.promoter_pct_summary(fixed)
     assert r['over_100'].empty and r['sums_over'].empty and r['max_pct'] == 55.0
     assert clean_peek.promoter_pct_summary(None)['rows'] == 0 and clean_peek.promoter_pct_summary(t.iloc[:0])['max_pct'] is None
+
+
+def test_the_same_words_in_another_order_are_the_same_member():
+    """26 Dec 2026: Hatsun's founder files as 'R G Chandramogan', Director; the exchange writes 'Chandramogan R G'."""
+    out, rep = promoter_group.link(pd.DataFrame([trade('Vakil Dipika Amar', 'director'), trade('Vakil Dipika', 'director'),
+                                                 trade('Vakil Dipika Amar', 'director', isin='INE000X01010')]), group())
+    assert out['promoter_group_id'].tolist() == ['group:INE021A01026', None, None]
+    assert out['promoter_group_key'].iloc[0] == 'name_word_order' and rep['director_kmp_filings']['linked_by_word_order'] == 1
+    assert signals.is_owner(out).tolist() == [True, False, False]
+    assert promoter_group.order_key('dipika') is None and promoter_group.order_key(None) is None

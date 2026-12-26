@@ -99,15 +99,13 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # loop per company took 6 of Today's 8 seconds): the promoter group is one, led by its first filer, made
     # of everyone whose first filing here says Promoter or Promoter Group or whom the shareholding pattern
     # names; anyone else stands alone.
-    named = (w['promoter_group_id'].map(lambda v: isinstance(v, str) and bool(v)) if 'promoter_group_id' in w
-             else pd.Series(False, index=w.index))
     # Shares on today's basis where the trades carry a split factor (ctx.with_split_factors; owner, 17 Dec 2026: Kapston's
     # sales before and after its 1:5 split of 10 Dec averaged to Rs 277.7 against a close near Rs 151): shares / factor,
     # so the average price compares with today's close; a trade whose factor is not known (more than one split since)
     # leaves the decision's shares and average blank, never a mixed figure.
     today = 'split_factor' in w
     f = pd.to_numeric(w['split_factor'], errors='coerce') if today else pd.Series(1.0, index=w.index)
-    w = w.assign(_row_pg=named | w['person_role'].isin(signals.PROMOTER_ROLES),
+    w = w.assign(_row_pg=signals.in_promoter_group(w), _own=signals.is_owner(w),
                  _q=pd.to_numeric(w['quantity'], errors='coerce') / f, _v=pd.to_numeric(w['value'], errors='coerce'),
                  _p=pd.to_numeric(w['pct_of_mcap'], errors='coerce'), _f=f,
                  _adj=f.notna() & f.ne(1), _unclear=f.isna(),
@@ -125,7 +123,7 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
         other_value=('_v', 'sum'), other_shares=('_q', 'sum'), _o_pct=('_p', 'sum'), _o_filings=('seen', 'size'),
         _o_valued=('_v', 'count'))
     g = w.groupby(['isin', 'dm'], sort=False)
-    out = g.agg(company=('company', 'last'), nse_symbol=('nse_symbol', 'last'), promoter_group=('_row_pg', 'any'),
+    out = g.agg(company=('company', 'last'), nse_symbol=('nse_symbol', 'last'), promoter_group=('_row_pg', 'any'), owner=('_own', 'any'),
                 value=('_v', 'sum'), shares=('_q', 'sum'), pct_mcap=('_p', 'sum'), days=('_day', 'nunique'),
                 first=('seen', 'min'), last=('seen', 'max'), trade_from=('_from', 'min'), trade_to=('_to', 'max'),
                 filings=('seen', 'size'), split_adjusted=('_adj', 'any'), _unclear=('_unclear', 'any')).reset_index()
@@ -170,7 +168,7 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # A promoter group trades through different entities from one month to the next (13 Nov 2026: Jindal Steel read as a
     # first buy), so for a promoter decision any promoter or promoter-group filer of the company counts; for a director
     # or KMP, the same person.
-    hp = hist['person_role'].isin(signals.PROMOTER_ROLES)
+    hp = signals.in_promoter_group(hist)
     months = hist.assign(_m=pd.to_datetime(hist['seen']).dt.to_period('M'), _pg=hp)[['isin', 'person_id', '_pg', '_m']].drop_duplicates()
     by = {k: v for k, v in months.groupby('isin')}
     out['prior_months'] = [int((by[i].loc[by[i]['_pg'], '_m'] if pg else by[i].loc[by[i]['person_id'].isin(p), '_m']).nunique())
@@ -287,7 +285,8 @@ def worth_a_look(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = N
                      'pct_of_company': pct, 'pct_basis': top['pct_basis'], 'value': value,
                      'avg_price': value / shares if shares else None,
                      'trade_to': max(x['trade_to'] for x in g), 'last': max(x['last'] for x in g), 'kinds': kinds,
-                     'decision_makers': len(g), 'reads': {k: verdicts.get(k) for k in kinds if k in MEASURED_BY},
+                     'decision_makers': len(g), 'reads': {k: verdicts.get('Promoter buying' if k == 'Director or KMP buying' and all(x['owner'] for x in g) else k)
+                               for k in kinds if k in MEASURED_BY},
                      'own_change': _own_change(g)})
     out = pd.DataFrame(rows)
     if out.empty:

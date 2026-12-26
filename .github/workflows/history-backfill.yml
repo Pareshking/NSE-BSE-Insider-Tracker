@@ -35,6 +35,11 @@ on:
         type: choice
         options: ['true', 'false']
         default: 'true'
+      research:
+        description: "'true' = store under research/ for testing signals, apart from everything the site reads (needs from and to)"
+        type: choice
+        options: ['false', 'true']
+        default: 'false'
 
 permissions:
   contents: read
@@ -67,10 +72,11 @@ jobs:
           TO: ${{ inputs.to }}
           DRY_RUN: ${{ inputs.dry_run }}
           REDO: ${{ inputs.redo }}
+          RESEARCH: ${{ inputs.research }}
         run: |
           args=(--dataset "$DATASET")
           if [ -n "$FROM" ]; then args+=(--from "$FROM"); fi
           if [ -n "$TO" ]; then args+=(--to "$TO"); fi
-          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); elif [ "$RESEARCH" = "true" ]; then args+=(--research); fi
           if [ "$REDO" = "true" ]; then args+=(--redo); fi
           python scripts/nse_history_backfill.py "${args[@]}"

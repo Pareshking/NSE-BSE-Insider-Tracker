@@ -1,0 +1,65 @@
+# A portfolio of the site's signals from 2020, against the Nifty 500
+
+Asked 26 Dec 2026 (owner: "can we run portfolio from 2020 using 20-30 stocks, equal weight and see if it beats the nifty 500?"). **Written before the
+first run.** Code: `insiders_clean/portfolio_test.py`; run by the Price backfill workflow, research = `test` (it runs with the ten-year test, on the same prices and events). A rule changed after a result is
+written here with the reason, and the earlier result stays.
+
+## The rules
+
+- **What it buys**: what "Worth reading" lists: a promoter's buy near the 52-week high on the day it was made public, and two or more
+  decision-makers buying. Events, entry and "buyable" as in `docs/LONG_TEST.md` (first close after the public day).
+- **25 slots, equal weight**: each buy is 1/25 of the portfolio that day. Not rebalanced. More names than slots: the near-high buy first, then
+  the larger. Fewer names: the slot stays empty; money waiting earns nothing. Nothing weaker is bought to fill it.
+- **Six months** (126 sessions), then sold, whatever happened. That is the horizon the ten-year test decides on.
+- 0.25% cost each way. From the first session of 2020 to the last we hold. A share that stops trading is sold at its last price.
+- Compared with the Nifty 500 **price** index; ordinary dividends are left out of both.
+
+This first line is **the answer**. The rest is shown to see how fragile it is, not to pick the best: 20 and 30 slots; twelve months; waiting money in the
+Nifty 500; after tax; near-high buys alone; all four kinds that held; without its five best trades.
+
+## Is it the insiders?
+
+Beating an index of large companies with small ones proves nothing about insiders. So 200 portfolios buy on the same days, in the same number, random
+companies that traded about as much; and 200 more do so with companies that were also within 5% of their high. The insider portfolio must be ahead of
+most of the second kind for the insiders to have added anything.
+
+## What it cannot show
+
+- **The signals were chosen on 2016 to 2025, and most of those years are in this test.** It is a picture of what the choice would have done, not a
+  fresh check of it. Only what the site records from now on is.
+- The site's other checks (falling revenue, pledges, surveillance lists) have no history before 2025 and are not applied.
+- Every buy is made at the close with no effect on the price. NSE companies only.
+
+## First run, 26 Dec 2026 (run 51936989391)
+
+37.6% a year against 13.3% for the Nifty 500 and 20.4% for the Smallcap 250. **Not usable as it stands**: the stored filings end in December 2025, so it bought
+nothing in 2026 and ended in cash; and it held SME shares, whose lots Rs 1 lakh often cannot buy and whose splits NSE's main list leaves out. Added after
+seeing it, for those reasons: this year's filings from the site's own table; the same portfolio without the SME board, which is what the owner could have
+bought and becomes the line to read; the names in a random order when slots are short; a start in each year; a look at every trade with a day of over 30%.
+The rules of what is bought, how much, for how long and at what cost are untouched.
+
+## Result, 26 Dec 2026 (run 51938523690)
+
+From 1 Jan 2020 to 24 Dec 2026, percent a year before tax. **The line to read is the main board: 39.1**, worst fall -29.7, about 21 names held, 66% of 279
+trades won.
+
+| | A year | Worst fall | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|---|
+| **Main board only** | **39.1** | -29.7 | 62.5 | 70.0 | 27.9 | 59.8 | 48.3 | 11.1 | 7.7 |
+| With SME shares (the rule as first written) | 41.1 | -29.7 | 62.5 | 70.0 | 27.9 | 62.4 | 52.2 | 14.5 | 10.4 |
+| 20 slots / 30 slots | 40.0 / 40.8 | -34.4 / -26.1 | | | | | | | |
+| Twelve months | 42.2 | -29.7 | 92.7 | 103.0 | 31.5 | 58.5 | 30.8 | 5.2 | 4.2 |
+| Near-high alone | 33.8 | -17.8 | 38.1 | 103.1 | 20.0 | 52.4 | 46.0 | 2.8 | -0.9 |
+| All four kinds that held | 29.5 | -48.1 | 25.6 | 111.6 | 10.5 | 62.4 | 34.8 | -7.8 | 2.6 |
+| After tax (with SME) | 36.9 | -29.7 | 62.5 | 62.6 | 23.4 | 58.3 | 49.7 | 9.1 | 6.4 |
+| Without its five best trades (with SME) | 36.5 | -29.7 | | | | | | | |
+| Nifty 500 | 13.3 | -38.3 | 16.5 | 30.2 | 3.0 | 25.8 | 15.2 | 6.7 | -0.9 |
+| Nifty Smallcap 250 | 20.4 | -43.8 | 24.2 | 61.9 | -3.6 | 48.1 | 26.4 | -6.0 | 7.1 |
+
+- **Is it the insiders?** In part. Random companies of the same size of trading: 24.7 a year (middle of 200). Also within 5% of their high: 29.8, 5th to 95th
+  22.6 to 36.7; the insider portfolio is ahead of 98% of them. So about 9 points a year from the insiders, the rest from small companies in a rising
+  market and from strength.
+- **It has faded.** Begun in 2020: 39.1 against 13.3. Begun in 2024: 16.2 against 6.8. In 2026 it made 7.7 against 7.1 for the Smallcap 250. 2026 is the only year that
+  took no part in choosing the signals.
+- Remus (-73%, June 2024) is an SME split NSE's list lacks, a false loss; no other trade has a day of over 30%.
+- Names in a random order on days with more names than slots: 37.7 to 41.4.

@@ -1,4 +1,4 @@
-"""Ideas: which companies to buy, research or avoid this week, and why (owner, 17 Dec 2026: "Which companies should I
+"""Ideas: which companies to read about first, research or avoid this week, and why (owner, 17 Dec 2026: "Which companies should I
 track? Why? Never got such answer"; "Research and buy both as it is for personal usage"; "Existing pages stays, add new
 page"). One card per company from insiders_clean/cards.py: what happened, why it matters, how far our record goes for
 that kind of filing, and what to check first. The rules are fixed and versioned there; the nightly precompute stamps
@@ -19,14 +19,15 @@ from ui import ds, kit
 from ui.kit import esc
 
 SECTIONS = [
-    ('buy', 'Buy candidates',
-     'Insiders put net money in on the market in the last 30 days, past the decision bar, of a kind our record measures ahead '
-     'of Nifty 500, with nothing open. ₹1 lakh each; read the check line first.'),
+    ('buy', 'Worth reading',
+     'A reason to read about the company, not a call to buy.'
+     ' In the last 30 days a promoter bought near the 52-week high, or two or more decision-makers '
+     'bought: the two strongest kinds in our ten-year test. Past the decision bar, with nothing open.'),
     ('research', 'Research queue',
-     'The same buying with one question open, or an investor buying 1% of the company or more in deals. The open question '
+     'Insider buying of a weaker kind or with a question open, or an investor buying 1% of the company or more in deals. The open question '
      'is the first line: answer it before buying.'),
     ('avoid', 'Avoid, or sell if you hold',
-     'A director or KMP selling (the one warning that holds in our record), a promoter group selling by choice, buying '
+     'A director or KMP selling, a promoter group selling by choice, buying '
      'under a large pledge, a buy where no owner changed, or a stock on NSE\'s GSM, ESM or IBC list.'),
     ('not_a_signal', 'Big sales that are not signals',
      'Supply, not a view on the company: a sale placed with several buyers, a sale the 75% cap forces, a government stake sale.'),
@@ -39,13 +40,23 @@ TONE = {'up': 'up', 'dn': 'dn', 'wn': 'wn', 'mut': 'mut'}
 EVIDENCE_TONE = {'leaning_positive': 'up', 'drag': 'dn'}
 
 
+def _closes(ctx) -> pd.DataFrame:
+    """The daily closes of the companies with a buy in the cards' window only (the shared arrays, not another copy of the file)."""
+    t, hist = ctx.eligible, store.price_history()
+    if t is None or t.empty or not hist:
+        return pd.DataFrame()
+    want = set(t.loc[(t['side'] == 'BUY') & (t['seen'] > ctx.ref - pd.Timedelta(days=cards.WINDOW)), 'isin'].dropna()) & set(hist)
+    return pd.concat([pd.DataFrame({'isin': i, 'date': hist[i][0], 'close': hist[i][1]}) for i in sorted(want)]) if want else pd.DataFrame()
+
+
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
 def _cards(_ctx, ref_key: str) -> pd.DataFrame:
     """Tonight's cards from the site's own tables (the same rules the nightly ledger step stamps)."""
     ctx = _ctx
     _, _, names = moves.lookups(ctx)
     return cards.build(cards.with_government_sales(ctx.eligible, ctx.trades, ctx.shareholding, ctx.prices), ctx.ref, ctx.shareholding, ctx.prices, ctx.deals, store.table('tradability'), ctx.results,
-                       store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'))
+                       store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'),
+                       history=_closes(ctx))
 
 
 def _f(v):
@@ -131,7 +142,7 @@ def _why_short(text) -> str:
     out = []
     for part in str(text or '').split('; '):
         m = re.match(r'routine buying \((\d+) of the 12 months', part)
-        t = re.search(r'\(([+-][\d.]+)% against Nifty 500 at 6 months', part)
+        t = re.search(r'\(([+-][\d.]+)% against similar shares at 6 months', part)
         out.append(f'routine ({m.group(1)} of 12 months)' if m else f'thin record ({t.group(1)}% at 6 months)' if t
                    else 'no 6-month record' if part.startswith('no 6-month') else part)
     return '; '.join(x for x in out if x)
@@ -164,7 +175,7 @@ def _section(rows: pd.DataFrame, verdict: str, title: str, sub: str) -> None:
         return
     if x.empty:
         ds.empty('None this week.' if verdict != 'buy' else
-                 'No buy candidates this week: every insider buy past the bar has a question open (see the research queue).')
+                 'Nothing worth reading first this week: every insider buy past the bar has a question open (see the research queue).')
         return
     top = cards.MAX.get(verdict, 10)
     recs = x.to_dict('records')
@@ -182,11 +193,11 @@ def render():
     rows = _cards(ctx, str(ref))
     n = cards.counts(rows)
     b, r, a, s, o = (n.get(k, 0) for k in ('buy', 'research', 'avoid', 'not_a_signal', 'also_bought'))
-    ds.head('Ideas', f'<b>{b}</b> to buy, <b>{r}</b> to research, <b>{a}</b> to avoid',
+    ds.head('Ideas', f'<b>{b}</b> worth reading, <b>{r}</b> to research, <b>{a}</b> to avoid',
             [f'Insider filings of the 30 days to {kit.day(ref)}, bulk and block deals of 14, every company of ₹100 Cr and up. '
-             'One card per company; the rules are fixed in advance and each buy and avoid is recorded nightly so the record '
+             'One card per company; the rules are fixed in advance and each first-section and avoid card is recorded nightly so the record '
              'can check them.'])
-    ds.stats([('Buy candidates', str(b), 'measured ahead, nothing open'),
+    ds.stats([('Worth reading', str(b), 'measured ahead, nothing open'),
               ('Research', str(r), 'one question open'),
               ('Avoid', str(a), 'a warning in the filings'),
               ('Not signals', str(s), 'big sales that are supply'),
@@ -199,7 +210,7 @@ def render():
         for verdict, title, sub in SECTIONS:
             _section(rows, verdict, title, sub)
     ds.section('How to read a card')
-    ds.record('A card is a reason to look, not a forecast. The evidence line is how that kind of filing did against Nifty 500 '
-              'in our record (median, after costs), with its number of cases: <a href="/track-record" target="_self">Evidence</a>. '
+    ds.record('A card is a reason to look, not a forecast. The evidence line is how that kind of filing did against shares that trade '
+              'about as much (average, after costs), over ten years where tested and in our own record otherwise: <a href="/track-record" target="_self">Evidence</a>. '
               'Results, pledges and the 75% cap are facts from our tables; outside context (a sector cycle, tariffs, a '
               f'lawsuit) is not in the data, so read the check line. Rules version {esc(cards.CARDS_VERSION)}.')

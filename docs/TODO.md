@@ -19,6 +19,45 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Evidence on a longer history, 26 Dec 2026 (owner: "yes, start with step 1 and the 2016 trial fetch")
+
+Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`). In order, next:
+1. **Trial fetch of NSE insider filings, Jan 2016 to Dec 2025: done 26 Dec** (run 51895886832, nothing written). All 40
+   quarters answered: 3,33,048 filings, about 60,000 market trades by promoters, directors and KMP, 12,995 buys and 15,335
+   sales of Rs 25 lakh or more (filings, before copies and tranches are joined). A public time and a holding on nearly all of
+   them, a value on 95-100% a quarter. Not checked: NSE's own count per quarter. BSE-only companies are not in it.
+2. Done 26 Dec (owner: "yes, save the filings and run the price trial"; "why to limit only to insiders, why not others?"):
+   the 3,33,048 filings are in `research/nse/insider_trading/` (run 51898640869; `docs/CLEAN_LAYER.md`, Backfill). Trials, nothing
+   written (runs 51899542960, 51900358090, 51900588188; three days a year for prices, one month a year for the rest):
+   - NSE prices: every sampled day of 2016-2024 (old layout to Feb 2024, UDiFF after). BSE: absent on the three days of 2016,
+     present from Feb 2017. About 270 of the 1,500 companies on NSE in 2016 do not trade now: the ones today's record cannot see.
+   - Market cap on the day: only from between Nov 2023 and Feb 2024. Before that size needs shares from the filings (open).
+   - Nifty 500 and 100 on every sampled day, Midcap 150 and Smallcap 250 from Jul 2016, Microcap 250 from Jul 2021.
+   - Bulk deals 1,28,901 rows and block deals 9,523 for 2016-2025. Bulk one-way buys by a name read as a mutual fund: 634 in ten years.
+   - SAST Reg 29, Reg 31 pledges, corporate actions: answered in each year. Shareholding lists too; their XBRL links start
+     between Jul 2017 and Jul 2018, and our parser read none of the 21 sampled files (older layout): holders over 1% need a parser.
+   Storing since 26 Dec (owner: "yes, save the prices and deals and run the first test"; limit raised to 4 GB; "my idea was the site will
+   have better historical data"): `scripts/research_save.py` (NSE and BSE prices 2016-2024, index closes, corporate actions from 2016)
+   and the deals of 2016-2025. After the test: put the history itself on the site (company pages first).
+   Built 26 Dec (owner: "add the ten-year history to company pages meanwhile"): `insiders_clean/past.py` and the Company page's "What did they do
+   before?". It draws once the test run has written `artifacts/past_*.parquet`; rebuild by the same run (by hand, no schedule yet).
+   All eight faults corrected in the live record as well (`docs/LONG_TEST.md`); after the merge, run Clean only and then Precompute slim assets
+   once, or the Evidence labels read "not measured" until the nightly.
+3. Test (`docs/LONG_TEST.md`: rules written before the first run, and eight faults found in the present method): delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
+   455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
+   earlier years and checked once on the later.
+   **Run 26 Dec** (51910273705, checks 51911945321): four of fifteen hold, all insider buys: promoter near the 52-week high (+11.1 at six
+   months), 2+ decision-makers (+6.7), one person 0.15%+ (+4.2), promoter or owner (+3.7, only +1.8 in 2022-25). Director buys, sales, funds'
+   deals and big investors do not. Tables in `docs/LONG_TEST.md`. Splits missed in 2016-2018
+   corrected the same day and the test run again (51913940583): no verdict changed. The dry run put 52 companies under Worth
+   reading; owner, 26 Dec: near-high and cluster buys only (`cards.BUY_KINDS`), the rest to research.
+   **Portfolio from 2020** (owner, 26 Dec; `docs/PORTFOLIO_TEST.md`, run 51938523690): main board, 25 slots, six months: 39.1% a year against 13.3 for the
+   Nifty 500 and 29.8 for random companies near their high; 7.7 against 7.1 for the Smallcap 250 in 2026. Next: put it on Evidence with the
+   comparison and the fading, and adjust rights issues on the live site as the history does.
+4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
+   that failed too, by year, on Evidence; only what holds on the later years may rank a company on Ideas.
+5. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.
+
 ## Period tabs on charts, 24 Dec 2026 (owner: "1D, 1W, Month, quarter, YTD etc views"; "our charts should be based on source data release or structure")
 
 Built: `ui/dates.period_tabs` and `screens/period_logic.py`; YTD (from 1 January) added to the shared date control and Funds.

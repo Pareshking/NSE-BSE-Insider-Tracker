@@ -6,8 +6,9 @@ Collection and raw stay complete (rule 5), so the cutoff can change without a
 backfill. The clean step writes clean/current/universe.parquet, one row per
 ISIN with its latest market cap (NSE's when listed there, else BSE's) and
 `in_universe`; the site keeps only those rows in every table it reads, and the
-track record, forward record and basket use the same list (latest market cap,
-owner 18 Oct 2026: no need for the cap on each event's own day).
+track record and forward record take the same cutoff on the day of the event
+(track.big_enough, 26 Dec 2026: with today's cap, companies that have since
+collapsed were missing from the record; it had read the latest cap since 18 Oct).
 """
 from __future__ import annotations
 

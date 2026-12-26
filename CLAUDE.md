@@ -22,6 +22,6 @@ decision) and `docs/TODO.md` (where things stand, what is next) first.
 3. The repo is public: nothing personal (holdings, watchlists) committed.
 4. Every signal shows its evidence status (`docs/PRODUCT.md`).
 5. Raw is write-once (`raw_v2/`); filtering happens in the clean layer with counted reasons.
-6. Product window: transactions from 8 Oct 2025 (`insiders_clean/pipeline.py`).
+6. Product window: transactions from 8 Oct 2025 (`insiders_clean/pipeline.py`). Earlier years (2016 on) are in their own files (`research/`, `artifacts/past_*`), never mixed into the live tables.
 7. Never invent data, columns, endpoints or results; say what is missing.
 8. Never half a document: a filing is read in full or marked not read with the reason; a day of announcements is complete (the exchange's own count) or named short.

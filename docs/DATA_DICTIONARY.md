@@ -102,7 +102,7 @@ side does. Never by similarity; counts in the cleaning report under `promoter_gr
 |---|---|
 | `promoter_group_id` | `group:<ISIN>` when the filer is in that company's latest promoter-group list; blank otherwise (unlinked, or no list yet) |
 | `promoter_group_quarter` | Quarter end of the list the filing was linked through |
-| `promoter_group_key` | `name` (same key as filed) or `name_before_bracket` (HUF karta or trustees in brackets, or a former name) |
+| `promoter_group_key` | `name` (same key as filed), `name_before_bracket` (HUF karta or trustees in brackets, or a former name) or `name_word_order` (the same words in another order) |
 
 ## NSE corporate events (`collectors/nse_events/`)
 
@@ -857,6 +857,18 @@ Prices adjusted for splits, bonuses and filed demergers (a demerger at its ex-da
 | `last_split_date`, `last_split_factor`, `n_splits` | Splits and bonuses applied (kind `split_bonus`; demergers are applied but not counted here) |
 | `adv_20d`, `adv_sessions` | Average traded value (₹) per session over the stock's last 20 sessions with a print, NSE + BSE summed per day (`slim.average_daily_value`), and how many sessions it rests on. A decision's value over it is the "× a day's trade" column (19 Nov 2026) |
 | `market_cap`, `mcap_rank`, `mcap_bucket` | NSE market cap on the last stored day; bucket by rank (1-100 Large, 101-250 Mid, 251-500 Small, rest Micro), computed by us, not AMFI's list. BSE-only names have none |
+
+## Ten-year history (derived, `artifacts/past_*.parquet`, `artifacts/long_test.parquet`)
+
+Written by `scripts/research_test.py` from `research/` (`insiders_clean/past.py`, `insiders_clean/longtest.py`). `line` is the first nine
+characters of the ISIN, the same across splits. NSE filings and deals only, trades before 8 Oct 2025: the live tables have the rest.
+
+| File | One row per | Columns |
+|---|---|---|
+| `past_moves` | person or deal client, company, public day and side, Rs 25 lakh or more | `kind` (insider, deal), `who`, `role`, `side`, `value`, `pct` (% of market cap), `price` (adjusted close that day), `after_6M`, `after_12M` (the share's own return, %), `peer_6M`, `peer_12M` (less shares that traded as much) |
+| `past_years` | company, trade year, owners or not | `bought`, `sold` (Rs, open market) |
+| `past_prices` | company and month | `close`, adjusted to the build's last session; the page rescales it when the share has split since |
+| `long_test` | signal, part (all, early, late, each year) and horizon | `cases`, `companies`, `mean`, `low`, `high`, `median`, `beat`, `mean_same_move`, `stopped`, `mean_if_stopped_lost_all`, `verdict` |
 
 ## Company snapshot (derived, `artifacts/company_snapshot.parquet`)
 

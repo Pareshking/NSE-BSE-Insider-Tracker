@@ -299,7 +299,8 @@ def test_headline_says_only_what_the_data_holds():
 
 def test_evidence_tag_reads_the_track_record_or_names_its_status():
     assert D.evidence_tag(None, 'promoter_buy', 'Not measured') == ('Not measured', '')
-    s = pd.DataFrame([{'signal': 'promoter_buy', 'horizon': '3M', 'cases': 80, 'median_excess': 2.0, 'beat_index': 60.0}])
+    s = pd.DataFrame([{'signal': 'promoter_buy', 'horizon': '3M', 'cases': 80, 'mean_peer': 2.0, 'low': 0.4, 'high': 3.6, 'median_peer': 0.5,
+                       'beat_peer': 60.0}])
     assert D.evidence_tag(s, 'promoter_buy', 'Not measured') == ('Early read: ahead', 'up')
 
 

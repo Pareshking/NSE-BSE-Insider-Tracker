@@ -1,0 +1,434 @@
+"""Run the ten-year test (docs/LONG_TEST.md) on the stored history and print counts only.
+
+Reads research/ (scripts/research_save.py, scripts/nse_history_backfill.py --research), prices/daily/ and indices/daily/ for
+2025 on, and clean/current/universe.parquet. Writes research/results/{events,summary,audit}.parquet and
+artifacts/long_test.parquet (the summary, for the Evidence page), and artifacts/past_*.parquet (insiders_clean/past.py, the
+history on the company pages). Asks no exchange.
+"""
+from __future__ import annotations
+
+import io
+import sys
+import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'scripts'))
+from insiders_clean import adjust, day_range, longtest as lt, past, portfolio_test as pt, track  # noqa: E402
+from insiders_clean.calendar import Calendar  # noqa: E402
+from insiders_clean.dates import parse_dates  # noqa: E402
+from insiders_clean.deals import clean_deals  # noqa: E402
+from insiders_clean.insider import clean_insider  # noqa: E402
+from insiders_clean.missing import normalise  # noqa: E402
+from insiders_clean.participants import add_participant_columns  # noqa: E402
+from insiders_clean.report import Report  # noqa: E402
+
+SHARES = r'^IN[E9]\w{4}01\w{3}$'
+COLS = ['date', 'isin', 'symbol', 'series', 'open', 'high', 'low', 'close', 'prev_close', 'volume', 'value']
+PARTS, WORKERS = 16, 4
+T0 = time.time()
+W: dict = {}       # what the cleaning workers read (forked, never copied)
+
+
+def say(*a):
+    print(f'[{time.time() - T0:5.0f}s]', *a, flush=True)
+
+
+class Store:
+    def __init__(self, client, bucket):
+        self.c, self.b = client, bucket
+
+    def keys(self, prefix):
+        out, tok = [], None
+        while True:
+            kw = {'Bucket': self.b, 'Prefix': prefix, **({'ContinuationToken': tok} if tok else {})}
+            r = self.c.list_objects_v2(**kw)
+            out += [o['Key'] for o in r.get('Contents', []) if o['Key'].endswith('.parquet')]
+            tok = r.get('NextContinuationToken')
+            if not tok:
+                return sorted(out)
+
+    def read(self, key, columns=None):
+        return pd.read_parquet(io.BytesIO(self.c.get_object(Bucket=self.b, Key=key)['Body'].read()), columns=columns)
+
+    def many(self, prefix, columns=None, fix=lambda d: d):
+        with ThreadPoolExecutor(8) as ex:
+            return list(ex.map(lambda k: fix(self.read(k, columns)), self.keys(prefix)))
+
+    def put(self, key, df, rows=None):
+        buf = io.BytesIO()
+        df.to_parquet(buf, index=False, compression='zstd', row_group_size=rows)
+        say(f'{key}: {len(df)} rows, {buf.tell() / 1e6:.1f} MB')
+        self.c.put_object(Bucket=self.b, Key=key, Body=buf.getvalue())
+
+
+def load_prices(st: Store) -> tuple[pd.DataFrame, pd.DataFrame]:
+    def fix(d):
+        d = d[d['isin'].astype(str).str.match(SHARES)].copy()
+        d['date'] = pd.to_datetime(d['date'])
+        for c in ('open', 'high', 'low', 'close', 'prev_close', 'volume', 'value'):
+            d[c] = pd.to_numeric(d[c], errors='coerce')
+        return d
+    nse = pd.concat(st.many('research/nse/prices/', COLS, fix) + st.many('prices/daily/nse/', COLS, fix), ignore_index=True)
+    nse['exchange'] = 'NSE'
+    here = pd.MultiIndex.from_arrays([lt.line_of(nse['isin']), nse['date']]).unique()
+    lines = set(here.get_level_values(0))
+
+    def gaps(d):   # BSE only for a company that has been on NSE, on a day it did not trade there
+        d = fix(d)
+        k = lt.line_of(d['isin'])
+        d, k = d[k.isin(lines)], k[k.isin(lines)]
+        return d[~pd.MultiIndex.from_arrays([k, d['date']]).isin(here)]
+    bse = pd.concat(st.many('research/bse/prices/', COLS, gaps) + st.many('prices/daily/bse/', COLS, gaps), ignore_index=True)
+    return nse, bse.assign(exchange='BSE')
+
+
+def _clean_part(raw):
+    rep = Report('2026-12-26')
+    out = clean_insider(raw, W['master'], W['cal'], rep, '2026-12-26', price_ranges=W['ranges'], market_cap_daily=W['caps'],
+                        drop_held=True)
+    return out, {k: v.get('count', v) if isinstance(v, dict) else v
+                 for k, v in rep.table('insider_trades').get('removed', {}).items()}
+
+
+def clean_filings(st: Store, find, panel, names, px) -> pd.DataFrame:
+    raw = pd.concat(st.many('research/nse/insider_trading/'), ignore_index=True)
+    raw = normalise(raw).assign(exchange='nse', category='insider_trading')
+    day = pd.to_datetime(parse_dates(raw['acqtoDt']), errors='coerce')
+    ask = pd.DataFrame({'s': raw['canonical_symbol'], 'd': day}).drop_duplicates()
+    got = {(s, d): find(s, d) for s, d in zip(ask['s'], ask['d'])}
+    line = pd.Series([got.get((s, d)) for s, d in zip(raw['canonical_symbol'], day)], index=raw.index)
+    say(f'filings {len(raw)}; company found for {int(line.notna().sum())}; not found {int(line.isna().sum())} '
+        f'(symbols {raw.loc[line.isna(), "canonical_symbol"].nunique()}, no trade date {int(day.isna().sum())})')
+    W['caps'] = lt.market_caps(line, day, raw['beforeSharesNo'], raw['history_befAcqSharesPer'], panel)
+    say(f'market cap on the day for {len(W["caps"])} company-days')
+    raw = raw[line.notna()].assign(canonical_symbol=line[line.notna()], canonical_isin=None)
+    W['ranges'] = day_range.day_ranges(px)
+    W['master'] = lt.LineMaster(names)
+    W['cal'] = Calendar([d.date() for d in panel.sessions], confirmed_through=panel.sessions[-1].date())
+    part = raw['canonical_symbol'].map(lambda x: zlib.crc32(x.encode()) % PARTS)      # one company's filings stay together
+    jobs = [g.reset_index(drop=True) for _, g in raw.groupby(part)]
+    del raw
+    with get_context('fork').Pool(WORKERS) as pool:
+        res = pool.map(_clean_part, jobs, chunksize=1)
+    removed: dict = {}
+    for _, r in res:
+        for k, v in r.items():
+            removed[k] = removed.get(k, 0) + (v if isinstance(v, (int, float)) else len(v))
+    t = pd.concat([r[0] for r in res if len(r[0])], ignore_index=True)
+    say(f'clean filings {len(t)}; market trades {int(t["is_market"].sum())}; removed {dict(sorted(removed.items(), key=lambda x: -x[1]))}')
+    return t.assign(market_cap=t['market_cap_at_trade'].where(t['market_cap_basis'].ne('none')))
+
+
+def clean_all_deals(st: Store, find, names) -> pd.DataFrame:
+    parts = []
+    for cat in ('bulk_deals', 'block_deals'):
+        parts += [normalise(d).assign(exchange='nse', category=cat) for d in st.many(f'research/nse/{cat}/')]
+    raw = pd.concat(parts, ignore_index=True)
+    day = pd.to_datetime(parse_dates(raw['BD_DT_DATE']), errors='coerce')
+    ask = pd.DataFrame({'s': raw['canonical_symbol'], 'd': day}).drop_duplicates()
+    got = {(s, d): find(s, d) for s, d in zip(ask['s'], ask['d'])}
+    line = pd.Series([got.get((s, d)) for s, d in zip(raw['canonical_symbol'], day)], index=raw.index)
+    say(f'deals {len(raw)}; company found for {int(line.notna().sum())}')
+    raw = raw[line.notna()].assign(canonical_symbol=line[line.notna()], canonical_isin=None).reset_index(drop=True)
+    rep = Report('2026-12-26')
+    d = add_participant_columns(clean_deals(raw, lt.LineMaster(names), rep, '2026-12-26'))
+    say(f'clean deals {len(d)}; market maker legs {int(d["client_is_market_maker"].sum())}; '
+        f'by type {d["client_type"].value_counts().to_dict()}')
+    return d
+
+
+def show(df, cols, title):
+    say(title)
+    with pd.option_context('display.width', 250, 'display.max_rows', 500, 'display.max_columns', 30, 'display.max_colwidth', 60):
+        print(df[cols].round(1).to_string(index=False), flush=True)
+
+
+def without_jumps(px: pd.DataFrame, jump: pd.Series) -> pd.DataFrame:
+    """px with every one-day move of over 40% taken out of the line, up and down alike, for cases and peers."""
+    later = jump.where(jump.notna(), 0).add(1)[::-1].groupby(px['isin'][::-1]).cumprod()[::-1]
+    after = later / jump.where(jump.notna(), 0).add(1)      # the jumps after this session, not its own
+    return px.assign(adj=px['adj'] * after)
+
+
+def checks(ev, m, panel, px, close) -> None:
+    """Could the result be something else? Asked after the first result was seen (26 Dec 2026), so none of it changes a
+    verdict: jumps the adjustment may have missed, strength near the high without any insider, and a few large winners."""
+    h = lt.DECIDES
+    j = px.groupby('isin')['adj'].pct_change()
+    near = px.groupby('isin')['date'].diff().dt.days.between(0, 10)
+    jump = j.where((j.abs() > 0.4) & near)
+    prev = px.groupby('isin')['close'].shift()
+    x = px.assign(jump=jump, prev=prev, reset=(px['prev_close'] / prev - 1).abs() > 0.1)[jump.notna()].copy()
+    r, c = panel.sessions.searchsorted(x['date']), panel.lines.get_indexer(x['isin'])
+    x['buyable'] = np.array([panel.ok[min(a, len(panel.sessions) - 1), b] for a, b in zip(r, c)], dtype=bool)
+    say(f'jumps over 40%: {len(x)}; in buyable shares {int(x["buyable"].sum())}; of those the exchange reset the base price on '
+        f'{int((x["buyable"] & x["reset"]).sum())}; price under Rs 5 {int((x["close"] < 5).sum())}')
+    show(x[x['buyable']].sort_values('value', ascending=False).head(25), ['date', 'symbol', 'prev', 'prev_close', 'close', 'jump', 'reset'],
+         'THE LARGEST OF THEM')
+    calm = lt.Panel(without_jumps(px, jump))
+    hi = close.rolling(250, min_periods=120).max().to_numpy()
+    with np.errstate(invalid='ignore', divide='ignore'):
+        off = panel.close / hi - 1
+    rng, picks = np.random.default_rng(5), []
+    for name, ok in (('any_near_high', panel.ok & (off >= -0.05)), ('any_far_below', panel.ok & (off <= -0.30))):
+        a, b = np.nonzero(ok)
+        i = rng.integers(0, len(a), 5000)
+        picks.append(pd.DataFrame({'isin': panel.lines[b[i]], 'day': panel.sessions[a[i]], 'value': np.nan, 'signal': name}))
+    nh = ev[ev['signal'] == 'promoter_buy_near_high'][['isin', 'day']].assign(_n=True)
+    plain = ev[ev['signal'] == 'promoter_buy'].merge(nh, on=['isin', 'day'], how='left')
+    plain = plain[plain['_n'].isna()].drop(columns='_n').assign(signal='promoter_buy_not_near_high')
+    more = lt.space(pd.concat([*picks, plain], ignore_index=True), panel.sessions)
+    both = {'as measured': pd.concat([m, lt.measure(more, panel)], ignore_index=True),
+            'jumps taken out': lt.measure(pd.concat([ev, more], ignore_index=True), calm)}
+    out = []
+    for way, d in both.items():
+        s = lt.summary(d, panel if way == 'as measured' else calm)
+        out.append(s[s['part'].isin(['all', 'early', 'late']) & s['horizon'].eq(h)].assign(way=way))
+    s = pd.concat(out)
+    show(s.pivot_table(index='signal', columns=['way', 'part'], values='mean').round(1).reset_index().set_axis(
+        ['signal'] + [f'{a[:4]} {b}' for a, b in s.pivot_table(index='signal', columns=['way', 'part'], values='mean').columns], axis=1),
+        ['signal', 'as m all', 'as m early', 'as m late', 'jump all', 'jump early', 'jump late'], 'SIX MONTHS WITH THE JUMPS TAKEN OUT')
+    rows = []
+    for sig, g in both['as measured'].groupby('signal'):
+        v = g[f'gross_{h}'].dropna().to_numpy() - (0 if sig in lt.SALES else lt.COST_PCT)
+        if len(v) < 100:
+            continue
+        top = np.sort(v)[::-1][:max(1, len(v) // 20)]
+        draw = rng.choice(v, size=(4000, 25)).mean(1)
+        rows.append({'signal': sig, 'cases': len(v), 'mean': v.mean(), 'without_best_5pct': np.sort(v)[:-len(top)].mean(), 'lost_over_20': (v < -20).mean() * 100,
+                     'won_over_50': (v > 50).mean() * 100, 'baskets_of_25_ahead': (draw > 0).mean() * 100})
+    show(pd.DataFrame(rows), ['signal', 'cases', 'mean', 'without_best_5pct', 'lost_over_20', 'won_over_50', 'baskets_of_25_ahead'],
+         'HOW MUCH RESTS ON THE WINNERS (percent of cases; baskets drawn at random from the ten years)')
+
+
+def splits(st: Store) -> None:
+    """Read only (`--splits`): the filed splits and bonuses whose ratio is not read, and what is filed around each one-day
+    move of over 40% that is left after adjusting."""
+    nse, bse = load_prices(st)
+    names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
+    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    px, _ = lt.adjusted(lt.one_series(nse, bse), acts)
+    a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce'))
+    low = a['subject'].astype(str).str.lower()
+    said = low.str.contains(r'bonus|split|sub-?division|consolidat') & ~low.str.contains('debenture')
+    e = adjust.expected_factors(a.assign(isin=a['line'])).set_index(['isin', 'ex_date'])['expected']
+    a['expected'] = [e.get((x, y), np.nan) for x, y in zip(a['line'], a['ex_date'])]
+    both = low.str.contains('bonus') & low.str.contains('split|sub-?division')
+    pd.set_option('display.max_colwidth', 110)
+    say(f'filed splits and bonuses {int(said.sum())}; no ratio read {int((said & a["expected"].isna()).sum())}; both in one line {int((said & both).sum())}')
+    show(a[said & (a['expected'].isna() | both)].sort_values('ex_date'), ['symbol', 'ex_date', 'expected', 'subject'], 'NOT READ, OR BOTH')
+    px = px.sort_values(['isin', 'date'])
+    j, near = px.groupby('isin')['adj'].pct_change(), px.groupby('isin')['date'].diff().dt.days.between(0, 10)
+    x = px.assign(jump=j, prev=px.groupby('isin')['close'].shift())[(j.abs() > 0.4) & near & (px['close'] > 5)].copy()
+    k = a[['line', 'ex_date', 'subject', 'expected']].dropna(subset=['ex_date'])
+    by = dict(tuple(k.groupby('line')))
+    def filed(r):
+        q = by.get(r.isin)
+        q = q[(q['ex_date'] - r.date).abs().dt.days <= 12] if q is not None else []
+        return ' | '.join(f'{u.ex_date:%d%b} {str(u.subject)[:60]} ({u.expected:.3g})' for u in q.itertuples()) if len(q) else ''
+    x['filed'] = [filed(r) for r in x.itertuples()]
+    x['name'], x['move'] = x['isin'].map(names), x['close'] / x['prev']
+    say(f'moves over 40% at Rs 5 or more: {len(x)}, with something filed near {int(x["filed"].ne("").sum())}')
+    show(x[x['filed'].ne('')], ['date', 'name', 'prev', 'close', 'move', 'filed'], 'WITH SOMETHING FILED NEAR')
+    show(x[x['filed'].eq('')].sort_values('value', ascending=False).head(60), ['date', 'name', 'isin', 'prev', 'prev_close', 'close', 'move'], 'WITH NOTHING FILED')
+
+
+THEIRS = 'https://github.com/Pareshking/Paresh/releases/download/data-latest/nse_long_close.parquet'
+
+
+def against(st: Store) -> None:
+    """Read only (`--against`): our adjusted closes beside the owner's other project's (Pareshking/Paresh, nse_long_close: every stock
+    an index has listed, from 2008, adjusted there for splits, bonuses, demergers, rights and dividends of 10%+). Each session where
+    the two moves differ by more than 5% is a factor one of us has and the other has not."""
+    import urllib.request
+    b = pd.read_parquet(io.BytesIO(urllib.request.urlopen(THEIRS, timeout=120).read()))
+    nse, bse = load_prices(st)
+    names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol']
+    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    px, f = lt.adjusted(lt.one_series(nse, bse), acts)
+    kinds = f.dropna(subset=['factor']).set_index(['isin', 'date'])[['kind', 'kind_basis', 'factor']]
+    a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce')).dropna(subset=['ex_date'])
+    filed = {k: g for k, g in a.groupby('line')}
+    out, both, days = [], 0, 0
+    for line, g in px.groupby('isin', sort=False):
+        s = names.get(line)
+        if s not in b:
+            continue
+        m = g.set_index('date')[['adj', 'close']].join(b[s].rename('b'), how='inner').dropna()
+        if len(m) < 2:
+            continue
+        both, days = both + 1, days + len(m)
+        r = (m['adj'] / m['adj'].shift()) / (m['b'] / m['b'].shift())
+        for d in r.index[(np.log(r).abs() > np.log(1.05)).to_numpy()]:
+            k = m.index.get_loc(d)
+            q = filed.get(line)
+            q = q[(q['ex_date'] - d).abs().dt.days <= 7] if q is not None else []
+            kk = kinds.loc[(line, d)] if (line, d) in kinds.index else None
+            out.append({'line': line, 'symbol': s, 'date': d, 'before': m['close'].iloc[k - 1], 'close': m['close'].iloc[k],
+                        'ours': m['adj'].iloc[k] / m['adj'].iloc[k - 1], 'theirs': m['b'].iloc[k] / m['b'].iloc[k - 1],
+                        'we_did': '' if kk is None or kk['kind'] == 'none' else f'{kk["kind"]}/{kk["kind_basis"]}/{kk["factor"]:.3f}',
+                        'filed': ' | '.join(str(x)[:70] for x in q['subject']) if len(q) else ''})
+    x = pd.DataFrame(out).sort_values(['date', 'symbol'])
+    h = nse[nse['symbol'].eq('HATSUN') & nse['date'].between('2018-07-18', '2018-08-02')]
+    show(h.sort_values('date'), ['date', 'isin', 'series', 'prev_close', 'close', 'value'], 'HATSUN AS PRINTED')
+    say(f'compared {both} shares of {len(b.columns)}, {days} sessions: {len(x)} moves differ by over 5%, in {x["symbol"].nunique()} shares')
+    print('CSV\n' + x.round(4).to_csv(index=False, sep='~') + 'END', flush=True)
+
+
+def portfolio(m, panel, close, st: Store, sme: dict, px) -> None:
+    """docs/PORTFOLIO_TEST.md."""
+    ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
+    ix['date'] = pd.to_datetime(ix['date'])
+    level = lambda name: ix[ix['symbol'].str.lower() == name].drop_duplicates('date').set_index('date')['close'].sort_index().reindex(panel.sessions).ffill()  # noqa: E731
+    start = int(panel.sessions.searchsorted(pd.Timestamp('2020-01-01')))
+    # the stored filings end with 2025: this year's come from the site's own table, read the same way (added after the first run, which had bought
+    # nothing in 2026)
+    t = st.read('clean/current/insider_trades.parquet')
+    now = track.events(t.assign(isin=lt.line_of(t['isin'])), None, close)
+    now = now[(now['day'] >= NEW_FROM) & now['isin'].isin(panel.lines)]
+    m = pd.concat([m, lt.measure(now[['isin', 'day', 'signal', 'value']].reset_index(drop=True), panel)], ignore_index=True)
+    say(f'2026 events added: {now.loc[now["signal"].isin(pt.KINDS), "signal"].value_counts().to_dict()}')
+    n500 = level('nifty 500')
+    grow = (n500 / n500.shift()).fillna(1).to_numpy()
+    e, alone, four = pt.entries(m, panel), pt.entries(m, panel, pt.KINDS[:1]), pt.entries(m, panel, (*pt.KINDS, 'spotlight', 'promoter_buy'))
+    go = lambda ev, **k: pt.simulate(ev, panel.close, panel.sessions, start, **k)  # noqa: E731
+    main = go(e)
+    best = main['trades'].nlargest(5, 'made')
+    less = e[~pd.MultiIndex.from_frame(e[['p', 'c']]).isin(pd.MultiIndex.from_frame(best[['p', 'c']]))]
+    runs = {'THE ANSWER: 25 slots, 6 months': main, '20 slots': go(e, slots=20), '30 slots': go(e, slots=30), '12 months': go(e, hold=252),
+            'waiting money in Nifty 500': go(e, idle=grow), 'after tax': go(e, tax=True), 'near-high buys alone': go(alone), 'all four kinds': go(four),
+            'without its five best trades': go(less)}
+    small = np.array([panel.sessions[p] <= sme.get(panel.lines[c], pd.Timestamp(0)) for p, c in zip(e['p'], e['c'])], dtype=bool)
+    say(f'of {len(e)} possible buys, {int(small[e["p"] >= start].sum())} since 2020 were on the SME board')
+    runs['main board only (no SME lots)'] = board = go(e[~small])
+    rows = [{'portfolio': k, **pt.stats(r['eq']), 'held': r['held'].mean(), 'trades': len(r['trades']), 'won': (r['trades']['ret'] > 0).mean() * 100,
+             'middle_trade': r['trades']['ret'].median() * 100, 'no_slot': r['no_slot']} for k, r in runs.items()]
+    index = {k: level(k.lower()).iloc[start:].dropna() for k in ('Nifty 500', 'Nifty Smallcap 250', 'Nifty Midcap 150')}
+    rows += [{'portfolio': k, **pt.stats(v)} for k, v in index.items() if len(v)]
+    t = pd.DataFrame(rows)
+    show(t, list(t.columns), f'PORTFOLIO FROM {panel.sessions[start]:%d %b %Y} TO {panel.sessions[-1]:%d %b %Y}, percent')
+    y = pd.DataFrame({k: pt.by_year(r['eq']) for k, r in runs.items()} | {k: pt.by_year(v) for k, v in index.items() if len(v)}).T.reset_index(names='portfolio')
+    show(y, list(y.columns), 'YEAR BY YEAR, percent')
+    say(f'companies held at each year end: { {int(k): int(v) for k, v in main["held"].groupby(main["held"].index.year).last().items()} }')
+    w = pd.concat([best, main['trades'].nsmallest(5, 'made')])
+    w = w.assign(company=[SYMBOL.get(panel.lines[c], panel.lines[c]) for c in w['c']], bought=panel.sessions[w['p']], sold=panel.sessions[w['out']], ret=w['ret'] * 100)
+    show(w, ['company', 'signal', 'bought', 'sold', 'ret'], 'FIVE BEST AND FIVE WORST TRADES BY MONEY')
+    j = px[px['date'] >= panel.sessions[start]].assign(j=lambda d: d.groupby('isin')['adj'].pct_change())
+    j = j[j['j'].abs() > 0.3]
+    big = {k: g for k, g in j.groupby('isin')}
+    out = []
+    for r in pd.concat([main['trades'], board['trades']]).drop_duplicates(['c', 'p']).itertuples():
+        g = big.get(panel.lines[r.c])
+        if g is not None:
+            g = g[(g['date'] > panel.sessions[r.p]) & (g['date'] <= panel.sessions[r.out])]
+            out += [{'company': SYMBOL.get(panel.lines[r.c]), 'bought': panel.sessions[r.p], 'trade': r.ret * 100, 'day': d, 'day_move': x * 100} for d, x in zip(g['date'], g['j'])]
+    show(pd.DataFrame(out, columns=['company', 'bought', 'trade', 'day', 'day_move']), ['company', 'bought', 'trade', 'day', 'day_move'], 'TRADES WITH A DAY OF OVER 30%: A MISSED SPLIT?')
+    show(board['trades'].assign(company=[SYMBOL.get(panel.lines[c], panel.lines[c]) for c in board['trades']['c']], bought=panel.sessions[board['trades']['p']],
+                                pct=board['trades']['ret'] * 100), ['company', 'signal', 'bought', 'pct'], 'EVERY TRADE, MAIN BOARD ONLY')
+    # which of the names got a slot is luck when there are more names than slots; so is the day it began
+    luck = np.random.default_rng(3)
+    a = np.array([pt.stats(go(e[~small].assign(_l=luck.random((~small).sum())).sort_values(['p', '_l']))['eq'])['a_year'] for _ in range(200)])
+    say(f'main board, names taken in a random order when slots are short, 200 times: middle {np.median(a):.1f}% a year, lowest {a.min():.1f}, highest {a.max():.1f}')
+    rows = []
+    for y0 in range(2020, 2026):
+        s0 = int(panel.sessions.searchsorted(pd.Timestamp(f'{y0}-01-01')))
+        q = pt.simulate(e[~small], panel.close, panel.sessions, s0)
+        rows.append({'begun': y0, 'portfolio': pt.stats(q['eq'])['a_year'], 'nifty_500': pt.stats(n500.iloc[s0:])['a_year'],
+                     'smallcap_250': pt.stats(level('nifty smallcap 250').iloc[s0:])['a_year'], 'worst_fall': pt.stats(q['eq'])['worst_fall']})
+    show(pd.DataFrame(rows), list(rows[0]), 'MAIN BOARD, BEGUN IN EACH YEAR, percent a year to today')
+    main, e = board, e[~small]      # the comparison below is for what can be bought with Rs 1 lakh a name
+    hi = close.rolling(250, min_periods=120).max().to_numpy()
+    with np.errstate(invalid='ignore', divide='ignore'):
+        near = panel.close / hi >= 0.95
+    rng = np.random.default_rng(20)
+    for name, pool in (('random companies of the same size of trading', panel.ok & np.isfinite(panel.close)), ('the same, within 5% of their high', panel.ok & near)):
+        a = np.array([pt.stats(go(pt.look_alikes(e, pool, panel, rng))['eq'])['a_year'] for _ in range(200)])
+        mine = pt.stats(main['eq'])['a_year']
+        say(f'200 portfolios of {name}: middle {np.median(a):.1f}% a year, 5th to 95th {np.quantile(a, .05):.1f} to {np.quantile(a, .95):.1f}; '
+            f'the insider portfolio ({mine:.1f}) is ahead of {(a < mine).mean() * 100:.0f}%; ahead of Nifty 500: {(a > pt.stats(index["Nifty 500"])["a_year"]).mean() * 100:.0f}%')
+
+
+SYMBOL: dict = {}
+NEW_FROM = '2026-01-01'      # the stored filings end the day before
+
+
+def run(st: Store) -> pd.DataFrame:
+    nse, bse = load_prices(st)
+    say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
+    find = lt.symbol_lines(nse)
+    names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
+    SYMBOL.update(names)
+    sme = nse[nse['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
+    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    px = lt.one_series(nse, bse)
+    del nse, bse
+    px, f = lt.adjusted(px, acts)
+    say(f'adjustments applied: {f.loc[f["kind"].isin(["split_bonus", "demerger"]), ["kind", "kind_basis"]].value_counts().to_dict()}; '
+        f'large resets not applied: {f.loc[f["kind"].eq("other_large"), "kind_basis"].value_counts().to_dict()}')
+    jump = px.groupby('isin')['adj'].pct_change()
+    big = px[(jump.abs() > 0.4) & px['date'].diff().dt.days.between(0, 10)]
+    say(f'one-day moves over 40% left after adjusting: up {int((jump[big.index] > 0).sum())}, down {int((jump[big.index] < 0).sum())}, '
+        f'by year {big["date"].dt.year.value_counts().sort_index().to_dict()}')
+    panel = lt.Panel(px)
+    alive = panel.last >= len(panel.sessions) - 60
+    say(f'{len(panel.sessions)} sessions {panel.sessions[0]:%d %b %Y} to {panel.sessions[-1]:%d %b %Y}; sessions a year '
+        f'{pd.Series(panel.sessions.year).value_counts().sort_index().to_dict()}; companies {len(panel.lines)}, trading now {int(alive.sum())}')
+    say('buyable companies at each year end: ' + str({int(y): int(panel.ok[np.flatnonzero(panel.sessions.year == y)[-1]].sum())
+                                                       for y in sorted(set(panel.sessions.year))}))
+    t = clean_filings(st, find, panel, names, px)
+    close = pd.DataFrame(panel.exact, index=panel.sessions, columns=panel.lines)
+    ins = track.events(t, None, close)
+    say(f'insider events {ins["signal"].value_counts().to_dict()}')
+    deals = clean_all_deals(st, find, names)
+    who = t[['isin', 'person_id']].assign(seen=pd.to_datetime(t['broadcast_date'])).dropna()
+    d = lt.deal_events(deals, who, panel.sessions)
+    say(f'deals by an outside client: {len(d)} client-days, types {d["type"].value_counts().to_dict()}')
+    # the company pages' history first: what happened, whatever the test below says (row groups small, read by company)
+    st.put(past.KEYS['moves'], past.moves(t, d, panel), rows=5000)
+    st.put(past.KEYS['years'], past.years(t), rows=10000)
+    st.put(past.KEYS['prices'], past.prices(panel), rows=20000)
+    ev = lt.space(pd.concat([ins[['isin', 'day', 'signal', 'value']], lt.by_type(d), lt.by_record(d, panel), lt.random_picks(panel)], ignore_index=True),
+                  panel.sessions)
+    m = lt.measure(ev, panel)
+    say('events not bought, by reason:')
+    print(pd.crosstab(m['signal'], m['why']).to_string(), flush=True)
+    s = lt.summary(m, panel)
+    s['verdict'] = s['signal'].map({k: lt.verdict(s, k) for k in s['signal'].unique()})
+    s['through'] = panel.sessions[-1]
+    parts = ['all', 'early', 'late']
+    c = ['label', 'part', 'cases', 'companies', 'mean', 'low', 'high', 'median', 'beat', 'mean_same_move', 'mean_return', 'stopped',
+         'mean_if_stopped_lost_all', 'verdict']
+    show(s[s['part'].isin(parts) & s['horizon'].eq(lt.DECIDES)], c, 'SIX MONTHS, against peers, after costs')
+    show(s[s['part'].eq('all')], ['label', 'horizon', 'cases', 'mean', 'low', 'high', 'median', 'beat', 'mean_same_move'], 'EVERY HORIZON')
+    y = s[~s['part'].isin(parts) & s['horizon'].eq(lt.DECIDES)].pivot(index='label', columns='part', values='mean').reset_index()
+    show(y, list(y.columns), 'SIX MONTHS BY YEAR, average against peers')
+    ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']),
+                   ignore_index=True)
+    ix['date'] = pd.to_datetime(ix['date'])
+    nifty = ix[ix['symbol'].str.lower() == 'nifty 500'].drop_duplicates('date').set_index('date')['close'].sort_index()
+    say(f'Nifty 500 closes {len(nifty)}; sessions without one {int((~panel.sessions.isin(nifty.index)).sum())}')
+    uni = st.read('clean/current/universe.parquet')
+    today = set(lt.line_of(uni.loc[uni['in_universe'].astype(bool), 'isin']))
+    a = lt.audit(ev, panel, nifty, today)
+    show(a, list(a.columns), 'THE SITE\'S METHOD AND EACH CORRECTION (six months, no costs)')
+    checks(ev, m, panel, px, close)
+    portfolio(m, panel, close, st, sme, px)
+    st.put('research/results/events.parquet', m.drop(columns=['p']))
+    st.put('research/results/summary.parquet', s)
+    st.put('research/results/audit.parquet', a)
+    st.put('artifacts/long_test.parquet', s)
+    say('written')
+    return s
+
+
+if __name__ == '__main__':
+    import r2_writer
+    (splits if '--splits' in sys.argv else against if '--against' in sys.argv else run)(Store(r2_writer.r2_client(), r2_writer.BUCKET))

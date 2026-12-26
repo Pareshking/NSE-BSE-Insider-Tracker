@@ -20,6 +20,7 @@ CLUSTER_DAYS = 30
 HIGH_PLEDGE_PCT = 15.0        # promoter pledge as % of promoter shares
 DECISION_ROLES = ('promoter', 'promoter_group', 'director', 'kmp')
 PROMOTER_ROLES = ('promoter', 'promoter_group')
+OWNER_STAKE_PCT = 5.0         # a director or KMP holding this much of the company is read as an owner (the SAST disclosure line)
 # Institutional client types (insiders_clean/participants.INSTITUTIONAL, kept here to avoid an import cycle)
 FUND_TYPES = ('mutual_fund', 'insurer', 'pension', 'bank', 'fpi', 'pms_aif', 'fund_other')
 # The Government as promoter: 'President of India' at central public companies, a state's 'Governor of ...'
@@ -44,6 +45,13 @@ def as_of(trades: pd.DataFrame) -> pd.Timestamp | None:
     return d.max().normalize() if len(d) else None
 
 
+def cap_on_the_day(t: pd.DataFrame) -> pd.Series:
+    """The company's market cap on the trade's own day where it is dated, else the latest: a later rise or fall must not
+    change what a past trade was (26 Dec 2026, docs/LONG_TEST.md faults 1 and 5)."""
+    now = pd.to_numeric(t['market_cap'], errors='coerce') if 'market_cap' in t else pd.Series(float('nan'), index=t.index)
+    return pd.to_numeric(t['market_cap_at_trade'], errors='coerce').fillna(now) if 'market_cap_at_trade' in t else now
+
+
 def eligible(trades: pd.DataFrame) -> pd.DataFrame:
     # The rows picked first, then copied: copying the whole table to filter it doubled it in memory.
     flags = {c: trades[c].astype('boolean').fillna(False) for c in ('is_market', 'is_primary', 'needs_review')}
@@ -56,8 +64,33 @@ def eligible(trades: pd.DataFrame) -> pd.DataFrame:
     for c in ('value', 'pct_of_mcap', 'market_cap', 'signed_value'):
         t[c] = pd.to_numeric(t[c], errors='coerce')
     t['is_token'] = (t['person_role'].isin(PROMOTER_ROLES) & (t['side'] == 'BUY')
-                     & (t['value'] < TOKEN_MAX_VALUE) & (t['market_cap'] > TOKEN_MIN_MCAP))
+                     & (t['value'] < TOKEN_MAX_VALUE) & (cap_on_the_day(t) > TOKEN_MIN_MCAP))
     return t
+
+
+def in_promoter_group(t: pd.DataFrame) -> pd.Series:
+    """The filing says promoter, or the shareholding pattern names the filer (promoter_group.link), whatever the role filed."""
+    role = t['person_role'].isin(PROMOTER_ROLES)
+    if 'promoter_group_id' not in t:
+        return role
+    return role | t['promoter_group_id'].map(lambda v: isinstance(v, str) and bool(v)).astype(bool)
+
+
+def owner_stake(t: pd.DataFrame) -> pd.Series:
+    """% of the company the filer held before the trade, from the filing alone: the trade's own % of market cap scaled by
+    holding over shares traded, so nothing later than the trade is read. Blank where a part is missing or it exceeds 100."""
+    if not {'holding_before', 'quantity', 'pct_of_mcap'} <= set(t.columns):
+        return pd.Series(float('nan'), index=t.index)
+    n = {c: pd.to_numeric(t[c], errors='coerce').astype(float) for c in ('holding_before', 'quantity', 'pct_of_mcap')}
+    s = n['pct_of_mcap'] * n['holding_before'] / n['quantity'].where(n['quantity'] > 0)
+    return s.where(s.between(0, 100))
+
+
+def is_owner(t: pd.DataFrame) -> pd.Series:
+    """An owner's trade, not a salaried insider's: the promoter group, or a director or KMP already holding
+    OWNER_STAKE_PCT% (26 Dec 2026: Hatsun's founder, 55% of the company, filed as Director and was read on the record of
+    director buys). Such a director is not called a promoter; the trade is measured with the owners'."""
+    return in_promoter_group(t) | (t['person_role'].isin(['director', 'kmp']) & owner_stake(t).ge(OWNER_STAKE_PCT))
 
 
 def is_government_promoter(t: pd.DataFrame) -> pd.Series:

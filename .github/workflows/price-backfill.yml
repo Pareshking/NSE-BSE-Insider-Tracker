@@ -18,16 +18,57 @@ on:
         description: 'Fetch stored days again and write only what the layer leaves out (UDiFF columns, PR zip members)'
         type: boolean
         default: false
+      research:
+        description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
+        type: choice
+        options: ['no', save-nse, save-bse, test, splits, against, dry-run]
+        default: 'no'
+      trial_years:
+        description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
+        default: ''
 
 permissions:
   contents: read
 
+# The research runs touch only research/ and one artifact. The one that asks NSE keeps to the shared line, so NSE is never
+# asked by two runs at once; the others have their own.
 concurrency:
-  group: r2-archive-writes
+  group: ${{ (inputs.research == 'save-bse' || inputs.research == 'test' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}', inputs.research) || 'r2-archive-writes' }}
   cancel-in-progress: false
 
 jobs:
+  research:
+    if: inputs.research != '' && inputs.research != 'no'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Long history
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          WHAT: ${{ inputs.research }}
+        run: |
+          case "$WHAT" in
+            save-nse) python -u scripts/research_save.py --what nse ;;
+            save-bse) python -u scripts/research_save.py --what bse ;;
+            # then the nightly record as it would read with these results: writes nothing
+            test) python -u scripts/research_test.py && python -u scripts/precompute_slim.py --dry-run ;;
+            # reads only: filed splits whose ratio is not read
+            splits) python -u scripts/research_test.py --splits ;;
+            # reads only: the nightly record and the Ideas cards as they would read
+            against) python -u scripts/research_test.py --against ;;
+            dry-run) python -u scripts/precompute_slim.py --dry-run ;;
+          esac
   prices:
+    if: inputs.research == '' || inputs.research == 'no'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -37,7 +78,13 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Long-history trial (saves nothing)
+        if: inputs.trial_years != ''
+        env:
+          YEARS: ${{ inputs.trial_years }}
+        run: python -u scripts/long_history_trial.py --years "$YEARS"
       - name: Backfill prices
+        if: inputs.trial_years == ''
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -52,7 +99,7 @@ jobs:
           [ "$EXTRAS_ONLY" = "true" ] && args+=(--extras-only)
           python -u scripts/price_backfill.py "${args[@]}" | tee price_backfill.log
       - name: Summary
-        if: always()
+        if: always() && inputs.trial_years == ''
         run: |
           echo '### Price backfill (aggregate)' >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(NSE|BSE|NSE_PR|NSE_IDX):|STOPPED' price_backfill.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true

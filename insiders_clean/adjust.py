@@ -25,6 +25,8 @@ moved by its factor is applied (`action_price`).
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -54,6 +56,7 @@ BRIDGE_GAP_DAYS = 10   # an ISIN that replaces another (a split) prints within t
 # line fell to ~330 before 30 Jul and showed "Up 131.7% in a year". These rows never make a session or a close;
 # `side_series_rows` counts them (reason `side_window_series`).
 SIDE_SERIES = {'NSE': frozenset({'BL', 'T0'})}
+SCHEME_FALL = 0.75      # ten-year history only: close / previous close under this on a filed scheme's ex-date, past the widest band (20%)
 ACTION_GAP_DAYS = 31    # a filed bonus or split is priced from the close across a gap of up to this many days
 MISSING_SHARE = 0.5     # an exchange-date where this share of base prices disagree with our previous close ...
 MISSING_MIN_ROWS = 100  # ... of at least this many securities follows a session the layer does not hold
@@ -93,6 +96,18 @@ def _ratio_factor(ratio) -> float:
     return h / (h + n) if n > 0 and h > 0 else np.nan
 
 
+# The filed line itself, for what the parsed columns leave out (audit 26 Dec 2026, ten years of NSE actions): in 2016 a
+# split reads 'Fv Splt Frm Rs 10 To Re 1' (JSWSTEEL 4 Jan 2017), and a bonus and a split of one day are one line,
+# 'Bonus 1:1/Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 2/- Per Share' (BAJFINANCE 8 Sep 2016), kept as a bonus.
+SPLIT_LINE = re.compile(r'(?:spli?t|sub-?\s*division).*?\bfro?m\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?\bto\s+r[se]\.?\s*(\d+(?:\.\d+)?)', re.I | re.S)
+
+
+def _split_in(subject) -> float:
+    m = SPLIT_LINE.search(str(subject or ''))
+    a, b = (float(m.group(1)), float(m.group(2))) if m else (0, 0)
+    return b / a if a > 0 and b > 0 else np.nan
+
+
 def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     """Filed corporate actions (clean `actions` / `bse_actions`: isin, purpose, ex_date, ratio, face_value_from,
     face_value_to) -> one row per ISIN and ex-date: `expected` = the product of the factors of its bonuses
@@ -112,6 +127,16 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     fv_to = pd.to_numeric(a['face_value_to'], errors='coerce') if 'face_value_to' in a else np.nan
     a['_f'] = np.where(purpose.eq('bonus'), ratio.map(_ratio_factor),
                        np.where(purpose.eq('split'), fv_to / fv_from, np.nan))
+    if 'subject' in a:
+        # a split read from the line is its own row, so one that is also filed separately still counts once
+        line = a['subject'].map(_split_in)
+        unread = purpose.eq('split') & a['_f'].isna()
+        a.loc[unread, '_f'] = line[unread]
+        more = a[line.notna() & ~purpose.eq('split')].assign(purpose='split', _f=line)
+        a = a[~((purpose.eq('other') | a['purpose'].isna()) & line.notna())]
+        a = pd.concat([a, more], ignore_index=True) if len(more) else a
+        purpose = a['purpose'].astype(str).str.lower()
+    a['_f'] = a['_f'].round(9)
     a['_sb'] = purpose.isin(['bonus', 'split'])
     a['_sch'] = purpose.isin(SCHEME_PURPOSES)
     a['_dem'] = purpose.eq('demerger')
@@ -180,7 +205,7 @@ def bridge_isins(prices: pd.DataFrame, max_gap_days: int = BRIDGE_GAP_DAYS) -> t
     p = prices.dropna(subset=cols)
     p = p[(p['isin'].astype(str).str.len() == 12) & (p['symbol'].astype(str).str.strip() != '')]
     span = p.groupby(['exchange', 'symbol', 'isin'], sort=False)['date'].agg(['min', 'max']).reset_index()
-    links, extra = {}, []
+    links, extra, had = {}, [], {}     # had: (exchange, ISIN) -> the prints it took from the ISINs before it
     for (ex, _), g in span.groupby(['exchange', 'symbol'], sort=False):
         if len(g) < 2:
             continue
@@ -190,11 +215,26 @@ def bridge_isins(prices: pd.DataFrame, max_gap_days: int = BRIDGE_GAP_DAYS) -> t
             if a.isin[:9] != b.isin[:9] or not (0 < gap <= max_gap_days) or links.get(a.isin, b.isin) != b.isin:
                 continue
             links[a.isin] = b.isin
-            extra.append(prices[(prices['exchange'] == ex) & (prices['isin'] == a.isin) & (prices['date'] < b.min)]
-                         .assign(isin=b.isin))
+            own = prices[(prices['exchange'] == ex) & (prices['isin'] == a.isin) & (prices['date'] < b.min)]
+            # split twice, A to B to C: C takes A's prints too, not only B's (26 Dec 2026)
+            moved = pd.concat([had[ex, a.isin], own] if (ex, a.isin) in had else [own]).assign(isin=b.isin)
+            had[ex, b.isin] = moved
+            extra.append(moved)
     if not extra:
         return prices, {}
     return pd.concat([prices, *extra], ignore_index=True), links
+
+
+def final_isin(links: dict) -> dict:
+    """{old ISIN: the ISIN its line trades under now}, following A to B to C."""
+    out = {}
+    for a in links:
+        b, seen = a, {a}
+        while b in links and links[b] not in seen:
+            b = links[b]
+            seen.add(b)
+        out[a] = b
+    return out
 
 
 def _action_on_session(s: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
@@ -223,7 +263,8 @@ def _action_on_session(s: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def implied_factors(prices: pd.DataFrame, max_gap_days: int = 10, actions: pd.DataFrame | None = None) -> pd.DataFrame:
+def implied_factors(prices: pd.DataFrame, max_gap_days: int = 10, actions: pd.DataFrame | None = None,
+                    scheme_fall: float | None = None) -> pd.DataFrame:
     """Per exchange, ISIN and session: `factor` (None when the previous print is missing or too old), `kind` and
     `kind_basis`. With `actions` (the filed corporate actions, `expected_factors`), a session whose reset falls on a
     filed bonus or split is `split_bonus` when the factor is within RATIO_TOL of the filed ratio (basis `action`,
@@ -295,6 +336,11 @@ def implied_factors(prices: pd.DataFrame, max_gap_days: int = 10, actions: pd.Da
     # close (basis `action_close`), when the move is more than STRUCTURAL and the previous print is within
     # ACTION_GAP_DAYS. A demerger with no move that large (a small spin-off) is left as printed.
     dem = act['demerger'].to_numpy(dtype=bool)
+    # 'Scheme Of Arrangement' alone is how NSE filed most demergers before 2019 (CGPOWER 15 Mar 2016, ORIENTPPR 11 Jan 2018, IIFL 30 May
+    # 2019). The ten-year history (`scheme_fall`, longtest.adjusted) takes it as one when the ex-date's fall is past any day's band;
+    # the live site does not (owner directive 20 Nov 2026: filed demergers only).
+    if scheme_fall is not None:
+        dem = dem | (sch & (move < scheme_fall))
     closed = has & dem & ~sb & ~demerged & not_reset & np.isfinite(move) & (np.abs(move - 1) > STRUCTURAL)
     s.loc[closed, 'factor'] = move[closed]
     s.loc[closed, 'kind'], s.loc[closed, 'kind_basis'] = 'demerger', 'action_close'

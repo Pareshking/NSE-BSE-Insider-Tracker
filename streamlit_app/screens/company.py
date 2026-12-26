@@ -376,7 +376,7 @@ def _insider_evidence(ins: dict, summary) -> str:
     promoters = (ins['promoter_net'] > 0) if side > 0 else (ins['promoter_net'] < 0)
     code, label = INSIDER_SIGNAL[(side, bool(promoters))]
     v = evidence.verdict(summary, code)
-    return f'{label}: {v["tag"].replace("Early read: ", "measured ")}'
+    return f'{label}: {v["tag"].replace("Early read: ", "measured ").replace("Ten years: ", "over ten years ")}'
 
 
 def _month(m) -> str:
@@ -819,7 +819,7 @@ def render():
                          lead_html=f'<div class="v4-name">{esc(str(name))}</div><div class="v4-quote">{" <span class=sep>·</span> ".join(quote)}</div>')
             + _chips_html(chips)
             + v4.jump_html([('co-price', 'Price and every decision'), ('co-checks', 'Anything wrong?'), ('co-owners', 'Who owns it?'),
-                            ('co-funds', 'Which funds hold it?'), ('co-growth', 'Is it growing?'), ('co-detail', 'Every decision')]))
+                            ('co-funds', 'Which funds hold it?'), ('co-growth', 'Is it growing?'), *([('co-past', 'What did they do before?')] if isin and store.has_past() else []), ('co-detail', 'Every decision')]))
 
     # ---- 1. The price with every decision on it | the checks ----
     from screens import proto
@@ -878,6 +878,10 @@ def render():
                    if top[1] else 'No promoter or director traded' + (', apart from the Government\'s offer for sale' if not gov_year.empty else '')),
                   'Net open-market money over 12 months, each rupee once.', 'co-money')
         st.html(cg_charts.delta_bars([(label, v, note) for label, v, note in flows], fmt=lambda v: kit.rupees(v, signed=True)))
+
+    # ---- What the same people did from 2016 to the start of the tables below ----
+    from screens import company_past
+    company_past.render(isin, sym, hist, e)
 
     # ---- 4. Every decision in detail: insiders, deals, stake changes (the topic pages' dense tables), then stories ----
     st.html('<div id="co-detail"></div>')

@@ -254,6 +254,24 @@ def artifact(key: str) -> pd.DataFrame:
     return pd.read_parquet(io.BytesIO(body)) if body else pd.DataFrame()
 
 
+@st.cache_resource(ttl=1800, show_spinner=False)
+def _past_file(name: str) -> bytes | None:
+    """One file of the ten-year history (insiders_clean/past.py), kept as the compressed bytes and read one company at a time,
+    so the site never holds the whole of it as a table."""
+    return _read(f'artifacts/past_{name}.parquet')
+
+
+def has_past() -> bool:
+    return _past_file('prices') is not None
+
+
+@st.cache_data(ttl=1800, max_entries=200, show_spinner=False)
+def past(name: str, isin: str) -> pd.DataFrame:
+    """One company's rows of 'moves', 'years' or 'prices', by its ISIN before or after a split; empty when it has none."""
+    body = _past_file(name)
+    return pd.read_parquet(io.BytesIO(body), filters=[('line', '==', str(isin)[:9])]) if body else pd.DataFrame()
+
+
 INDUSTRY_LEVELS = ('macro', 'sector', 'industry', 'basic_industry')
 
 

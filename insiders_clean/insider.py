@@ -649,7 +649,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # --- security ---
     # Re-resolved against today's exchange lists; the writer's ISIN (from
     # the 01 Sep export alone) is only a last resort.
-    resolved = [master.resolve(ex, sym, name=nm) for ex, sym, nm in zip(df['exchange'], df['symbol'], df['company_raw'])]
+    resolved = [master.resolve(ex, sym, name=nm, day=d) for ex, sym, nm, d in
+                zip(df['exchange'], df['symbol'], df['company_raw'], df['trade_date_to'])]
     writer_isin = _col(raw, 'canonical_isin')
     df['isin'] = [r[0] or (w if present(w) else None) for r, w in zip(resolved, writer_isin)]
     df['security_match'] = [r[1] if r[0] or not present(w) else 'writer_isin' for r, w in zip(resolved, writer_isin)]

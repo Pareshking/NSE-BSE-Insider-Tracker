@@ -33,6 +33,10 @@ it stopped. A chunk that still fails after 3 retries (network error, 5xx) is
 reported and left for the next run.
 
 Report: clean/reports/backfill/{run_date}_{dataset}.json.
+
+--research (26 Dec 2026) keeps the long history for testing signals apart from everything the site reads: one file per
+chunk at research/nse/{category}/{chunk}.parquet with its own progress and report beside it, raw bytes under
+raw_v2/nse/research_{dataset}/. It never opens archive/ or clean/, so the product window and tables stay as they are.
 """
 from __future__ import annotations
 
@@ -59,6 +63,8 @@ import r2_writer
 from insiders_clean import archive
 from insiders_clean.dates import parse_dates
 from insiders_clean.history import deal_rows, pit_row
+from insiders_clean.insider import classify_role
+from insiders_clean.participants import classify
 
 HOME = 'https://www.nseindia.in/'
 PIT_URL = 'https://www.nseindia.in/api/corporates-pit'
@@ -139,7 +145,8 @@ class NseHistory:
     """One browser-like session: warm-up on the home page, one User-Agent for
     the whole run, 4-6 s between calls."""
 
-    def __init__(self, session=None, sleep=time.sleep, rng=None, pace=PACE_SECONDS, raw=None):
+    def __init__(self, session=None, sleep=time.sleep, rng=None, pace=PACE_SECONDS, raw=None, raw_prefix=''):
+        self.raw_prefix = raw_prefix  # 'research_' keeps the long history's raw answers in their own folders
         self.raw = raw  # insiders_clean.raw_store.RawStore or None (dry run / local)
         self.session = session or requests.Session()
         self.session.headers.update(HEADERS)
@@ -174,7 +181,7 @@ class NseHistory:
             if self.raw is not None and raw_tag:
                 # exact bytes first, before any parsing or validation
                 try:
-                    self.raw.put('nse', raw_tag[0], resp.content, url=url, params=params,
+                    self.raw.put('nse', self.raw_prefix + raw_tag[0], resp.content, url=url, params=params,
                                  status=resp.status_code, content_type=resp.headers.get('Content-Type'),
                                  covers=raw_tag[1])
                 except Exception as e:  # noqa: BLE001 - never continue without the raw copy
@@ -354,6 +361,33 @@ class R2Sink:
         put_json(self.client, report_key(self.run_date, self.dataset), rep)
 
 
+RESEARCH_PREFIX = 'research/nse'
+
+
+class ResearchSink:
+    """--research: each chunk's canonical frame as its own file under research/, read by no nightly step."""
+
+    def __init__(self, client, dataset, run_date, redo=False):
+        self.client, self.run_date, self.redo = client, run_date, redo
+        self.prefix = f'{RESEARCH_PREFIX}/{DATASETS[dataset]["category"]}/'
+        self.progress = load_json(client, f'{self.prefix}_progress.json') or {'dataset': dataset, 'chunks': {}}
+
+    def done(self) -> dict:
+        return {} if self.redo else self.progress['chunks']
+
+    def store(self, key, a, b, frame, info) -> dict:
+        n = 0 if frame is None else len(frame)
+        if n:
+            clean_writer.put_parquet(self.client, f'{self.prefix}{key}.parquet', frame)
+        info = dict(info, rows_added=n, file=f'{key}.parquet' if n else None, done_at=self.run_date)
+        self.progress['chunks'][key] = dict(info, **{'from': a.isoformat(), 'to': b.isoformat()})
+        put_json(self.client, f'{self.prefix}_progress.json', self.progress)
+        return info
+
+    def report(self, rep):
+        put_json(self.client, f'{self.prefix}_report_{self.run_date}.json', rep)
+
+
 class LocalSink:
     """--local-out: each chunk's canonical frame as a file, plus a local
     progress file so a home run resumes too."""
@@ -393,6 +427,48 @@ class DrySink:
 
     def report(self, rep):
         pass
+
+
+def deals_trial_line(key: str, rows: list[dict]) -> str:
+    """Dry run, bulk / block: what a chunk holds for testing funds and large investors. Rows as filed; the type of a
+    client is read from its name only (participants.classify). `one-way` = clients who, in a company, only bought or
+    only sold that day (the rest are mostly traders in and out)."""
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return f'  trial {key}: no rows'
+    num = lambda c: pd.to_numeric(df[c].str.replace(',', ''), errors='coerce')  # noqa: E731
+    qty, price = num('BD_QTY_TRD'), num('BD_TP_WATP')
+    df['value'] = qty * price
+    df['client'] = df['BD_CLIENT_NAME'].str.upper().str.split().str.join(' ')
+    types = {c: classify(c)[0] for c in df['client'].unique()}
+    df['type'] = df['client'].map(types)
+    sides = df.groupby(['BD_DT_DATE', 'BD_SYMBOL', 'client'])['BD_BUY_SELL'].transform('nunique')
+    one = df[sides.eq(1)]
+    buys = one[one['BD_BUY_SELL'].str.upper().str.startswith('B')]
+    by = ', '.join(f'{t} {n}' for t, n in buys['type'].value_counts().items())
+    return (f'  trial {key}: {len(df)} rows, {df["BD_SYMBOL"].nunique()} companies, {df["client"].nunique()} client names, '
+            f'{df["BD_DT_DATE"].nunique()} days; no quantity or price {int((~df["value"].gt(0)).sum())}; one-way buys '
+            f'{len(buys)} by type: {by}')
+
+
+def trial_line(key: str, rows: list[dict]) -> str:
+    """Dry run, insider: how usable a chunk is for measuring signals. Counts only, on the rows as filed (no cleaning):
+    market trades by promoters, directors and KMP, and how many carry what a return needs."""
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return f'  trial {key}: no rows'
+    role = df['personCategory'].map(classify_role)
+    m = df[df['modeOfAcquisition'].str.contains('market', case=False) & ~df['modeOfAcquisition'].str.contains('off', case=False)
+           & role.isin(['promoter', 'promoter_group', 'director', 'kmp'])]
+    n = lambda c: pd.to_numeric(m[c].str.replace(',', ''), errors='coerce')  # noqa: E731
+    value = n('buyValue').fillna(n('sellValue'))
+    big = value.ge(25e5)
+    pct = lambda s: f'{s.mean() * 100:.0f}%' if len(m) else '-'  # noqa: E731
+    seen = pd.to_datetime(df['broadcastDt'], errors='coerce', format='%d-%b-%Y %H:%M').dropna()
+    return (f'  trial {key}: decision-maker market trades {len(m)} at {m["symbol"].nunique()} companies; Rs 25 L+ buys '
+            f'{int((big & m["transactionType"].eq("Acquisition")).sum())}, sales {int((big & m["transactionType"].eq("Disposal")).sum())}; '
+            f'with public time {pct(m["broadcastDt"].str.contains(":"))}, value {pct(value.gt(0))}, holding before '
+            f'{pct(n("beforeSharesNo").notna())}; made public {seen.min():%d %b %Y} to {seen.max():%d %b %Y}')
 
 
 # --- the run ------------------------------------------------------------------
@@ -450,6 +526,8 @@ def run_dataset(dataset, start, end, http: NseHistory | None, sink, run_date, pa
                 info = {'rows_fetched': len(rows), 'rows_stored': 0 if frame is None else len(frame),
                         'round_trips_dropped': dropped,
                         'impossible_dates': impossible_dates(dataset, rows, run_date)}
+            if payloads is None and isinstance(sink, DrySink):
+                log((trial_line if dataset == 'insider' else deals_trial_line)(key, rows))
             info = sink.store(key, a, b, frame, info)
         except Stopped as e:
             rep['stopped_at'] = {'chunk': key, 'reason': str(e)}
@@ -499,7 +577,10 @@ def main(argv=None, client=None, http=None):
     mode.add_argument('--dry-run', action='store_true', help='fetch and map; write nothing')
     mode.add_argument('--local-out', metavar='DIR', help='write chunk files locally instead of R2')
     mode.add_argument('--upload-from', metavar='DIR', help='merge a --local-out run into R2')
+    mode.add_argument('--research', action='store_true', help='store under research/, apart from everything the site reads')
     args = ap.parse_args(argv)
+    if args.research and not (args.start and args.end):
+        ap.error('--research needs --from and --to')
 
     run_date = os.environ.get('TARGET_DATE') or datetime.now(timezone.utc).date().isoformat()
     has_r2 = all(os.environ.get(k) for k in ('CLOUDFLARE_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'))
@@ -511,7 +592,7 @@ def main(argv=None, client=None, http=None):
         if client is not None and not (args.dry_run or args.local_out):
             from insiders_clean.raw_store import RawStore
             raw = RawStore(client, collector='nse_history_backfill')
-        http = NseHistory(raw=raw)
+        http = NseHistory(raw=raw, raw_prefix='research_' if args.research else '')
 
     reports, code = [], 0
     for ds in datasets:
@@ -531,6 +612,8 @@ def main(argv=None, client=None, http=None):
         if args.dry_run:
             done = R2Sink(client, ds, run_date, redo=args.redo).done() if client is not None else {}
             sink = DrySink(done)
+        elif args.research:
+            sink = ResearchSink(client, ds, run_date, redo=args.redo)
         elif args.local_out:
             sink = LocalSink(args.local_out, ds, run_date)
         else:
@@ -538,7 +621,7 @@ def main(argv=None, client=None, http=None):
         print(f'{ds}: {start} .. {end}' + (f' ({note})' if note else '')
               + (' [dry run]' if args.dry_run else ''))
         rep = run_dataset(ds, start, end, http, sink, run_date, payloads=payloads)
-        rep['mode'] = 'dry_run' if args.dry_run else 'local_out' if args.local_out else (
+        rep['mode'] = 'dry_run' if args.dry_run else 'local_out' if args.local_out else 'research' if args.research else (
             'upload_from' if args.upload_from else 'r2')
         if note:
             rep['note'] = note
