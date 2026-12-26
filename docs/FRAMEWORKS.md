@@ -46,3 +46,43 @@ within 90 days, bought when the second is public; insiders and a fund or proven 
 - **Mutual funds and FPIs are here only through bulk and block deals.** Their month-end portfolios are stored from October 2025 and the quarterly shareholding from mid-2025,
   too short for a portfolio from 2020.
 - Deals and filings on NSE only. No dividends, no tax, no effect of the buying on the price.
+
+## Result, 26 Dec 2026 (run 51957738478)
+
+Percent a year, waiting money in the Nifty 500. "Random": the share of 100 portfolios of random companies it beat in 2024-2026, sold after six months.
+
+| Entry | 2020-23, six months | 2024-26, six months | 2024-26, middle of the five exits | Random |
+|---|---|---|---|---|
+| **Near the high, or two together (the site)** | **55.2** | **14.9** | **14.0** | 96% |
+| Any buy, above its 200-day average | 51.8 | 13.2 | 12.7 | 95% |
+| Any buy, no insider sale in 90 days | 47.9 | 16.1 | 9.1 | 94% |
+| Director or KMP | 29.9 | 14.9 | 12.8 | 99% |
+| Not a routine buyer | 33.1 | 13.2 | 8.4 | 96% |
+| Any buy | 35.9 | 10.0 | 8.4 | 94% |
+| Two or more together | 34.7 | 10.0 | 7.9 | 60% |
+| Promoter or 5%+ owner | 45.5 | 7.6 | 6.2 | 82% |
+| One person, 0.15%+ | 50.4 | 0.0 | 9.9 | 5% |
+| Deals: Indian funds | 28.8 | 17.3 | 11.4 | 100% |
+| Deals: two funds within 30 days | 23.9 | 10.9 | 8.1 | 98% |
+| Deals: foreign funds | 21.2 | 9.6 | 8.2 | 85% |
+| Both: insiders and a fund | 24.2 | 5.4 | 7.4 | 29% |
+| Both: insiders and a fund or proven investor | 24.0 | 4.5 | 6.8 | 21% |
+| Deals: individuals | 44.5 | 1.2 | 4.1 | 25% |
+| Deals: big investors with a good record | 18.2 | -0.3 | -0.3 | 0% |
+| Deals: companies | 28.2 | -4.0 | -3.2 | 2% |
+| Nifty 500 / Smallcap 250 | 18.4 / 30.2 | 6.8 / 8.4 | | |
+
+- **The choice on 2020-2023: the site's present rule, held twelve months.** Afterwards 13.9 a year against 6.8 and 8.4, and at six months ahead of 96% of random
+  portfolios. By the rule set beforehand it **stands**, narrowly.
+- **Reasons not to lean on it.** This rule was found on 2016-2025, so 2024 and 2025 are not a clean check. In 2026, the one nearly fresh year, it made
+  1.2 against 7.1 for the Smallcap 250 and -0.9 for the Nifty 500. And on 2020-2023 alone its 55.2 is no more than the best of 17 random frameworks reaches one time in twenty (55.4).
+- **Rank in the first stretch says little about the second**: agreement 0.24 over the 85, 0.39 over the 17 entries (1 is perfect). Fine differences between frameworks are noise.
+- **What held up across the table**: strength (near the high, above the 200-day average) improved insider buying. Adding funds to insiders did not. Big
+  investors, companies and individuals in bulk deals are not worth following. Foreign funds' deals did no better than random over the seven years (33%).
+- **Indian funds' deals** were the best of the second stretch and ordinary in the first (55% of random). A thing to watch, not a rule.
+- **Exits**: twelve months was best in the first stretch (40.1 on average, 32.4 for three months); selling on insiders' sales or a 25% fall from the peak did not beat simply holding.
+- Rs 500 Cr or more costs the site's rule little (39.1 to 37.8 with waiting money in cash) and its worst fall was smaller (-21.7, from -29.7).
+- With waiting money in the Nifty 500 every line fell 35% to 49% at worst; with it in cash the site's rule fell 21.7%.
+
+Market caps worked out this way agree with the site's: the middle ratio is 1.00, 75% are within 10%, and 97% fall on the same side of Rs 500 Cr. 808 buyable lines today have no filing to
+work one out from and are left out; that touches the deal frameworks more than the insider ones.

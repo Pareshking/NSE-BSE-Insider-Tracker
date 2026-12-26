@@ -19,6 +19,14 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Which framework, 26 Dec 2026 (owner: "ignore near high etc rules, follow only signal"; "one Backtest isnt enough")
+
+- **Done**: insider buying alone (`docs/PORTFOLIO_TEST.md`) and 85 frameworks of Rs 500 Cr and up (`docs/FRAMEWORKS.md`). The site's present rule stays ahead, narrowly; 2026 was weak.
+- **Owner to decide**: Rs 500 Cr as the floor for "Worth reading".
+- Next: the backtest on the Evidence page, with random companies beside it and the fading lead; rights issues adjusted on the live site as in the history.
+- Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
+  shareholding filings are read (their older XBRL needs its own reader).
+
 ## Evidence on a longer history, 26 Dec 2026 (owner: "yes, start with step 1 and the 2016 trial fetch")
 
 Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`). In order, next:
