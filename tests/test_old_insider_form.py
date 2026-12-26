@@ -45,3 +45,26 @@ def test_every_listed_filing_has_a_row(monkeypatch):
 
 def test_a_broken_file_is_not_read_with_the_reason():
     assert f.read(b'not a pdf') == {'status': 'not read', 'reason': 'the file does not open', 'pages': 0, 'trades': []}
+
+
+def table(pitch=40, lean=0, skip=()):
+    """Four purchases of 500 from 10,000 on, one under another; `lean`: how much lower the right side stands."""
+    ws, b = [], 10000
+    for i in range(4):
+        y = 500 + pitch * i
+        ws += [w for k, w in enumerate([(str(b), 200, y, 60, 12), ('Market', 400, y, 50, 12), ('Purchase', 455, y, 60, 12), (str(b + 500), 600, y + lean, 60, 12),
+                                        ('500', 850, y + lean, 40, 12)]) if (i, k) not in skip]
+        b += 500
+    return ws
+
+
+def test_two_rows_of_a_running_balance_never_make_a_trade_together():
+    true = {(b, b + 500, 500) for b in range(10000, 12000, 500)}
+    assert set(f.trades(table(), 1000, 1400)) == true and set(f.trades(table(lean=12), 1000, 1400)) == true
+    assert set(f.trades(table(skip={(0, 0), (2, 3)}), 1000, 1400)) == {(10500, 11000, 500), (11500, 12000, 500)}
+
+
+def test_a_second_reading_of_the_page_adds_nothing_but_what_it_reads_better():
+    both = f.candidates([w for w in table() if w[0] != 'Purchase'], 1000, 1400) + f.candidates([(t, x + 2, y + 1, w, h) for t, x, y, w, h in table()], 1000, 1400)
+    got = f.choose(both, 1000, 1400)
+    assert len(got) == 4 and {v['mode'] for v in got.values()} == {'market buy'}

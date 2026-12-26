@@ -16,7 +16,7 @@ import re
 import subprocess
 import tempfile
 
-VERSION = '1'
+VERSION = '2'
 MAX_PAGES = 15
 NUM = re.compile(r'\d[\d,.]*\d|\d')
 HEAD = re.compile(r'share|acqui|holding|purchase|sale|market|regulation|company|name|date|equity|disclos|intimation|voting', re.I)
@@ -47,9 +47,9 @@ def ints(ws) -> list[tuple]:
     return out
 
 
-def trades(ws, W: int, H: int) -> dict[tuple, dict]:
-    """(before, after, quantity) -> what stands beside them. `ws`: words as (text, left, top, width, height)."""
-    n, by, out = ints(ws), collections.defaultdict(list), {}
+def candidates(ws, W: int, H: int) -> list[tuple]:
+    """Every (before, after, quantity) in the form's order that agrees, as (key, their three places, what stands beside them)."""
+    n, by, out = ints(ws), collections.defaultdict(list), []
     for k in n:
         by[k[0]].append(k)
     for b in n:
@@ -71,11 +71,42 @@ def trades(ws, W: int, H: int) -> dict[tuple, dict]:
                 right = ' '.join(w[0] for w in row if w[1] > k[1] + k[3] / 2 and abs(w[2] - k[2]) < .03 * H)
                 got = {'mode': label(mid), 'dates': sorted(set(DATE.findall(mid))), 'roles': [r for r in ROLES if r in left],
                        'values': [float(v.replace(',', '')) for v in MONEY.findall(right)][:4], 'lakh': bool(re.search(r'la[ck]', right, re.I))}
-                key = (b[0], a[0], q)
-                old = out.get(key)
-                if old is None or (len(got['mode']), len(got['dates']), len(got['values'])) > (len(old['mode']), len(old['dates']), len(old['values'])):
-                    out[key] = got
+                out.append(((b[0], a[0], q), tuple((x[1] + x[3] / 2, x[2] + x[4] / 2) for x in (b, a, k)), got))
     return out
+
+
+def choose(found: list[tuple], W: int, H: int) -> dict[tuple, dict]:
+    """One trade a row. In a table of several trades the holding after one is the holding before the next, so numbers of two rows can agree by accident
+    and make a trade that never was (a sale out of two purchases). Closest to level first; a number on the page then belongs to that trade alone, and
+    the others must slope as it does, to half the distance between rows."""
+    def same(p, r):
+        return abs(p[0] - r[0]) < .03 * W and abs(p[1] - r[1]) < .006 * H
+
+    def slope(at):
+        return at[1][1] - at[0][1], at[2][1] - at[0][1]
+
+    taken, out = [], {}
+    for key, at, got in sorted(found, key=lambda c: sum(map(abs, slope(c[1])))):
+        twin = next((t for t in taken if t[0] == key and all(map(same, t[1], at))), None)
+        if twin:                                                    # the same trade from another reading of the page: the fuller one stands
+            old = out[key]
+            if (len(got['mode']), len(got['dates']), len(got['values'])) > (len(old['mode']), len(old['dates']), len(old['values'])):
+                out[key] = got
+            continue
+        if key in out or any(same(p, r) for _, t in taken for p, r in zip(t, at)):
+            continue
+        if taken:
+            pitch = min(abs(t[0][1] - at[0][1]) for _, t in taken)
+            if any(abs(x - y) > max(.5 * pitch, .006 * H) for x, y in zip(slope(at), slope(taken[0][1]))):
+                continue
+        taken.append((key, at))
+        out[key] = got
+    return out
+
+
+def trades(ws, W: int, H: int) -> dict[tuple, dict]:
+    """(before, after, quantity) -> what stands beside them. `ws`: words as (text, left, top, width, height)."""
+    return choose(candidates(ws, W, H), W, H)
 
 
 def _words(png: str, psm: int) -> list[tuple]:
@@ -100,16 +131,14 @@ def _page(pg, folder: str) -> tuple[int, dict]:
         if score >= 15:
             break
     score, pm, ws = best
-    out = trades(ws, pm.width, pm.height)
+    found = candidates(ws, pm.width, pm.height)
     if score >= 6:
         pm.save(f)
         for psm in (11, 4):
-            if psm == 4 and out:
+            if psm == 4 and found:
                 break
-            for key, got in trades(_words(f, psm), pm.width, pm.height).items():
-                if key not in out or len(got['mode']) > len(out[key]['mode']):
-                    out[key] = got
-    return score, out
+            found += candidates(_words(f, psm), pm.width, pm.height)
+    return score, choose(found, pm.width, pm.height)
 
 
 def read(pdf: bytes) -> dict:

@@ -84,6 +84,10 @@ def main(argv=None) -> int:
     def has(key):
         return client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1).get('KeyCount', 0)
 
+    def finished(key):
+        """Saved, and by today's reader: what an older one read is read again."""
+        return has(key) and pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key=key)['Body'].read()), columns=['reader'])['reader'].eq(form.VERSION).all()
+
     bse, began, bad, first = BSEClient(allow_in_page=False, pace=PACE), time.time(), 0, a.start
     with ProcessPoolExecutor() as pool:
         while first <= a.end:
@@ -98,7 +102,7 @@ def main(argv=None) -> int:
             third = ((pd.to_datetime(df['published_at'], format='ISO8601').dt.day - 1) // 10).clip(upper=2)
             for n in range(3):
                 key, part = f'{PREFIX}{first:%Y-%m}-{n + 1}.parquet', df[third == n]
-                if part.empty or has(key):
+                if part.empty or finished(key):
                     continue
                 if time.time() - began > a.minutes * 60:
                     print(f'TIME UP before {first:%Y-%m}-{n + 1}: run again to go on', flush=True)
