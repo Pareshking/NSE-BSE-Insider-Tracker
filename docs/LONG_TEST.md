@@ -119,3 +119,12 @@ The rule set before the test let any kind that held and led by 3 points be "Wort
 cluster buys can be there; plain owner and one-person buys go to research (they made +1.8 and +1.9 since 2022). This choice used the later
 years, so those years no longer check it: only what is recorded from here on does. "Near the high" on a card is now read on the day the buy
 was made public, as in the test; it was read on today's price.
+
+## Prices checked against the owner's other project, 26 Dec 2026 (runs 51936367577, 51937005548, 51938541628)
+
+`Pareshking/Paresh` keeps its own adjusted NSE closes for every stock an index has listed. 28.5 lakh closes compared in 1,428 shares: 204 moves differed by over
+5%. Ours were wrong in most: NSE's foreign-institution window (IL) taken for the price (HDFC Bank 2016), rights issues and dividends of 10%+ left as
+falls, bonuses guessed in penny shares where nothing was filed, and 13 actions NSE's list lacks or does not describe. Corrected in the ten-year
+history only (`longtest.history_factors`, `KNOWN`); the live site's adjustment is unchanged. 99 are left, 92 of them Hatsun's partly paid share set beside its ordinary
+one, the rest under 25% in six shares. **No verdict changed**: near high +11.5, cluster +6.7, one person +4.1, owner +3.8.
+The live site still leaves rights issues as falls: open.

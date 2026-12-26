@@ -51,6 +51,9 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    deals and big investors do not. Tables in `docs/LONG_TEST.md`. Splits missed in 2016-2018
    corrected the same day and the test run again (51913940583): no verdict changed. The dry run put 52 companies under Worth
    reading; owner, 26 Dec: near-high and cluster buys only (`cards.BUY_KINDS`), the rest to research.
+   **Portfolio from 2020** (owner, 26 Dec; `docs/PORTFOLIO_TEST.md`, run 51938523690): main board, 25 slots, six months: 39.1% a year against 13.3 for the
+   Nifty 500 and 29.8 for random companies near their high; 7.7 against 7.1 for the Smallcap 250 in 2026. Next: put it on Evidence with the
+   comparison and the fading, and adjust rights issues on the live site as the history does.
 4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
    that failed too, by year, on Evidence; only what holds on the later years may rank a company on Ideas.
 5. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.
