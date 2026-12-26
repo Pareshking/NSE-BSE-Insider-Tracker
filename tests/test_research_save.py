@@ -95,3 +95,29 @@ def test_an_nse_file_may_write_its_date_another_way_but_must_be_the_day_asked_fo
     for text in ('14-JUL-2020', '', 'nonsense'):
         with pytest.raises(ValueError, match='asked for 2020-07-13'):
             prices.parse_old_bhav(f'{head}\n{row.format(text)}'.encode(), 'NSE', '2020-07-13')
+
+
+def test_this_years_actions_are_not_asked_again_within_the_week():
+    from datetime import date, datetime, timedelta, timezone
+
+    import research_save as rs
+
+    class R2:
+        age = timedelta(hours=1)
+
+        def list_objects_v2(self, **k):
+            return {'KeyCount': 1, 'Contents': [{'LastModified': datetime.now(timezone.utc) - self.age}]}
+
+    class NSE:
+        def corporate_actions(self, *a, **k):
+            raise AssertionError('asked')
+    y = date(date.today().year, 1, 1)
+    assert rs.save_actions(R2(), 'b', y, y, nse=NSE()) == 0
+    old = R2()
+    old.age = timedelta(days=30)
+    try:
+        rs.save_actions(old, 'b', y, y, nse=NSE())
+    except AssertionError as e:
+        assert str(e) == 'asked'
+    else:
+        raise AssertionError('an old file must be asked for again')

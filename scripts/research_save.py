@@ -15,7 +15,7 @@ import argparse
 import io
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -45,6 +45,12 @@ def key(kind: str, month: str) -> str:
 
 def exists(client, bucket, k) -> bool:
     return client.list_objects_v2(Bucket=bucket, Prefix=k, MaxKeys=1).get('KeyCount', 0) > 0
+
+
+def fresh(client, bucket, k, days=7) -> bool:
+    """Saved in the last `days`: a rerun for one missing month must not ask NSE's API again for what it gave an hour ago."""
+    got = client.list_objects_v2(Bucket=bucket, Prefix=k, MaxKeys=1).get('Contents') or []
+    return bool(got) and datetime.now(timezone.utc) - got[0]['LastModified'] < timedelta(days=days)
 
 
 def put(client, bucket, k, df):
@@ -148,7 +154,7 @@ def save_actions(client, bucket, start, end, nse=None, log=print) -> int:
     nse, n = nse or NSEClient(), 0
     for y in range(start.year, end.year + 1):
         k = f'research/nse/actions/{y}.parquet'
-        if exists(client, bucket, k) and y < date.today().year:
+        if exists(client, bucket, k) and (y < date.today().year or fresh(client, bucket, k)):
             continue
         frames = []
         for q in range(4):
