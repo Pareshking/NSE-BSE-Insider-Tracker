@@ -117,7 +117,7 @@ def test_insider_to_is_clipped_at_the_system_change():
 
 class Resp:
     def __init__(self, status=200, body=b''):
-        self.status_code, self.content = status, body
+        self.status_code, self.content, self.headers = status, body, {}
 
 
 class FakeNSE:
@@ -282,6 +282,42 @@ def test_dry_run_writes_nothing(monkeypatch, capsys):
     assert r2.objects == before
     out = capsys.readouterr().out
     assert '2024-01-01..2024-03-31: fetched 60' in out and 'trial 2024-01-01..2024-03-31: decision-maker market trades' in out
+
+
+def test_research_is_kept_apart_from_the_sites_archive():
+    r2 = FakeR2()
+    nightly_state(r2)
+    before = dict(r2.objects)
+    args = ['--dataset', 'insider', '--from', '2024-01-01', '--to', '2024-06-30', '--research']
+    reports, code = bf.main(args, client=r2, http=client(FakeNSE()))
+    assert code == 0 and reports[0]['mode'] == 'research' and reports[0]['rows_added'] == 120
+    new = set(r2.objects) - set(before)
+    assert {k: r2.objects[k] for k in before} == before and all(k.startswith('research/nse/insider_trading/') for k in new)
+    kept = pd.read_parquet(io.BytesIO(r2.objects['research/nse/insider_trading/2024-01-01..2024-03-31.parquet']))
+    assert len(kept) == 60
+    reports, _ = bf.main(args, client=r2, http=client(FakeNSE()))
+    assert reports[0]['chunks_skipped_done'] == 2 and reports[0]['rows_fetched'] == 0
+    with pytest.raises(SystemExit):
+        bf.main(['--dataset', 'insider', '--research'], client=r2, http=client(FakeNSE()))
+
+
+def test_research_raw_answers_go_to_their_own_folder():
+    seen = []
+
+    class Raw:
+        def put(self, source, dataset, body, **kw):
+            seen.append((source, dataset))
+    bf.NseHistory(session=FakeNSE(), sleep=lambda s: None, raw=Raw(), raw_prefix='research_').insider(
+        date(2024, 1, 1), date(2024, 3, 31))
+    assert seen == [('nse', 'research_insider')]
+
+
+def test_dry_run_of_deals_says_who_bought(capsys):
+    r2 = FakeR2()
+    reports, code = bf.main(['--dataset', 'bulk', '--from', '2024-01-01', '--to', '2024-12-31', '--dry-run'],
+                            client=r2, http=client(FakeNSE()))
+    out = capsys.readouterr().out
+    assert code == 0 and not r2.objects and 'one-way buys' in out and 'client names' in out
 
 
 def test_local_out_then_upload_from(tmp_path):

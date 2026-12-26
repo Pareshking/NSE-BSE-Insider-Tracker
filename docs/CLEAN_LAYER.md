@@ -577,6 +577,9 @@ dry run; dry run is the default and writes nothing), or locally:
   with `--local-out DIR` (writes each chunk's canonical Parquet to DIR, no R2
   needed for insider; deals need `--to`), then
   `--upload-from DIR` with R2 credentials to merge those files into R2.
+- **Long history for testing signals** (26 Dec 2026): research = `true` (`--research`, with from and to) writes one file per chunk
+  to `research/nse/{category}/`, with its own `_progress.json`, and the raw answers to `raw_v2/nse/research_{dataset}/`. No nightly
+  step or page reads it; the archive, the clean tables and the product window are untouched.
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`

@@ -26,7 +26,9 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    quarters answered: 3,33,048 filings, about 60,000 market trades by promoters, directors and KMP, 12,995 buys and 15,335
    sales of Rs 25 lakh or more (filings, before copies and tranches are joined). A public time and a holding on nearly all of
    them, a value on 95-100% a quarter. Not checked: NSE's own count per quarter. BSE-only companies are not in it.
-2. Store it apart from the site's tables; prices before 2025 (the price backfill reads the UDiFF layout only),
+2. Started 26 Dec (owner: "yes, save the filings and run the price trial"; "why to limit only to insiders, why not others?"):
+   the filings go to `research/nse/` (`docs/CLEAN_LAYER.md`, Backfill); a no-write trial of older prices, bulk and block deals,
+   SAST, pledges, corporate actions and shareholding patterns (`scripts/long_history_trial.py`). Then: prices before 2025 (the price backfill reads the UDiFF layout only),
    splits and bonuses, market cap on the day.
 3. Test on it: delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
    455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
