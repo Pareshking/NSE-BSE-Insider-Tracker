@@ -82,3 +82,16 @@ def test_lines_run_together_in_the_exchanges_file_are_left_out_not_read():
     assert df.attrs['broken_lines'] == [joined, tail]
     with pytest.raises(ValueError, match='do not have 18 fields'):
         prices.parse_old_bhav('\n'.join([head, *[tail] * 6, good]).encode(), 'BSE', '2022-02-07')
+
+
+def test_an_nse_file_may_write_its_date_another_way_but_must_be_the_day_asked_for():
+    import pytest
+
+    from insiders_clean import prices
+    head = 'SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,'
+    row = 'X,EQ,1,1,1,1,1,1,1,1,{},1,INE723N01012,'
+    for text in ('13-JUL-2020', '13-Jul-20', '7/13/2020', '13/07/2020'):
+        assert len(prices.parse_old_bhav(f'{head}\n{row.format(text)}'.encode(), 'NSE', '2020-07-13')) == 1
+    for text in ('14-JUL-2020', '', 'nonsense'):
+        with pytest.raises(ValueError, match='asked for 2020-07-13'):
+            prices.parse_old_bhav(f'{head}\n{row.format(text)}'.encode(), 'NSE', '2020-07-13')

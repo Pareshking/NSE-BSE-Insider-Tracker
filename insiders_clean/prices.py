@@ -55,6 +55,7 @@ _OLD = {'NSE': {'symbol': 'symbol', 'series': 'series', 'tottrdqty': 'volume', '
 
 
 MAX_BROKEN_LINES = 5
+OLD_DATES = ('%d-%b-%Y', '%d-%b-%y', '%d-%m-%Y', '%d/%m/%Y', '%m/%d/%Y', '%d-%m-%y', '%d/%m/%y', '%m/%d/%y', '%Y-%m-%d')
 
 
 def _whole_lines(text: bytes) -> tuple[bytes, list[str]]:
@@ -83,9 +84,10 @@ def parse_old_bhav(body: bytes, exchange: str, day) -> pd.DataFrame:
         raise ValueError(f'not a {exchange} price file from before UDiFF, missing columns: {missing}')
     day = pd.Timestamp(day).normalize()
     if exchange == 'NSE' and len(df):
-        filed = pd.to_datetime(df['timestamp'].str.strip().iloc[0], format='%d-%b-%Y', errors='coerce')
-        if filed != day:
-            raise ValueError(f'file dated {filed}, asked for {day}')
+        # '13-JUL-2020' in nearly every file; 13 Jul 2020's is written another way. Any of these, if it is the day asked for.
+        printed = df['timestamp'].str.strip().iloc[0]
+        if not any(pd.to_datetime(printed, format=f, errors='coerce') == day for f in OLD_DATES):
+            raise ValueError(f'file dated {printed!r}, asked for {day:%Y-%m-%d}')
     df = df[need].copy()
     for c in ('isin', 'symbol', 'series'):
         df[c] = df[c].str.strip()
