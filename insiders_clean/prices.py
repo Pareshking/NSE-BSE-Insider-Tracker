@@ -54,11 +54,27 @@ _OLD = {'NSE': {'symbol': 'symbol', 'series': 'series', 'tottrdqty': 'volume', '
                 'net_turnov': 'value', 'prevclose': 'prev_close'}}
 
 
+MAX_BROKEN_LINES = 5
+
+
+def _whole_lines(text: bytes) -> tuple[bytes, list[str]]:
+    """(the file without its broken lines, those lines). Three BSE files of 2022 (7 Feb, 15 Jul, 22 Jul) are published with
+    lines run into each other: which figure belongs to which share cannot be known, so such a line is left out, never read."""
+    lines = [x for x in text.splitlines() if x.strip()]
+    n = lines[0].count(b',') if lines else 0
+    broken = [x for x in lines if x.count(b',') != n]
+    if len(broken) > MAX_BROKEN_LINES:
+        raise ValueError(f'{len(broken)} of {len(lines)} lines do not have {n + 1} fields')
+    return b'\n'.join(x for x in lines if x.count(b',') == n), [x.decode('latin1') for x in broken]
+
+
 def parse_old_bhav(body: bytes, exchange: str, day) -> pd.DataFrame:
-    """One day's file from before UDiFF, in the columns both layouts share. Raises ValueError on an unknown layout or a
-    file dated another day."""
+    """One day's file from before UDiFF, in the columns both layouts share. Raises ValueError on an unknown layout, a
+    file dated another day or one with more than MAX_BROKEN_LINES broken lines; fewer are left out and named in
+    `.attrs['broken_lines']`."""
     exchange = exchange.upper()
-    raw = pd.read_csv(io.BytesIO(csv_bytes(body)), dtype=str, keep_default_na=False)
+    text, broken = _whole_lines(csv_bytes(body))
+    raw = pd.read_csv(io.BytesIO(text), dtype=str, keep_default_na=False)
     raw.columns = [c.strip().lower() for c in raw.columns]
     df = raw.rename(columns=_OLD[exchange])
     need = ['isin', 'symbol', 'series', 'open', 'high', 'low', 'close', 'prev_close', 'volume', 'value']
@@ -77,6 +93,7 @@ def parse_old_bhav(body: bytes, exchange: str, day) -> pd.DataFrame:
         df[c] = pd.to_numeric(df[c].str.replace(',', '', regex=False).replace('', pd.NA), errors='coerce')
     df.insert(0, 'exchange', exchange)
     df.insert(0, 'date', day)
+    df.attrs['broken_lines'] = broken
     return df
 
 

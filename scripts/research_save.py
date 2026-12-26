@@ -83,6 +83,8 @@ def price_day(session, exchange: str, d: date, sleep=time.sleep) -> pd.DataFrame
         if body is None:
             continue
         df = prices.parse_udiff(body, exchange) if layout == 'UDiFF' else prices.parse_old_bhav(body, exchange, d)
+        for x in df.attrs.get('broken_lines', []):
+            print(f'  {exchange} {d}: broken line in the exchange\'s file, left out: {x[:200]}', flush=True)
         df = df[df['isin'].str.match(SHARES)]
         df = df[df['date'] == pd.Timestamp(d)]
         return df[PRICE_COLS].reset_index(drop=True)

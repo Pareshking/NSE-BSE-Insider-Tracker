@@ -64,3 +64,21 @@ def test_a_server_error_is_not_a_holiday():
         rs.fetch(S(503), 'u', quiet)
     with pytest.raises(rs.Blocked):
         rs.fetch(S(429), 'u', quiet)
+
+
+def test_lines_run_together_in_the_exchanges_file_are_left_out_not_read():
+    """BSE's file of 7 Feb 2022 as published: Shamrock's line breaks off inside Tiaan's, and a third share's tail stands alone."""
+    import pytest
+
+    from insiders_clean import prices
+    head = ('SC_CODE,SC_NAME,SC_GROUP,SC_TYPE,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,NO_TRADES,NO_OF_SHRS,NET_TURNOV,TDCLOINDI,ISIN_CODE,'
+            'TRADING_DATE,FILLER2,FILLER3')
+    good = '531246,PRIMA IND.  ,XT,Q,32.45,33.00,32.00,32.00,32.00,31.90,5,1115,36615.00,,INE723N01012,07-Feb-22,,'
+    joined = ('531240,SHAMROCK IND,XT,Q,6.53,6.90,6.53,6.55,6.53,6.87,4,1060,6942.00,,INE540108,TIAANC      ,X ,Q,8.00,8.20,7.82,7.93,'
+              '8.15,8.06,125,23356,186161.00,,INE864T01011,07-Feb-22,,')
+    tail = '6010.00,,INE802B01019,07-Feb-22,,'
+    df = prices.parse_old_bhav('\r\n'.join([head, joined, tail, good]).encode(), 'BSE', '2022-02-07')
+    assert df['isin'].tolist() == ['INE723N01012'] and df['close'].tolist() == [32.0]
+    assert df.attrs['broken_lines'] == [joined, tail]
+    with pytest.raises(ValueError, match='do not have 18 fields'):
+        prices.parse_old_bhav('\n'.join([head, *[tail] * 6, good]).encode(), 'BSE', '2022-02-07')
