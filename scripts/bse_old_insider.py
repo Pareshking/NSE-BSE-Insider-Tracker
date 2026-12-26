@@ -25,6 +25,7 @@ from collectors.bse.client import Blocked, BSEClient, Failed, ymd  # noqa: E402
 
 FIRST, LAST = date(2010, 1, 1), date(2015, 5, 31)
 CATEGORY = 'Insider Trading / SAST'      # BSE's own; empty in the first months tried (Feb 2010 to Feb 2011), when all sat under 'Others'
+WHOLE_UNTIL = date(2011, 7, 31)          # BSE was still moving to it: on 26 Mar 2010 it held 1 filing and 'Others' 175. Later: 2 in 9 days
 WANTED = re.compile(r'insider\s+trading|\bSAST\b|substantial\s+acquisition', re.IGNORECASE)
 PREFIX = 'research/early/bse/insider_list/'
 PAGE = 50
@@ -43,22 +44,41 @@ def page(bse, day: date, category: str, n: int) -> tuple[list[dict], int]:
     return got['Table'], int(count)
 
 
-def whole_day(bse, day: date, category: str) -> list[dict]:
-    """Every row of the day, or Failed when they are not as many as BSE counts."""
+def all_pages(bse, day: date, category: str) -> tuple[dict, int]:
+    """The day's differing rows and BSE's count. A filing listed twice with another file status is two rows here, as in BSE's count (9 Dec 2010)."""
     rows, count = page(bse, day, category, 1)
-    seen = {r['NEWSID']: r for r in rows}
     for n in range(2, (count + PAGE - 1) // PAGE + 1):
-        seen.update({r['NEWSID']: r for r in page(bse, day, category, n)[0]})
-    if len(seen) != count:
-        raise Failed(f'{day} {category}: {len(seen)} rows of {count}')
-    return list(seen.values())
+        rows = rows + page(bse, day, category, n)[0]
+    return {repr(sorted(r.items())): r for r in rows}, count
+
+
+def whole_day(bse, day: date, category: str) -> list[dict]:
+    """Every filing of the day, or Failed when its rows are not as many as BSE counts. Filings of one second can swap places between two pages, so that
+    one is given twice and another never (28 Apr 2011): the day is then also asked for by category, where the pages break elsewhere."""
+    rows, count = all_pages(bse, day, category)
+    if len(rows) < count and category == '-1':
+        for name in sorted({CATEGORY, *(r['CATEGORYNAME'] for r in rows.values() if r.get('CATEGORYNAME'))}):
+            rows.update(all_pages(bse, day, name)[0])
+    if len(rows) != count:
+        raise Failed(f'{day} {category}: {len(rows)} rows of {count}')
+    return list({r['NEWSID']: r for r in rows.values()}.values())
 
 
 def day_rows(bse, day: date) -> tuple[list[dict], str]:
-    rows = whole_day(bse, day, CATEGORY)
+    rows = whole_day(bse, day, CATEGORY) if day > WHOLE_UNTIL else []
     if rows:
         return rows, 'category'
-    return [r for r in whole_day(bse, day, '-1') if WANTED.search(f'{r.get("NEWSSUB")} {r.get("HEADLINE")}')], 'all'
+    return [r for r in whole_day(bse, day, '-1') if r.get('CATEGORYNAME') == CATEGORY or WANTED.search(f'{r.get("NEWSSUB")} {r.get("HEADLINE")}')], 'all'
+
+
+def finished(client, bucket: str, key: str, first: date) -> bool:
+    """Saved already, and by today's rule: a month up to WHOLE_UNTIL that was taken by category is taken again, whole."""
+    if not client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1).get('KeyCount', 0):
+        return False
+    if first > WHOLE_UNTIL:
+        return True
+    body = client.get_object(Bucket=bucket, Key=key)['Body'].read()
+    return not pd.read_parquet(io.BytesIO(body), columns=['found_by'])['found_by'].eq('category').any()
 
 
 def month_of(bse, first: date, last: date) -> tuple[pd.DataFrame, dict]:
@@ -87,7 +107,7 @@ def main(argv=None) -> int:
     while first <= a.end:
         nxt = (first + timedelta(days=32)).replace(day=1)
         key = f'{PREFIX}{first:%Y-%m}.parquet'
-        if client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1).get('KeyCount', 0):
+        if finished(client, bucket, key, first):
             print(f'  {first:%Y-%m}: already', flush=True)
         elif time.time() - began > a.minutes * 60:
             print(f'TIME UP before {first:%Y-%m}: run again to go on', flush=True)

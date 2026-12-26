@@ -591,6 +591,9 @@ dry run; dry run is the default and writes nothing), or locally:
   a month in its "Insider Trading / SAST" category (Aug 2011 to Feb 2015), about two in three under the insider rules of 1992. Before that category they sit among all the day's announcements. The PDF is at
   `xml-data/corpfiling/CorpAttachment/{year}/{month}/` (`PDFFLAG` 2).
   - Step 1, `scripts/bse_old_insider.py` (Price backfill, research = `bse-old-list`): the list, whole days only, to `research/early/bse/insider_list/`.
+    Until 31 July 2011 every announcement of the day is searched, as BSE was still moving filings into the category (26 Mar 2010: 1 in it, 175 under 'Others'; the first run missed 174 filings under the rules of
+    1992 on four such days, and those months are taken again). After that the category alone is read: on 9 days compared (Sep 2011 to May 2015) 2 filings under those rules sat outside it, against
+    1,409 inside of all kinds, so a few are missing. A day whose pages lose a filing between them is also asked for by category (28 Apr 2011).
   - Step 2, `scripts/bse_old_read.py` (research = `bse-old-read`; owner, 26 Dec 2026: "go ahead with the full read if the stricter version passes"): the PDFs, nearly all scans, read by tesseract to
     `research/early/bse/insider_read/`. A trade is taken only when holding before, holding after and quantity, standing in the form's order, agree (`insiders_clean/old_insider_form.py`); every other filing has a
     row "not read" with the reason. "Read" means at least one trade of the filing agrees: a second one on the same form may be missing.

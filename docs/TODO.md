@@ -28,6 +28,7 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
   `research/early/` (`docs/CLEAN_LAYER.md`). Insider filings before
   Nov 2015 are in neither insider feed, but BSE's announcements have them as PDFs, mostly scans: **the list is being collected and the PDFs are then read (about half give a trade
   that agrees with itself; test passed 26 Dec); next, values against prices, then rules written, then the 2010 backtest** (`docs/CLEAN_LAYER.md`, "Insider filings of 2010 to 2015").
+  The list is whole for Aug 2011 to May 2015; early months are taken again after a gap was found (filings outside BSE's category).
 - Next: the backtest on the Evidence page, with random companies beside it and the fading lead; rights issues adjusted on the live site as in the history.
 - Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
   shareholding filings are read (their older XBRL needs its own reader).
