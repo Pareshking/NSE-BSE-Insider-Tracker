@@ -58,3 +58,46 @@ measure itself is wrong.
 Weak points that remain: NSE filings and deals only (a BSE-only company is not here); the site's own rules were set in late 2026 with
 events from October 2025 in view, so the last quarter of the second part is not untouched; size is judged by traded value because NSE's
 market-cap file starts about the beginning of 2024.
+
+## First result, 26 Dec 2026 (run 51910273705)
+
+3,33,048 filings, 3,713 companies, 2,721 sessions from 2016 to 24 Dec 2026. Six months, percent against peers, after costs.
+
+| Signal | Cases | Average | 90% range | 2016-21 | 2022-25 | Median | Ahead of peers | Against same past move | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Promoter buy within 5% of the 52-week high | 482 | +11.1 | +7.4 to +15.1 | +12.6 | +7.9 | +0.3 | 51% | +8.7 | holds |
+| 2+ decision-makers buying within 30 days | 410 | +6.7 | +3.8 to +10.1 | +6.0 | +9.0 | +0.5 | 52% | +6.5 | holds |
+| One person buys 0.15%+ of market cap in 30 days | 1,874 | +4.2 | +1.3 to +7.3 | +5.3 | +1.9 | -3.5 | 45% | +4.3 | holds |
+| Promoter or 5%+ owner open-market buy (₹25 L+) | 3,124 | +3.7 | +1.9 to +5.8 | +4.8 | +1.8 | -2.4 | 47% | +3.9 | holds |
+| Director or KMP under 5% open-market buy (₹25 L+) | 370 | +4.6 | +1.6 to +7.6 | +6.0 | +0.5 | -1.5 | 47% | +4.1 | not shown to work |
+| Domestic fund buys in a bulk or block deal | 506 | +2.4 | +0.2 to +4.5 | +0.2 | +3.6 | -0.4 | 49% | +2.2 | not shown to work |
+| Promoter buy 30%+ below the 52-week high | 1,202 | +0.7 | -1.6 to +3.6 | +1.0 | +0.2 | -4.8 | 43% | +2.4 | not shown to work |
+| Fund sells in a bulk or block deal | 1,809 | +0.3 | -1.6 to +2.1 | -0.5 | +1.0 | -4.1 | 43% | +0.1 | not shown to work |
+| Control: companies picked at random | 4,545 | -0.1 | -1.0 to +0.9 | -1.1 | +0.7 | -5.9 | 41% | +0.3 | not shown to work |
+| Foreign fund buys in a bulk or block deal | 857 | -1.9 | -4.1 to +0.3 | -1.8 | -1.9 | -5.9 | 43% | -2.6 | not shown to work |
+| Director or KMP under 5% open-market sale (₹25 L+) | 1,740 | -2.0 | -3.8 to -0.2 | -0.9 | -4.4 | -3.8 | 43% | -2.6 | not shown to work |
+| Promoter or 5%+ owner open-market sale (₹25 L+) | 2,533 | -3.3 | -5.2 to -1.5 | -2.3 | -4.7 | -6.2 | 40% | -3.5 | not shown to work |
+| Big investor with a good record so far buys | 113 | -3.7 | -11.5 to +5.0 | -4.0 | -3.5 | -11.5 | 34% | -4.8 | not shown to work |
+| Company buys in a bulk or block deal | 2,058 | -6.5 | -9.1 to -3.9 | -7.5 | -5.8 | -13.5 | 35% | -7.5 | not shown to work |
+| Individual buys in a bulk or block deal | 2,194 | -6.9 | -9.6 to -4.2 | -8.6 | -5.6 | -15.5 | 34% | -8.6 | not shown to work |
+| Big investor without one buys | 791 | -9.5 | -13.1 to -6.1 | -10.9 | -9.1 | -16.8 | 32% | -9.9 | not shown to work |
+
+The control comes out at -0.1 with costs taken, +0.4 before: the measure is sound overall, though it leans by -4.4 in 2016 and -3.4 in 2017.
+
+The present method flattered everything, random picks included (+4.9 at six months where the truth is about nothing): promoter buys
++8.0 became +4.2 before costs, near-high buys +18.4 became +11.6, individuals' deals +11.3 became -6.4.
+
+## Could it be something else? Asked after the result was seen, 26 Dec 2026 (run 51911945321)
+
+None of this changes a verdict or a rule above.
+
+- **Missed price resets.** 2,017 one-day moves over 40% are left; 279 in buyable shares, the rest mostly under Rs 5. Some are real (Yes Bank,
+  DHFL, Jet Airways); some look like splits or bonuses we did not adjust (Bajaj Finance 8 Sep 2016, JSW Steel 4 Jan 2017, Avanti Feeds 26 Jun
+  2018). With all of them taken out, the four averages move by 0.4 or less (near high 11.5, cluster 6.6, one person 4.1, owner 3.7). Their
+  ranges were not worked out again. The old falls still draw wrongly on company pages: open.
+- **Strength without an insider.** Any buyable share within 5% of its high, picked at random: +3.5. With a promoter buying: +11.1. Any
+  share 30%+ below its high: -3.8; with a promoter buying +0.7: they pick the better of the fallen, not winners.
+- **Owner buys that are not near the high**: +2.6 (2,772 cases), +0.7 in 2022-25. The broad signal leans on the near-high ones.
+- **A few winners.** Without the best 5% of cases: near high +3.4, cluster -0.2, owner -2.2, one person -2.6. Of baskets of 25 cases drawn at
+  random, ahead of peers: near high 89%, cluster 78%, owner 69%, one person 68%, random companies 48%. Too kind: 25 picks bought in
+  the same months move together, and these are drawn across ten years.
