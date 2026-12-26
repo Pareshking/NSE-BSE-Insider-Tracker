@@ -236,7 +236,7 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
         ratio = re.search(r'(\d+)\s*:\s*(\d+)', subject)
         price = re.search(r'(?:premium|@|price)[^0-9]*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
         fv = re.search(r'fro?m\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s+r[se]\.?\s*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
-        divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*per\s*sh', subject, re.IGNORECASE)]
+        divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*sh', subject, re.IGNORECASE)]
         out.append({
             'event_id': _id('ca', r.get('symbol'), r.get('series'), subject, r.get('exDate'), r.get('recDate')),
             'symbol': (r.get('symbol') or '').strip().upper() or None,

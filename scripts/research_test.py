@@ -277,16 +277,25 @@ def against(st: Store) -> None:
                         'we_did': '' if kk is None or kk['kind'] == 'none' else f'{kk["kind"]}/{kk["kind_basis"]}/{kk["factor"]:.3f}',
                         'filed': ' | '.join(str(x)[:70] for x in q['subject']) if len(q) else ''})
     x = pd.DataFrame(out).sort_values(['date', 'symbol'])
+    h = nse[nse['symbol'].eq('HATSUN') & nse['date'].between('2018-07-18', '2018-08-02')]
+    show(h.sort_values('date'), ['date', 'isin', 'series', 'prev_close', 'close', 'value'], 'HATSUN AS PRINTED')
     say(f'compared {both} shares of {len(b.columns)}, {days} sessions: {len(x)} moves differ by over 5%, in {x["symbol"].nunique()} shares')
     print('CSV\n' + x.round(4).to_csv(index=False, sep='~') + 'END', flush=True)
 
 
-def portfolio(m, panel, close, st: Store) -> None:
+def portfolio(m, panel, close, st: Store, sme: dict, px) -> None:
     """docs/PORTFOLIO_TEST.md."""
     ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
     ix['date'] = pd.to_datetime(ix['date'])
     level = lambda name: ix[ix['symbol'].str.lower() == name].drop_duplicates('date').set_index('date')['close'].sort_index().reindex(panel.sessions).ffill()  # noqa: E731
     start = int(panel.sessions.searchsorted(pd.Timestamp('2020-01-01')))
+    # the stored filings end with 2025: this year's come from the site's own table, read the same way (added after the first run, which had bought
+    # nothing in 2026)
+    t = st.read('clean/current/insider_trades.parquet')
+    now = track.events(t.assign(isin=lt.line_of(t['isin'])), None, close)
+    now = now[(now['day'] >= NEW_FROM) & now['isin'].isin(panel.lines)]
+    m = pd.concat([m, lt.measure(now[['isin', 'day', 'signal', 'value']].reset_index(drop=True), panel)], ignore_index=True)
+    say(f'2026 events added: {now.loc[now["signal"].isin(pt.KINDS), "signal"].value_counts().to_dict()}')
     n500 = level('nifty 500')
     grow = (n500 / n500.shift()).fillna(1).to_numpy()
     e, alone, four = pt.entries(m, panel), pt.entries(m, panel, pt.KINDS[:1]), pt.entries(m, panel, (*pt.KINDS, 'spotlight', 'promoter_buy'))
@@ -297,6 +306,9 @@ def portfolio(m, panel, close, st: Store) -> None:
     runs = {'THE ANSWER: 25 slots, 6 months': main, '20 slots': go(e, slots=20), '30 slots': go(e, slots=30), '12 months': go(e, hold=252),
             'waiting money in Nifty 500': go(e, idle=grow), 'after tax': go(e, tax=True), 'near-high buys alone': go(alone), 'all four kinds': go(four),
             'without its five best trades': go(less)}
+    small = np.array([panel.sessions[p] <= sme.get(panel.lines[c], pd.Timestamp(0)) for p, c in zip(e['p'], e['c'])], dtype=bool)
+    say(f'of {len(e)} possible buys, {int(small[e["p"] >= start].sum())} since 2020 were on the SME board')
+    runs['main board only (no SME lots)'] = board = go(e[~small])
     rows = [{'portfolio': k, **pt.stats(r['eq']), 'held': r['held'].mean(), 'trades': len(r['trades']), 'won': (r['trades']['ret'] > 0).mean() * 100,
              'middle_trade': r['trades']['ret'].median() * 100, 'no_slot': r['no_slot']} for k, r in runs.items()]
     index = {k: level(k.lower()).iloc[start:].dropna() for k in ('Nifty 500', 'Nifty Smallcap 250', 'Nifty Midcap 150')}
@@ -309,6 +321,30 @@ def portfolio(m, panel, close, st: Store) -> None:
     w = pd.concat([best, main['trades'].nsmallest(5, 'made')])
     w = w.assign(company=[SYMBOL.get(panel.lines[c], panel.lines[c]) for c in w['c']], bought=panel.sessions[w['p']], sold=panel.sessions[w['out']], ret=w['ret'] * 100)
     show(w, ['company', 'signal', 'bought', 'sold', 'ret'], 'FIVE BEST AND FIVE WORST TRADES BY MONEY')
+    j = px[px['date'] >= panel.sessions[start]].assign(j=lambda d: d.groupby('isin')['adj'].pct_change())
+    j = j[j['j'].abs() > 0.3]
+    big = {k: g for k, g in j.groupby('isin')}
+    out = []
+    for r in pd.concat([main['trades'], board['trades']]).drop_duplicates(['c', 'p']).itertuples():
+        g = big.get(panel.lines[r.c])
+        if g is not None:
+            g = g[(g['date'] > panel.sessions[r.p]) & (g['date'] <= panel.sessions[r.out])]
+            out += [{'company': SYMBOL.get(panel.lines[r.c]), 'bought': panel.sessions[r.p], 'trade': r.ret * 100, 'day': d, 'day_move': x * 100} for d, x in zip(g['date'], g['j'])]
+    show(pd.DataFrame(out, columns=['company', 'bought', 'trade', 'day', 'day_move']), ['company', 'bought', 'trade', 'day', 'day_move'], 'TRADES WITH A DAY OF OVER 30%: A MISSED SPLIT?')
+    show(board['trades'].assign(company=[SYMBOL.get(panel.lines[c], panel.lines[c]) for c in board['trades']['c']], bought=panel.sessions[board['trades']['p']],
+                                pct=board['trades']['ret'] * 100), ['company', 'signal', 'bought', 'pct'], 'EVERY TRADE, MAIN BOARD ONLY')
+    # which of the names got a slot is luck when there are more names than slots; so is the day it began
+    luck = np.random.default_rng(3)
+    a = np.array([pt.stats(go(e[~small].assign(_l=luck.random((~small).sum())).sort_values(['p', '_l']))['eq'])['a_year'] for _ in range(200)])
+    say(f'main board, names taken in a random order when slots are short, 200 times: middle {np.median(a):.1f}% a year, lowest {a.min():.1f}, highest {a.max():.1f}')
+    rows = []
+    for y0 in range(2020, 2026):
+        s0 = int(panel.sessions.searchsorted(pd.Timestamp(f'{y0}-01-01')))
+        q = pt.simulate(e[~small], panel.close, panel.sessions, s0)
+        rows.append({'begun': y0, 'portfolio': pt.stats(q['eq'])['a_year'], 'nifty_500': pt.stats(n500.iloc[s0:])['a_year'],
+                     'smallcap_250': pt.stats(level('nifty smallcap 250').iloc[s0:])['a_year'], 'worst_fall': pt.stats(q['eq'])['worst_fall']})
+    show(pd.DataFrame(rows), list(rows[0]), 'MAIN BOARD, BEGUN IN EACH YEAR, percent a year to today')
+    main, e = board, e[~small]      # the comparison below is for what can be bought with Rs 1 lakh a name
     hi = close.rolling(250, min_periods=120).max().to_numpy()
     with np.errstate(invalid='ignore', divide='ignore'):
         near = panel.close / hi >= 0.95
@@ -321,6 +357,7 @@ def portfolio(m, panel, close, st: Store) -> None:
 
 
 SYMBOL: dict = {}
+NEW_FROM = '2026-01-01'      # the stored filings end the day before
 
 
 def run(st: Store) -> pd.DataFrame:
@@ -329,6 +366,7 @@ def run(st: Store) -> pd.DataFrame:
     find = lt.symbol_lines(nse)
     names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
     SYMBOL.update(names)
+    sme = nse[nse['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
     acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
     px = lt.one_series(nse, bse)
     del nse, bse
@@ -382,7 +420,7 @@ def run(st: Store) -> pd.DataFrame:
     a = lt.audit(ev, panel, nifty, today)
     show(a, list(a.columns), 'THE SITE\'S METHOD AND EACH CORRECTION (six months, no costs)')
     checks(ev, m, panel, px, close)
-    portfolio(m, panel, close, st)
+    portfolio(m, panel, close, st, sme, px)
     st.put('research/results/events.parquet', m.drop(columns=['p']))
     st.put('research/results/summary.parquet', s)
     st.put('research/results/audit.parquet', a)

@@ -29,3 +29,11 @@ most of the second kind for the insiders to have added anything.
   fresh check of it. Only what the site records from now on is.
 - The site's other checks (falling revenue, pledges, surveillance lists) have no history before 2025 and are not applied.
 - Every buy is made at the close with no effect on the price. NSE companies only.
+
+## First run, 26 Dec 2026 (run 51936989391)
+
+37.6% a year against 13.3% for the Nifty 500 and 20.4% for the Smallcap 250. **Not usable as it stands**: the stored filings end in December 2025, so it bought
+nothing in 2026 and ended in cash; and it held SME shares, whose lots Rs 1 lakh often cannot buy and whose splits NSE's main list leaves out. Added after
+seeing it, for those reasons: this year's filings from the site's own table; the same portfolio without the SME board, which is what the owner could have
+bought and becomes the line to read; the names in a random order when slots are short; a start in each year; a look at every trade with a day of over 30%.
+The rules of what is bought, how much, for how long and at what cost are untouched.

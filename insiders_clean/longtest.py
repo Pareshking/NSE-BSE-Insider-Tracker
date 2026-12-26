@@ -4,6 +4,8 @@ A company is its `line`: the first nine characters of the ISIN (issuer and share
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -44,7 +46,8 @@ KNOWN = {('INE529F01', '2018-08-29'): 10.0,       # SIGIND 1:10 consolidation
          ('INE266D01', '2024-04-10'): 0.5,        # GRAUWEIL bonus 1:1, while NSE had withdrawn dealings
          ('INE189B01', '2022-06-06'): 0.89}       # STYRENIX special dividend
 KNOWN_BY_SYMBOL = {('ABIRLANUVO', '2016-01-20'): 0.4662, ('GRASIM', '2017-07-19'): 0.8029, ('ADANIENT', '2018-09-06'): 0.776,
-                   ('CESC', '2018-10-30'): 0.826, ('AGI', '2019-08-19'): 0.263}       # demergers, at the ex-date's own fall
+                   ('CESC', '2018-10-30'): 0.826, ('AGI', '2019-08-19'): 0.263, ('HSIL', '2019-08-19'): 0.263,
+                   ('INFIBEAM', '2025-06-26'): 0.8933}       # rights 67:267       # demergers, at the ex-date's own fall
 
 
 def one_series(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.DataFrame:
@@ -78,6 +81,9 @@ def adjusted(px: pd.DataFrame, actions: pd.DataFrame | None) -> tuple[pd.DataFra
     return out, f.drop(columns='_f')
 
 
+DIVIDEND = re.compile(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*sh', re.I)
+
+
 def history_factors(f: pd.DataFrame, px: pd.DataFrame, acts: pd.DataFrame | None) -> pd.DataFrame:
     f = f.sort_values(['isin', 'date']).reset_index(drop=True)
     if {'full', 'src'} <= set(px):
@@ -91,6 +97,9 @@ def history_factors(f: pd.DataFrame, px: pd.DataFrame, acts: pd.DataFrame | None
         r = acts['ratio'].astype(str).str.extract(r'^(\d+):(\d+)$').astype(float) if 'ratio' in acts else pd.DataFrame({0: num('x'), 1: num('x')})
         a = pd.DataFrame({'isin': acts['isin'], 'ex': pd.to_datetime(acts['ex_date'], errors='coerce').dt.normalize(), 'purpose': acts['purpose'],
                           'new': r[0], 'held': r[1], 'at': num('rights_issue_price'), 'div': num('dividend_per_share')}).dropna(subset=['isin', 'ex'])
+        if 'subject' in acts:      # 'Dividend - Rs 9.50/- Per Share': the '/-' of older lines hid the amount
+            said = acts['subject'].map(lambda s: sum(float(x) for x in DIVIDEND.findall(str(s))) or np.nan)
+            a['div'] = a['div'].fillna(said.reindex(a.index))
         a['div'] = a['div'].where(a['purpose'].eq('dividend'))
         a = a[(a['purpose'].eq('rights') & a['at'].notna() & a['new'].gt(0)) | a['div'].gt(0)]
         a = a.sort_values('ex').astype({'ex': 'datetime64[ns]'})
