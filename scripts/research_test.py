@@ -21,7 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from insiders_clean import day_range, longtest as lt, past, track  # noqa: E402
+from insiders_clean import adjust, day_range, longtest as lt, past, track  # noqa: E402
 from insiders_clean.calendar import Calendar  # noqa: E402
 from insiders_clean.dates import parse_dates  # noqa: E402
 from insiders_clean.deals import clean_deals  # noqa: E402
@@ -209,6 +209,38 @@ def checks(ev, m, panel, px, close) -> None:
          'HOW MUCH RESTS ON THE WINNERS (percent of cases; baskets drawn at random from the ten years)')
 
 
+def splits(st: Store) -> None:
+    """Read only (`--splits`): the filed splits and bonuses whose ratio is not read, and what is filed around each one-day
+    move of over 40% that is left after adjusting."""
+    nse, bse = load_prices(st)
+    names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
+    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    px, _ = lt.adjusted(lt.one_series(nse, bse), acts)
+    a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce'))
+    low = a['subject'].astype(str).str.lower()
+    said = low.str.contains(r'bonus|split|sub-?division|consolidat') & ~low.str.contains('debenture')
+    e = adjust.expected_factors(a.assign(isin=a['line'])).set_index(['isin', 'ex_date'])['expected']
+    a['expected'] = [e.get((x, y), np.nan) for x, y in zip(a['line'], a['ex_date'])]
+    both = low.str.contains('bonus') & low.str.contains('split|sub-?division')
+    pd.set_option('display.max_colwidth', 110)
+    say(f'filed splits and bonuses {int(said.sum())}; no ratio read {int((said & a["expected"].isna()).sum())}; both in one line {int((said & both).sum())}')
+    show(a[said & (a['expected'].isna() | both)].sort_values('ex_date'), ['symbol', 'ex_date', 'expected', 'subject'], 'NOT READ, OR BOTH')
+    px = px.sort_values(['isin', 'date'])
+    j, near = px.groupby('isin')['adj'].pct_change(), px.groupby('isin')['date'].diff().dt.days.between(0, 10)
+    x = px.assign(jump=j, prev=px.groupby('isin')['close'].shift())[(j.abs() > 0.4) & near & (px['close'] > 5)].copy()
+    k = a[['line', 'ex_date', 'subject', 'expected']].dropna(subset=['ex_date'])
+    by = dict(tuple(k.groupby('line')))
+    def filed(r):
+        q = by.get(r.isin)
+        q = q[(q['ex_date'] - r.date).abs().dt.days <= 12] if q is not None else []
+        return ' | '.join(f'{u.ex_date:%d%b} {str(u.subject)[:60]} ({u.expected:.3g})' for u in q.itertuples()) if len(q) else ''
+    x['filed'] = [filed(r) for r in x.itertuples()]
+    x['name'], x['move'] = x['isin'].map(names), x['close'] / x['prev']
+    say(f'moves over 40% at Rs 5 or more: {len(x)}, with something filed near {int(x["filed"].ne("").sum())}')
+    show(x[x['filed'].ne('')], ['date', 'name', 'prev', 'close', 'move', 'filed'], 'WITH SOMETHING FILED NEAR')
+    show(x[x['filed'].eq('')].sort_values('value', ascending=False).head(60), ['date', 'name', 'isin', 'prev', 'prev_close', 'close', 'move'], 'WITH NOTHING FILED')
+
+
 def run(st: Store) -> pd.DataFrame:
     nse, bse = load_prices(st)
     say(f'prices: NSE {len(nse)} rows, BSE filling {len(bse)}')
@@ -277,4 +309,4 @@ def run(st: Store) -> pd.DataFrame:
 
 if __name__ == '__main__':
     import r2_writer
-    run(Store(r2_writer.r2_client(), r2_writer.BUCKET))
+    (splits if '--splits' in sys.argv else run)(Store(r2_writer.r2_client(), r2_writer.BUCKET))
