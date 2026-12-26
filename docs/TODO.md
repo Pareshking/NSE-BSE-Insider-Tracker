@@ -26,14 +26,23 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    quarters answered: 3,33,048 filings, about 60,000 market trades by promoters, directors and KMP, 12,995 buys and 15,335
    sales of Rs 25 lakh or more (filings, before copies and tranches are joined). A public time and a holding on nearly all of
    them, a value on 95-100% a quarter. Not checked: NSE's own count per quarter. BSE-only companies are not in it.
-2. Started 26 Dec (owner: "yes, save the filings and run the price trial"; "why to limit only to insiders, why not others?"):
-   the filings go to `research/nse/` (`docs/CLEAN_LAYER.md`, Backfill); a no-write trial of older prices, bulk and block deals,
-   SAST, pledges, corporate actions and shareholding patterns (`scripts/long_history_trial.py`). Then: prices before 2025 (the price backfill reads the UDiFF layout only),
-   splits and bonuses, market cap on the day.
+2. Done 26 Dec (owner: "yes, save the filings and run the price trial"; "why to limit only to insiders, why not others?"):
+   the 3,33,048 filings are in `research/nse/insider_trading/` (run 51898640869; `docs/CLEAN_LAYER.md`, Backfill). Trials, nothing
+   written (runs 51899542960, 51900358090, 51900588188; three days a year for prices, one month a year for the rest):
+   - NSE prices: every sampled day of 2016-2024 (old layout to Feb 2024, UDiFF after). BSE: absent on the three days of 2016,
+     present from Feb 2017. About 270 of the 1,500 companies on NSE in 2016 do not trade now: the ones today's record cannot see.
+   - Market cap on the day: only from between Nov 2023 and Feb 2024. Before that size needs shares from the filings (open).
+   - Nifty 500 and 100 on every sampled day, Midcap 150 and Smallcap 250 from Jul 2016, Microcap 250 from Jul 2021.
+   - Bulk deals 1,28,901 rows and block deals 9,523 for 2016-2025. Bulk one-way buys by a name read as a mutual fund: 634 in ten years.
+   - SAST Reg 29, Reg 31 pledges, corporate actions: answered in each year. Shareholding lists too; their XBRL links start
+     between Jul 2017 and Jul 2018, and our parser read none of the 21 sampled files (older layout): holders over 1% need a parser.
+   Next: store prices, corporate actions and deals under `research/` (asked, waiting on the owner), then size before 2024.
 3. Test on it: delisted companies kept, size taken on the filing day (today the record drops companies under Rs 100 Cr *now*,
    455 of 2,864 events on 25 Dec, which can hide the ones that collapsed), a same-size index, year by year, rules set on the
    earlier years and checked once on the later.
-4. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.
+4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
+   that failed too, by year, on Evidence; only what holds on the later years may rank a company on Ideas.
+5. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.
 
 ## Period tabs on charts, 24 Dec 2026 (owner: "1D, 1W, Month, quarter, YTD etc views"; "our charts should be based on source data release or structure")
 
