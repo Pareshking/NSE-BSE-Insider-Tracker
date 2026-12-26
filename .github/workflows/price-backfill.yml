@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-bse, test, signal-only, frameworks, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-bse, test, signal-only, frameworks, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -58,6 +58,8 @@ jobs:
         run: |
           case "$WHAT" in
             save-nse) python -u scripts/research_save.py --what nse ;;
+            # 2010-2015, under research/early/
+            save-nse-early) python -u scripts/research_save.py --what nse-early ;;
             save-bse) python -u scripts/research_save.py --what bse ;;
             # then the nightly record as it would read with these results: writes nothing
             test) python -u scripts/research_test.py && python -u scripts/precompute_slim.py --dry-run ;;

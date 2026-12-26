@@ -27,7 +27,8 @@ def parse_index(body: bytes) -> pd.DataFrame:
     df = df.rename(columns=_MAP)
     df = df[[c for c in COLUMNS if c in df.columns]]
     df['symbol'] = df['symbol'].str.strip()
-    df['date'] = pd.to_datetime(df['date'], format='%d-%m-%Y', errors='coerce')
+    # 09/07/2014's file writes its date with slashes; the callers check it against the day they asked for
+    df['date'] = pd.to_datetime(df['date'].str.strip().str.replace('/', '-', regex=False), format='%d-%m-%Y', errors='coerce')
     for c in COLUMNS[2:]:
         if c in df.columns:
             df[c] = pd.to_numeric(df[c], errors='coerce')

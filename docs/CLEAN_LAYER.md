@@ -581,6 +581,11 @@ dry run; dry run is the default and writes nothing), or locally:
 - **Long history for testing signals** (26 Dec 2026): research = `true` (`--research`, with from and to) writes one file per chunk
   to `research/nse/{category}/`, with its own `_progress.json`, and the raw answers to `raw_v2/nse/research_{dataset}/`. No nightly
   step or page reads it; the archive, the clean tables and the product window are untouched.
+- **2010 to 2015** (owner, 26 Dec 2026: "save the 2010 prices and deals once counted"): the same, under `research/early/nse/` (`prices`, `indices`, `actions`: Price
+  backfill, research = `save-nse-early`; `bulk_deals`, `block_deals`: this backfill). Apart, because the tests from 2016 read every file of `research/nse/`. What NSE has (26 Dec, three
+  days a year tried, run 51961497377): prices every year, but **no ISIN in the file until some time between Feb and Jul 2011** (stored blank, with exchange-traded funds in among the companies); index closes
+  from some time between Feb and Jul 2012; corporate actions every year; pledges from 2014 (Feb 2013 empty). It had no SAST Reg 29 filing, no shareholding pattern and no market cap file in the months tried.
+  BSE's price files are not at the address used from 2016. BSE's insider feed answers 2,814 rows for Feb 2016 and none for Feb 2010 or Feb 2012.
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`
