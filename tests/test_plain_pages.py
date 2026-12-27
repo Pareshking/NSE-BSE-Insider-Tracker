@@ -119,3 +119,48 @@ def test_columns_keep_labels_inside_the_picture():
     xs = [float(x) for x in re.findall(r'<text x="([\d.]+)"', svg)]
     assert xs and min(xs) > 5 and max(xs) < 345
     assert '₹0' in plain.divbars([('a', 0.0), ('b', 5)]) and plain.divbars([('a', 0.0), ('b', 5)]).count('<i ') == 1
+
+
+def test_the_price_since_an_issue_reads_from_the_price_paid(site, monkeypatch):
+    # Hubtown, Dec 2026: sold to institutions at 219.40, 159.47 now, is 27% lower; the page said 38% higher
+    import pandas as pd
+    from screens import ctx as cx
+    from screens.plain import evidence_more as m
+    row = {'stage': 'listing', 'isin': 'X', 'symbol': 'X', 'company': 'X', 'allotment_date': '2026-12-11', 'issue_price': 219.4, 'latest_close': 159.47, 'amount_raised': 6e9, 'vs_market': (219.4 / 159.47 - 1) * 100}
+    monkeypatch.setattr(m.store, 'table', lambda n: pd.DataFrame([row]) if n == 'qip' else pd.DataFrame())
+    monkeypatch.setattr(cx, 'qip_rows', lambda x, _: x)
+    monkeypatch.setattr(m.c, 'name', lambda *a: 'X')
+    monkeypatch.setattr(m.c, 'href', lambda *a: '')
+    ctx = type('C', (), {'ref': '2026-12-25', 'prices': None})()
+    d = m._offers.__wrapped__(ctx, 'k')
+    assert round(d['rows'][0]['mv'], 1) == -27.3 and (d['qb'], d['qn']) == (1, 1)
+
+
+def test_an_owners_own_lock_is_not_a_warning():
+    # HDFC Life, 14 Jan 2027: the 50% that comes free is HDFC Bank's old holding
+    import pandas as pd
+    from screens import facts
+    from insiders_clean import week
+    mine = facts.owners_locks(type('C', (), {'preferential': pd.DataFrame({'app_id': ['a', 'b'], 'allottee_category': ['PROMOTER', 'MIXED']})})())
+    g = lambda i, who=None: pd.DataFrame({'app_id': [i], 'who': [who]})  # noqa: E731
+    assert facts.owners_lock(g('a'), mine) and facts.owners_lock(g('b', 'Promoters'), mine) and not facts.owners_lock(g('b'), mine)
+    lock = {'isin': 'H', 'name': 'H', 'pct': 50.0, 'when': '14 Jan'}
+    assert week.careful([], [{**lock, 'owners': True}], [], []) == [] and len(week.careful([], [lock], [], [])) == 1
+
+
+def test_the_governments_sale_is_said():
+    # SAIL, Dec 2026: "no owner has sold" stood above a 4,510 Cr sale by the Government
+    import pandas as pd
+    from insiders_clean import plain_words as w
+    f = {'gov_sold': {'value': 4510e7, 'pct': 6.95, 'day': pd.Timestamp('2026-12-15')}}
+    assert w.say(f).startswith('The Government sold ₹4,510 Cr of its shares') and 'No other owner' in w.say(f)
+    assert w.bad(f)[0][0] == 'Owner sold'
+    assert w.lender('CTL Trusteeship Limited Lender - Poonawalla Fincorp Limited') == 'CTL Trusteeship Ltd for Poonawalla Fincorp Ltd'
+    assert w.lender('Axis Trustee Services Limited') == 'Axis Trustee Services Ltd'
+    assert w.lender('Equity Shares are pledged by promoter as an additional security') == 'Lender not named clearly in the filing'
+    assert w.person('Jovial Investment And Trading Company PrivateLtd', 60) == 'Jovial Investment And Trading Company Pvt Ltd'
+
+
+def test_a_deal_names_the_side_that_is_named():
+    from screens.plain import evidence as e
+    assert e._between('A', 'B') == 'A bought from B' and e._between('', 'B') == 'B sold. The buyer is not named' and e._between('A', '') == 'A bought. The seller is not named'

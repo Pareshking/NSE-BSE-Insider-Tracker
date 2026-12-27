@@ -121,16 +121,18 @@ KEEP = {'LLP', 'HUF', 'SBI', 'LIC', 'HDFC', 'ICICI', 'UTI', 'DSP', 'BNP', 'JM', 
 
 def person(name, n: int = 44) -> str:
     """A name as filed, out of capitals and with Limited shortened."""
-    s = ' '.join(str(name or '').split())
+    s = re.sub(r'(?i)\bprivate(?=(ltd|limited)\b)', 'Private ', ' '.join(str(name or '').split()))
     if s.isupper() or s.islower():
         s = ' '.join(w if w.strip('.,()').upper() in KEEP and w.isupper() else w.title() for w in s.split())
-    for a, b in (('Private Limited', 'Pvt Ltd'), ('Pvt. Ltd.', 'Pvt Ltd'), ('Limited', 'Ltd')):
+    for a, b in (('Private Limited', 'Pvt Ltd'), ('Private Ltd', 'Pvt Ltd'), ('Pvt. Ltd.', 'Pvt Ltd'), ('Limited', 'Ltd')):
         s = s.replace(a, b)
     return s if len(s) <= n else s[:n - 1].rstrip() + '…'
 
 
 def lender(name) -> str:
     """Who holds the pledge: 'CTL Trusteeship Limited Lender - Poonawalla Fincorp Limited' is 'CTL Trusteeship Ltd for Poonawalla Fincorp Ltd'."""
+    if re.search(r'(?i)\b(are|is|was|were|have|has) (been )?pledged\b', str(name or '')):
+        return 'Lender not named clearly in the filing'
     a, sep, b = re.sub(r'\s*[-,(]*\s*\blenders?\b\s*[-:)]+\s*', '\0', ' '.join(str(name or '').split()), count=1, flags=re.I).partition('\0')
     return f'{person(a)} for {person(b)}' if sep and a and b else person(a or b, 60)
 
@@ -265,7 +267,7 @@ def bad(f: dict) -> list[tuple[str, str]]:
     if f.get('months') and f['months'] < 11:
         o.append(('Short history', f'Our prices cover only {f["months"]} month{"s" if f["months"] != 1 else ""}.'))
     if (f.get('late') or 0) >= 1:
-        o.append(('Late filings', (NUMBERS[f['late']] if f['late'] <= 10 else str(f['late'])) + ' in 12 months.'))
+        o.append(('Late filings', (NUMBERS[f['late']] if f['late'] <= 10 else str(f['late'])) + f' late filing{"s" if f["late"] > 1 else ""} in 12 months.'))
     share = 1e5 / f['adv'] * 100 if num(f.get('adv')) and f['adv'] > 0 else None
     if share is not None and share > 5:
         o.append(('Hard to sell', f'Only about {rupees(f["adv"])} of shares trade on a normal day.'))

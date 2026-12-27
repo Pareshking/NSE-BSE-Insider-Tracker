@@ -292,6 +292,11 @@ def funds():
         with left:
             body = p.h1(funds_head(ctx), f'{mon(m, "%B %Y")}. One bar is one of {d["total"]} fund houses.')
             body += f'<p class="t">Overall, mutual funds {"bought" if d["net"] >= 0 else "sold"} {w.cr(d["net"])} more than they {"sold" if d["net"] >= 0 else "bought"} in the portfolios we read. {len(fl.UNREAD_HOUSES)} houses’ files we cannot read, {" and ".join(list(fl.UNREAD_HOUSES)[:2])} among them, so their buying is missing.</p>'
+            sebi = dash.flow_days(store.table('market_flows'), 'sebi', 'mf', ('equity',))   # the regulator's own total beside ours, so a fault in ours shows
+            sebi = sebi[sebi['date'].dt.strftime('%Y-%m').eq(d['month'])] if len(sebi) else sebi
+            if len(sebi):
+                v = float(sebi['net_cr'].sum())
+                body += p.note(f'SEBI’s own figure for {mon(m, "%B")}, every fund house: {w.cr(v)} net {"bought" if v >= 0 else "sold"}. Ours is worked out from what each house held, with hedged shares left out, so the two never match exactly.')
             if len(d['months']) > 1:
                 body += p.h2('Month by month', 'All houses we read, net, ₹ Cr.') + p.columns(d['months'], 'Mutual funds net by month, crore', short)
             body += p.h2('Into which sectors?', f'{mon(m, "%B")}, net.') + p.divbars(d['sector']) if d['sector'] else ''
@@ -562,7 +567,7 @@ def _warnings(_ctx, ref_key: str) -> dict:
             if abs(r['n']) < .1 and not r['inv']:
                 continue
             lend = x[(x['symbol'] == sy) & x['event_type'].eq('Creation')]
-            to = w.person(lend['lender'].iloc[0], 36) if len(lend) and 'lender' in lend and isinstance(lend['lender'].iloc[0], str) and r['n'] > 0 else ''
+            to = w.lender(lend['lender'].iloc[0]) if len(lend) and 'lender' in lend and isinstance(lend['lender'].iloc[0], str) and r['n'] > 0 else ''
             rows.append({'tag': 'new', 'isin': i, 'sym': sy, 'name': c.name(ctx, i, r['co']), 'right': f'{w.pct(r["n"])} {"pledged" if r["n"] > 0 else "released"}', 'mid': p.bar(abs(r['n']), 100, p.W if r['n'] > 0 else p.B),
                          'a': ('To ' + esc(to)) if to else 'Of the company', 'b': 'The lender took shares' if r['inv'] else w.day(r['day']), 'warn': bool(r['inv']), 'href': c.href(ctx, i, sy), 'Company': r['co'], 'Symbol': sy, 'Pledge change, % of company in 30 days': r['n'], 'Warnings': 'Pledge changed'})
     rf = more_pages.red_flags(ctx, ref_key)
@@ -572,7 +577,7 @@ def _warnings(_ctx, ref_key: str) -> dict:
     for i, day in sorted(facts.shared(ctx)['unread'].items(), key=lambda x: x[1], reverse=True):
         rows.append({'tag': 'unread', 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': c.name(ctx, i), 'right': w.day(day), 'a': 'A filing of the kind used for pledges, on BSE', 'b': '', 'href': c.href(ctx, i), 'Company': facts.shared(ctx)['names'].get(i), 'Warnings': 'Pledge filing not read'})
     le = more_pages.lenders(ctx, 30)
-    lend = [(esc(w.person(r['lender'])), plural(int(r['companies']), 'company', 'companies') + (f', took shares {r["invoked"]} time{"s" * (r["invoked"] != 1)}' if r['invoked'] else '') + '. ' + ', '.join(c.name(ctx, by.get(y.strip().upper()), y.strip()) for y in str(r['names']).split(','))) for r in le.head(12).to_dict('records')] if len(le) else []
+    lend = [(esc(w.lender(r['lender'])), plural(int(r['companies']), 'company', 'companies') + (f', took shares {r["invoked"]} time{"s" * (r["invoked"] != 1)}' if r['invoked'] else '') + '. ' + ', '.join(c.name(ctx, by.get(y.strip().upper()), y.strip()) for y in str(r['names']).split(','))) for r in le.head(12).to_dict('records')] if len(le) else []
     return {'rows': rows, 'n90': n90, 'lenders': lend, 'unread': len(facts.shared(ctx)['unread']), 'snap': not s.empty}
 
 

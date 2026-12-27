@@ -516,3 +516,38 @@ def test_month_tokens_two_digit_year_before_an_underscore():
     assert month_tokens('2026-07').search('old_bridge_focused_fund_portfolio_july_26_1729091a89.xlsx')
     assert not month_tokens('2026-03').search('monthly_portfolio_march_2025.xlsx')
     assert not month_tokens('2026-03').search('portfolio_march_260.xlsx')
+
+
+def _hold(rows):
+    d = pd.DataFrame(rows, columns=['amc', 'month', 'isin', 'name', 'shares_gross', 'hedged', 'value_lakh'])
+    return d.assign(shares=d['shares_gross'] - d['hedged'], active_shares=d['shares_gross'] - d['hedged'], active_gross=d['shares_gross'], kind='mf')
+
+
+def test_a_bonus_of_preference_shares_multiplies_no_holding():
+    # TVS Holdings, 8 Sep 2026: read as 47 shares for one, Rs 73,202 Cr of false selling; its price stayed near 13,000
+    from insiders_clean import mf_holdings as m
+    h = _hold([('a', '2026-08', 'T', 'TVS Holdings', 100, 0, 13.2), ('a', '2026-09', 'T', 'TVS Holdings', 100, 0, 12.6), ('a', '2026-08', 'R', 'Real Bonus', 100, 0, 2.0), ('a', '2026-09', 'R', 'Real Bonus', 200, 0, 2.1)])
+    acts = pd.DataFrame({'isin': ['T', 'R'], 'purpose': 'bonus', 'ratio': ['46:1', '1:1'], 'ex_date': '2026-09-08'})
+    kept, bad = m.unmoved_actions(acts, h)
+    assert bad == [('T', '2026-09', 47.0)] and kept['isin'].tolist() == ['R']
+    ch = m.changes(h[h['month'] == '2026-09'], h[h['month'] == '2026-08'], m.share_factors(kept, '2026-08', '2026-09'))
+    assert ch['change'].eq(0).all()
+
+
+def test_a_month_whose_hedges_were_not_read_is_compared_as_filed():
+    # HDFC, Jan 2026: 1,009 Cr hedged between 25,732 and 18,931, read as Rs 23,000 Cr bought and then sold
+    from insiders_clean import mf_holdings as m
+    h = _hold([('a', mo, 'X', 'X', 1e8, q, 1e6) for mo, q in (('2025-12', 5e7), ('2026-01', 1e6), ('2026-02', 5e7), ('2026-03', 4e7))])
+    gaps = m.hedge_gaps(h)
+    assert gaps == {('a', '2026-01')}
+    f = lambda mo: m.as_filed(h[h['month'] == mo], {'a'})  # noqa: E731
+    assert m.changes(f('2026-01'), f('2025-12'))['change'].tolist() == [0]
+    assert m.as_filed(h, set()) is h
+
+
+def test_a_new_isin_in_one_house_does_not_empty_the_others():
+    # MCX, Dec 2025: one house filed the new ISIN a month before the rest
+    from insiders_clean import mf_holdings as m
+    h = _hold([('a', '1', 'OLD', 'Mcx Ltd', 100, 0, 1.), ('b', '1', 'OLD', 'Mcx Ltd', 50, 0, 1.), ('a', '2', 'NEW', 'Mcx Ltd', 100, 0, 1.), ('b', '2', 'OLD', 'Mcx Ltd', 60, 0, 1.)])
+    ch = m.changes(h[h['month'] == '2'], h[h['month'] == '1']).set_index(['amc', 'isin'])['change']
+    assert ch.to_dict() == {('a', 'NEW'): 0, ('b', 'OLD'): 10}

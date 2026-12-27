@@ -220,7 +220,10 @@ def columns(items, label: str, fmt=lambda v: w.inr(v), h: int = 150) -> str:
         x, hh = i * step + (step - bw) / 2, max(1, abs(v) * k)
         g += f'<rect x="{x:.1f}" y="{z - hh if v >= 0 else z:.1f}" width="{bw:.1f}" height="{hh:.1f}" rx="{2 if n > 14 else 3}" fill="{(B if i == n - 1 or n > 8 else B2) if v >= 0 else W}"></rect>'
         if show_all or i in big:
-            g += T(edge(x + bw / 2, fmt(v), 13), z - hh - 5 if v >= 0 else z + hh + 13, fmt(v), 'middle', 600, s=12 if n > 6 else 13)
+            # a deeper bar beside a shorter one would run through its figure: that figure goes above the line
+            beside = [items[j][1] for j in (i - 1, i + 1) if 0 <= j < n]
+            up = v < 0 and not show_all and min(beside, default=0) < v and max(beside, default=0) <= 0
+            g += T(edge(x + bw / 2, fmt(v), 13), z - hh - 5 if v >= 0 else z - 5 if up else z + hh + 13, fmt(v), 'middle', 600, s=12 if n > 6 else 13)
         if i % every == 0:
             g += T(edge(x + bw / 2, str(nm), 12), h - 2, nm, 'middle', 400, M, 12)
     return svg(h, g, f'{label}: ' + ', '.join(f'{nm} {v:,.0f}' for nm, v in items[-12:]))
