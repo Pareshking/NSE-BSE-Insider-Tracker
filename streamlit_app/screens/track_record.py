@@ -82,19 +82,18 @@ def portfolio() -> None:
     """The picks held as a portfolio, beside random strong shares: is it the insiders, or only strength? (insiders_clean/backtests.py)"""
     lost = [str(y) for y, (p, n) in bt.YEARS.items() if p < n]
     st.html('<h2 class="dt-h2">Do insider picks beat simply buying strong shares?</h2><p class="qa-answer">'
-            'Not reliably: level in 2010 to 2015, ahead in 2020 to 2026</p><p class="qa-why">'
+            'Not reliably: ahead from 2020, but not in 2010 to 2015 nor clearly since 2024</p><p class="qa-why">'
             + esc('The two buys under Worth reading, held as a portfolio: 25 equal places, six months each, 0.25% cost each way. They beat the Nifty '
-                  '500 in both periods. The harder test is random shares also within 5% of their 52-week high, bought on the same days: the picks beat '
-                  f'{bt.AHEAD_OF_STRONG["2010-15"]:.0f}% of 200 such portfolios in 2010-15 and {bt.AHEAD_OF_STRONG["2020-26"]}% in 2020-26. From ₹500 Cr up, '
-                  f'as this site lists today, they beat only {bt.AHEAD_OF_STRONG_BIG_2010}% in 2010-15 ({bt.LINES[bt.BIG][0][0]}% a year against '
-                  f'{bt.STRONG_BIG_2010}%). So a buy here is a reason to study a strong share, not to buy it unread.') + '</p>')
+                  '500 in both periods. The harder test is random shares also within 5% of their 52-week high, bought on the same days. From ₹500 Cr '
+                  f'up, as this site lists today, the picks beat {bt.AHEAD_BIG[0]}% of 200 such portfolios in 2010-15, {bt.AHEAD_BIG[1]}% in 2020-26, and '
+                  f'{bt.AHEAD_BIG[2]:.0f}% when begun in 2024; half would be luck. So a buy here is a reason to study a strong share, not to buy it unread.') + '</p>')
 
     def cell(v, fall=None):
         return _pct_cell(v, f'fell {abs(fall):.0f}%' if fall is not None else '', 'percent a year' + (f'; worst fall {fall}%' if fall is not None else ''))
     rows = ''.join(f'<tr><th>{esc(k)}</th>{cell(*a)}{cell(*b)}{cell(c)}</tr>' for k, (a, b, c) in bt.LINES.items())
     st.html('<div class="ev-wrap"><table class="ev-t ev-p"><thead><tr><th>A year</th><th>2010-15</th><th>2020-26</th><th>Begun 2024</th></tr></thead>'
             f'<tbody>{rows}</tbody></table></div>')
-    kit.caption('"Fell": the worst fall on the way. A dot: not measured. The signals were chosen on 2016 to 2025, so 2020-26 flatters them; '
+    kit.caption('"Fell": the worst fall on the way. "Strong": within 5% of the 52-week high. The signals were chosen on 2016 to 2025, so 2020-26 flatters them; '
                 '2010-15 took no part in the choice. The random lines are the middle of 200 portfolios.')
     heads = ''.join(f'<th>{y}</th>' for y in bt.YEARS)
     lines = ''.join(f'<tr><th>{esc(name)}</th>' + ''.join(_pct_cell(v[i], '', f'{y}') for y, v in bt.YEARS.items()) + '</tr>'

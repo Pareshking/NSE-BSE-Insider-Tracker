@@ -350,6 +350,54 @@ def signal_only(ins, panel, close, st: Store, sme: dict, big=None) -> None:
 _G: dict = {}
 
 
+def _strong_job(job):
+    """In a worker: the yearly result of one portfolio of random companies in place of the insiders' (line, pool, start, round)."""
+    who, kind, start, seed = job
+    g = _G
+    rng = np.random.default_rng([20, seed, start, *map(ord, who + kind)])
+    return pt.stats(pt.simulate(pt.look_alikes(g['e'][who][start], g['pool'][who, kind], g['panel'], rng), g['panel'].close, g['panel'].sessions, start)['eq'])['a_year']
+
+
+def strength(ins, panel, close, st: Store, sme: dict, big, rounds: int = 200) -> None:
+    """docs/PORTFOLIO_TEST.md, "Rs 500 Cr and up against random strong shares". Reads only."""
+    import multiprocessing as mp
+    t = st.read('clean/current/insider_trades.parquet')
+    now = track.events(t.assign(isin=lt.line_of(t['isin'])), None, close)
+    c = ['isin', 'day', 'signal', 'value']
+    ev = pd.concat([ins.loc[ins['day'] < NEW_FROM, c], now.loc[now['day'] >= NEW_FROM, c]], ignore_index=True)
+    ev = lt.space(ev[ev['isin'].isin(panel.lines) & ev['signal'].isin(pt.KINDS)], panel.sessions)
+    e = pt.entries(lt.measure(ev, panel), panel)
+    e = e[[panel.sessions[p] > sme.get(panel.lines[k], pd.Timestamp(0)) for p, k in zip(e['p'], e['c'])]].reset_index(drop=True)
+    lines = {'all sizes': e, 'Rs 500 Cr or more': e[[bool(big[p, k]) for p, k in zip(e['p'], e['c'])]].reset_index(drop=True)}
+    hi = close.rolling(250, min_periods=120).max().to_numpy()
+    with np.errstate(invalid='ignore', divide='ignore'):
+        near = panel.close / hi >= 0.95
+    base = panel.ok & np.isfinite(panel.close)
+    starts = {y: int(panel.sessions.searchsorted(pd.Timestamp(f'{y}-01-01'))) for y in (2020, 2024)}
+    _G.clear()
+    _G.update(panel=panel, e={k: {s: x[x['p'] >= s].reset_index(drop=True) for s in starts.values()} for k, x in lines.items()},
+              pool={(k, n): base & a & b for k, a in (('all sizes', True), ('Rs 500 Cr or more', big)) for n, b in (('same size of trading', True), ('also within 5% of their high', near))})
+    jobs = [(k, n, s, i) for k, n in _G['pool'] for s in starts.values() for i in range(rounds)]
+    with mp.get_context('fork').Pool() as pool:
+        got = dict(zip(jobs, pool.map(_strong_job, jobs, chunksize=10)))
+    ix = pd.concat(st.many('research/nse/indices/', ['date', 'symbol', 'close']) + st.many('indices/daily/nse/', ['date', 'symbol', 'close']), ignore_index=True)
+    ix['date'] = pd.to_datetime(ix['date'])
+    level = lambda name: ix[ix['symbol'].str.lower() == name].drop_duplicates('date').set_index('date')['close'].sort_index().reindex(panel.sessions).ffill()  # noqa: E731
+    for y, s in starts.items():
+        for k in lines:
+            x = _G['e'][k][s]
+            r = pt.simulate(x, panel.close, panel.sessions, s)
+            mine = pt.stats(r['eq'])
+            say(f'BEGUN {y}, {k}: insiders {mine["a_year"]:.1f}% a year, worst fall {mine["worst_fall"]:.1f}, {r["held"].mean():.1f} names held, {len(r["trades"])} trades, '
+                f'{len(x)} possible buys, {int(near[x["p"], x["c"]].sum())} of them within 5% of their high; by year {pt.by_year(r["eq"])}')
+            for n in ('same size of trading', 'also within 5% of their high'):
+                a = np.array([got[k, n, s, i] for i in range(rounds)])
+                few = np.mean([(_G['pool'][k, n][p] & (panel.groups(p)[0] == q)).sum() == 0 for p, q in zip(x['p'], x['size'])]) * 100
+                say(f'    {rounds} random portfolios, {n}: middle {np.median(a):.1f}% a year, 5th to 95th {np.quantile(a, .05):.1f} to {np.quantile(a, .95):.1f}; '
+                    f'insiders ahead of {(a < mine["a_year"]).mean() * 100:.1f}%; buys with no look-alike, kept as they were {few:.1f}%')
+        say(f'BEGUN {y}: Nifty 500 {pt.stats(level("nifty 500").iloc[s:].dropna())["a_year"]:.1f}, Smallcap 250 {pt.stats(level("nifty smallcap 250").iloc[s:].dropna())["a_year"]:.1f}')
+
+
 def _grid_job(job):
     """One portfolio in a worker: (entry name, exit name, round of random companies or None) -> yearly results of the three stretches."""
     name, out, seed = job
@@ -553,6 +601,8 @@ def run(st: Store, alone: str = '') -> pd.DataFrame | None:
         x = both['a'] / both['b']
         say(f'market cap today against the site: {len(both)} companies, middle ratio {x.median():.2f}, within 10% {x.between(.9, 1.1).mean() * 100:.0f}%, '
             f'same side of Rs 500 Cr {((both["a"] >= fw.MIN_CAP) == (both["b"] >= fw.MIN_CAP)).mean() * 100:.0f}%')
+        if alone == 'strength':
+            return strength(ins, panel, close, st, sme, big)
         signal_only(ins, panel, close, st, sme, big)
         return frameworks(ins, t, clean_all_deals(st, find, names), panel, close, st, sme, big)
     deals = clean_all_deals(st, find, names)
@@ -600,7 +650,8 @@ def run(st: Store, alone: str = '') -> pd.DataFrame | None:
 if __name__ == '__main__':
     import r2_writer
     store = Store(r2_writer.r2_client(), r2_writer.BUCKET)
-    if '--signal-only' in sys.argv or '--frameworks' in sys.argv:
-        run(store, alone='signal-only' if '--signal-only' in sys.argv else 'frameworks')
+    alone = next((k for k in ('signal-only', 'frameworks', 'strength') if f'--{k}' in sys.argv), '')
+    if alone:
+        run(store, alone=alone)
     else:
         (splits if '--splits' in sys.argv else against if '--against' in sys.argv else run)(store)

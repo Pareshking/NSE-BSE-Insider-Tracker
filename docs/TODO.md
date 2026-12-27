@@ -29,7 +29,8 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
   reading of scans is stopped and its scripts removed. Saved with BSE's SAST table (`scripts/bse_old_tables.py`); 5 and 8 Oct 2015 are missing at BSE. **Backtest run 27 Dec** (`docs/EARLY_TEST.md`, run 52043499798): 17.8% a year against
   8.1 for the Nifty 500, passes; Rs 500 Cr or more 13.3. But only level with random companies near their high (ahead of 68% and 37%), and 2014 made most of it. No signal changed.
 - **Done 27 Dec**: both portfolio tests on the Evidence page, random strong shares beside them, year by year (`insiders_clean/backtests.py`).
-- Next: rights issues adjusted on the live site as in the history; Rs 500 Cr and up against random strong shares in 2020-26, which was never measured.
+- Next: rights issues adjusted on the live site as in the history.
+- **Done 27 Dec**: Rs 500 Cr and up against random strong shares (`docs/PORTFOLIO_TEST.md`, run 52048804501): ahead of 98% from 2020, 57.5% begun in 2024, 37% in 2010-15. The lead is one stretch of three; no signal changed.
 - Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
   shareholding filings are read (their older XBRL needs its own reader).
 

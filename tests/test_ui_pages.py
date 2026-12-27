@@ -800,5 +800,5 @@ def test_the_evidence_page_shows_every_signal_tested_over_ten_years(data_dir, mo
 
 def test_the_evidence_page_puts_the_insider_portfolio_beside_random_strong_shares(data_dir, monkeypatch):
     page = _page(monkeypatch, data_dir, 'track_record')
-    assert 'Do insider picks beat simply buying strong shares?' in page and 'Random strong shares, no insider' in page
-    assert 'Behind the Nifty 500 in 2010, 2011 and 2013' in page and 'they beat only 37% in 2010-15' in page and '+17.8%' in page
+    assert 'Do insider picks beat simply buying strong shares?' in page and 'Random strong shares, ₹500 Cr and up' in page
+    assert 'Behind the Nifty 500 in 2010, 2011 and 2013' in page and 'the picks beat 37% of 200 such portfolios' in page and '+17.8%' in page
