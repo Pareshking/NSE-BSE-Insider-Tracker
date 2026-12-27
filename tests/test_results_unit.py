@@ -1,7 +1,7 @@
 """A results filing typed in the wrong unit (insiders_clean/results.wrong_unit). Figures are made up."""
 import pandas as pd
 
-from insiders_clean.results import wrong_unit
+from insiders_clean.results import mark_superseded, wrong_unit
 
 
 def filings(*last, n=4):
@@ -23,3 +23,10 @@ def test_one_sign_alone_changes_nothing():
     assert same(wrong_unit(filings({'quarter_revenue': 4.3e7})))                                                  # a quarter without sales
     assert same(wrong_unit(filings({'quarter_revenue': 4.3e7, 'quarter_profit': 3.4e6, 'quarter_eps_basic': 3.4}, n=2)))   # too few to compare with
     assert same(wrong_unit(filings({'quarter_revenue': 4.3e7, 'quarter_profit': 2e6, 'quarter_eps_basic': 3.4})))  # not a power of ten
+
+
+def test_a_result_sent_twice_at_one_moment_is_live_once():
+    r = {'symbol': 'ALPHA', 'period_end': '2026-09-30', 'consolidated': 'Standalone', 'broadcast_at': '2026-11-15T10:00:00+05:30', 'quarter_revenue': 1.0, 'quarter_profit': None}
+    d = mark_superseded(pd.DataFrame([r | {'event_id': 'x:1', 'quarter_profit': 2.0}, r | {'event_id': 'x:2'}, r | {'event_id': 'x:3', 'consolidated': 'Consolidated'},
+                                      r | {'event_id': 'x:0', 'broadcast_at': '2026-11-14T10:00:00+05:30', 'quarter_profit': 9.0}]))
+    assert d.set_index('event_id')['superseded'].to_dict() == {'x:1': False, 'x:2': True, 'x:3': False, 'x:0': True}

@@ -388,6 +388,12 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
            df['consolidated'].astype(str).str.strip().str.lower()]
     latest = at.groupby(key).transform('max')
     df['superseded'] = (at < latest).fillna(False).astype(bool)
+    # sent twice at the same moment (28 Dec 2026, 16 rows of BSE's): the one with more figures read stays, then the last by id
+    last = df[~df['superseded'] & at.notna()]
+    if 'event_id' in df and len(last):
+        figures = last[[c for c in last.columns if c.startswith(('quarter_', 'ytd_'))]].notna().sum(axis=1)
+        k = pd.DataFrame({'a': key[0], 'b': key[1], 'c': key[2]}).loc[last.index].assign(n=figures, e=last['event_id'].astype(str)).sort_values(['n', 'e'])
+        df.loc[k.index[k.duplicated(['a', 'b', 'c'], keep='last')], 'superseded'] = True
     return df
 
 
