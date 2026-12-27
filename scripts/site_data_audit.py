@@ -425,6 +425,7 @@ class Audit:
         big = S[num(S['market_cap']).ge(1e9)]
         j = big.merge(I[['isin', 'macro', 'sector', 'basic_industry', 'source']], on='isin', how='left', suffixes=('', '_ind'))
         self.check('industry', 'company over Rs 100 Cr with no full industry', j, j['basic_industry'].isna(), ['isin', 'nse_symbol', 'display_name', 'sector_ind', 'source', 'market_cap'])
+        self.check('industry', 'company over Rs 100 Cr with no official sector', j, ~j['source'].isin(['nse', 'bse', 'nse_index']), ['isin', 'nse_symbol', 'display_name', 'sector_ind', 'source', 'market_cap'])
         self.check('industry', 'repeated company', I, I['isin'].duplicated(keep=False), I.columns)
         T = self.read('clean/current/tradability.parquet')
         self.check('tradability', 'last price over 10 days old', T, day(T['last_price_date']) < pd.Timestamp('2026-12-14'), ['symbol', 'series', 'last_price_date'])

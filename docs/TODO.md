@@ -28,7 +28,8 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [ ] Rebuild after each merge: Clean only, NSE events (all), R2 storage (its BSE step), Precompute; then the audit again, before and after.
 - [ ] Shareholding: 3,028 NSE filings listed and not read; catch-up started 27 Dec, 300 a round.
 - [x] Rights issues only BSE names: terms from the companies' listing filings on BSE (`collectors/bse/rights.py`).
-- [ ] Industry blank for 418 companies over 100 Cr, mostly NSE SMEs.
+- [x] 28 Dec: NSE's own sector for its SME companies from the index company's member lists (532 companies).
+- [ ] Industry and basic industry of NSE-only companies (their sector is known now); NSE's quote page refuses our runners.
 - [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results). First catch-up to run after the merge.
 - [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [x] Depository trade reports (promoters and 5%+ holders, every trade): collected, and the crossings no filing covers join the SAST table.

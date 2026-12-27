@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -100,7 +101,7 @@ def test_build_nse_wins_then_bse_then_vr_master():
     vr = pd.read_csv(ROOT / 'reference_data' / 'security_master_20260901.csv', dtype=str, keep_default_na=False)
     t, counts = I.build(nse, bse, sec, vr)
     assert list(t.columns) == I.COLUMNS == ['isin', 'nse_symbol', 'bse_code', 'macro', 'sector', 'industry',
-                                            'basic_industry', 'source', 'as_of']
+                                            'basic_industry', 'source', 'as_of', 'vr_industry']
     r = t.set_index('isin')
     assert r.loc['INE117A01022', 'source'] == 'nse' and r.loc['INE117A01022', 'macro'] == 'Industrials'
     assert r.loc['INE117A01022', 'bse_code'] == '500002' and r.loc['INE117A01022', 'nse_symbol'] == 'ABB'
@@ -110,7 +111,7 @@ def test_build_nse_wins_then_bse_then_vr_master():
     assert pd.isna(v['macro']) and pd.isna(v['basic_industry']) and v['as_of'] == pd.Timestamp('2026-09-01')
     assert r.loc['INE117A01022', 'as_of'] == pd.Timestamp(NOW.date())
     assert 'INF789F1AOK7' not in r.index and len(t) == 4
-    assert counts == {'nse': 1, 'bse': 2, 'vr_master': 1, 'rows': 4, 'securities_without_class': 0}
+    assert counts == {'nse': 1, 'bse': 2, 'nse_index': 0, 'vr_master': 1, 'rows': 4, 'securities_without_class': 0}
 
 
 def test_bse_due_skips_what_nse_covers():
@@ -412,3 +413,29 @@ def test_bse_parallel_one_refusal_stops_every_worker(tmp_path, monkeypatch):
     assert report['bse']['stopped'].startswith('refused (HTTP 403')
     assert len(df) < 20   # the slow worker stopped well before its 20 codes
     assert 'another worker' in report['bse']['by_worker']['w1']['stopped']
+
+
+LIST = b'Company Name,Industry,Symbol,Series,ISIN Code\nAlpha SME Ltd.,Oil Gas & Consumable Fuels,ALPHASME,SM,INE0AAA01012\nABB India Ltd.,Services,ABB,EQ,INE117A01022\n'
+
+
+def test_index_lists_give_the_sector_where_no_quote_page_does():
+    x = I.parse_index_list(LIST, 'ind_niftysmelist.csv').assign(fetched_at=NOW)
+    nse = pd.DataFrame([{**I.parse_nse(nse_answer({'macro': 'Energy', 'sector': 'Oil, Gas & Consumable Fuels', 'industry': 'Gas', 'basicIndustry': 'LPG'}), 'ABB'), 'fetched_at': NOW}])
+    sec = pd.DataFrame({'isin': ['INE117A01022', 'INE0AAA01012'], 'nse_symbol': ['ABB', 'ALPHASME'], 'bse_code': [None, None]})
+    vr = pd.DataFrame([{'nse_symbol': 'ALPHASME', 'bse_scrip_code': '', 'isin': 'INE0AAA01012', 'sector': 'Energy & more', 'industry': 'Refineries', 'date': '2026-09-01'}])
+    t, n = I.build(nse, None, sec, vr, x)
+    r = t.set_index('isin').loc['INE0AAA01012']
+    assert (r['macro'], r['sector'], r['source'], r['vr_industry']) == ('Energy', 'Oil, Gas & Consumable Fuels', 'nse_index', 'Refineries') and pd.isna(r['industry'])
+    assert t.set_index('isin').loc['INE117A01022', 'source'] == 'nse' and n['nse_index'] == 1 and n['vr_master'] == 0
+    with pytest.raises(ValueError):
+        I.parse_index_list(b'<!DOCTYPE html><html>', 'x.csv')
+
+
+def test_index_lists_are_kept_when_the_site_does_not_answer(tmp_path, monkeypatch):
+    import industry as ind
+    r2 = _r2(tmp_path, monkeypatch)
+    ok = lambda u: type('R', (), {'status_code': 200, 'content': LIST if 'sme' in u else b'<html>'})()   # noqa: E731
+    ind.index_lists(r2, rep := {}, ok)
+    assert rep['nse_index']['ind_niftysmelist.csv'] == 2 and 'not read' in rep['nse_index']['ind_niftytotalmarket_list.csv']
+    ind.index_lists(r2, {}, lambda u: type('R', (), {'status_code': 403, 'content': b''})())
+    assert len(_pq(r2, ind.INDEX_KEY)) == 2

@@ -279,7 +279,8 @@ INDUSTRY_LEVELS = ('macro', 'sector', 'industry', 'basic_industry')
 
 def industry_of(isin, table: pd.DataFrame | None = None) -> dict | None:
     """One company's classification: {macro, sector, industry, basic_industry, source, as_of}, or None when no
-    list classifies it. `source` says whose words they are: 'nse', 'bse' (the same four-level scheme) or
+    list classifies it. `source` says whose words they are: 'nse', 'bse' (the same four-level scheme),
+    'nse_index' (NSE's index lists: macro and sector, with the export's industry in `vr_industry`) or
     'vr_master' (the Value Research export: its own two levels in `sector` and `industry`, macro and basic
     industry empty). A level the source left blank is None, never a guess."""
     t = industry_table() if table is None else table
@@ -289,7 +290,7 @@ def industry_of(isin, table: pd.DataFrame | None = None) -> dict | None:
     if hit.empty:
         return None
     r = hit.iloc[0]
-    return {k: (None if pd.isna(r[k]) else r[k]) for k in (*INDUSTRY_LEVELS, 'source', 'as_of')}
+    return {k: (None if pd.isna(r[k]) else r[k]) for k in (*INDUSTRY_LEVELS, 'source', 'as_of')} | {'vr_industry': None if pd.isna(r.get('vr_industry')) else r.get('vr_industry')}
 
 
 def with_industry(df: pd.DataFrame, on: str = 'isin', table: pd.DataFrame | None = None,
