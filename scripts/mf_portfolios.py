@@ -768,7 +768,7 @@ def _concat(r2, prefix: str) -> pd.DataFrame:
 
 
 def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: pd.DataFrame, lists: pd.DataFrame,
-                  amfi: pd.DataFrame, factors: dict, gaps=frozenset()) -> dict:
+                  amfi: pd.DataFrame, factors: dict, gaps=frozenset(), swaps=None) -> dict:
     """The scheme tables from the scheme archive: changes (every scheme, valued at the stock table's month price),
     per scheme-month, the site's slim moves, and the scheme count check; plus `checks`, per month the house-ISIN rows
     where the schemes' change does not add up to the house table's (0 expected)."""
@@ -780,7 +780,8 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
     months = sorted(sc['month'].unique()) if len(sc) else []
     for prev, cur in zip(months, months[1:]):
         g = {a for a, m in gaps if m in (prev, cur)}
-        x = mf_holdings.scheme_changes(mf_holdings.as_filed(sc[sc['month'] == cur], g), mf_holdings.as_filed(sc[sc['month'] == prev], g), factors.get(cur))
+        x = mf_holdings.scheme_changes(mf_holdings.as_filed(sc[sc['month'] == cur], g), mf_holdings.as_filed(sc[sc['month'] == prev], g), factors.get(cur),
+                                       (swaps or {}).get(cur))
         if len(x):
             parts.append(x)
     s = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=mf_holdings.SCHEME_CHANGE_COLS)
@@ -805,6 +806,18 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
                         ignore_index=True)
     out['scheme_coverage'] = cov.sort_values(['month', 'amc']).reset_index(drop=True)
     return out
+
+
+def first_traded(r2, months: list[str]) -> pd.Series:
+    """ISIN -> the first day it traded on NSE or BSE in the price files of `months` and the month before them."""
+    from clean_writer import read_parquet
+    parts = []
+    for m in [str(pd.Period(months[0], 'M') - 1), *months]:
+        for x in ('nse', 'bse'):
+            p = read_parquet(r2, f'prices/daily/{x}/{m}.parquet')
+            if p is not None and len(p):
+                parts.append(p.groupby('isin')['date'].min())
+    return pd.to_datetime(pd.concat(parts)).groupby(level=0).min() if parts else pd.Series(dtype='datetime64[ns]')
 
 
 def rebuild(r2) -> dict:
@@ -833,11 +846,13 @@ def rebuild(r2) -> dict:
         a is not None and len(a) for a in acts) else None
     acts, not_moved = mf_holdings.unmoved_actions(acts, h)   # a bonus of preference shares multiplies no holding (TVS Holdings)
     gaps = mf_holdings.hedge_gaps(h)
-    ch, factors = [], {}
+    ch, factors, swaps = [], {}, {}
     for prev, cur in zip(months, months[1:]):
         f = factors[cur] = mf_holdings.share_factors(acts, prev, cur)
+        fund = h[h['kind'].eq('mf')]
+        swaps[cur] = mf_holdings.share_swaps(fund[fund['month'] == cur], fund[fund['month'] == prev], acts)
         g = {a for a, m in gaps if m in (prev, cur)}
-        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(h[h['month'] == prev], g), factors=f))
+        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(h[h['month'] == prev], g), factors=f, swaps=swaps[cur]))
     chg = pd.concat(ch, ignore_index=True) if ch else pd.DataFrame()
     sh = read_parquet(r2, 'clean/current/shareholding.parquet')
     stock = pd.DataFrame()
@@ -849,12 +864,13 @@ def rebuild(r2) -> dict:
         # the company" divides by, so a split is never read as a large share of the company bought.
         tot = mf_holdings.company_shares(sh, acts, months)
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
+        stock['new_issue'] = mf_holdings.new_issues(stock, h, first_traded(r2, months), pd.concat(swaps.values(), ignore_index=True))
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
     lists, amfi = _concat(r2, SCHEME_LIST_ARCHIVE), _concat(r2, AMFI_ARCHIVE)
     schemes = {}
     if len(sc) or len(lists):
-        schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors, gaps)
+        schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors, gaps, swaps)
         for k in ('scheme_changes', 'scheme_month', 'scheme_moves', 'scheme_coverage'):
             put_parquet(r2, CLEAN[k], schemes[k])
     # How much of the industry the collected houses are: at each quarter-end month, their shares against the mutual-fund
@@ -895,7 +911,7 @@ def rebuild(r2) -> dict:
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'hedge_months_as_filed': sorted(gaps),
+            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 

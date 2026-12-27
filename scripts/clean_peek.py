@@ -1121,6 +1121,14 @@ def mf_rebuild_flows(r2) -> int:
     print('actions left out:', rep['actions_left_out'])
     print('house-months compared as filed:', rep['hedge_months_as_filed'])
     print('scheme rows not adding up:', rep['schemes'].get('not_adding_up'))
+    print('--- shares given for shares\n' + pd.DataFrame(rep['swaps']).to_string())
+    st = made['clean/current/mf_stock_month.parquet']
+    st = st[st['house_kind'].eq('mf')]
+    f = read_parquet(r2, 'clean/current/market_flows.parquet')
+    f = f[(f['source'] == 'sebi') & (f['segment'] == 'equity')]
+    t = pd.DataFrame({'sebi': f.groupby(pd.to_datetime(f['date']).dt.strftime('%Y-%m'))['net_cr'].sum(), 'ours, traded': st[~st['new_issue']].groupby('month')['filed_net_cr'].sum(),
+                      'new issues': st[st['new_issue']].groupby('month')['filed_net_cr'].sum(), 'site (hedges off)': st.groupby('month')['all_net_cr'].sum()})
+    print("--- on SEBI's basis, Rs Cr\n" + t.round(0).to_string())
     real = globals()['read_parquet']
     globals()['read_parquet'] = lambda r, k: made[k] if k in made else real(r, k)
     return mf_flows(r2)

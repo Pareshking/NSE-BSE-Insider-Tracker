@@ -108,9 +108,11 @@ def test_net_hedges_takes_shorts_off_and_schemes_still_add_up():
     assert h2.set_index('isin').loc[b, 'shares'] == 50 and h2.set_index('isin').loc[b, 'hedged'] == 0
     back = m.house_from_schemes(sc2).set_index('isin')
     assert back.loc[a, 'shares'] == 500 and back.loc[a, 'active_shares'] == 500   # the schemes add up to the house
-    # a month with no hedges read is left as filed
+    # a month with no hedges read is left as filed, but for the arbitrage scheme's 900: hedged whether its futures were read or not
     h3, _ = m.net_hedges(h, sc, hg.iloc[:0])
-    assert h3['shares'].tolist() == h['shares'].tolist()
+    assert h3.set_index('isin')['shares'].to_dict() == {a: 1300, b: 50}
+    h4, _ = m.net_hedges(h, sc[sc['scheme_key'] != 'arbitrage'], hg.iloc[:0])
+    assert h4['shares'].tolist() == h['shares'].tolist()
 
 
 def test_price_and_coverage_read_the_filed_shares():
@@ -187,3 +189,45 @@ def test_by_stock_counts_every_scheme_and_the_site_reads_it_by_default():
     e = every_scheme(s)
     assert e['active_net_cr'].iat[0] == s['all_net_cr'].iat[0] and e['houses_adding'].iat[0] == 1
     assert every_scheme(s.drop(columns=['all_net_cr'])) is not None   # a table built before: read as it is
+
+
+def _arb_house(months, futures_in):
+    """One house: an arbitrage scheme with 1,000 shares and a flexi-cap one with 500, futures read only in `futures_in`."""
+    sc, hg = [], []
+    for m in months:
+        for key, name, n in (('arbitrage', 'X Arbitrage Fund', 1000.0), ('flexi', 'X Flexi Cap Fund', 500.0)):
+            sc.append({'amc': 'x', 'month': m, 'scheme_key': key, 'scheme': name, 'isin': 'INE000A01010', 'name': 'A', 'shares': n,
+                       'value_lakh': n, 'passive': False})
+        if m in futures_in:
+            hg.append({'amc': 'x', 'month': m, 'scheme_key': 'arbitrage', 'scheme': 'X Arbitrage Fund', 'isin': 'INE000A01010', 'name': 'A',
+                       'futures_qty': -900.0, 'scheme_shares': 1000.0, 'hedged_shares': 900.0, 'passive': False, 'source': 'portfolio sheet'})
+    h = pd.DataFrame([{'amc': 'x', 'month': m, 'isin': 'INE000A01010', 'name': 'A', 'shares': 1500.0, 'active_shares': 1500.0,
+                       'value_lakh': 1500.0, 'schemes': 2, 'active_schemes': 2} for m in months])
+    return h, pd.DataFrame(sc), pd.DataFrame(hg)
+
+
+def test_an_arbitrage_scheme_is_hedged_in_a_month_its_futures_have_no_quantity():
+    from insiders_clean import mf_holdings as M
+    months = ['2026-03', '2026-04']
+    h, sc, hg = _arb_house(months, ['2026-03'])     # April: prices and margin only (Aditya Birla)
+    nh, ns = M.net_hedges(h, sc, hg)
+    assert nh['shares'].tolist() == [500.0, 500.0] and nh['hedged_arb'].tolist() == [1000.0, 1000.0]
+    assert ns.groupby('month')['shares'].sum().tolist() == [500.0, 500.0]
+    ch = M.changes(nh[nh['month'] == months[1]], nh[nh['month'] == months[0]])
+    assert ch['change'].tolist() == [0.0]           # not 900 shares bought
+    # compared as filed for its other hedges, the arbitrage part stays off on both sides
+    assert M.as_filed(nh, {'x'})['shares'].tolist() == [500.0, 500.0]
+
+
+def test_a_house_with_a_month_not_archived_by_scheme_keeps_its_arbitrage_shares():
+    from insiders_clean import mf_holdings as M
+    h, sc, hg = _arb_house(['2026-03', '2026-04'], [])
+    nh, _ = M.net_hedges(h, sc[sc['month'] == '2026-03'], hg)
+    assert nh['shares'].tolist() == [1500.0, 1500.0]
+
+
+def test_the_rule_a_file_is_made_under_is_not_the_scheme():
+    from insiders_clean import mf_holdings as M
+    rows = [('( Pursuant to Regulation 59A of Securities and Exchange Board of India (Mutual Funds) Regulations, 1996 )',),
+            ('Motilal Oswal Midcap Fund',), ('Name of Instrument', 'ISIN', 'Quantity')]
+    assert M._scheme(rows) == 'Motilal Oswal Midcap Fund'
