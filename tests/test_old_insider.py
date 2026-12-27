@@ -59,7 +59,7 @@ def test_splits_and_bonuses_in_the_wording_of_2010():
     from insiders_clean import adjust
     said = {'Fv Split Rs.10 To Rs.2': 0.2, 'Fv Spl-Rs10tore1/Div-1.50': 0.1, 'Bon 1:1/Fv Spl Rs.5tors.2': 0.2, 'Face Value Split Rs.10/- To Re.1/- Per Share': 0.1,
             'Fv Spl-Rs10tors5/Bon-2:1': 1 / 6, 'Bonus 1:2 And Face Value Split Rs.10/- To Rs.5/-': 1 / 3, 'Bonus 1:1 / Face Value Split From 10/- To Face Value 2/-': 0.1,
-            'Bonus 1:4': 0.8, 'Fv Split Rs.2/- To Re.1/-': 0.5, 'Annual General Meeting': None, 'Dividend Rs 10 To Holders': None, 'Rights Issue 5:6': None}
+            'Bonus 1 : 1 / Face Value Split From Rs 10/- Each To Rs 2/- Each': 0.1, 'Bonus 1:4': 0.8, 'Fv Split Rs.2/- To Re.1/-': 0.5, 'Annual General Meeting': None, 'Dividend Rs 10 To Holders': None, 'Rights Issue 5:6': None}
     a = pd.DataFrame({'isin': [f'INE{i:03d}A01' for i in range(len(said))], 'ex_date': '2010-03-01', 'purpose': 'other', 'ratio': None, 'face_value_from': None, 'face_value_to': None,
                       'subject': list(said)})
     f = oi.filed_actions(a)

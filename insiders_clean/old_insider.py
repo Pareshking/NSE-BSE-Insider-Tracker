@@ -140,7 +140,7 @@ def fill_isins(px: pd.DataFrame, listed: pd.DataFrame) -> tuple[pd.DataFrame, di
     return out, u.drop_duplicates()['how'].value_counts().to_dict()
 
 
-SPLIT = re.compile(r'(?:spl|sub-?\s*div).*?(\d+(?:\.\d+)?)\s*(?:/-)?\s*(?:per\s+share\s*)?to\s*(?:face\s+value\s*)?(?:(?:of\s*)?r[se]\.?\s*)?(\d+(?:\.\d+)?)', re.I | re.S)
+SPLIT = re.compile(r'(?:spl|sub-?\s*div).*?(\d+(?:\.\d+)?)[^\d:]{0,25}?to[^\d:]{0,20}?(\d+(?:\.\d+)?)', re.I | re.S)
 BONUS = re.compile(r'\bbon(?:us)?\b[^\d]{0,20}(\d+)\s*:\s*(\d+)', re.I)
 
 

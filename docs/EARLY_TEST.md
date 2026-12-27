@@ -15,7 +15,7 @@ the first run.** Code: `insiders_clean/old_insider.py`, `scripts/early_test.py` 
   market buys come only as such a notice. One whose role stays unknown is not used in the answer. "Officer" was wider in 1992 than KMP is now, so two together may be two managers.
 - **Value**: shares times the close of the last trade day. Market cap: shares in issue from holdings and their percentages in the filings nearest in time.
 - **Splits and bonuses**: NSE's wording of those years ('Bon 1:1/Fv Spl Rs.5tors.2') needed its own reader; found in the count of the data, before any return was worked out
-  (State Bank, Asian Paints and 25 others would have shown a false fall of 50% to 90%).
+  (State Bank, Asian Paints and some 20 others would have shown a false fall of 50% to 90%).
 - **Left out and counted**: no side, quantity or day; a trade dated after it was told, or told over 180 days late; a mode that does not say market.
 
 ## The rules
