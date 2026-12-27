@@ -1123,6 +1123,9 @@ def mf_rebuild_flows(r2) -> int:
     print('scheme rows not adding up:', rep['schemes'].get('not_adding_up'))
     print('--- schemes carried (no file that month)\n' + pd.DataFrame(rep['carried']).to_string())
     print('not carried:', rep['not_carried'])
+    a = pd.concat([read_parquet(r2, f'clean/current/{k}.parquet') for k in ('actions', 'bse_actions')], ignore_index=True)
+    a = a[a['purpose'].astype(str).str.contains('demerg|arrange|amalg|merger|spin', case=False)]
+    print('--- demergers and mergers filed\n' + a[[c for c in ('nse_symbol', 'symbol', 'company', 'isin', 'ex_date', 'purpose') if c in a]].to_string())
     print('--- shares given for shares\n' + pd.DataFrame(rep['swaps']).to_string())
     st = made['clean/current/mf_stock_month.parquet']
     st = st[st['house_kind'].eq('mf')]

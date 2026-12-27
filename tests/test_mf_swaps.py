@@ -64,3 +64,28 @@ def test_the_filed_net_keeps_hedged_shares_in():
     cur = _h('2026-07', [('h0', OLD, 300)]).assign(shares=150.0, active_shares=150.0)
     st = M.by_stock(M.changes(cur, prev)).iloc[0]
     assert st['all_net'] == 50 and round(st['filed_net_cr'] / st['price'] * 1e7) == 200
+
+
+def test_a_merger_is_read_though_most_houses_also_traded_and_one_file_still_shows_the_old_share():
+    houses = [f'h{n}' for n in range(16)]
+    prev = _h('2026-06', [(a, OLD, 10000 + 700 * n) for n, a in enumerate(houses)])
+    cur = _h('2026-07', [(a, TGT, (10000 + 700 * n) * .51 + (0 if n < 6 else 900 * n)) for n, a in enumerate(houses)] + [('h15', OLD, 5)])
+    sw = M.share_swaps(cur, prev, None)
+    assert sw[['old', 'new', 'kind', 'agree']].values.tolist() == [[OLD, TGT, 'merger', 6]] and sw['ratio'].iat[0] == .51
+    assert M.changes(cur, prev, swaps=sw).set_index(['amc', 'isin'])['change'].loc[('h8', TGT)].round() == 7200   # its own buying stays
+
+
+def test_a_demerger_is_counted_against_the_holding_on_the_record_date():
+    houses = [f'h{n}' for n in range(8)]
+    prev = _h('2026-03', [(a, OLD, 100 * (n + 1)) for n, a in enumerate(houses)])
+    now = [(a, 100 * (n + 1) + 37 * n * n + 11) for n, a in enumerate(houses)]      # every house traded it before the record date
+    cur = _h('2026-04', [(a, i, q) for a, q in now for i in (OLD, CHILD)])
+    sw = M.share_swaps(cur, prev, None)      # nothing filed: eight houses on 1 for 1
+    assert sw[['old', 'new', 'ratio', 'agree']].values.tolist() == [[OLD, CHILD, 1.0, 8]]
+
+
+def test_index_funds_buying_a_new_share_in_one_proportion_is_not_a_demerger():
+    houses = [f'h{n}' for n in range(9)]
+    prev = _h('2026-03', [(a, OLD, 1000 * (n + 1)) for n, a in enumerate(houses)])
+    cur = _h('2026-04', [(a, i, q * 1000 * (n + 1)) for n, a in enumerate(houses) for i, q in ((OLD, 1), (CHILD, .137))])
+    assert M.share_swaps(cur, prev, None).empty
