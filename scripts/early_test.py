@@ -85,7 +85,7 @@ def main() -> None:
     px, f = lt.adjusted(lt.one_series(px, None), acts)
     say(f'adjusted: {f.loc[f["kind"].isin(["split_bonus", "demerger"]), ["kind", "kind_basis"]].value_counts().to_dict()}; '
         f'large resets left: {f.loc[f["kind"].eq("other_large"), "kind_basis"].value_counts().to_dict()}')
-    j = px.assign(j=px.groupby('isin')['adj'].pct_change())
+    moves = j = px.assign(j=px.groupby('isin')['adj'].pct_change())
     j = j[(j['j'].abs() > 0.4) & (j['date'].diff().dt.days.between(0, 10))]
     say(f'one-day moves over 40% left: up {int((j["j"] > 0).sum())}, down {int((j["j"] < 0).sum())}, by year {j["date"].dt.year.value_counts().sort_index().to_dict()}')
     panel = lt.Panel(px)
@@ -95,6 +95,14 @@ def main() -> None:
     say(f'of those, in a company buyable the day before: {int(j["buyable"].sum())}; median price before {j["was"].median():.2f}; series {j["series"].value_counts().to_dict()}')
     show(pd.concat([j[j['buyable']].head(60), j[~j['buyable']].sample(min(12, int((~j['buyable']).sum())), random_state=1)]).assign(pct=lambda d: d['j'] * 100),
          ['symbol', 'date', 'prev_close', 'close', 'pct', 'value', 'buyable'], 'MOVES OVER 40%')
+    fell = moves[moves['j'].lt(-0.18) & moves['close'].gt(5) & moves['value'].gt(5e5)]
+    a = acts.assign(line=lt.line_of(acts['isin']), ex=pd.to_datetime(acts['ex_date'], errors='coerce'))
+    a = a[~a['purpose'].isin(['dividend'])]
+    near = [(r.symbol, r.date, r.j * 100, '; '.join(f'{x.ex:%d %b %Y} {x.purpose} {str(x.subject)[:70]}' for x in a[(a['line'] == r.isin) & (a['ex'] - r.date).abs().le(pd.Timedelta(days=15))].itertuples())) for r in fell.itertuples()]
+    near = pd.DataFrame(near, columns=['symbol', 'date', 'pct', 'filed'])
+    say(f'falls over 18% in a day, price over Rs 5: {len(near)}, with an action filed within 15 days {int(near["filed"].ne("").sum())}')
+    with pd.option_context('display.width', 260, 'display.max_colwidth', 170, 'display.max_rows', 300):
+        print(near[near['filed'].ne('') | near['pct'].lt(-40)].round(1).to_string(index=False), flush=True)
     named = ~panel.lines.str.startswith('?')
     say(f'{len(panel.sessions)} sessions {panel.sessions[0]:%d %b %Y} to {panel.sessions[-1]:%d %b %Y}; companies {len(panel.lines)}, stopped trading before the end '
         f'{int((panel.last < len(panel.sessions) - 60).sum())}; buyable at each year end '
