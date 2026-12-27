@@ -51,7 +51,7 @@ def filing_link(url, broadcast_at, now=None) -> str:
     url = str(url or '')
     if 'bseindia.com' not in url or '/AttachLive/' not in url:
         return url
-    at = pd.to_datetime(broadcast_at, errors='coerce', utc=True)
+    at = pd.to_datetime(broadcast_at, errors='coerce', utc=True, format='mixed')
     if pd.isna(at):
         return url
     today = (now if now is not None else pd.Timestamp.now(tz='UTC')).tz_convert('Asia/Kolkata').date()
@@ -396,7 +396,7 @@ def same_deal(r: pd.DataFrame) -> pd.DataFrame:
     r = r.reset_index(drop=True)
     who = r['isin'].where(r['isin'].notna(), r['symbol']) if 'isin' in r else r['symbol']
     figs = [_figures(x) for x in r.to_dict('records')]
-    at = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True)
+    at = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')
     shown = pd.to_numeric(r['shown'], errors='coerce').fillna(0)
     parent = list(range(len(r)))
 
@@ -448,7 +448,7 @@ def before_this(r: dict, reads: pd.DataFrame | None, price: dict | None, holding
     promoter holding and pledge (latest quarter), and insiders' open-market trades (last INSIDER_DAYS)."""
     out, isin, sym = [], r.get('isin'), r.get('symbol')
     has_isin = pd.notna(isin) and bool(str(isin).strip()) and str(isin).strip().lower() not in ('nan', 'none')
-    at = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True)
+    at = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True, format='mixed')
     fields = {f['name']: f for f in _json(r.get('fields'), []) if f.get('shown')}
     price = price or {}
     close = price.get('latest_close')
@@ -511,7 +511,7 @@ def before_this(r: dict, reads: pd.DataFrame | None, price: dict | None, holding
             e = reads[((reads['isin'] == isin) if has_isin and 'isin' in reads else (reads['symbol'] == sym))
                       & reads['status'].eq('read') & reads['category'].notna() & reads['category'].ne('routine')
                       & reads['event_id'].ne(r.get('event_id'))]
-            t = e['_broadcast_at_utc'] if '_broadcast_at_utc' in e else pd.to_datetime(e['broadcast_at'], errors='coerce', utc=True)
+            t = e['_broadcast_at_utc'] if '_broadcast_at_utc' in e else pd.to_datetime(e['broadcast_at'], errors='coerce', utc=True, format='mixed')
         e = e[(t < at - np.timedelta64(DEAL_HOURS, 'h')) & (t >= at - np.timedelta64(EARLIER_DAYS, 'D'))]
         # A pre-sorted per-company slice preserves the order; avoid sorting it for every card.
         if not reads_sorted:
@@ -546,7 +546,7 @@ def cards_html(r: pd.DataFrame, reads: pd.DataFrame, ctx=None, history: dict | N
     if reads is not None and not reads.empty:
         ordered_reads = reads.sort_values('broadcast_at', ascending=False, kind='stable').copy()
         # Parse timestamps once, then restrict to rows that can appear in a previous-filing context.
-        ordered_reads['_broadcast_at_utc'] = pd.to_datetime(ordered_reads['broadcast_at'], errors='coerce', utc=True)
+        ordered_reads['_broadcast_at_utc'] = pd.to_datetime(ordered_reads['broadcast_at'], errors='coerce', utc=True, format='mixed')
         ordered_reads = ordered_reads[
             ordered_reads['status'].eq('read') & ordered_reads['category'].notna() & ordered_reads['category'].ne('routine')
         ]

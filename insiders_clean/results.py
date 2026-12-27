@@ -264,6 +264,9 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
                 s = {}
         rows.append({**{k: v for k, v in r.items() if k != 'xbrl_json'}, **s})
     out = pd.DataFrame(rows).sort_values('broadcast_at', ascending=False, na_position='last').reset_index(drop=True)
+    if 'broadcast_at' in out:     # one form, to the second, in India's time: what every page parses
+        at = _moments(out['broadcast_at'])
+        out['broadcast_at'] = at.dt.tz_convert(IST).dt.floor('s').map(lambda t: t.isoformat() if pd.notna(t) else None).where(at.notna(), out['broadcast_at'])
     out = wrong_unit(out)
     out['ytd_disagrees'] = ytd_disagrees(out)
     return hold_doubtful(derive_quarters(same_result_twice(mark_superseded(out))))
@@ -374,6 +377,12 @@ def ytd_disagrees(df: pd.DataFrame) -> pd.Series:
     return (longer & q.gt(0) & y.gt(0) & (q > y * 1.001)).fillna(False).astype(bool)
 
 
+def _moments(s: pd.Series) -> pd.Series:
+    """Time stamps in UTC, each read by its own form: with one guessed form, "...10:48:49+05:30" beside "...22:30:58.073000+05:30"
+    turned the second blank, and an older copy of a result stayed live beside the newer one (28 Dec 2026)."""
+    return pd.to_datetime(s, errors='coerce', utc=True, format='mixed')
+
+
 def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
     """`superseded`: a later filing of the same company, period end and basis (standalone or consolidated) was
     broadcast, a revision mostly (audit 22 Oct: 1,639 rows share a company, period and basis, 891 of them
@@ -383,7 +392,7 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or not {'symbol', 'period_end', 'consolidated', 'broadcast_at'} <= set(df.columns):
         df['superseded'] = False
         return df
-    at = pd.to_datetime(df['broadcast_at'], errors='coerce', utc=True)
+    at = _moments(df['broadcast_at'])
     key = [df['symbol'].astype(str).str.upper(), df['period_end'].astype(str),
            df['consolidated'].astype(str).str.strip().str.lower()]
     latest = at.groupby(key).transform('max')
@@ -444,7 +453,7 @@ def first_filings(df: pd.DataFrame | None) -> dict:
     """{(period_end, basis in lower case): when that quarter's result was first broadcast}, from one company's rows."""
     if df is None or df.empty or not {'period_end', 'consolidated', 'broadcast_at'} <= set(df.columns):
         return {}
-    at = pd.to_datetime(df['broadcast_at'], errors='coerce', utc=True)
+    at = _moments(df['broadcast_at'])
     return at.groupby([df['period_end'].astype(str), df['consolidated'].astype(str).str.strip().str.lower()]).min().to_dict()
 
 

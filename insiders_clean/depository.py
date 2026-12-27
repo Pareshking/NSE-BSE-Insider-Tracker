@@ -102,7 +102,14 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, since: pd.Timestamp
     known, by_issuer = master.records, {}
     for i in known:
         by_issuer.setdefault(str(i)[:7], []).append(i)
+    listed = lambda x: (known[x] or {}).get('nse_symbol') or (known[x] or {}).get('bse_code')   # noqa: E731
+    ordinary = {}     # issuer code -> its ordinary shares: a partly paid line (IN9...: Airtel, Adani Enterprises, Ola) is the same company's
+    for i in known:
+        if str(i).startswith('INE') and str(i)[7:9] == '01' and listed(i):
+            ordinary.setdefault(str(i)[3:7], []).append(i)
     def current(i):   # noqa: E306
+        if str(i).startswith('IN9') and len(ordinary.get(str(i)[3:7], [])) == 1:
+            return ordinary[str(i)[3:7]][0]
         if i in known and ((known[i] or {}).get('nse_symbol') or (known[i] or {}).get('bse_code')):
             return i
         others = [x for x in by_issuer.get(str(i)[:7], []) if str(x)[7:9] == '01' and ((known[x] or {}).get('nse_symbol') or (known[x] or {}).get('bse_code'))]

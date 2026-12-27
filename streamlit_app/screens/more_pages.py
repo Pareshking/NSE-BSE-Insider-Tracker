@@ -340,14 +340,14 @@ def _latest_results(ctx, days: int) -> pd.DataFrame:
         return pd.DataFrame()
     r = res.copy()
     # when each quarter was first filed: one filed again months later is not a new result (Supreme Industries, Sept 2025 on 18 Nov 2026)
-    first = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True).groupby([r['isin'], r['period_end'].astype(str), r['consolidated'].astype(str)]).transform('min')
+    first = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed').groupby([r['isin'], r['period_end'].astype(str), r['consolidated'].astype(str)]).transform('min')
     # results.refiled over the whole column: one row at a time took 18 of the Dashboard's 25 seconds (27 Dec 2026)
-    r['_again'] = (pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True) - first).dt.days.ge(REFILED_DAYS)
+    r['_again'] = (pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed') - first).dt.days.ge(REFILED_DAYS)
     if 'superseded' in r:
         r = r[~r['superseded'].astype('boolean').fillna(False)]
     if 'xbrl_status' in r:
         r = r[r['xbrl_status'].fillna('ok') == 'ok']
-    r['_at'] = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True).dt.tz_convert('Asia/Kolkata').dt.tz_localize(None)
+    r['_at'] = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed').dt.tz_convert('Asia/Kolkata').dt.tz_localize(None)
     r['_end'] = pd.to_datetime(r['period_end'], errors='coerce')
     r['_cons'] = r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated')
     # Every comparison is like for like: consolidated with consolidated, standalone with standalone (19 Nov 2026: the

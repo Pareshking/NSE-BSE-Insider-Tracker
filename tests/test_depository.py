@@ -149,3 +149,8 @@ def test_a_promoter_the_depositories_call_an_ordinary_holder():
                        'acquirer_name': ['Asha K Rao', 'B Rao', 'C Das', 'Gamma Mutual Fund'], 'is_promoter': [False] * 4})
     assert mark_promoters(df, known) == 1 and df['is_promoter'].tolist() == [True, False, False, False]   # b-rao is another company's
     assert not df['promoter_as_filed'].any() and mark_promoters(df, set()) == 0
+
+
+def test_partly_paid_shares_belong_to_their_company():
+    t, _ = trades(row(1, isin='IN9111A01014'), row(2, isin='IN9222A01013'))
+    assert t['isin'].tolist()[0] == 'INE111A01033' and t['symbol'].tolist()[0] == 'ALPHA' and pd.isna(t['isin'].tolist()[1])
