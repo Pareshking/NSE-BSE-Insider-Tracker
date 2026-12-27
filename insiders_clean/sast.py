@@ -27,6 +27,9 @@ A mutual fund is never a company's promoter: ICICI Prudential Mutual Fund ticked
   less than half, the percentage filed (28 Dec 2026: 87 of BSE's 5,315 sized rows, 7 of NSE's 541). Which one is mistyped is not
   knowable from the row: reason 'figures_disagree'.
 
+* No shares and no percentage moved (28 Dec 2026: 248 BSE rows, 47 of NSE's): one member of a group named with its holding while
+  another member traded, or a preferential issue that diluted a holder. Reason 'no_shares_moved'; the stake after stays readable.
+
 A trade dated after its own filing (12 BSE rows: 22 Oct 2026 filed on 23 Jan 2026) takes the day it was filed, the latest it can have
 been; `trade_date_filed` keeps the date as typed.
 
@@ -75,7 +78,7 @@ WHOLE_STAKE_MIN_PCT = 70.0     # a promoter move this large ...
 ZERO_AFTER_PCT = 0.005         # ... to a stake after of 0% (to 2 decimals) ...
 OTHER_MODES = {'others', 'other'}   # ... filed with mode "Others"
 
-REASONS = ('lender_or_trustee', 'encumbrance_mode', 'filed_by_law_firm', 'promoter_whole_stake_out_mode_others', 'figures_disagree')
+REASONS = ('lender_or_trustee', 'encumbrance_mode', 'filed_by_law_firm', 'promoter_whole_stake_out_mode_others', 'figures_disagree', 'no_shares_moved')
 
 
 def _text(df: pd.DataFrame, col: str) -> pd.Series:
@@ -138,7 +141,8 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
                  & _num(df, 'post_stake_pct').abs().le(ZERO_AFTER_PCT))
     df['holder_kind'] = pd.Series('holder', index=df.index, dtype=object).mask(lender, 'lender').mask(agent, 'filing_agent')
     reason = pd.Series(None, index=df.index, dtype=object)
-    for mask, why in ((figures_disagree(df), REASONS[4]), (whole_out, REASONS[3]), (agent, REASONS[2]), (enc_mode, REASONS[1]), (lender, REASONS[0])):
+    still = ~pd.concat([_num(df, c).abs() for c in ('shares_acquired', 'shares_sold', 'pct_acquired', 'pct_sold')], axis=1).gt(0).any(axis=1)
+    for mask, why in ((still, REASONS[5]), (figures_disagree(df), REASONS[4]), (whole_out, REASONS[3]), (agent, REASONS[2]), (enc_mode, REASONS[1]), (lender, REASONS[0])):
         reason = reason.mask(mask, why)   # applied last-to-first, so the first rule in REASONS wins
     df['held_back_reason'] = reason
     date_after_filing(df)

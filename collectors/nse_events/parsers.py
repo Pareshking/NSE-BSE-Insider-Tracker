@@ -133,7 +133,7 @@ def drop_sast_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     # filed again with the percentage rounded another way (Kronox 29 Sep 2026: 85,66,400 shares as 23.08% then 23.09%; Century
     # Ply, Electcast, Raj TV): the same shares on the same days, leaving the same stake, is the same move (28 Dec 2026)
     sized = pd.to_numeric(order['shares_traded'], errors='coerce').abs() > 0
-    keep &= ~(sized & order['post_stake_pct'].notna() & order.duplicated([c for c in cols if c != 'percent_equity_traded'], keep='last'))
+    keep &= ~(sized & order['post_stake_pct'].notna() & order.duplicated([c for c in cols if c not in ('percent_equity_traded', 'trade_date_from')], keep='last'))
     # the same disclosure under a longer or shorter spelling of one name ("Gulshan V Chopra" and "Gulshan Chopra", Niraj Cement,
     # 20 Nov 2026: one move of 21.44 points listed twice): every word of one name is in the other, all else equal
     rest = [c for c in cols if c != 'acquirer_id']
@@ -256,6 +256,10 @@ def dividend_amount(subject) -> float | None:
     """Rupees a share (or a trust's unit) in an action's line: the sum of its dividends, or, where a trust's line opens with the
     total distribution and then lists its parts (interest, dividend, repayment), that total alone. None when no amount is printed."""
     amounts = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*(?:sh|unit)', str(subject or ''), re.IGNORECASE)]
+    # "Distribution - Rs 1.556 Consisting Of ..." (Knowledge Realty Trust, Nov 2025): the total, without "per unit"
+    total = re.match(r'\s*distribution\W*r[se]\.?\s*(\d+(?:\.\d+)?)', str(subject or ''), re.IGNORECASE)
+    if total:
+        return float(total.group(1))
     if not amounts:
         return None
     return amounts[0] if re.match(r'\s*distribution', str(subject), re.IGNORECASE) else sum(amounts)

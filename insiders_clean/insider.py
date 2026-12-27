@@ -446,6 +446,34 @@ def _pair_other_wording(nse: pd.DataFrame, bse: pd.DataFrame, same_person: bool)
     return pairs
 
 
+MOVE_KINDS = ('market', 'off_market', 'inter_se', 'other', 'missing')
+
+
+def _pair_same_move(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
+    """The last copies (28 Dec 2026, three left): one person, one company, one side, one day and one odd number of shares
+    (not a multiple of 50) on each exchange, the price within 10%, the kind or the holdings typed differently (TICL,
+    1,44,54 and 2,22,766 shares: 'market' at NSE in Dec 2025, 'other' at BSE in Jan 2026). One row a side only."""
+    key = ['isin', 'person_id', 'side', 'quantity', 'trade_date_to']
+    def pick(d):    # noqa: E306
+        one_day = d['trade_date_from'].isna() | d['trade_date_from'].astype(str).str[:10].eq(d['trade_date_to'].astype(str).str[:10])
+        q = pd.to_numeric(d['quantity'], errors='coerce').astype(float)
+        d = d[_present_all(d, key) & _true(q > 0) & _true(q % 50 != 0) & one_day & d['kind'].isin(MOVE_KINDS)]
+        return d.assign(trade_date_to=d['trade_date_to'].astype(str).str[:10])
+    n, b = pick(nse), pick(bse)
+    if n.empty or b.empty:
+        return []
+    theirs = {k: g.index for k, g in b.groupby(key, sort=False)}
+    pairs = []
+    for k, g in n.groupby(key, sort=False):
+        c = theirs.get(k)
+        if c is None or len(g) > 1 or len(c) > 1:
+            continue
+        x, y = (pd.to_numeric(v, errors='coerce') for v in (g['price'].iloc[0], b.at[c[0], 'price']))
+        if pd.notna(x) and pd.notna(y) and x > 0 and y > 0 and max(x, y) <= 1.1 * min(x, y):
+            pairs.append((g.index[0], c[0]))
+    return pairs
+
+
 VAGUE_KINDS = ('other', 'missing')
 VAGUE_ROLES = ('other', 'missing')
 
@@ -994,6 +1022,13 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
             df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
             into += got
+    left = df['is_primary'] & df['listed_on'].eq(df['exchange'])
+    same_move = _pair_same_move(df[left & df['exchange'].eq('nse')], df[left & df['exchange'].eq('bse')])
+    if same_move:
+        n_idx, b_idx = (list(x) for x in zip(*same_move))
+        df.loc[b_idx, 'is_primary'] = False
+        df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+        df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
     # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
     spell = {}
     for i, j in respelled:
@@ -1017,7 +1052,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             if 'person_role_source' in df:
                 df.at[i, 'person_role_source'] = 'bse_copy'
             roles += 1
-    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'rows_given_nse_spelling': renamed,
+    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'rows_given_nse_spelling': renamed,
                                   'kind_from_bse_copy': kinds, 'role_from_bse_copy': roles}
     bse_night = df['exchange'].eq('bse') & ~df['_bse_csv']
     t['nse_bse_copies'] = {'linked': len(pairs),

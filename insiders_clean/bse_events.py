@@ -144,6 +144,11 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, nse: pd.DataFrame |
         parsed = pd.to_numeric(df['promoter_holding_pct'], errors='coerce').notna()
         extra['not_parsed_yet'] = int((~parsed).sum())
         df = df[parsed]
+        # a quarter filed twice, the second a revision stamped with the first one's time (BRIGHTOUTD, Sep 2026): the revision stays
+        again = [c for c in ('quarter_end', 'submission_date', 'revised') if c in df]
+        if len(again) == 3:
+            last = df.sort_values(['submission_date', 'revised'], kind='stable').drop_duplicates(['bse_code', 'quarter_end'], keep='last')
+            extra['same_quarter_again'], df = len(df) - len(last), last.sort_index()
         nse = None   # BSE-only companies: nothing to link
     if stream == 'sast':   # one disclosure filed again is one row, as on NSE's list (27 Dec 2026)
         from collectors.nse_events.parsers import drop_sast_refilings

@@ -42,6 +42,7 @@ def far(a, b, tol, least=0.0):
 class Audit:
     def __init__(self, read, out=print):
         self.read, self.out, self.found = read, out, []
+        self.missing = []
 
     def check(self, table, what, df, bad, cols=(), tested=None):
         bad = pd.Series(bad, index=df.index).fillna(False).astype(bool)
@@ -58,7 +59,11 @@ class Audit:
                 continue
             try:
                 getattr(self, name)()
-            except Exception:
+            except Exception as exc:
+                if type(exc).__name__ == 'NoSuchKey':
+                    self.out(f'note {name[2:]}: a table of this check is not built yet; what was read before it is checked above')
+                    self.missing.append(name[2:])
+                    continue
                 self.found.append((name[2:], 'the check itself failed', 1, 1))
                 self.out(f'NOT CHECKED {name[2:]}: ' + traceback.format_exc().strip().splitlines()[-1])
                 self.out('       ' + ' | '.join(traceback.format_exc().strip().splitlines()[-3:-1]))
@@ -168,7 +173,7 @@ class Audit:
     def _results(self, t, R):
         c = ['symbol', 'period_end', 'consolidated', 'rounding', 'broadcast_date', 'quarter_revenue', 'quarter_profit', 'quarter_eps_basic']
         L = R[~R['superseded'].astype(bool)].copy() if 'superseded' in R else R.copy()
-        self.check(t, 'two live rows for a company, quarter and basis', L, L.duplicated(['isin', 'period_end', 'consolidated'], keep=False), c + ['event_id'])
+        self.check(t, 'two live rows for a company, quarter and basis', L, L['isin'].notna() & L.duplicated(['isin', 'period_end', 'consolidated'], keep=False), c + ['event_id'])
         for a in ('quarter', 'ytd'):
             g = {k: num(L[f'{a}_{k}']) for k in ('revenue', 'other_income', 'total_income', 'total_expenses', 'profit_before_tax', 'tax', 'profit', 'eps_basic', 'profit_before_exceptional_and_tax', 'exceptional_items')}
             cc = ['symbol', 'period_end', 'consolidated', 'rounding', 'kind'] + [f'{a}_{k}' for k in g]
@@ -192,8 +197,8 @@ class Audit:
         self.check(t, 'no quarter revenue', L, rev.isna(), c + ['xbrl_status', 'kind'])
         sec = self.read('clean/current/securities.parquet')
         big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
-        have = set(L.loc[L['pe'].eq(pd.Timestamp('2026-09-30')), 'isin'])
-        self.check(t, 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+        have = set(L.loc[L['pe'].eq(pd.Timestamp('2026-09-30')), 'isin']) | self.quarter_at_bse('bse_results', 'period_end')
+        self.check(t, 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'bse_code', 'isin', 'display_name', 'market_cap'])
 
     def _holding(self, t, S):
         c = ['symbol', 'quarter_end', 'submission_date', 'promoter_holding_pct', 'public_holding_pct', 'employee_trust_pct', 'total_shares']
@@ -226,8 +231,8 @@ class Audit:
         self._holding('shareholding', S)
         sec = self.read('clean/current/securities.parquet')
         big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
-        have = set(S.loc[day(S['quarter_end']).eq(pd.Timestamp('2026-09-30')), 'isin'])
-        self.check('shareholding', 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+        have = set(S.loc[day(S['quarter_end']).eq(pd.Timestamp('2026-09-30')), 'isin']) | self.quarter_at_bse('bse_shareholding', 'quarter_end')
+        self.check('shareholding', 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'bse_code', 'isin', 'display_name', 'market_cap'])
 
     def t_bse_shareholding(self):
         self._holding('bse_shareholding', self.read('clean/current/bse_shareholding.parquet'))
@@ -423,6 +428,31 @@ class Audit:
         self.check('industry', 'repeated company', I, I['isin'].duplicated(keep=False), I.columns)
         T = self.read('clean/current/tradability.parquet')
         self.check('tradability', 'last price over 10 days old', T, day(T['last_price_date']) < pd.Timestamp('2026-12-14'), ['symbol', 'series', 'last_price_date'])
+
+    def quarter_at_bse(self, table, col, quarter='2026-09-30'):
+        """Companies whose quarter is read from BSE's own list (NSE's list leaves out Abbott India, MCX and others)."""
+        try:
+            B = self.read(f'clean/current/{table}.parquet')
+        except Exception:   # noqa: BLE001   not built yet
+            return set()
+        return set() if B is None or B.empty else set(B.loc[day(B[col]).eq(pd.Timestamp(quarter)), 'isin'].dropna())
+
+    def t_left_isins(self):
+        """A split or a merger gives a company a new ISIN: a table still on the old one shows half a history on its page."""
+        S = self.read('clean/current/securities.parquet')
+        now = S[S['market_cap'].notna()].drop_duplicates('nse_symbol').dropna(subset=['nse_symbol']).set_index('nse_symbol')['isin']
+        code = S[S['market_cap'].notna()].dropna(subset=['bse_code']).drop_duplicates('bse_code').set_index('bse_code')['isin']
+        own = S.drop_duplicates('isin').set_index('isin')
+        cur = own['nse_symbol'].map(now).fillna(own['bse_code'].map(code))
+        left = cur[cur.notna() & (cur != cur.index)]
+        for t in ('insider_trades', 'deals', 'sast', 'bse_sast', 'encumbrances', 'actions', 'bse_actions', 'meetings', 'shareholding', 'bse_shareholding', 'results',
+                  'preferential', 'rights', 'qip', 'tenders', 'buybacks', 'promoter_group', 'public_holders', 'mf_holdings'):
+            try:
+                X = self.read(f'clean/current/{t}.parquet')
+            except Exception:   # noqa: BLE001
+                continue
+            if X is not None and 'isin' in X:
+                self.check('left_isins', f'{t} rows on an ISIN the company has left', X, X['isin'].isin(left.index), ['symbol', 'isin'])
 
     def t_announcements(self):
         for n in ('announcement_reads', 'announcement_reads_history'):

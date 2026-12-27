@@ -770,7 +770,8 @@ SAST_COLS = [('co', 'Company', 'l'), ('who', 'Holder', 'l ph'), ('act', '', 'l')
 
 
 # insiders_clean/sast.py reasons, as the row's tooltip on Stakes
-HELD_BACK_WHY = {'figures_disagree': 'The shares, the percentage and the stake after do not agree with each other in the filing',
+HELD_BACK_WHY = {'no_shares_moved': 'The filing names this holder but no shares moved',
+                 'figures_disagree': 'The shares, the percentage and the stake after do not agree with each other in the filing',
                  'filed_by_law_firm': 'Filed in the name of a law firm, which holds nothing: held back until the filing is read',
                  'promoter_whole_stake_out_mode_others': 'A promoter\'s whole stake of 70% or more to 0% with mode "Others": '
                                                          'held back until the filing is read'}
