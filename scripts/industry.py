@@ -61,6 +61,9 @@ BSE_HEADER = 'ComHeadernew/w'
 BSE_LIST = 'ListofScripData/w'
 BSE_LIST_PARAMS = {'Group': '', 'Scripcode': '', 'industry': '', 'segment': 'Equity', 'status': 'Active'}
 ARCHIVE = {'nse': 'archive/industry/nse.parquet', 'bse': 'archive/industry/bse.parquet'}
+INDEX_KEY = 'archive/industry/nse_index.parquet'      # written by the fetch alone; the build reads it
+INDEX_URL = 'https://www.niftyindices.com/IndexConstituent/'
+INDEX_LISTS = ('ind_niftysmelist.csv', 'ind_niftytotalmarket_list.csv')
 CLEAN_KEY = 'clean/current/industry.parquet'
 SECURITIES_KEY = 'clean/current/securities.parquet'
 VR_PATH = ROOT / 'reference_data' / 'security_master_20260901.csv'
@@ -462,6 +465,31 @@ class Saver:
         return self.stats
 
 
+def index_lists(r2, report: dict, get=None):
+    """NSE's index company's member lists (insiders_clean/industry.py, `nse_index`), latest answer per ISIN in INDEX_KEY. A
+    list that does not come leaves the stored answers as they are."""
+    import requests
+    from clean_writer import put_parquet, read_parquet
+    ua = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36'}
+    get = get or (lambda u: requests.get(u, headers=ua, timeout=60))
+    rep, frames = report.setdefault('nse_index', {}), []
+    for name in INDEX_LISTS:
+        try:
+            r = get(INDEX_URL + name)
+            if r.status_code != 200:
+                raise ValueError(f'HTTP {r.status_code}')
+            frames.append(I.parse_index_list(r.content, name).assign(fetched_at=now_utc()))
+            capture('nse', 'index_members', r.content, url=INDEX_URL + name, params=None, status=200, content_type='text/csv', covers={'list': name})
+            rep[name] = len(frames[-1])
+        except Exception as exc:  # noqa: BLE001 -- an extra: never costs the exchanges' answers
+            rep[name] = f'not read ({type(exc).__name__}: {exc})'
+    if frames:
+        old = read_parquet(r2, INDEX_KEY)
+        new = pd.concat(([] if old is None else [old]) + frames[::-1], ignore_index=True).drop_duplicates('isin', keep='last')
+        put_parquet(r2, INDEX_KEY, new.reindex(columns=I.INDEX_COLUMNS).reset_index(drop=True))
+        rep['companies'] = len(new)
+
+
 # ---- runs -------------------------------------------------------------------------------------
 
 def fetch(r2, out: Path, sources, limit: int | None, minutes: float, report: dict,
@@ -487,6 +515,8 @@ def fetch(r2, out: Path, sources, limit: int | None, minutes: float, report: dic
     saver = saver if saver is not None else Saver(r2, run)
     saver.live = live
     threads = []
+    if 'index' in sources:
+        index_lists(r2, report)
     if 'nse' in sources:
         todo = nse_due(sec, known['nse'], now, limit)
         report['nse'] = {'due': len(todo)}
@@ -544,7 +574,7 @@ def build(r2, src: Path | None, day, report: dict, dry_run: bool = False) -> dic
             put_parquet(r2, ARCHIVE[k], merged[k])
     sec = read_parquet(r2, SECURITIES_KEY)
     vr = pd.read_csv(VR_PATH, dtype=str, keep_default_na=False) if VR_PATH.exists() else None
-    table, counts = I.build(merged['nse'], merged['bse'], sec, vr)
+    table, counts = I.build(merged['nse'], merged['bse'], sec, vr, read_parquet(r2, INDEX_KEY))
     report['clean'] = counts
     if src is not None and (src / 'fetch_report.json').exists():
         report['fetch'] = json.loads((src / 'fetch_report.json').read_text())
@@ -626,7 +656,7 @@ def main(argv=None) -> int:
     f.add_argument('--out', required=True, type=Path)
     f.add_argument('--limit', type=int, default=400, help='at most this many symbols per exchange (0 = no limit)')
     f.add_argument('--minutes', type=float, default=75, help='stop asking after this many minutes')
-    f.add_argument('--sources', default='nse,bse')
+    f.add_argument('--sources', default='nse,bse,index')
     b = sub.add_parser('build')
     b.add_argument('--in', dest='src', type=Path, help='the fetch folder (absent: rebuild from the archive)')
     b.add_argument('--dry-run', action='store_true', help='build and print counts, write nothing')
@@ -645,7 +675,7 @@ def main(argv=None) -> int:
         from r2_writer import r2_client
         if a.cmd == 'fetch':
             sources = [s.strip() for s in a.sources.split(',') if s.strip()]
-            if set(sources) - {'nse', 'bse'}:
+            if set(sources) - {'nse', 'bse', 'index'}:
                 ap.error(f'unknown source in {a.sources}')
             fetch(r2_client(), a.out, sources, a.limit or None, a.minutes, report)
         else:

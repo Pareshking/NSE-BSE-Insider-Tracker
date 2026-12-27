@@ -33,9 +33,9 @@ on:
         required: false
         default: ''
       sources:
-        description: 'Comma list of nse, bse'
+        description: 'Comma list of nse, bse, index (the index company's member lists)'
         required: false
-        default: 'nse,bse'
+        default: 'nse,bse,index'
       build_only:
         description: 'Ask no exchange: rebuild the table from what R2 holds (archive, checkpoints, raw)'
         type: boolean
@@ -94,7 +94,7 @@ jobs:
         env:
           FULL: ${{ inputs.full }}
           LIMIT: ${{ inputs.limit }}
-          SOURCES: ${{ inputs.sources || 'nse,bse' }}
+          SOURCES: ${{ inputs.sources || 'nse,bse,index' }}
         run: |
           set -o pipefail
           # The fetch budget leaves room inside the job's timeout for setup, the raw flush and the artifact upload:

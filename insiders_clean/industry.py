@@ -11,6 +11,10 @@ Both exchanges publish the same four-level scheme (macro-economic sector > secto
   tests/fixtures/industry/). BSE's scrip master (`ListofScripData/w`, and its CSV `LitsOfScripCSVDownload/w`)
   gives the list of active scrips with ISIN, but its industry fields came back empty for all 5,141 scrips on
   19 Nov 2026 (`INDUSTRY` null; the CSV's last five columns blank), so it is read for the list only.
+* `nse_index` (28 Dec 2026): the member lists of NSE's own index company (niftyindices.com, `ind_niftysmelist.csv` with 532 SME
+  companies, `ind_niftytotalmarket_list.csv`), one level, the sector, in NSE's words. For companies that trade on NSE only,
+  which its quote page would class but refuses to our runners. The macro sector follows from the sector (each sector of the
+  scheme has one, read from the companies both levels are known for). The VR export's industry stays beside it in `vr_industry`.
 * `vr_master`: the Value Research export (reference_data/security_master_*.csv, 01 Sep 2026), two levels of its
   own vocabulary (`sector`, `industry`), used only for a company neither exchange classified. Its words are not
   NSE's ("Financial" against NSE's "Financial Services"), so `source` says which list a row's names come from.
@@ -24,7 +28,8 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-COLUMNS = ['isin', 'nse_symbol', 'bse_code', 'macro', 'sector', 'industry', 'basic_industry', 'source', 'as_of']
+COLUMNS = ['isin', 'nse_symbol', 'bse_code', 'macro', 'sector', 'industry', 'basic_industry', 'source', 'as_of', 'vr_industry']
+INDEX_COLUMNS = ['isin', 'nse_symbol', 'sector', 'list', 'fetched_at']
 LEVELS = ['macro', 'sector', 'industry', 'basic_industry']
 # archive/industry/{nse,bse}.parquet: the latest answer per symbol or scrip code
 NSE_ARCHIVE_COLUMNS = ['nse_symbol', 'isin', *LEVELS, 'status', 'fetched_at']
@@ -169,13 +174,29 @@ def merge(old: pd.DataFrame | None, new: pd.DataFrame | None, key: str, columns)
     return df.sort_values('fetched_at', kind='stable').drop_duplicates(key, keep='last').reset_index(drop=True)
 
 
+def _letters(x) -> str:
+    return ''.join(c for c in str(x).lower() if c.isalpha())
+
+
+def parse_index_list(body: bytes, name: str) -> pd.DataFrame:
+    """An index member list (Company Name, Industry, Symbol, Series, ISIN Code) -> INDEX_COLUMNS without fetched_at. Its
+    'Industry' is the scheme's sector. Raises ValueError when the file is not that list (the site answers a page for a wrong name)."""
+    import io
+    if b'ISIN Code' not in body[:300]:
+        raise ValueError(f'{name}: not a member list')
+    r = pd.read_csv(io.BytesIO(body), dtype=str)
+    d = pd.DataFrame({'isin': r['ISIN Code'].map(_company_isin), 'nse_symbol': r['Symbol'].map(_v), 'sector': r['Industry'].map(_v), 'list': name})
+    return d.dropna(subset=['isin', 'sector']).drop_duplicates('isin').reset_index(drop=True)
+
+
 def _as_of(ts) -> pd.Timestamp:
     return pd.Timestamp(ts).normalize()
 
 
 def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.DataFrame | None = None,
-          vr: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
-    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else the VR export's.
+          vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else NSE's index lists' sector,
+    else the VR export's.
     `securities` (clean/current/securities.parquet) supplies the other exchange's identifier and places a VR row
     by symbol or code (as insiders_clean/securities.py does). Returns (table, counts)."""
     sec = securities if securities is not None else pd.DataFrame(columns=['isin', 'nse_symbol', 'bse_code'])
@@ -186,7 +207,7 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
     isin_by_nse = {s: i for i, s in nse_of.items() if s}
     isin_by_bse = {c: i for i, c in bse_of.items() if c}
     out: dict[str, dict] = {}
-    counts = {'nse': 0, 'bse': 0, 'vr_master': 0}
+    counts = {'nse': 0, 'bse': 0, 'nse_index': 0, 'vr_master': 0}
 
     def add(isin, src, levels, as_of, nse_symbol=None, bse_code=None):
         out[isin] = {'isin': isin, 'nse_symbol': nse_of.get(isin) or nse_symbol,
@@ -204,6 +225,18 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
                 counts[src] -= 1   # two symbols of one ISIN: the later answer stands
             add(isin, src, {k: _v(r.get(k)) for k in LEVELS}, _as_of(r['fetched_at']),
                 **({key: str(r[key])}))
+    if index is not None and not index.empty:
+        macro_of, word = {}, {}     # the scheme's own spelling ("Oil, Gas & Consumable Fuels"; the lists leave commas out) and macro sector
+        for sector, macro in {(v['sector'], v['macro']) for v in out.values() if v['source'] in ('nse', 'bse') and v['sector']}:
+            word.setdefault(_letters(sector), sector)
+            macro_of.setdefault(_letters(sector), set()).update([macro] if macro else [])
+        for r in index.sort_values('fetched_at').drop_duplicates('isin', keep='last').to_dict('records'):
+            if r['isin'] in out:
+                continue
+            k = _letters(r['sector'])
+            one = macro_of.get(k) or set()
+            add(r['isin'], 'nse_index', {'macro': next(iter(one)) if len(one) == 1 else None, 'sector': word.get(k, r['sector']), 'industry': None,
+                                         'basic_industry': None}, _as_of(r['fetched_at']), nse_symbol=_v(r.get('nse_symbol')))
     if vr is not None and not vr.empty:
         vr = vr.fillna('')
         vr_nse = {str(r['nse_symbol']).strip().upper(): r for r in vr.to_dict('records') if str(r.get('nse_symbol', '')).strip()}
@@ -213,12 +246,15 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
         if not places:   # no securities table: the export's own ISINs
             places = [(str(r['isin']).strip(), None, None) for r in vr.to_dict('records') if str(r.get('isin', '')).strip()]
         for isin, sym, code in places:
-            if isin in out or not _company_isin(isin):
+            if (isin in out and out[isin]['source'] != 'nse_index') or not _company_isin(isin):
                 continue
             r = vr_nse.get(sym or '') or vr_bse.get(code or '')
             if r is None and not sym and not code:
                 r = vr_isin.get(isin)
             if r is None or not (_v(r.get('sector')) or _v(r.get('industry'))):
+                continue
+            if isin in out:
+                out[isin]['vr_industry'] = _v(r.get('industry'))
                 continue
             as_of = pd.to_datetime(_v(r.get('date')), errors='coerce')
             add(isin, 'vr_master', {'macro': None, 'sector': _v(r.get('sector')), 'industry': _v(r.get('industry')),

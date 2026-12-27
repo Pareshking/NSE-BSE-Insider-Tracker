@@ -122,7 +122,7 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     off = week.num(p.get('pct_off_high'))
     f['off_high'] = off * 100 if off is not None else None
     ind = store.industry_of(isin) or {}
-    f['industry'] = ind.get('basic_industry') or ind.get('industry') or ind.get('sector') or ''
+    f['industry'] = ind.get('basic_industry') or ind.get('industry') or ind.get('vr_industry') or ind.get('sector') or ''
     f['sector'] = ind.get('sector') or ''
     # prices: how long, and a sharp fall
     hist = store.price_history().get(isin)
