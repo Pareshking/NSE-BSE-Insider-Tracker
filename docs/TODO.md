@@ -19,6 +19,24 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)
+
+- Design only, on the canvas; the live site is unchanged. A fund manager, an investor and a data designer wrote briefs and vote on the pages (two of three decides). Every set of data keeps a page;
+  the test results stay on their own page and off the others until the owner says otherwise.
+- **Found on the live site while reading it; each to be confirmed against the filing, then fixed**:
+  - [ ] Today says "three quarters" of the insider selling is Raghav Productivity; the figures give 97% (255.00 of 261.82 Cr).
+  - [ ] Raghav's sale is 3.23% on Insiders and 2.78% on Deals: a deal's share of the company divides rupees at the deal price by value at today's price. Divide shares by shares.
+  - [ ] Onix Solar shows 28.86 Cr bought on Insiders and 15.18 net on Ideas; the first list should say the same side also sold.
+  - [ ] HSBC's renamed schemes read as about 19,000 Cr bought and the same sold ("Which schemes bought and sold").
+  - [ ] "SBI Focused Equity Fund" shows as new and gone in Hatsun because its name changed by a letter.
+  - [ ] Hatsun's founder is a director in one filing and a promoter in another, so "Promoters alone" reads 0.
+  - [ ] Vedanta Power: Power Finance Corporation's +56.38 points may be loan security, not a purchase. Stakes puts it first.
+  - [ ] Niraj Cement's one move of 21.44 points is listed more than once on Stakes.
+  - [ ] Healthcare Global: Risks says promoters pledged; the filings seen say "pledge invoked" for a designated person.
+  - [ ] Hubtown: 279.28 in a deal on 21 Dec, 159.47 on 24 Dec. Confirm the price.
+  - [ ] "No red flags" cannot be proven for a company with a BSE pledge filing we list but have not read (147 of them; Varmora Granito, 22 Dec, is one). Say "not read".
+  - [ ] Price now is missing on most Deals rows; the site has the prices.
+
 ## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
 
 - **Done**: funds, foreign holders, bulk and block deals, stake filings, placements, QIPs, rights, pledges and buybacks tested (`docs/OTHERS_TEST.md`, run 52106985715). Nothing passes. Indian funds' big
