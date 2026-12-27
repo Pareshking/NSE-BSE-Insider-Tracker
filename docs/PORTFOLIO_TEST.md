@@ -106,3 +106,22 @@ was ahead of only 37% of random companies also near their high (`docs/EARLY_TEST
   **The insiders add something if they are ahead of 95% of them.** The middle of the 200 says how much.
 - Beside it: the same begun in 2024; all sizes; and random companies with no rule about their high.
 - Known beforehand: about 37.8 a year from 2020, and that the signals were chosen on 2016 to 2025, so passing proves less than failing would.
+
+## Result, 27 Dec 2026 (run 52048804501, the first run)
+
+**It passes from 2020, and the lead is gone since 2024.** Percent a year; "strong" is within 5% of the high; 200 random portfolios each.
+
+| | Insiders | Worst fall | Random strong, middle | 5th to 95th | Ahead of strong | Random, same size | Ahead of those |
+|---|---|---|---|---|---|---|---|
+| **Rs 500 Cr or more, from 2020 (the answer)** | **37.8** | -21.7 | 30.3 | 25.2 to 36.5 | **98%** | 27.0 | 99.5% |
+| Rs 500 Cr or more, begun 2024 | 10.3 | -17.5 | 9.5 | 3.2 to 18.0 | **57.5%** | 6.1 | 82% |
+| All sizes, from 2020 | 39.1 | -29.7 | 29.3 | 22.1 to 37.6 | 97% | 25.2 | 100% |
+| All sizes, begun 2024 | 16.2 | -20.3 | 9.3 | 0.6 to 21.8 | 84.5% | 4.6 | 99.5% |
+
+Nifty 500 and Smallcap 250: 13.3 and 20.4 from 2020; 6.8 and 8.2 begun in 2024. Rs 500 Cr or more by year, 2020 to 2026: 81.1, 73.4, 29.8, 53.4, 38.5, 7.1, 1.4.
+
+- **With 2010 to 2015 (ahead of 37%) that is one good stretch of three** for the companies the site lists: 7.5 points a year ahead from 2020, 0.8 begun in 2024, 1.1 behind in 2010 to 2015. The good one is the stretch the
+  signals were chosen on.
+- Begun in 2024 is short: 86 trades. It cannot show that the lead is gone for good, only that it is not visible.
+- Below Rs 500 Cr the insiders seem to add more (all sizes are further ahead in 2010 to 2015 and since 2024). That is a thing seen afterwards, not a test of its own.
+- The random lines for all sizes are a new draw: 29.3 and 97% here, 29.8 and 98% in the run of 26 Dec. About 5% of the strong look-alikes had no match that day and stayed the insiders' own buy.

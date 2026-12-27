@@ -28,7 +28,16 @@ def test_lines_are_the_documents():
     assert _row(LATE, '| Near-high and together')[2:4] == ['37.8', '-21.7']
     assert 'same size of trading: 24.7 a year' in LATE and 'within 5% of their high: 29.8' in LATE
     assert 'ahead of 98% of them' in LATE and 'Begun in 2024: 16.2 against 6.8' in LATE
-    assert b.LINES[b.PICKS] == ((17.8, -48), (39.1, -29.7), 16.2) and b.LINES[b.BIG] == ((13.3, -41), (37.8, -21.7), None)
+    assert b.LINES[b.PICKS] == ((17.8, -48), (39.1, -29.7), 16.2) and b.LINES[b.BIG] == ((13.3, -41), (37.8, -21.7), 10.3)
     assert b.LINES[b.NIFTY] == ((8.1, -32), (13.3, -38.3), 6.8)
     assert b.LINES[b.STRONG][0][0] == 16.3 and b.LINES[b.STRONG][1][0] == 29.8 and b.LINES[b.SAME_SIZE][0][0] == 4.3 and b.LINES[b.SAME_SIZE][1][0] == 24.7
-    assert (b.STRONG_BIG_2010, b.AHEAD_OF_STRONG_BIG_2010, b.AHEAD_OF_STRONG) == (14.4, 37, {'2010-15': 68.5, '2020-26': 98})
+    assert (b.AHEAD_BIG, b.AHEAD_ALL) == ((37, 98, 57.5), (68.5, 98, 84.5))
+
+
+def test_the_rs_500_cr_test_is_the_document():
+    big, late = _row(LATE, '| **Rs 500 Cr or more, from 2020'), _row(LATE, '| Rs 500 Cr or more, begun 2024')
+    assert (big[0], big[2], big[4]) == ('37.8', '30.3', '98%') and (late[0], late[2], late[4]) == ('10.3', '9.5', '57.5%')
+    every = _row(LATE, '| All sizes, begun 2024')
+    assert (every[0], every[2], every[4], every[5]) == ('16.2', '9.3', '84.5%', '4.6')
+    assert b.LINES[b.STRONG_BIG] == ((14.4, None), (30.3, None), 9.5)
+    assert (b.LINES[b.STRONG][2], b.LINES[b.SAME_SIZE][2]) == (9.3, 4.6)
