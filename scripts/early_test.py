@@ -89,6 +89,12 @@ def main() -> None:
     j = j[(j['j'].abs() > 0.4) & (j['date'].diff().dt.days.between(0, 10))]
     say(f'one-day moves over 40% left: up {int((j["j"] > 0).sum())}, down {int((j["j"] < 0).sum())}, by year {j["date"].dt.year.value_counts().sort_index().to_dict()}')
     panel = lt.Panel(px)
+    k = panel.lines.get_indexer(j['isin'])
+    q = panel.sessions.get_indexer(j['date'])
+    j = j.assign(buyable=[a > 0 and bool(panel.ok[a - 1, b]) for a, b in zip(q, k)], was=j['close'] / (1 + j['j']))
+    say(f'of those, in a company buyable the day before: {int(j["buyable"].sum())}; median price before {j["was"].median():.2f}; series {j["series"].value_counts().to_dict()}')
+    show(pd.concat([j[j['buyable']].head(60), j[~j['buyable']].sample(min(12, int((~j['buyable']).sum())), random_state=1)]).assign(pct=lambda d: d['j'] * 100),
+         ['symbol', 'date', 'prev_close', 'close', 'pct', 'value', 'buyable'], 'MOVES OVER 40%')
     named = ~panel.lines.str.startswith('?')
     say(f'{len(panel.sessions)} sessions {panel.sessions[0]:%d %b %Y} to {panel.sessions[-1]:%d %b %Y}; companies {len(panel.lines)}, stopped trading before the end '
         f'{int((panel.last < len(panel.sessions) - 60).sum())}; buyable at each year end '
