@@ -1,6 +1,7 @@
 """Rows of one table for a few companies, printed (read only, 28 Dec 2026).
 
-    ROWS|clean/current/bse_results.parquet|isin=INE701G01012,INE094B01013|period_end,xbrl_status
+    ROWS|clean/current/bse_results.parquet|isin=INE701G01012;INE094B01013|period_end;xbrl_status
+    ROWS|clean/current/bse_sast.parquet|isna=isin;group=company
     BIG_NO_RESULT      every large NSE company without a September 2026 result: what BSE's archive holds of it
 
 Logs are public: columns that can name a person are never printed.
@@ -22,10 +23,15 @@ def rows(r2, spec: str) -> None:
     if df is None:
         print(f'{key}: not there')
         return
-    if where:
+    if where.startswith('isna='):
+        col, _, where = where[5:].partition(';')
+        df = df[df[col].isna()]
+    if where and not where.startswith('group='):
         col, vals = where.split('=', 1)
-        df = df[df[col].astype(str).isin(vals.split(','))]
-    keep = [c for c in (cols.split(',') if cols else df.columns) if c in df.columns and not NAMES.search(c)]
+        df = df[df[col].astype(str).isin(re.split('[;,]', vals))]
+    if where.startswith('group='):     # how many rows each value of a column has
+        return print(df.groupby(re.split('[;,]', where[6:]), dropna=False).size().sort_values(ascending=False).head(80).to_string())
+    keep = [c for c in (re.split('[;,]', cols) if cols else df.columns) if c in df.columns and not NAMES.search(c)]
     print(f'{key} {where}: {len(df):,} rows; columns {list(df.columns)}')
     print(df[keep].head(60).to_string(max_colwidth=40))
 
