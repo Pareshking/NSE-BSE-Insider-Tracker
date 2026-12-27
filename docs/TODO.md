@@ -25,6 +25,9 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
   deals come closest (15.0% a year from 2024 against 6.8 for the Nifty 500, but 6.5 against 8.1 in 2010-15). Shares bought in bulk by individuals or ordinary companies lagged in every stretch since 2010.
 - **Saved for it**: BSE's stake filings Jan 2016 to Sep 2025 (`research/early/bse/sast/`) and NSE's placement, QIP and rights lists from Dec 2022 (`research/nse/issues/`).
 - Open: put it on the site (funds' deals as a second list, the warning on bulk buyers, the result on the Evidence page) with the redesign, once the owner agrees the design. Nothing is removed from the site or R2.
+- Design, 27 Dec: the 17 visible pages become five: This week, the company checklist, My stocks, All data and Does it work. All data holds Insiders, Funds, Big deals, Warnings, Offers and dates, Results, About the data.
+  Every section keeps its data; each filter says what the test of that kind of trade showed. Design only: the live site is unchanged.
+- Open: the Stakes page marks ICICI Prudential Mutual Fund as a promoter of Maruti Suzuki (filed 2 Dec): find out whether the filing or our reading is wrong.
 - Open: cards should name who sold in a big deal; the deals table has the name.
 - Open: run it again as months of fund and foreign holdings add up; one year cannot settle those.
 - Parked (owner, 27 Dec: "extra options"): a free Gemini reader on 10-20 shortlisted companies, to add reasons and red flags with a quote each. It may push a name down, not create an idea, until its own record shows otherwise.
