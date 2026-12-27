@@ -52,7 +52,7 @@ def caps(r2) -> None:
     q = lambda t: (read_parquet(r2, f'clean/current/{t}.parquet').assign(q=lambda d: pd.to_datetime(d['quarter_end'], errors='coerce'))   # noqa: E731
                    .sort_values('q').drop_duplicates('isin', keep='last').set_index('isin'))
     N, B = q('shareholding'), q('bse_shareholding')
-    px = read_parquet(r2, 'artifacts/current/prices_summary_slim.parquet').drop_duplicates('isin').set_index('isin')
+    px = read_parquet(r2, 'artifacts/prices_summary_slim.parquet').drop_duplicates('isin').set_index('isin')
     out = sec[['isin', 'nse_symbol', 'bse_code', 'nse_market_cap', 'bse_market_cap', 'market_cap']].copy()
     for c in ('nse_market_cap', 'bse_market_cap', 'market_cap'):
         out[c] = (pd.to_numeric(out[c], errors='coerce') / 1e7).round(1)
