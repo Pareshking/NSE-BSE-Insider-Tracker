@@ -348,6 +348,22 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+REFILED_DAYS = 30   # a filing this long after the first one of the same quarter is an old result filed again, not news
+
+
+def first_filings(df: pd.DataFrame | None) -> dict:
+    """{(period_end, basis in lower case): when that quarter's result was first broadcast}, from one company's rows."""
+    if df is None or df.empty or not {'period_end', 'consolidated', 'broadcast_at'} <= set(df.columns):
+        return {}
+    at = pd.to_datetime(df['broadcast_at'], errors='coerce', utc=True)
+    return at.groupby([df['period_end'].astype(str), df['consolidated'].astype(str).str.strip().str.lower()]).min().to_dict()
+
+
+def refiled(first, at) -> bool:
+    a, b = pd.to_datetime(first, errors='coerce', utc=True), pd.to_datetime(at, errors='coerce', utc=True)
+    return bool(pd.notna(a) and pd.notna(b) and (b - a).days >= REFILED_DAYS)
+
+
 PROFIT_OVER_REVENUE = 3.0   # a quarter's profit (or the year-ago one) over 3x its revenue is read as a unit or tagging error
 
 

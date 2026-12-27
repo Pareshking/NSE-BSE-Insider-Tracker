@@ -69,6 +69,7 @@ def _latest_shares(sh: pd.DataFrame, col: str, today: bool) -> dict:
 
 
 PRIOR_DAYS = 365
+BEFORE_DAYS = 90      # the same decision-maker's other side this long before the window is counted beside it
 ROUTINE_MONTHS = 6   # traded in 6 or more of the 12 months before: routine
 
 
@@ -173,6 +174,22 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     by = {k: v for k, v in months.groupby('isin')}
     out['prior_months'] = [int((by[i].loc[by[i]['_pg'], '_m'] if pg else by[i].loc[by[i]['person_id'].isin(p), '_m']).nunique())
                            if i in by else 0 for i, p, pg in zip(out['isin'], out['_pid'], out['promoter_group'].astype(bool))]
+    # What the same decision-maker did in the BEFORE_DAYS before the window (Onix Solar, 27 Dec 2026: the promoter bought 9.15 lakh
+    # shares on 21 Dec after selling 12.05 lakh since October, and read as a buyer): `before_other_*` the other side, `before_same_shares`
+    # this side, so a page can say "also sold" and a card can see a net seller.
+    pre = t[t['side'].isin(('BUY', 'SELL')) & t['person_role'].isin(signals.DECISION_ROLES) & t['isin'].isin(out['isin'])
+            & (t['seen'] <= ref - pd.Timedelta(days=days)) & (t['seen'] > ref - pd.Timedelta(days=days + BEFORE_DAYS))]
+    pf = pd.to_numeric(pre['split_factor'], errors='coerce') if today else pd.Series(1.0, index=pre.index)
+    pre = pre.assign(_q=pd.to_numeric(pre['quantity'], errors='coerce') / pf, _v=pd.to_numeric(pre['value'], errors='coerce'),
+                     _pg=signals.in_promoter_group(pre))
+    pre_by = {k: v for k, v in pre.groupby('isin')}
+    bv, bq, bs = [], [], []
+    for i, p, pg in zip(out['isin'], out['_pid'], out['promoter_group'].astype(bool)):
+        x = pre_by.get(i)
+        x = x[x['_pg'] | x['person_id'].isin(p)] if x is not None and pg else x[x['person_id'].isin(p)] if x is not None else pre.iloc[:0]
+        o = x[x['side'] != side]
+        bv.append(float(o['_v'].sum())), bq.append(float(o['_q'].sum())), bs.append(float(x.loc[x['side'] == side, '_q'].sum()))
+    out['before_other_value'], out['before_other_shares'], out['before_same_shares'] = bv, bq, bs
     total = out['isin'].map(_shares_out(sh, today))
     by_shares = total.gt(0) & out['shares'].notna()   # a net amount with no net shares (rupees and shares disagree) goes by value
     out['pct_of_company'] = (out['shares'] / total * 100).where(by_shares, out['pct_mcap'])

@@ -74,6 +74,12 @@ def _nm(r, names) -> str:
     return str(names.get(r.get('isin')) or r.get('company') or r.get('nse_symbol') or '')
 
 
+def share_word(x: float) -> str:
+    """A share of a total in plain words, only as strong as the number (97% read as "three quarters", 27 Dec 2026)."""
+    return ('all' if x >= 0.995 else 'nearly all' if x >= 0.93 else 'about nine tenths' if x >= 0.86 else 'about four fifths' if x >= 0.78
+            else 'about three quarters' if x >= 0.71 else 'about two thirds' if x >= 0.63 else 'more than half')
+
+
 def today_headline(d: pd.DataFrame, names: dict) -> tuple[str, str]:
     """(headline, the line under it) for Today, in words, from the period's insider decisions (owner, 19 Nov 2026: "lacks
     actionable information"; the page answers what happened before it lists rows)."""
@@ -87,7 +93,7 @@ def today_headline(d: pd.DataFrame, names: dict) -> tuple[str, str]:
         top = s.sort_values('value', ascending=False).iloc[0]
         share = top['value'] / vs
         if share >= 0.5:
-            head += f'; {"three quarters" if share >= 0.72 else "most"} of the selling is {esc(_nm(top, names))}'
+            head += f'; {share_word(share)} of the selling is {esc(_nm(top, names))}'
     if not b.empty:
         bb = b.sort_values('pct_of_company', ascending=False).iloc[0]
         sub.append(f'The largest bet against its company\'s size: {_nm(bb, names)}, {bb["pct_of_company"]:.2f}% of the company '
@@ -397,6 +403,15 @@ def day_multiple(value, adv) -> float | None:
     return v / a if v is not None and a is not None and a > 0 else None
 
 
+def _first_words(isin, ref) -> str:
+    """'first in 12 months', or for a stock with under a year of prices the months there are (Varmora listed on 29 Sep 2026)."""
+    h = store.price_history().get(isin)
+    first = pd.Timestamp(h[0][0]) if h is not None and len(h[0]) else None
+    if first is None or first <= pd.Timestamp(ref) - pd.Timedelta(days=365):
+        return 'first in 12 months'
+    return f'first since listing, {kit.day(first)}'
+
+
 def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_company') -> str:
     # % of company first (the comparable size), then rupees
     d = d.sort_values(['side', sort], ascending=[True, False], kind='stable')
@@ -417,7 +432,9 @@ def _insider_table(ctx, d, px, names, company_col=True, sort: str = 'pct_of_comp
             # a trade that is one side of a matched bulk/block deal: the other side, as the exchange named it (13 Nov 2026)
             # routine (traded in most of the 12 months before) or the first in 12 months; the product window starts 8 Oct 2025
             'hist': (' ' + _chip(f'routine · {r["prior_months"]} of 12 months', '') if r.get('prior_months', 0) >= ideas.ROUTINE_MONTHS
-                     else ' ' + _chip('first in 12 months', 'up' if buy else 'dn') if r.get('prior_months') == 0 else ''),
+                     else ' ' + _chip(_first_words(r['isin'], ctx.ref), 'up' if buy else 'dn') if r.get('prior_months') == 0 else '')
+                    + (' ' + _chip(f'also {"sold" if buy else "bought"} {kit.rupees(r["before_other_value"])} in the {ideas.BEFORE_DAYS} days before', 'wn')
+                       if (kit._finite(r.get('before_other_value')) or 0) >= ideas.MIN_VALUE else ''),
             # a sale placed with several buyers at one price (promoter_group._placements)
             'place': (' ' + _chip(f'placed with {len(r["placement_buyers"])} buyers at ₹{r["avg_price"]:,.0f}', 'wn')
                       if isinstance(r.get('placement_buyers'), list) and r['placement_buyers'] else ''),
@@ -668,16 +685,18 @@ def club_blocks(rows: list[dict]) -> list[dict]:
     return [r for i, r in enumerate(rows) if i not in drop] + out
 
 
-def _deal_table(rows, names, limit=80, company_col=True, with_year=False) -> str:
+def _deal_table(rows, names, limit=80, company_col=True, with_year=False, now: dict | None = None) -> str:
+    now = now or {}
     out = [{'date': esc(kit.day(r['date'], with_year=with_year)), 'co': _company(names.get(r['isin']) or r['company'], r['sym']),
             'kind': r['kind'], 'who': f'<span class="clip">{r["who"]}</span>', 'qty': esc(kit.shares(r['qty'])), 'price': _num(r['price'], '₹{:,.2f}'),
+            'now': _num(kit._finite((now.get(r['isin']) or {}).get('latest_close')), '₹{:,.2f}'),
             'val': esc(kit.rupees(r['_v'])), 'pct': _num(r['pct'], '{:.2f}%'),
             # one line per client, day and side: the exchange rows it adds up are counted (C6: others list 2-4 rows a deal)
             'src': esc(f'{str(r.get("ex") or "").upper()} {r.get("feed") or ""}'.strip())
                    + (f' <span class="mute" title="exchange rows added into this line">· {int(r["n"])} rows</span>'
                       if kit._finite(r.get('n')) is not None and r['n'] > 1 else '')} for r in rows[:limit]]
     cols = [('date', 'Date', 'l ph'), ('co', 'Company', 'l'), ('kind', 'Type', 'l'), ('val', '₹ value', 'r'),
-            ('pct', '% of co.', 'r'), ('qty', 'Shares', 'r ph'), ('price', 'Price', 'r ph'), ('who', 'Client', 'l ph'), ('src', 'Source', 'l ph')]
+            ('pct', '% of co.', 'r'), ('qty', 'Shares', 'r ph'), ('price', 'Price', 'r ph'), *([('now', 'Now', 'r')] if now else []), ('who', 'Client', 'l ph'), ('src', 'Source', 'l ph')]
     if not company_col:
         cols = [c for c in cols if c[0] != 'co']
     return _table(cols, out) if out else '<p class="dt-empty">No deals of ₹1 Cr or more in the period.</p>'
@@ -737,7 +756,7 @@ def deals():
         f'{len(prom)} promoter {"sale" if len(prom) == 1 else "sales"} in deals, {kit.rupees(sum(x["_v"] or 0 for x in prom))} in all.' if prom else '')
     _deal_glance(d, r, names)
     st.html('<h2 class="dt-h2">Every deal <span>largest first · a block bought or sold by three or more clients at one price is one line</span></h2>')
-    st.html(_deal_table(rows, names))
+    st.html(_deal_table(rows, names, now=moves.lookups(ctx)[0]))
     note = '' if 'matched_pair' in ctx.deals else ' Matched pairs show as one line once the nightly clean has run with the new rule.'
     v4.foot(f'<p class="dt-foot">A group transfer is a matched buyer and seller who are both the company\'s promoters; a negotiated cross is '
             f'a matched pair that is not. {len(rows) - 80 if len(rows) > 80 else 0} more deals not shown.{note}</p>')
@@ -1154,7 +1173,7 @@ def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.
     rows = club_blocks(rows)
     rows.sort(key=lambda x: (pd.Timestamp(x['date']).normalize(), x['_v'] or 0), reverse=True)
     st.html(f'<h2 class="dt-h2">Bulk and block deals <span>{span} · matched buyer and seller on one line · a block\'s buyers on one line</span></h2>' + bars.get('deals', ''))
-    st.html(_deal_table(rows, names, limit=60, company_col=False, with_year=True))
+    st.html(_deal_table(rows, names, limit=60, company_col=False, with_year=True, now=moves.lookups(ctx)[0]))
     if churn or small or len(rows) > 60:
         v4.foot(f'<p class="dt-foot">Clubbed: <b>{churn}</b> market-maker legs, <b>{small}</b> legs under ₹1 Cr'
                 + (f'; {len(rows) - 60} older deals not shown' if len(rows) > 60 else '') + '.</p>')

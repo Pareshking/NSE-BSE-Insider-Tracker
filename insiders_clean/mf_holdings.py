@@ -35,6 +35,7 @@ import difflib
 import re
 import zipfile
 
+import numpy as np
 import pandas as pd
 
 ISIN = re.compile(r'^IN[A-Z0-9]{9}[0-9]$')
@@ -695,6 +696,90 @@ def house_from_schemes(sc: pd.DataFrame) -> pd.DataFrame:
 
 SCHEME_CHANGE_COLS = ['amc', 'month', 'scheme_key', 'scheme', 'isin', 'isin_before', 'name', 'passive', 'scheme_seen',
                       'factor', 'shares_start', 'shares_end', 'change', 'value_lakh', 'status']
+
+
+RENAME_OVERLAP = 0.6    # a vanished and a new scheme of one house holding this share of the same rupees are one scheme
+RENAME_MIN_STOCKS = 5   # ...with at least this many stocks in common
+
+
+def renamed_schemes(sc: pd.DataFrame, factors: dict | None = None) -> dict:
+    """(house, scheme_key) -> the key the scheme has in its latest month, for schemes whose name changed between files.
+
+    Houses change how they name schemes: HSBC's sheets were codes ('HEMIDF') from June to October 2026 and full names in
+    November, and HDFC, ICICI, Nippon, SBI, Tata and others did the same in other months, so every stock of those schemes
+    read as sold out in one and new in the other (27 Dec 2026). The names cannot be matched, the holdings can: between two
+    month-ends in a row of a house, a scheme only in the first and one only in the second are the same scheme when the
+    rupees they hold in common (shares, a split applied, at the filed price) are RENAME_OVERLAP of the rupees either
+    holds, each is the other's best match, and they share RENAME_MIN_STOCKS stocks. Two names both present in one month
+    are never joined."""
+    if sc is None or sc.empty:
+        return {}
+    out = {}
+    factors = factors or {}
+    for amc, g in sc.groupby('amc', sort=False):
+        months = sorted(g['month'].unique())
+        seen = g.groupby('scheme_key')['month'].agg(set).to_dict()
+        if len(months) < 2 or all(len(v) == len(months) for v in seen.values()):
+            continue
+        group = {k: k for k in seen}                       # key -> its group's name
+        members = {k: {k} for k in seen}
+        held = {m: x for m, x in g.groupby('month', sort=False)}
+        for a, b in zip(months, months[1:]):
+            gone = [k for k, v in seen.items() if a in v and b not in v]
+            new = [k for k, v in seen.items() if b in v and a not in v]
+            if not gone or not new:
+                continue
+            x, y = held[a], held[b]
+            x, y = x[x['scheme_key'].isin(gone)], y[y['scheme_key'].isin(new)]
+            f = pd.Series(1.0, index=pd.Index(x['isin'].unique()))
+            for m, t in factors.items():
+                if a < m <= b and t is not None and len(t):
+                    f = f * f.index.map(t.drop_duplicates('isin').set_index('isin')['factor']).to_series(index=f.index).fillna(1.0)
+            x = x.assign(shares=x['shares'] * x['isin'].map(f))
+            both = pd.concat([x, y])
+            both = both[both['shares'].gt(0) & both['value_lakh'].gt(0)]
+            price = (both['value_lakh'] / both['shares']).groupby(both['isin']).median()
+            sx = x.pivot_table(index='isin', columns='scheme_key', values='shares', aggfunc='sum').reindex(price.index).fillna(0.0)
+            sy = y.pivot_table(index='isin', columns='scheme_key', values='shares', aggfunc='sum').reindex(price.index).fillna(0.0)
+            if sx.empty or sy.empty:
+                continue
+            X, Y, w = sx.to_numpy(float), sy.to_numpy(float), price.to_numpy(float)
+            score = np.zeros((X.shape[1], Y.shape[1]))
+            for i in range(X.shape[1]):
+                lo, hi = np.minimum(X[:, [i]], Y), np.maximum(X[:, [i]], Y)
+                total = w @ hi
+                common = (lo > 0).sum(axis=0)
+                score[i] = np.where((common >= RENAME_MIN_STOCKS) & (total > 0), (w @ lo) / np.where(total > 0, total, 1), 0)
+            for i, j in enumerate(score.argmax(axis=1)):
+                if score[i, j] < RENAME_OVERLAP or score[:, j].argmax() != i:
+                    continue
+                p, q = group[sx.columns[i]], group[sy.columns[j]]
+                if p == q or set().union(*(seen[k] for k in members[p])) & set().union(*(seen[k] for k in members[q])):
+                    continue
+                members[q] |= members.pop(p)
+                for k in members[q]:
+                    group[k] = q
+        for ks in members.values():
+            if len(ks) > 1:
+                last = max(ks, key=lambda k: max(seen[k]))
+                out.update({(amc, k): last for k in ks if k != last})
+    return out
+
+
+def join_renamed(sc: pd.DataFrame, factors: dict | None = None) -> tuple[pd.DataFrame, dict]:
+    """The scheme archive with each renamed scheme under one key and its latest name (`renamed_schemes`), and the map.
+    A scheme passive under any of its names is passive under all (a code such as 'HNIFTY' does not say so)."""
+    names = renamed_schemes(sc, factors)
+    if not names:
+        return sc, names
+    x = sc.copy()
+    x['scheme_key'] = [names.get(k, k[1]) for k in zip(x['amc'], x['scheme_key'])]
+    hit = pd.Series(list(zip(x['amc'], x['scheme_key'])), index=x.index).isin({(a, k) for (a, _), k in names.items()})
+    y = x[hit].sort_values('month', kind='stable')
+    by = y.groupby(['amc', 'scheme_key'])
+    x.loc[y.index, 'scheme'] = by['scheme'].transform('last')
+    x.loc[y.index, 'passive'] = by['passive'].transform('max')
+    return x, names
 
 
 def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None) -> pd.DataFrame:

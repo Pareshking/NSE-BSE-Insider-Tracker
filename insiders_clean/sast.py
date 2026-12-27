@@ -15,6 +15,14 @@ one (Today, 19 Nov 2026):
   or a data-entry error far more often than a sale; held back for a look, reason
   'promoter_whole_stake_out_mode_others'.
 
+* A holder whose move is, share for share, the block a lender's trustee already filed for in the same company (Power Finance
+  Corporation, 2,20,47,24,753 shares of Vedanta Power, the promoter's whole stake, Nov 2026; GLAS Agency filed for the same
+  shares as security agent in September), or a state lender by name (STATE_LENDER) taking 5% or more with mode "Others":
+  security for a loan, reason 'lender_or_trustee'.
+
+A mutual fund is never a company's promoter: ICICI Prudential Mutual Fund ticked "promoter" in its Maruti Suzuki filing of
+2 Dec 2026 (3.01% held). `is_promoter` is set to False on such a row and `promoter_as_filed` keeps what was filed.
+
 Nothing is deleted: the rows stay in the clean table with the two columns; the pages show a lender row as an
 encumbrance and keep held-back rows off Today, counted. Names are matched by the patterns below, never by
 similarity; a filing agent is a named law firm or a word only a law firm uses (advocates, solicitors).
@@ -52,6 +60,10 @@ FILING_AGENT = re.compile(
 FUND_TRUSTEE = re.compile(r'\ba/?c\b|\bfund\b|\bscheme\b|mutual|\bmf\b|portfolio', re.I)
 LENDER_WORDS = re.compile(r'debenture|\blenders?\b|security (?:agent|trustee)|facility agreement|for the holders', re.I)
 
+# Government lenders that take shares as security for a loan; none of them buys control of a listed company
+STATE_LENDER = re.compile(r'^(?:power finance corp|rec (?:ltd|limited)|rural electrification corp|indian renewable energy dev'
+                          r'|housing (?:and|&) urban dev|india infrastructure finance)', re.I)
+MUTUAL_FUND = re.compile(r'\bmutual funds?\b', re.I)
 WHOLE_STAKE_MIN_PCT = 70.0     # a promoter move this large ...
 ZERO_AFTER_PCT = 0.005         # ... to a stake after of 0% (to 2 decimals) ...
 OTHER_MODES = {'others', 'other'}   # ... filed with mode "Others"
@@ -79,6 +91,18 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     lender = name.str.contains(SECURITY_HOLDER) & (~name.str.contains(FUND_TRUSTEE) | name.str.contains(LENDER_WORDS))
     agent = name.str.contains(FILING_AGENT) & ~lender
     enc_mode = mode.str.contains(ENCUMBRANCE_MODE)
+    got = _num(df, 'shares_acquired')
+    by_other = mode.str.lower().isin(OTHER_MODES)
+    if 'symbol' in df:
+        blocks = set(zip(df.loc[lender & got.gt(0), 'symbol'], got[lender & got.gt(0)]))
+        same_block = pd.Series([k in blocks for k in zip(df['symbol'], got)], index=df.index) & by_other
+    else:
+        same_block = pd.Series(False, index=df.index)
+    lender |= ~agent & (same_block | (name.str.contains(STATE_LENDER) & by_other & _num(df, 'pct_acquired').ge(5)))
+    if 'is_promoter' in df:
+        filed = df['is_promoter'].astype('boolean').fillna(False).astype(bool)
+        df['promoter_as_filed'] = filed
+        df['is_promoter'] = filed & ~name.str.contains(MUTUAL_FUND)
     promoter = df['is_promoter'].astype('boolean').fillna(False).astype(bool) if 'is_promoter' in df \
         else pd.Series(False, index=df.index)
     moved = _num(df, 'percent_equity_traded')

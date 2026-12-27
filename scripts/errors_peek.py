@@ -115,3 +115,62 @@ def run(r2) -> int:
         print('results filed over 200 days after the period end:', int(lag.gt(200).sum()), 'of', len(b), '; by broadcast month:',
               b.loc[lag.gt(200), '_b'].dt.to_period('M').astype(str).value_counts().sort_index().to_dict())
     return 0
+
+
+def after(r2) -> int:
+    """The new rules run on the real tables, nothing written (SYMBOLS=ERRORS_AFTER): fund renames joined, stake rows held back or
+    dropped, the cards, the pledge filings not read, Hubtown's closes."""
+    import mf_portfolios
+    from collectors.nse_events import parsers
+    from insiders_clean import bse_events, cards, mf_holdings, sast
+    pd.set_option('display.width', 260)
+    pd.set_option('display.max_columns', 40)
+    pd.set_option('display.max_colwidth', 170)
+
+    sc = mf_portfolios._concat(r2, mf_portfolios.SCHEME_ARCHIVE)
+    acts = pd.concat([a for a in (_t(r2, 'actions'), _t(r2, 'bse_actions')) if a is not None and len(a)], ignore_index=True)
+    months = sorted(sc['month'].unique())
+    fac = {b: mf_holdings.share_factors(acts, a, b) for a, b in zip(months, months[1:])}
+    new, names = mf_holdings.join_renamed(sc, fac)
+    print(f'\nfund renames joined: {len(names)} names of {sc.groupby("amc")["scheme_key"].nunique().sum()}, {len({a for a, _ in names})} houses, '
+          f'{len(months)} months')
+    stock = _t(r2, 'mf_stock_month')
+
+    def one_end(x):
+        p = [mf_holdings.scheme_changes(x[x['month'] == b], x[x['month'] == a], fac.get(b)) for a, b in zip(months, months[1:])]
+        v = mf_holdings.value_scheme_changes(pd.concat(p, ignore_index=True), stock)
+        v = v[v['scheme_seen'].ne('both') & ~v['passive'].astype(bool)]
+        return v.groupby('month').agg(schemes=('scheme_key', lambda s: len(set(zip(v.loc[s.index, 'amc'], s)))), cr=('change_cr', lambda s: s.abs().sum()))
+    print(one_end(sc).join(one_end(new), lsuffix='_before', rsuffix='_after').round(0).to_string())
+    show = pd.DataFrame([(a, k, v) for (a, k), v in names.items()], columns=['house', 'was', 'is'])
+    print(show[show['house'].str.contains('hsbc|hdfc|sbi', case=False)].head(70).to_string(index=False))
+    odd = show[[len(set(str(a).split()) & set(str(b).split())) == 0 and len(str(a)) > 9 for a, b in zip(show['was'], show['is'])]]
+    print('joined with no word in common (check by eye):\n' + odd.head(60).to_string(index=False))
+
+    for name in ('sast', 'bse_sast'):
+        s = _t(r2, name)
+        x, n = parsers.drop_sast_refilings(s)
+        y, c = sast.hold_back(x.drop(columns=['held_back_reason', 'holder_kind'], errors='ignore'))
+        was = s.set_index('event_id')['held_back_reason'].notna()
+        added = y[y['held_back_reason'].notna() & ~y['event_id'].map(was).fillna(False).astype(bool)]
+        print(f'\n{name}: {len(s)} rows, {n} filed again dropped, held back {c}')
+        print(added[['company', 'acquirer_name', 'mode', 'shares_acquired', 'pct_acquired', 'broadcast_ts']].head(30).to_string(index=False))
+        lost = s[~s['event_id'].isin(x['event_id'])]
+        print(lost[['company', 'acquirer_name', 'trade_date_from', 'shares_traded', 'percent_equity_traded']].head(40).to_string(index=False))
+        print('mutual funds that had been marked promoter:', y.loc[y['promoter_as_filed'] & ~y['is_promoter'], ['company', 'acquirer_name']].values.tolist()[:20])
+
+    clean = {t: _t(r2, t) for t in ('insider_trades', 'deals', 'universe', 'shareholding', 'bse_shareholding', 'securities', 'tradability', 'results',
+                                    'bse_results_filed', 'bse_reg31', 'encumbrances')}
+    px, hist = _t(r2, 'artifacts/prices_summary_slim.parquet'), _t(r2, 'artifacts/price_history.parquet')
+    uni = set(clean['universe'].loc[clean['universe']['in_universe'].astype(bool), 'isin'])
+    got = cards.from_tables({k: v for k, v in clean.items() if v is not None}, px, _t(r2, 'artifacts/track_summary.parquet'), uni, hist)
+    print('\ncards', cards.counts(got))
+    print(got[got['verdict'].isin(['buy', 'avoid', 'research'])][['verdict', 'nse_symbol', 'label', 'value', 'pct_of_company', 'open']].to_string(index=False))
+    ref = pd.to_datetime(clean['insider_trades']['broadcast_date'], errors='coerce').max()
+    un = bse_events.unread_pledges(clean['bse_reg31'], clean['encumbrances'], clean['insider_trades'], ref)
+    print(f'\npledge filings on BSE not read, 90 days: {len(un)} companies; in the universe {len(set(un) & uni)}')
+    sec = clean['securities']
+    i = set(sec.loc[sec['display_name'].astype(str).str.contains('hubtown', case=False), 'isin'])
+    h = hist[hist['isin'].isin(i)].sort_values('date').tail(8)
+    print('hubtown closes:', ' '.join(f'{str(d)[:10]}={c:.2f}' for d, c in zip(h['date'], h['close'])), '| last session', str(hist['date'].max())[:10])
+    return 0

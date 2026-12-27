@@ -142,7 +142,7 @@ def _net_two_way_days(legs: pd.DataFrame, report) -> pd.DataFrame:
             legs.at[i, 'source_ids'] = json.dumps(json.loads(legs.at[i, 'source_ids']) + extra)
             legs.at[i, 'trades'] = legs.at[i, 'trades'] + len(extra)
     legs['signed_value'] = legs['value'] * legs['side'].map({'BUY': 1, 'SELL': -1})
-    legs['pct_of_mcap'] = (legs['value'] / legs['market_cap_at_trade'] * 100).where(legs['market_cap_at_trade'] > 0)
+    legs['pct_of_mcap'] = market_cap.share_of_company(legs['quantity'], legs['value'], legs)
     return legs.loc[~smaller_leg].reset_index(drop=True)
 
 
@@ -249,7 +249,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     for c in at.columns:
         legs[c] = at[c].to_numpy()
     t['market_cap_basis'] = {str(k): int(v) for k, v in legs['market_cap_basis'].value_counts().items()}
-    legs['pct_of_mcap'] = (legs['value'] / legs['market_cap_at_trade'] * 100).where(legs['market_cap_at_trade'] > 0)
+    legs['pct_of_mcap'] = market_cap.share_of_company(legs['quantity'], legs['value'], legs)
     legs['signed_value'] = legs['value'] * legs['side'].map({'BUY': 1, 'SELL': -1})
     legs['deal_id'] = [_id(p) for p in zip(legs['exchange'], legs['security_key'], legs['client_id'],
                                             legs['date'], legs['side'])]

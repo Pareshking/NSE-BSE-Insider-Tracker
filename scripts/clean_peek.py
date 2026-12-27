@@ -1416,6 +1416,9 @@ def main() -> int:
     if syms == ['ERRORS_27DEC']:   # the rows behind the site errors listed on 27 Dec (docs/TODO.md)
         import errors_peek
         return errors_peek.run(r2)
+    if syms == ['ERRORS_AFTER']:   # the rules that fix them, run on the real tables (nothing written)
+        import errors_peek
+        return errors_peek.after(r2)
     if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
         return promoter_pct(r2)
     if syms == ['MARKET_FLOWS']:   # is November's FPI equity figure real (19 Nov)

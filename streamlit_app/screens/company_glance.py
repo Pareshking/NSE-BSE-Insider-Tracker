@@ -24,8 +24,9 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from insiders_clean.signals import in_promoter_group
+
 DECISION_ROLES = ('promoter', 'promoter_group', 'director', 'kmp')   # insiders_clean/signals.py
-PROMOTER_ROLES = ('promoter', 'promoter_group')
 HIGH_PLEDGE_PCT = 15.0          # signals.HIGH_PLEDGE_PCT
 
 FLOW_DAYS = 90
@@ -87,7 +88,7 @@ def insider_flow(e: pd.DataFrame | None, ref, days: int = FLOW_DAYS) -> dict:
     v = pd.to_numeric(x['value'], errors='coerce').fillna(0.0)
     b, s = x['side'].eq('BUY'), x['side'].eq('SELL')
     who = x['person_id'] if 'person_id' in x else x.get('person_name', pd.Series(index=x.index, dtype=object))
-    prom = x['person_role'].isin(PROMOTER_ROLES)
+    prom = in_promoter_group(x)   # a founder filed as Director but named in the promoter group counts here (Hatsun, 27 Dec 2026)
     out.update(buy=float(v[b].sum()), sell=float(v[s].sum()), buyers=int(who[b].nunique()), sellers=int(who[s].nunique()),
                rows=int(len(x)), promoter_net=float(v[b & prom].sum() - v[s & prom].sum()))
     out['net'] = out['buy'] - out['sell']
@@ -341,19 +342,22 @@ class Flag:
 
 
 def red_flags(pledge=None, trade_flags=None, trade_notes=None, late: int = 0, cheap: list | None = None, doubts: int = 0,
-              promoter_sold: float = 0.0, promoter_sold_pct=None, encumbered=None, government: str = '') -> list[Flag]:
+              promoter_sold: float = 0.0, promoter_sold_pct=None, encumbered=None, government: str = '', pledge_unread='') -> list[Flag]:
     """Every standing check, in the order a reader weighs them. `trade_flags` None means the stock is not in NSE's
     tradability list (not known), [] means nothing flagged. `government`: the Government's offers for sale in 12 months, in words
-    (supply, not an insider's view: said, never a warning)."""
+    (supply, not an insider's view: said, never a warning). `pledge_unread`: the day, in words, of a pledge filing on BSE we list
+    but have not read: it keeps the check from passing."""
     out = []
+    more = f'; a pledge filing of {pledge_unread} on BSE is listed, not read' if pledge_unread else ''
     p = _num(pledge)
     if p is None:
-        out.append(Flag('Pledge', 'na', 'No shareholding filing in the data'))
+        out.append(Flag('Pledge', 'warn' if more else 'na', 'No shareholding filing in the data' + more))
     else:
         enc = _num(encumbered)
         extra = f'; {enc:.1f}% encumbered in all' if enc is not None and enc > p + 0.05 else ''
-        out.append(Flag('Pledge', 'fail' if p > HIGH_PLEDGE_PCT else 'warn' if p > 0 else 'pass',
-                        (f'{p:.1f}% of promoter shares pledged' if p > 0 else 'No promoter shares pledged') + extra,
+        out.append(Flag('Pledge', 'fail' if p > HIGH_PLEDGE_PCT else 'warn' if p > 0 or more else 'pass',
+                        (f'{p:.1f}% of promoter shares pledged' if p > 0 else 'No promoter shares pledged at the last quarter end' if more
+                         else 'No promoter shares pledged') + extra + more,
                         'Studies: a crash-risk filter (Kalia 2024)' if p > 0 else ''))
     if trade_flags is None:
         out.append(Flag('Surveillance', 'na', "Not known: not in NSE's list"))

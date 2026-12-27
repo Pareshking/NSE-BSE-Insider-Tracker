@@ -337,14 +337,15 @@ def _schemes_section(sr: pd.DataFrame, snames: dict, hname, period: str, n_house
            'at the start, at each month-end\'s filed price, the filters above applied. A house\'s figures above net its '
            'schemes against each other; here one scheme\'s buying and another\'s selling both show. "Not at both month-ends": '
            'the scheme is in the house\'s file at one month-end only (a new scheme, a merger, or a name changed), so every '
-           'stock reads as new or sold out.')
+           'stock would read as new or sold out.')
     if sr is None or sr.empty:
         v4.question('Which schemes bought and sold?', 'Not read scheme by scheme yet',
             'The scheme table (mf_scheme_moves) has no rows for this period: it is written by the "Mutual fund portfolios" '
             'run, and month-ends collected before it existed are added by its schemes option.', 'schemes')
         return
     tt = fl.scheme_totals(sr)
-    n_read = tt['amc'].nunique()
+    n_read, n_all, apart = tt['amc'].nunique(), len(tt), int(tt['one_end'].astype(bool).sum())
+    tt = tt[~tt['one_end'].astype(bool)]   # every stock of a scheme seen at one end reads as bought or sold: not ranked
     up = tt[tt['net_cr'].gt(0)]
     dn = tt[tt['net_cr'].lt(0)].sort_values('net_cr')
     lead = (f'Bought most: <b>{esc(_scheme_label(up.iloc[0]["amc"], up.iloc[0]["scheme_key"], snames))}</b> '
@@ -353,8 +354,9 @@ def _schemes_section(sr: pd.DataFrame, snames: dict, hname, period: str, n_house
         lead += (f'; sold most: <b>{esc(_scheme_label(dn.iloc[0]["amc"], dn.iloc[0]["scheme_key"], snames))}</b> '
                  f'({esc(hname(dn.iloc[0]["amc"]))}, {esc(_cr(dn.iloc[0]["net_cr"]))})')
     v4.question('Which schemes bought and sold?', lead,
-        f'{len(tt):,} active schemes of {n_read} houses moved in {period}'
+        f'{n_all:,} active schemes of {n_read} houses moved in {period}'
         + (f' ({n_houses - n_read} of the {n_houses} houses compared are not read scheme by scheme for it)' if n_read < n_houses else '')
+        + (f'; {apart:,} seen at one month-end only are left out of the ranking' if apart else '')
         + f'. {why}', 'schemes')
     st.html('<p><b>Net buyers</b></p>' + (_scheme_table(up, snames, hname) if len(up) else _empty('No scheme bought.')))
     st.html('<p><b>Net sellers</b></p>' + (_scheme_table(dn, snames, hname) if len(dn) else _empty('No scheme sold.')))

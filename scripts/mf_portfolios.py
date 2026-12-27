@@ -774,6 +774,8 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
     where the schemes' change does not add up to the house table's (0 expected)."""
     kinds = h.drop_duplicates('amc').set_index('amc')['kind'].to_dict() if 'kind' in h else {}
     out = {'checks': {}}
+    sc, renamed = mf_holdings.join_renamed(sc, factors)
+    out['renamed'] = len(renamed)
     parts = []
     months = sorted(sc['month'].unique()) if len(sc) else []
     for prev, cur in zip(months, months[1:]):

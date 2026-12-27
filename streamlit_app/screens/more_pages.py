@@ -16,6 +16,7 @@ from ui import ds, kit
 from ui.kit import esc
 
 from insiders_clean import ideas, signals
+from insiders_clean.results import refiled
 from screens import moves, pages
 from screens.ctx import load, need_data, with_flags
 
@@ -338,6 +339,9 @@ def _latest_results(ctx, days: int) -> pd.DataFrame:
     if res is None or res.empty:
         return pd.DataFrame()
     r = res.copy()
+    # when each quarter was first filed: one filed again months later is not a new result (Supreme Industries, Sept 2025 on 18 Nov 2026)
+    first = pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True).groupby([r['isin'], r['period_end'].astype(str), r['consolidated'].astype(str)]).transform('min')
+    r['_again'] = [refiled(a, b) for a, b in zip(first, r['broadcast_at'])]
     if 'superseded' in r:
         r = r[~r['superseded'].astype('boolean').fillna(False)]
     if 'xbrl_status' in r:
@@ -393,7 +397,7 @@ def _latest_results(ctx, days: int) -> pd.DataFrame:
     compared = r['_yend'].notna() | (r['half_year'].astype('boolean').fillna(False) if 'half_year' in r else False)
     r = r.assign(_cmp=compared).sort_values(['_cmp', '_cons', '_at']).drop_duplicates(['isin', '_end'], keep='last').drop(columns='_cmp')
     win = (r['_at'] <= ctx.ref + pd.Timedelta(days=1)) & (r['_at'] > ctx.ref - pd.Timedelta(days=days))
-    return r[win].sort_values('_at', ascending=False)
+    return r[win & ~r['_again'].astype(bool)].sort_values('_at', ascending=False)
 
 
 def results():

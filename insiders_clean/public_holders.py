@@ -31,12 +31,12 @@ CHANGE_COLUMNS = ['isin', 'symbol', 'holder_key', 'holder_name', 'type', 'quarte
                   'shares', 'prev_shares', 'pct_of_company', 'prev_pct', 'change', 'shares_change', 'pct_change']
 
 _SUFFIX = {'ltd', 'limited', 'pvt', 'private'}
-_WORDS = {'co': 'company', 'corp': 'corporation', 'funds': 'fund', 'intl': 'international'}
+_WORDS = {'co': 'company', 'corp': 'corporation', 'funds': 'fund', 'intl': 'international', 'schemes': 'scheme'}
 
 
 def holder_key(name) -> str | None:
     """Lower case, punctuation out, `&` as `and`, Ltd / Limited / Pvt / Private and a leading "The" dropped, a few
-    abbreviations and plurals spelled one way (Co, Corp, Intl, Funds); "A/c", "A/C." written `ac` and kept with what
+    abbreviations and plurals spelled one way (Co, Corp, Intl, Funds, Schemes); "A/c", "A/C." written `ac` and kept with what
     follows it, so each account stays its own holder. Words joined by '-', as entity_key, so a key is also an
     /entity id."""
     if name is None or (isinstance(name, float) and pd.isna(name)):
@@ -75,6 +75,7 @@ def clean_holders(batches: list[pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
     df = df.sort_values(['symbol', 'quarter_end', 'holder_no']).reset_index(drop=True)
     for c in ('shares', 'pct_of_company'):
         df[c] = pd.to_numeric(df[c], errors='coerce')
+    df['holder_key'] = df['holder_name_filed'].map(holder_key)   # the stored parse may hold an older spelling rule
     filings = df.drop_duplicates('event_id')
     rep = {'filings': int(len(filings)), 'holders': int(len(df)), 'companies': int(df['symbol'].nunique()),
            'holder_keys': int(df['holder_key'].nunique()),
@@ -96,6 +97,8 @@ def changes(holders: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame(columns=CHANGE_COLUMNS)
     h = holders.dropna(subset=['isin', 'holder_key', 'quarter_end']).copy()
     h['quarter_end'] = pd.to_datetime(h['quarter_end'], errors='coerce')
+    # "SBI Focused Equity Fund Various Scheme" and "... Various Schemes" in Hatsun read as one gone and one new (27 Dec 2026)
+    h['holder_key'] = h['holder_key'].astype(str).str.replace(r'\bschemes\b', 'scheme', regex=True)
     qs = h.drop_duplicates(['isin', 'quarter_end'])[['isin', 'quarter_end']].sort_values(['isin', 'quarter_end'])
     qs['rank'] = qs.groupby('isin').cumcount(ascending=False)
     last = qs[qs['rank'] == 0].set_index('isin')['quarter_end']
