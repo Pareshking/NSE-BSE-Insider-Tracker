@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-nse-early, save-bse, bse-old-list, bse-old-read, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, test, signal-only, frameworks, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, test, signal-only, frameworks, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -62,10 +62,6 @@ jobs:
             save-nse) python -u scripts/research_save.py --what nse ;;
             # 2010-2015, under research/early/
             save-nse-early) python -u scripts/research_save.py --what nse-early ;;
-            # the list of insider filings under the 1992 rules (needs from and to: whole months, 2010-01-01 to 2015-05-31)
-            bse-old-list) python -u scripts/bse_old_insider.py --from "$FROM" --to "$TO" ;;
-            # then their PDFs, mostly scans
-            bse-old-read) sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr && python -u scripts/bse_old_read.py --from "$FROM" --to "$TO" ;;
             # BSE's own tables of old disclosures (no PDFs)
             bse-old-insider92|bse-old-insider15|bse-old-sast) python -u scripts/bse_old_tables.py --what "${WHAT#bse-old-}" --from "$FROM" --to "$TO" ;;
             # reads only: the site's signals on 2010-2015 (docs/EARLY_TEST.md); early-check prints counts and no return

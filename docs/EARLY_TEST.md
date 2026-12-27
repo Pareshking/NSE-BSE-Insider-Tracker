@@ -35,3 +35,41 @@ each signal's six months against its peers; each year; and the answer without th
 - Whether the signals work now. They faded after 2023, and a good result here does not undo that.
 - No check on results, pledges or surveillance lists. No dividends, no tax, no effect of the buying on the price.
 - The Nifty 500 before Feb 2012 is from the owner's other project (Pareshking/Paresh, `data/benchmarks.csv`), compared with NSE's own where both exist. No Smallcap 250 before then.
+
+## The result (27 Dec 2026, run 52043499798, the first and only run of these rules)
+
+**It passes, on both lines. But insiders added little beyond buying strong stocks, and one year made most of the money.**
+
+| 1 Jul 2010 to 31 Dec 2015 | a year | worst fall | Nifty 500 | ahead of random, same trading size | ahead of random, also within 5% of their high |
+|---|---|---|---|---|---|
+| All sizes (the answer) | 17.8% | -48% | 8.1% (worst fall -32%) | 99.5% (middle 4.3%) | 68.5% (middle 16.3%) |
+| Rs 500 Cr or more (the site today) | 13.3% | -41% | 8.1% | 98.5% (middle 5.2%) | **37%** (middle 14.4%) |
+
+- **Against strength it does not stand out**: for Rs 500 Cr or more, random companies near their high did slightly better than the insider picks.
+- **2014 made it**: all sizes +102% that year against +38%. Without 2014 it is about 4.5% a year against 2.4% (2.9% for Rs 500 Cr or more). It lost to the index in 2010, 2011 and 2013.
+- 226 trades, 57% made money, middle trade +3.7%. Worst: Gitanjali -91%, Shree Ashtavinayak -88%, both bought near their high. No trade held a day of over 30%, so no missed split is in it.
+
+| Year | 2010 (half) | 2011 | 2012 | 2013 | 2014 | 2015 |
+|---|---|---|---|---|---|---|
+| All sizes | 4.6 | -33.9 | 37.4 | -6.4 | 102.3 | 37.0 |
+| Rs 500 Cr or more | 1.2 | -31.6 | 43.6 | -10.8 | 74.9 | 28.2 |
+| Nifty 500 | 12.6 | -27.2 | 31.8 | 3.6 | 37.8 | -0.7 |
+
+Shown beside it, a year (all sizes unless said): near-high alone 15.7% with a worst fall of -25%; two together alone 9.0%; any insider buy 9.8%; twelve months 14.8% (Rs 500 Cr or more: 18.8%); waiting money in the
+Nifty 500 20.7%; unknown 5% holders as owners 18.3%; trusting BSE's date 16.5%. The spread between twelve and six months changes sign with size, so it chooses nothing.
+
+Each signal, six months against its peers, after costs (low and high are the 95% range):
+
+| Signal | cases | mean | low | high | beat peers |
+|---|---|---|---|---|---|
+| Promoter buy within 5% of the 52-week high | 248 | 8.1 | 3.0 | 13.1 | 58% |
+| 2+ decision-makers within 30 days | 346 | 5.1 | 2.6 | 7.9 | 55% |
+| Director or KMP buy | 242 | 5.1 | 1.9 | 8.3 | 53% |
+| One person buys 0.15%+ in 30 days | 1,230 | 2.7 | 0.8 | 5.0 | 45% |
+| Promoter or 5%+ owner buy | 1,457 | 1.9 | 0.3 | 3.7 | 47% |
+| Promoter buy 30%+ below the high | 559 | -0.8 | -4.1 | 2.3 | 40% |
+| Director or KMP **sale** | 642 | 5.4 | 3.3 | 7.2 | 58% |
+| Promoter or 5%+ owner sale | 796 | 0.4 | -1.4 | 2.1 | 48% |
+
+**What it says**: the two signals under Worth reading are also the two best buys in years that had no part in choosing them. A promoter's buy far below the high did not work. Director sales are no warning: those
+shares beat their peers by as much as the director buys did, so a director's trade by itself says little either way.

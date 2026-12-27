@@ -599,27 +599,9 @@ dry run; dry run is the default and writes nothing), or locally:
     without filings): such a month is read day by day and its rows name the days in `days_missing`. **`sast/`** (`bse-old-sast`): takeover-code disclosures by trade date, large holders and promoters;
     the same trade is often there more than once (2,578 of 8,783 rows in seven months).
   - BSE's data service refuses requests that name an old browser (tried 27 Dec 2026: Chrome 139, 140 and 145 answer 403; 150 and 153 answer). Its plain files do not mind. `collectors/bse/client.py` names 153: when BSE starts to answer 403, look there first.
-- **Insider filings of 2010 to 2015 as PDFs: stopped 27 Dec 2026, replaced by the table above** (owner, 26 Dec 2026: "find workaround and do it"). NSE's insider feed holds none before 19 Nov 2015 (every quarter from 2010 asked, run 51963221222); BSE's starts in
-  the second quarter of 2015. BSE refused an automated browser on its own page for them, so that page is left alone. **Its announcements feed, which the nightly reads, has them from 2010**: about 2,500 to 3,600 filings
-  a month in its "Insider Trading / SAST" category (Aug 2011 to Feb 2015), about two in three under the insider rules of 1992. Before that category they sit among all the day's announcements. The PDF is at
-  `xml-data/corpfiling/CorpAttachment/{year}/{month}/` (`PDFFLAG` 2).
-  - Step 1, `scripts/bse_old_insider.py` (Price backfill, research = `bse-old-list`): the list, whole days only, to `research/early/bse/insider_list/`.
-    Until 31 July 2011 every announcement of the day is searched, as BSE was still moving filings into the category (26 Mar 2010: 1 in it, 175 under 'Others'; the first run missed 174 filings under the rules of
-    1992 on four such days, and those months are taken again). After that the category alone is read: on 9 days compared (Sep 2011 to May 2015) 2 filings under those rules sat outside it, against
-    1,409 inside of all kinds, so a few are missing. A day whose pages lose a filing between them is also asked for by category (28 Apr 2011).
-  - Step 2, `scripts/bse_old_read.py` (research = `bse-old-read`; owner, 26 Dec 2026: "go ahead with the full read if the stricter version passes"): the PDFs, nearly all scans, read by tesseract to
-    `research/early/bse/insider_read/`. A trade is taken only when holding before, holding after and quantity, standing in the form's order, agree (`insiders_clean/old_insider_form.py`); every other filing has a
-    row "not read" with the reason. "Read" means at least one trade of the filing agrees: a second one on the same form may be missing.
-  - Test, bar set beforehand, 295 filings of 40 random days, 2010 to 2014: 150 gave a trade (51%; bar 40%). Of 30 compared by eye 29 were right (bar 29; the miss was a holding misread as zero, no longer taken, so
-    a first purchase from nil is not read either). All 34 labelled market buys compared by eye were (bar 9 in 10). By chance alone about 1 page in 90 has three numbers that agree.
-  - **Reader version 2 (27 Dec 2026).** Version 1 made trades up on forms with several trades: the holding after one is the holding before the next, so numbers of two rows agreed (a sale out of two
-    purchases). The 295 test filings held too few such forms to show it; the first 13,802 filings of the full read did (about 1 in 10 trades with a plain label said the opposite of their numbers). Now a number on the page belongs
-    to one trade only and the trades of a page must stand alike. All 367 filings of 1 to 10 Aug 2011 read by both: 171 read either way, 314 trades became 265, opposites 33 became 1 (a real sale whose
-    form says "Market Purchase"). By eye on 9 pages: the dropped ones were false but for one real sale; one false trade is left (another form layout), and rows can still be missed. What version 1 wrote is read again.
-    A trade whose label says the opposite of its numbers must not enter a backtest.
-  - Before any backtest: value must be checked against quantity times the day's price (one of the 30 values lost a digit); whether the half not read differs by size of company; which filings are the
-    same trade told twice; and BSE codes put to ISINs, delisted companies included.
-  - **The forms carry PANs and home addresses: neither is ever stored, logged or shown.** Names are not kept either, only role words (promoter, director...). The PDFs stay on BSE's site.
+- **Insider filings of 2010 to 2015 as PDFs: stopped 27 Dec 2026, replaced by the table above**; the scripts were removed the same day (they are in git history before that). What they wrote, `research/early/bse/insider_list/`
+  and `insider_read/`, is part done and not to be used; nothing reads it. NSE's insider feed holds none before 19 Nov 2015 (every quarter from 2010 asked, run 51963221222).
+  - **The forms carry PANs and home addresses: neither is ever stored, logged or shown.** The PDFs stay on BSE's site.
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`
