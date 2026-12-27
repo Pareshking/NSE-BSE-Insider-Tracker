@@ -275,6 +275,8 @@ route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_marke
 - **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
 - **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them).
   An exchange counts only the shares listed on it, so a company with shares not yet listed (HMT, SEPC, CALSOFT) reads lower there than shares x close.
+- **Shareholding**: a filing out of line with the ones before and after it, which agree with each other, is held (`figures_doubt`; as filed in
+  `promoter_holding_pct_filed`, `total_shares_filed`; report key `passing_jumps_held`).
 - **Rights issues** below the market are price-adjusted from the filed ratio and issue price (kind `rights`, basis `rights_terms`) when the
   day's move agrees. BSE's list prints no terms: a rights issue only BSE names stays as printed.
 - **Actions NSE's list leaves out** come from the company's own filing (`reference_data/filed_actions.json`, each row names its document).

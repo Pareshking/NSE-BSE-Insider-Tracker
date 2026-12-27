@@ -38,3 +38,42 @@ def by_quarter(rows: pd.DataFrame | None, quarters: int = 5) -> tuple[pd.DataFra
     parsed = [q for q, good in zip(r['q'], ok) if good]
     table['change'] = (table[parsed[-1]] - table[parsed[-2]]) if len(parsed) >= 2 else float('nan')
     return table, [q for q, good in zip(r['q'], ok) if not good]
+
+
+JUMPS = (('promoter_holding_pct', 20.0), ('mf_pct', 10.0), ('fpi_pct', 15.0))   # points a figure leaves by, and is back within a quarter of
+SHARES_JUMP = 3.0
+
+
+def hold_passing_jumps(df: pd.DataFrame, by: str) -> tuple[pd.DataFrame, int]:
+    """(table, rows held). One filing between two that agree with each other and not with it (28 Dec 2026, about 34 rows: a promoter
+    stake of 37.5%, 94.2%, 37.5%; a share count five times smaller for one filing) is a slip in that filing, not a sale and a purchase.
+    Its holdings are blanked, so nothing is ranked or compared on them; what was filed stays in `promoter_holding_pct_filed` and
+    `total_shares_filed`, with `figures_doubt` saying why. The first and the latest filing are never held: nothing after them to judge by."""
+    df = df.copy()
+    df['figures_doubt'] = pd.Series(None, index=df.index, dtype=object)
+    if df.empty or not {by, 'quarter_end', 'promoter_holding_pct'} <= set(df.columns):
+        return df, 0
+    s = df.assign(_q=pd.to_datetime(df['quarter_end'], errors='coerce')).sort_values([by, '_q'], kind='stable')
+    odd = pd.Series(False, index=s.index)
+    for c, lim in JUMPS:
+        if c not in s:
+            continue
+        x = pd.to_numeric(s[c], errors='coerce').astype(float)
+        a, b = x.groupby(s[by]).shift(), x.groupby(s[by]).shift(-1)
+        odd |= (x - a).abs().gt(lim) & (x - b).abs().gt(lim) & (a - b).abs().lt(lim / 4)
+    if 'total_shares' in s:
+        n = pd.to_numeric(s['total_shares'], errors='coerce').astype(float)
+        a, b = n.groupby(s[by]).shift(), n.groupby(s[by]).shift(-1)
+        r = n / a
+        odd |= (r.gt(SHARES_JUMP) | r.lt(1 / SHARES_JUMP)) & (b / a).between(.7, 1.4)
+    odd = odd.reindex(df.index)
+    df['promoter_holding_pct_filed'] = df['promoter_holding_pct']
+    if 'total_shares' in df:
+        df['total_shares_filed'] = df['total_shares']
+    if odd.any():
+        for c in [c for c in df.columns if c in ('total_shares', 'pct_base_shares', 'promoter_shares') or c.endswith('_pct')]:
+            df[c] = pd.to_numeric(df[c], errors='coerce').mask(odd)
+        if 'categories_check' in df:
+            df.loc[odd, 'categories_check'] = 'doubt'
+        df.loc[odd, 'figures_doubt'] = 'the filings before and after agree with each other and not with this one'
+    return df, int(odd.sum())

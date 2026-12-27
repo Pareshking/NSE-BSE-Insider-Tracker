@@ -229,6 +229,8 @@ One row per company and quarter; a revised filing replaces the original.
 
 | Column | Meaning |
 |---|---|
+| `figures_doubt` | (28 Dec 2026) Why this filing's holdings are held: the filings before and after agree with each other and not with it. Its figures are blank; empty otherwise |
+| `promoter_holding_pct_filed`, `total_shares_filed` | The two figures as filed |
 | `quarter_end`, `submission_date`, `revised` | As filed |
 | `promoter_holding_pct`, `public_holding_pct`, `employee_trust_pct` | % of total shares, from NSE's listing. Public holding is the free-float denominator |
 | `promoter_shares`, `total_shares` | From the XBRL |
