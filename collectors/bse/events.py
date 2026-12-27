@@ -814,7 +814,7 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
                 more, extra['sast'] = depository_rules.as_sast(trades, list(clean.columns), nse, clean)
                 more, extra['held_back'] = sast_rules.hold_back(more)
                 more['on_nse'], more['listed_on'] = False, 'bse'
-                clean = pd.concat([clean.assign(source='filing'), more], ignore_index=True)
+                clean = depository_rules.join(clean, more)
             except Exception as exc:  # noqa: BLE001 -- never costs the filings themselves
                 blocked = blocked or isinstance(exc, Blocked)
                 report['notes'].append(f'depository trades: not updated ({type(exc).__name__}: {exc})')
