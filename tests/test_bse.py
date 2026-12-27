@@ -412,6 +412,9 @@ class EventsBSE(FakeSast):
         self.calls.append((a, b))
         return self.action_rows
 
+    def rights_issues(self):
+        return []
+
 
 def test_events_history_archive_clean_and_report(master):
     r2 = FakeR2()

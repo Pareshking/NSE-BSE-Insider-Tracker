@@ -14,6 +14,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/actions.parquet` | One corporate action | NSE `/api/corporates-corporateActions` | Daily |
 | `clean/current/bse_sast.parquet`, `bse_actions.parquet` | One BSE SAST disclosure line / corporate action, linked to NSE's | BSE `Corporatesast`, `DefaultData` | Nightly (R2 Storage Write) |
 | `clean/current/bse_meetings.parquet` | One BSE board meeting, linked to NSE's | BSE `boardmeeting_fno` | Nightly (R2 Storage Write) |
+| `clean/current/bse_results.parquet` | One results filing (company x period x basis), in `results`' columns plus `bse_code`, `listed_on` = `bse`; no period and basis NSE's table holds. Companies of Rs 100 Cr and up whose last due quarter NSE lacks | BSE `Result_Arch_ng` + each filing's XBRL, filings from Apr 2025 (`collectors/bse/results.py`) | Daily, 19:53 and 10:11 IST |
 | `clean/current/bse_shareholding.parquet` | One BSE-only company x quarter, in NSE's shareholding columns | BSE `Corp_Shareholding_ng` + each filing's inline XBRL | Nightly (R2 Storage Write) |
 | `clean/current/bse_promoter_group.parquet` | One BSE-only company x quarter x promoter-group member | The same inline XBRL (Table II) | Nightly (R2 Storage Write) |
 | `clean/current/meetings.parquet` | One board meeting | NSE `/api/corporate-board-meetings` | Daily |

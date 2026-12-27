@@ -21,7 +21,7 @@ SOURCES = [
      'A disclosure filed on both exchanges is shown once'),
     ('Shareholding patterns', 'The companies\' quarterly filings on NSE', 'After each quarter',
      'Quarter-end only; BSE-only companies are not read for holders over 1%'),
-    ('Quarterly results', 'NSE integrated-filing XBRL', 'As filed', 'BSE-only companies are not read'),
+    ('Quarterly results', 'NSE and BSE integrated-filing XBRL', 'As filed', 'A filing with no data file is named, not read'),
     ('Prices and market cap', 'NSE and BSE daily files, adjusted for splits, bonuses, filed demergers and rights issues', 'Every night', ''),
     ('Mutual fund and pension fund portfolios', 'Each fund house\'s own month-end portfolio disclosure', 'Monthly, from about the 11th',
      'Equity lines only'),

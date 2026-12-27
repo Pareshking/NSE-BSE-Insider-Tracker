@@ -32,8 +32,10 @@ TABLES += ('public_holders',)   # public shareholders over 1%, from the same XBR
 # Tables read as one with another of the same columns, written by a different collector: BSE-only companies' public
 # holders over 1% (collectors/bse/events.py, 11 Dec 2026) are read with NSE's. Stacked, nothing else: the BSE table
 # holds only companies NSE's shareholding table does not, so no company is in both.
-WITH = {'public_holders': ('bse_public_holders',)}
-TABLES += ('results',)   # NSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
+# Results filed with BSE only, or missing from NSE's list (collectors/bse/results.py, 27 Dec 2026): NSE's columns, and no period
+# and basis NSE's table holds for the same company.
+WITH = {'public_holders': ('bse_public_holders',), 'results': ('bse_results',)}
+TABLES += ('results',)   # NSE and BSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
 TABLES += ('encumbrances',)   # SAST Reg 31 (collectors/nse_events): the lender on a promoter's pledge row
 TABLES += ('bse_results_filed',)   # results filed with BSE, listed from its announcements, PDFs not read (collectors/bse/announcements.py)
 TABLES += ('bse_reg31',)   # SAST Reg 31 filings on BSE, listed from its announcements, PDFs not read (collectors/bse/announcements.py)
@@ -79,7 +81,7 @@ def _read(key: str) -> bytes | None:
 PREFETCH = tuple(f'clean/current/{t}.parquet' for t in (
     'universe', 'insider_trades', 'deals', 'securities', 'sast', 'bse_sast', 'actions', 'bse_actions', 'meetings',
     'shareholding', 'bse_shareholding', 'preferential', 'rights', 'results', 'buybacks', 'tradability', 'qip', 'promoter_group',
-    'public_holders', 'bse_public_holders', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
+    'public_holders', 'bse_public_holders', 'bse_results', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
         'prices_summary_slim.parquet', 'price_history.parquet', 'track_summary.parquet',
         'track_events.parquet', 'forward_outcomes.parquet', 'basket_positions.parquet', 'basket_nav.parquet')) + (
     'clean/latest.json',)

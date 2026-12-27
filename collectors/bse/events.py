@@ -82,7 +82,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from collectors.bse import parsers
+from collectors.bse import parsers, rights
 from collectors.bse.client import BSEClient, Blocked, Failed
 from collectors.nse_events import parsers as nse_parsers
 from insiders_clean import archive, bse_events, promoter_group, public_holders
@@ -794,6 +794,13 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             report['notes'].append(f'{stream}: no NSE table to link against; every BSE row counts as BSE-only')
         clean, counts = bse_events.clean(arch, get_master(), nse, stream)
         stats['clean'] = counts
+        if stream == 'actions':   # ratio and price of a rights issue, from the company's listing filing (27 Dec 2026)
+            try:
+                terms = store.cw.read_parquet(store.r2, rights.KEY) if blocked else rights.update(store, bse, run_date, stats)
+            except Exception as exc:  # noqa: BLE001 -- never costs the actions table
+                report['notes'].append(f'rights terms: not updated ({type(exc).__name__}: {exc})')
+                terms = store.cw.read_parquet(store.r2, rights.KEY)
+            clean = rights.fill(clean, terms, stats)
         _units(f'bse_{stream}', clean, stats, report)
         store.cw.put_parquet(store.r2, f'clean/current/bse_{stream}.parquet', clean)
     report['bse_calls'] = bse.calls

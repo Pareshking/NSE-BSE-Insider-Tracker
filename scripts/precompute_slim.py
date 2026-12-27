@@ -221,6 +221,11 @@ def main() -> int:
                 client.get_object(Bucket=bucket, Key=f'clean/current/{table}.parquet')['Body'].read()))
         except Exception as e:  # noqa: BLE001 -- a missing clean table means no lines for it, not a failed run
             print(f'history: {table} not read ({e})')
+    try:   # results filed with BSE (collectors/bse/results.py): the same columns, no period NSE's table holds
+        more = pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key='clean/current/bse_results.parquet')['Body'].read()))
+        clean['results'] = pd.concat([x for x in (clean.get('results'), more) if x is not None and len(x)], ignore_index=True)
+    except Exception as e:  # noqa: BLE001 -- as above
+        print(f'history: bse_results not read ({e})')
     # Study universe (insiders_clean/universe.py, latest market cap): the site draws no other company, so no price lines
     # for one. The track record does not read it: it takes a company by its size on the day of the event.
     uni = (set(clean['universe'].loc[clean['universe']['in_universe'].astype(bool), 'isin'])

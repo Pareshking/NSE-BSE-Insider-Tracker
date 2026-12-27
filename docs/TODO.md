@@ -27,8 +27,10 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Older trust distributions read from their stored line at every rebuild.
 - [ ] Rebuild after each merge: Clean only, NSE events (all), R2 storage (its BSE step), Precompute; then the audit again, before and after.
 - [ ] Shareholding: 3,028 NSE filings listed and not read; catch-up started 27 Dec, 300 a round.
-- [ ] Rights issues only BSE names (no terms in its list): about ten small companies, still as printed.
-- [ ] Industry blank for 418 companies over 100 Cr, mostly NSE SMEs. Results filed only with BSE.
+- [x] Rights issues only BSE names: terms from the companies' listing filings on BSE (`collectors/bse/rights.py`).
+- [ ] Industry blank for 418 companies over 100 Cr, mostly NSE SMEs.
+- [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results). First catch-up to run after the merge.
+- [ ] Preferential issues and QIPs of BSE-only companies: BSE lists them with XBRL as well (addresses in `docs/WORKAROUNDS.md`); not collected.
 - [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.
 
 ## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)

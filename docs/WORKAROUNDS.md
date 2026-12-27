@@ -34,6 +34,10 @@ and add a line the same day a new one works. A workaround finds the real figure 
 
 | A deal in a trust or a rights entitlement (NHIT, IRBINVIT, ADANI-RE) | Symbol on no list; the lookup took the company whose symbol opens the same way | The company name printed on the row must agree (`securities.names_agree`); otherwise the row stays with no company and is counted |
 | Two market caps for one company, over 15% apart | NSE's can be months old (HMT) | Shares in issue from the shareholding filing x the latest close decides (`SecurityMaster._market_cap`) |
+| Results filed with BSE only (every BSE-only company; Abbott India, Kovai Medical) | NSE's list never names them; the PDFs are not data | `Result_Arch_ng` (`scrip_cd`) lists each company's filings with the same integrated-filing XBRL NSE uses, so NSE's reader reads it: `collectors/bse/results.py` |
+| BSE finance companies' results files | The list's own link (`NBFCUploadDocument`) answers 404 | The same name under `IFNBFCUploadDocument`, where BSE's page opens it |
+| A rights issue only BSE names | Its action list has no ratio or price | The listing-stage XBRL behind Public Issues (`Pubissues_FurtherIssuesummary_RI_isd_ng`): `RightRatio`, `OfferPricePerSecurity`, `RecordDate`: `collectors/bse/rights.py`. Filed after allotment, weeks later |
+| Finding what BSE publishes as data | Pages are drawn by script, so their HTML is empty | The page's script files (`/assets/includenew/js/chunk-*.js`) name every address the site calls; preferential issues and QIPs are there too (`Pubissues_FurtherIssuesummary_Pref_isd_ng`, `..._QIP_isd_ng`) |
 | One trade told to both exchanges in different words | Kind or spelling of the name differs, so it read as two buyers | Same company, dates, shares and holding before and after: one trade (`insider._pair_other_wording`) |
 
 ## Still shut

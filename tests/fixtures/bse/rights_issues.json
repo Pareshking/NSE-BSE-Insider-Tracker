@@ -1,0 +1,43 @@
+{
+"table": [
+{
+"Recordid": "1450",
+"recordid1": "1058",
+"COMPANY_CODE": "8255",
+"scripcode": "570005",
+"Company_Name": "GACM Technologies Ltd",
+"Listing_Stage": "/XBRLFILES/RIListingUploadDocument/RI_ListingStage570005_2682024112436.xml",
+"In_Principle_Stage": "/XBRLFILES/RIIPSUploadDocument/RIIPS_570005_1812025172238.xml",
+"Listing_stage_date": "8/26/2024 00:00:00",
+"InPrinciple_date": "1/18/2025 00:00:00",
+"ListingStatus": "New",
+"InPrincipleStatus": "New"
+},
+{
+"Recordid": "1683",
+"recordid1": "1229",
+"COMPANY_CODE": "13799",
+"scripcode": "544459",
+"Company_Name": "Shanti Gold International Ltd",
+"Listing_Stage": "/XBRLFILES/RIListingUploadDocument/RI_ListingStage544459_2482026195912.xml",
+"In_Principle_Stage": "/XBRLFILES/RIIPSUploadDocument/RIIPS_544459_172026203055.xml",
+"Listing_stage_date": "8/24/2026 00:00:00",
+"InPrinciple_date": "7/1/2026 00:00:00",
+"ListingStatus": "New",
+"InPrincipleStatus": "New"
+},
+{
+"Recordid": "1696",
+"recordid1": "1247",
+"COMPANY_CODE": "10742",
+"scripcode": "538895",
+"Company_Name": "Mihika Industries Ltd",
+"Listing_Stage": "/XBRLFILES/RIListingUploadDocument/RI_ListingStage538895_912202615216.xml",
+"In_Principle_Stage": "/XBRLFILES/RIIPSUploadDocument/RIIPS_538895_227202623710.xml",
+"Listing_stage_date": "12/7/2026 00:00:00",
+"InPrinciple_date": "7/20/2026 00:00:00",
+"ListingStatus": "New",
+"InPrincipleStatus": "New"
+}
+]
+}

@@ -637,15 +637,15 @@ def _growth(results: pd.DataFrame | None, isin) -> None:
         if filed:
             # 17 Dec 2026: Kovai Medical, Kilburn, M.K. Exim and Vijay Solvex trade on NSE but file results with BSE only
             proto._qa('Is the business growing?', 'Results filed with BSE, not read yet',
-                      "This company files its results with BSE, not NSE, so NSE's integrated-filing XBRL (where results are "
-                      "read from) has none; BSE's results XBRL is not collected yet. The latest filings, as PDFs:", 'co-growth')
+                      "This company files its results with BSE. The data file of its latest quarters has not been read, or BSE has "
+                      "none. The latest filings, as PDFs:", 'co-growth')
             st.html('<ul class="dt-foot">' + ''.join(
                 f'<li>{esc(kit.day(d, with_year=True))} · {esc(t[:120])}'
                 + (f' · <a class="ev" href="{esc(u, quote=True)}" target="_blank">PDF</a>' if isinstance(u, str) and u.startswith('http') else '')
                 + '</li>' for d, t, u in filed) + '</ul>')
             return
         proto._qa('Is the business growing?', 'No results read yet',
-                  "No quarter with revenue in NSE's integrated-filing XBRL for this company in our data (collected from 15 Oct "
+                  "No quarter with revenue in NSE's or BSE's integrated-filing XBRL for this company in our data (collected from 15 Oct "
                   "2026; banks, NBFCs and insurers file revenue under other names, not read here).", 'co-growth')
         return
     last = g.iloc[-1]

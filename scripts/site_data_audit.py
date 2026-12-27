@@ -152,8 +152,12 @@ class Audit:
         self.check(t, 'NSE and BSE close more than 15% apart', both, far(both['NSE'], both['BSE'], .15), ['isin', 'date', 'NSE', 'BSE'])
 
     def t_results(self):
-        t, R = 'results', self.read('clean/current/results.parquet')
-        self._results(t, R)
+        for t in ('results', 'bse_results'):
+            R = self.read(f'clean/current/{t}.parquet')
+            if R is None or R.empty:
+                print(f'note {t}: no table')
+                continue
+            self._results(t, R)
 
     def _results(self, t, R):
         c = ['symbol', 'period_end', 'consolidated', 'rounding', 'broadcast_date', 'quarter_revenue', 'quarter_profit', 'quarter_eps_basic']
