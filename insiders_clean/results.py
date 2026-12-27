@@ -264,6 +264,7 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
                 s = {}
         rows.append({**{k: v for k, v in r.items() if k != 'xbrl_json'}, **s})
     out = pd.DataFrame(rows).sort_values('broadcast_at', ascending=False, na_position='last').reset_index(drop=True)
+    out = wrong_unit(out)
     out['ytd_disagrees'] = ytd_disagrees(out)
     return hold_doubtful(derive_quarters(same_result_twice(mark_superseded(out))))
 
@@ -271,6 +272,48 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
 # Lines that add up over periods (EPS does not: the share count changes), so a quarter is the year to date less the
 # year to date before it.
 ADDITIVE = [k for k in SUMMARY if not k.startswith('eps_')]
+
+
+def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
+    """A filing typed in another unit (crores entered as lakhs: Navneet Education's March 2026 sales, 4.3 Cr for 430 Cr, with the
+    right earnings per share; Metro Brands, Sep 2025) is put right when two things that do not depend on each other give the
+    same power of ten: its revenue against the median of the company's other filings on that basis (within 2.5 times), and the
+    shares its profit and earnings per share imply against the median of theirs (within 15%). A split moves the second alone, a
+    bad quarter the first alone. The factor is in `quarter_unit_factor` / `ytd_unit_factor`, the revenue and profit as typed in
+    `..._revenue_typed` and `..._profit_typed`. Three other filings are needed; nothing else is touched."""
+    import math
+    df = df.copy()
+    for a in ('quarter', 'ytd'):
+        df[f'{a}_unit_factor'] = float('nan')
+        need = {'symbol', 'consolidated', f'{a}_revenue', f'{a}_profit', f'{a}_eps_basic'}
+        if df.empty or not need <= set(df.columns):
+            continue
+        n = {k: pd.to_numeric(df[f'{a}_{k}'], errors='coerce') for k in ('revenue', 'profit', 'eps_basic')}
+        own = pd.to_numeric(df[f'{a}_profit_owners'], errors='coerce') if f'{a}_profit_owners' in df else n['profit']
+        shares = own.where(own.notna() & own.ne(0), n['profit']) / n['eps_basic'].where(n['eps_basic'].abs() >= .2)
+        seen = pd.DataFrame({'rev': n['revenue'].where(n['revenue'] > 0), 'shares': shares.where(shares > 0)})
+        for _, g in seen.groupby([df['symbol'].astype(str).str.upper(), df['consolidated'].astype(str).str.strip().str.lower()]):
+            if g['rev'].notna().sum() < 4:
+                continue
+            for i, r in g.dropna().iterrows():
+                rest = g.drop(i)
+                if rest['shares'].notna().sum() < 3:
+                    continue
+                by_shares, by_revenue = rest['shares'].median() / r['shares'], rest['rev'].median() / r['rev']
+                power = round(math.log10(by_shares))
+                if power == 0 or abs(by_shares / 10.0 ** power - 1) > .15 \
+                        or not (.4 <= by_revenue / 10.0 ** power <= 2.5 or a == 'ytd' and df.at[i, 'quarter_unit_factor'] == 10.0 ** power):
+                    continue
+                df.loc[i, f'{a}_unit_factor'] = 10.0 ** power
+        f = df[f'{a}_unit_factor']
+        if f.notna().any():
+            for k in ('revenue', 'profit'):
+                df[f'{a}_{k}_typed'] = n[k].where(f.notna())
+            for k in ADDITIVE:
+                if f'{a}_{k}' in df:
+                    v = pd.to_numeric(df[f'{a}_{k}'], errors='coerce')
+                    df[f'{a}_{k}'] = v.where(f.isna(), v * f)
+    return df
 
 
 def derive_quarters(df: pd.DataFrame) -> pd.DataFrame:
