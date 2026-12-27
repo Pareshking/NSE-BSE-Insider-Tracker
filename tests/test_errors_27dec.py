@@ -80,9 +80,12 @@ def test_a_lender_that_files_the_trustees_block_is_not_a_buyer_and_a_fund_is_not
         _sast(acquirer_name='GLAS Trust Company Security Trustee', shares_acquired=2204724753, pct_acquired=56.4, pct_after=56.4),
         _sast(acquirer_name='Power Finance Corporation Limited', shares_acquired=2204724753, pct_acquired=56.4, pct_after=56.4),
         _sast(symbol='MARUTI', acquirer_name='ICICI Prudential Mutual Fund', is_promoter=True, mode='Open Market', shares_sold=6320000, pct_sold=2.01, pct_after=3.01),
-        _sast(symbol='OK', acquirer_name='Some Investor LLP', mode='Open Market', shares_acquired=1000000, pct_acquired=5.5, pct_after=5.5)])
+        _sast(symbol='OK', acquirer_name='Some Investor LLP', mode='Open Market', shares_acquired=1000000, pct_acquired=5.5, pct_after=5.5),
+        # a real buyer who pledged the very shares it bought (Bliss GVS, Oct 2026)
+        _sast(symbol='BLISSGVS', acquirer_name='Anupam Rasayan India Ltd', shares_acquired=50984595, pct_acquired=47.95, pct_after=47.95),
+        _sast(symbol='BLISSGVS', acquirer_name='Catalyst Trusteeship Ltd', shares_acquired=50984595, pct_acquired=47.95, pct_after=47.95)])
     out, _ = sast.hold_back(df)
-    assert list(out['held_back_reason'].notna()) == [True, True, False, False]
+    assert list(out['held_back_reason'].notna()) == [True, True, False, False, False, True]
     assert not out['is_promoter'].astype(bool)[2] and out['promoter_as_filed'][2]
 
 

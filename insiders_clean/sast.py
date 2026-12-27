@@ -15,10 +15,10 @@ one (Today, 19 Nov 2026):
   or a data-entry error far more often than a sale; held back for a look, reason
   'promoter_whole_stake_out_mode_others'.
 
-* A holder whose move is, share for share, the block a lender's trustee already filed for in the same company (Power Finance
-  Corporation, 2,20,47,24,753 shares of Vedanta Power, the promoter's whole stake, Nov 2026; GLAS Agency filed for the same
-  shares as security agent in September), or a state lender by name (STATE_LENDER) taking 5% or more with mode "Others":
-  security for a loan, reason 'lender_or_trustee'.
+* A state lender by name (STATE_LENDER) taking 5% or more with mode "Others" is holding security for a loan (Power Finance
+  Corporation, 56.38% of Vedanta Power, the promoter's whole stake, Nov 2026): reason 'lender_or_trustee'. A holder is not
+  held back for filing the same number of shares as a trustee: Anupam Rasayan bought 47.95% of Bliss GVS and pledged those
+  very shares (Oct 2026), so that rule hid a real change of owner (tried and taken out on 27 Dec 2026).
 
 A mutual fund is never a company's promoter: ICICI Prudential Mutual Fund ticked "promoter" in its Maruti Suzuki filing of
 2 Dec 2026 (3.01% held). `is_promoter` is set to False on such a row and `promoter_as_filed` keeps what was filed.
@@ -91,14 +91,8 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     lender = name.str.contains(SECURITY_HOLDER) & (~name.str.contains(FUND_TRUSTEE) | name.str.contains(LENDER_WORDS))
     agent = name.str.contains(FILING_AGENT) & ~lender
     enc_mode = mode.str.contains(ENCUMBRANCE_MODE)
-    got = _num(df, 'shares_acquired')
     by_other = mode.str.lower().isin(OTHER_MODES)
-    if 'symbol' in df:
-        blocks = set(zip(df.loc[lender & got.gt(0), 'symbol'], got[lender & got.gt(0)]))
-        same_block = pd.Series([k in blocks for k in zip(df['symbol'], got)], index=df.index) & by_other
-    else:
-        same_block = pd.Series(False, index=df.index)
-    lender |= ~agent & (same_block | (name.str.contains(STATE_LENDER) & by_other & _num(df, 'pct_acquired').ge(5)))
+    lender |= ~agent & name.str.contains(STATE_LENDER) & by_other & _num(df, 'pct_acquired').ge(5)
     if 'is_promoter' in df:
         filed = df['is_promoter'].astype('boolean').fillna(False).astype(bool)
         df['promoter_as_filed'] = filed
