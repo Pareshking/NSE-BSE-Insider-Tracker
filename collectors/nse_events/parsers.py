@@ -799,11 +799,7 @@ def parse_shp_categories(xml: str) -> dict:
 # shp_members fixtures, taxonomies 2025-05-31 and 2025-10-31; in all of them
 # the named holders of a category add up to no more than its filed total).
 # Any other section with a name is reported in `unmapped`, never put in a
-# type. Not seen in any filing, so not read: VentureCapitalFunds,
-# AssetReconstructionCompanies, SovereignWealthFunds (domestic and foreign),
-# ForeignVentureCapitalInvestors, AssociateCompaniesOrSubsidiaries,
-# RelativesOfPromotersOtherThanPromoterGroup, ForeignNationals, and resident
-# individuals up to Rs 2 lakh (B4g).
+# type.
 # Table IV C (custodian of depository receipts, employee benefit trusts) is
 # not public and not read.
 #
@@ -846,6 +842,13 @@ PUBLIC_HOLDER_SECTIONS = {
     'DetailsOfSharesHeldByBodiesCorporate': ('BodiesCorporate', 'corporate'),                          # AAATECH
     'OtherNonInstitutions': ('OtherNonInstitutions', 'other_public'),                                  # B4m: trusts, LLPs, ...
 }
+# SEBI's other public rows, first seen named on 27 Dec 2026 in 18 of 360 BSE filings of the Sep 2026 quarter (individuals
+# up to Rs 2 lakh of a small company are over 1% of it: 512431, 543725; associates 543247; foreign nationals 538547;
+# relatives of promoters 523850). The section is the row's context with or without the prefix, as in the rows above.
+for _rows in SHP_PUBLIC.values():
+    for _c, _kind in _rows.items():
+        if not any(c == _c for c, _ in PUBLIC_HOLDER_SECTIONS.values()):
+            PUBLIC_HOLDER_SECTIONS.update({_c: (_c, _kind), f'DetailsOfSharesHeldBy{_c}': (_c, _kind)})
 _NOT_PUBLIC = {'CustodianOrDRHolder', 'EmployeeBenefitsTrusts'}   # Table IV C
 _ANY_OTHER_CATEGORY = ('CategoryOfOtherNonInstitutions', 'CategoryOfOtherInstitutions')
 

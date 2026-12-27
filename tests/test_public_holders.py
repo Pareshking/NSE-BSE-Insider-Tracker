@@ -105,6 +105,16 @@ def test_promoter_members_and_non_public_holders_are_left_out():
     assert eternal['Info Edge (India) Limited']['type'] == 'corporate'
 
 
+def test_sebi_rows_named_only_in_small_companies_are_read():
+    # 512431 Sep 2026: individuals up to Rs 2 lakh hold over 1%; 543247 names associates, 538547 foreign nationals
+    for row, kind in (('ResidentIndividualShareholdersHoldingNominalShareCapitalUpToRsTwoLakh', 'retail'),
+                      ('AssociateCompaniesOrSubsidiaries', 'other_public'), ('ForeignNationals', 'other_public'),
+                      ('RelativesOfPromotersOtherThanPromoterGroup', 'other_public')):
+        xml = pub('ITC_2026Q3').replace('D_MutualFundsOrUTI_Context15', f'D_DetailsOfSharesHeldBy{row}_Context15')
+        found, check = parsers.parse_shp_public_holders(xml)
+        assert not check['unmapped'] and [r['type'] for r in found if r['category'] == row] == [kind]
+
+
 def test_a_section_not_read_is_reported_never_typed():
     xml = pub('ITC_2026Q3').replace('D_MutualFundsOrUTI_Context15', 'D_DetailsOfSharesHeldBySomethingNew_Context15')
     found, check = parsers.parse_shp_public_holders(xml)

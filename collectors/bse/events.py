@@ -82,10 +82,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from collectors.bse import offers, parsers, rights
+from collectors.bse import depository, offers, parsers, rights
 from collectors.bse.client import BSEClient, Blocked, Failed
 from collectors.nse_events import parsers as nse_parsers
 from insiders_clean import archive, bse_events, promoter_group, public_holders
+from insiders_clean import depository as depository_rules
+from insiders_clean import sast as sast_rules
 
 STREAMS = ('sast', 'actions', 'meetings', 'shareholding')
 DATE_COLUMN = {'sast': 'trade_date_to', 'actions': 'ex_date', 'meetings': 'meeting_date', 'shareholding': 'quarter_end'}
@@ -718,6 +720,7 @@ class Store:
         self.cw.put(self.r2, key, json.dumps(obj, indent=2, default=str).encode(), 'application/json')
 
 
+SAST_LATE_DAYS = 75
 EMPTY_NOTE_DAYS = 7   # a nightly window this long with no row is said in the notes (C4)
 
 
@@ -751,7 +754,10 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
         progress = (store.json(progress_key(stream)) if store and history else None) or {'stream': stream, 'chunks': {}}
         done = {} if redo or not history else progress['chunks']
         last = b + timedelta(days=AHEAD_DAYS) if stream == 'meetings' and end is None else b
-        for x, y in (months(a, last) if history else [(a, last)]):
+        # BSE keys Reg 29 filings in by hand, three to five weeks late (27 Dec 2026: none yet for 14-18 Dec, 60 October rows
+        # had come after our last look): once a week the nightly looks further back
+        first = min(a, today - timedelta(days=SAST_LATE_DAYS)) if stream == 'sast' and today.weekday() == 4 else a
+        for x, y in (months(a, last) if history else [(first, last)]):
             key = f'{x.isoformat()}..{y.isoformat()}'
             if blocked:
                 break
@@ -801,6 +807,17 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
                 report['notes'].append(f'rights terms: not updated ({type(exc).__name__}: {exc})')
                 terms = store.cw.read_parquet(store.r2, rights.KEY)
             clean = rights.fill(clean, terms, stats)
+        if stream == 'sast':   # threshold crossings the depositories report and no filing we hold covers (27 Dec 2026)
+            extra = stats['depository'] = {}
+            try:
+                trades = depository.update(store, bse, today, get_master(), extra, ask=not blocked, start=a if history else None)
+                more, extra['sast'] = depository_rules.as_sast(trades, list(clean.columns), nse, clean)
+                more, extra['held_back'] = sast_rules.hold_back(more)
+                more['on_nse'], more['listed_on'] = False, 'bse'
+                clean = pd.concat([clean.assign(source='filing'), more], ignore_index=True)
+            except Exception as exc:  # noqa: BLE001 -- never costs the filings themselves
+                blocked = blocked or isinstance(exc, Blocked)
+                report['notes'].append(f'depository trades: not updated ({type(exc).__name__}: {exc})')
         _units(f'bse_{stream}', clean, stats, report)
         store.cw.put_parquet(store.r2, f'clean/current/bse_{stream}.parquet', clean)
     if store is not None and 'actions' in streams and not blocked:   # buyback terms and BSE-only pledges (27 Dec 2026)

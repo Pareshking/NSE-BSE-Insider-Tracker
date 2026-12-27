@@ -1,0 +1,103 @@
+"""The depositories' trade reports (insiders_clean/depository.py). Names and companies are made up; the fields are BSE's."""
+import json
+from datetime import date
+
+import pandas as pd
+
+from collectors.bse import depository as collect
+from insiders_clean import depository as D
+from insiders_clean.sast import hold_back
+
+
+def row(i, who='ASHA K RAO', day='2026-12-10', kind='Sale of Shares - market', before=1000000, qty=100000, pct=10.0, reg='NOT DISCLOSURE', isin='INE111A01025', prom='Non-Promoter'):
+    after = before - qty if kind.startswith('Sale') else before + qty
+    per = pct / before
+    return {'RTAReg29Id': str(i), 'ComName': 'ALPHA WORKS LIMITED EQ NEW FV RS. 2/-', 'ProISIN': isin, 'PromName': who, 'PreHold': str(before),
+            'PerPreHold': str(pct), 'QTYTrans': str(qty), 'PerQTY': str(round(qty * per, 2)), 'PostHold': str(after), 'PerPostHold': str(round(after * per, 2)),
+            'DATETrans': f'{day}T00:00:00', 'TransType': kind, 'Promoter_NonPromoter': prom, 'CreatedDate': '12/16/2026 05:20:51 PM', 'reg29_1_2': reg,
+            'share_holdings': '0.0', 'percent_holdings': '0.0'}
+
+
+class Master:
+    records = {'INE111A01033': {'nse_symbol': 'ALPHA', 'bse_code': '500001', 'name': 'Alpha Works Ltd', 'display_name': 'Alpha Works'}}
+
+    def record(self, i):
+        return self.records.get(i)
+
+
+def trades(*rows):
+    return D.clean(D.parse(list(rows)), Master(), pd.Timestamp('2025-10-08'))
+
+
+def test_a_trade_is_read_once_with_todays_isin():
+    t, n = trades(row(1), row(2), row(3, day='2025-09-01'), row(4, kind='Acquisition of shares - offmarket'))
+    assert len(t) == 2 and n['sent_twice'] == 1 and n['before_window'] == 1
+    assert set(t['isin']) == {'INE111A01033'} and set(t['company']) == {'Alpha Works'}        # split since: same issuer, new ISIN
+    assert dict(zip(t['route'], t['side'])) == {'market': 'SELL', 'off_market': 'BUY'}
+
+
+def test_the_disclosure_adds_up_the_trades_since_the_last_one():
+    t, _ = trades(row(1, day='2026-12-07', qty=150000, before=1000000, pct=10.0), row(2, day='2026-12-08', qty=60000, before=850000, pct=8.5, reg='29(2)'),
+                  row(3, day='2026-12-09', qty=5000, before=790000, pct=7.9))
+    s, n = D.as_sast(t, [])
+    assert n == {'flagged': 1, 'not_an_investor': 0, 'a_filing_covers': 0, 'added': 1}
+    r = s.iloc[0]
+    assert r['shares_sold'] == 210000 and r['pct_sold'] == 2.1 and r['post_stake_pct'] == 7.9 and r['is_market'] and r['action_type'] == 'Sale'
+    assert str(r['trade_date_from'])[:10] == '2026-12-07' and hold_back(s)[0]['held_back_reason'].isna().all()
+
+
+def filing(**kw):
+    return pd.DataFrame([{'isin': 'INE111A01033', 'action_type': 'Sale', 'trade_date_to': '2026-12-08', 'shares_acquired': None, 'shares_sold': 999,
+                          'post_stake_pct': 50.0, 'acquirer_id': 'asha-k-rao-pacs'} | kw])
+
+
+def test_a_move_already_filed_is_not_counted_again():
+    t, _ = trades(row(1, day='2026-12-08', reg='29(2)', qty=300000))
+    left = lambda f: len(D.as_sast(t, [], f)[0])   # noqa: E731
+    assert left(filing()) == 0                                                                  # the same holder, "& PACs"
+    assert left(filing(acquirer_id='beta-holdings', shares_sold=300000)) == 0                   # the same shares, another name
+    assert left(filing(acquirer_id='beta-holdings', post_stake_pct=7.0)) == 0                   # the same stake after
+    assert left(filing(acquirer_id='beta-holdings')) == 1
+    assert left(filing(action_type='Acquisition', shares_acquired=300000)) == 1                 # the other side of the trade
+    assert left(filing(trade_date_to='2026-10-01')) == 1
+
+
+def test_pledges_are_held_back_and_escrow_accounts_left_out():
+    t, _ = trades(row(1, who='BETA CAPITAL LTD', kind='Acquisition of Shares - Encumbrance creation', reg='29(1)'),
+                  row(2, who='ALPHA BONUS SUSPENSE ESCROW DEMAT ACCOUNT', kind='Acquisition of shares - Corporate Action - Merger', reg='29(1)'),
+                  row(3, who='INVESTOR EDUCATION AND PROTECTION FUND AUTHORITY', kind='Acquisition of shares - Corporate Action - Transfer to IEPF Authority', reg='29(1)'))
+    s, n = D.as_sast(t, [])
+    assert n['not_an_investor'] == 2 and hold_back(s)[0]['held_back_reason'].tolist() == ['encumbrance_mode']
+
+
+class Store:
+    def __init__(self):
+        self.files, self.r2, self.cw = {}, None, self
+
+    def list_keys(self, _, prefix):
+        return [k for k in self.files if k.startswith(prefix)]
+
+    def read_parquet(self, _, k):
+        return self.files.get(k)
+
+    def put_parquet(self, _, k, df):
+        self.files[k] = df
+
+
+class BSE:
+    def __init__(self, rows):
+        self.rows, self.asked = rows, []
+
+    def depository_trades(self, flag, a, b):
+        self.asked.append((flag, a, b))
+        return json.loads(json.dumps([r for r in self.rows if flag == '1' and a <= date.fromisoformat(r['DATETrans'][:10]) <= b]))
+
+
+def test_the_first_run_reads_the_window_and_the_next_only_the_last_weeks():
+    store, bse, stats = Store(), BSE([row(1), row(2, day='2025-11-05', qty=7)]), {}
+    t = collect.update(store, bse, date(2026, 12, 28), Master(), stats)
+    assert bse.asked[0][1] == date(2025, 10, 8) and len(bse.asked) == 30 and stats['new'] == 2 and len(t) == 2
+    assert {'archive/bse_events/depository/year=2025.parquet', 'archive/bse_events/depository/year=2026.parquet', collect.TABLE} == set(store.files)
+    bse.asked, bse.rows = [], [row(1), row(9, day='2026-12-24')]
+    t = collect.update(store, bse, date(2026, 12, 28), Master(), stats := {})
+    assert bse.asked[0][1] == date(2026, 12, 7) and stats['new'] == 1 and len(t) == 3

@@ -122,7 +122,10 @@ class Audit:
         self.check(t, 'no client name', D, x, c)
         px = self.prices()
         if px is not None:
-            m = D.assign(d=day(D['date']), ex=D['exchange'].str.upper()).merge(px, left_on=['isin', 'd', 'ex'], right_on=['isin', 'date', 'exchange'], how='left', suffixes=('', '_px'))
+            # by issuer, not ISIN: a split gives a new ISIN, and a deal before it carries the new one (BANSALWIRE, 27 Dec 2026)
+            px = px.assign(issuer=px['isin'].astype(str).str[:7], v=num(px['volume'])).sort_values('v', ascending=False).drop_duplicates(['issuer', 'date', 'exchange'])
+            m = D.assign(d=day(D['date']), ex=D['exchange'].str.upper(), issuer=D['isin'].astype(str).str[:7]).merge(
+                px.drop(columns=['isin', 'v']), left_on=['issuer', 'd', 'ex'], right_on=['issuer', 'date', 'exchange'], how='left', suffixes=('', '_px'))
             mp, mq = num(m['price']), num(m['quantity'])
             cc = c + ['low', 'high', 'volume']
             self.check(t, 'price outside the day\'s range by over 10%', m, (mp < m['low'] * .9) | (mp > m['high'] * 1.1), cc, m['low'].notna())
@@ -149,6 +152,9 @@ class Audit:
         low = n[(n < med * .9).any(axis=1)]
         self.check(t, 'day with under 90% of the usual companies', n.reset_index(), (n < med * .9).any(axis=1).to_numpy(), ['date', 'NSE', 'BSE'])
         both = x[x['date'] >= START].pivot_table(index=['isin', 'date'], columns='exchange', values='close').dropna().reset_index()
+        w = x[x['date'] >= START].assign(v=num(x['value'])).pivot_table(index=['isin', 'date'], columns='exchange', values='v')
+        w = both[['isin', 'date']].merge(w.min(axis=1).rename('least').reset_index(), how='left')['least'].fillna(0)
+        self.check(t, 'NSE and BSE close more than 15% apart, over Rs 1 lakh traded on both', both, far(both['NSE'], both['BSE'], .15) & w.gt(1e5).to_numpy(), ['isin', 'date', 'NSE', 'BSE'])
         self.check(t, 'NSE and BSE close more than 15% apart', both, far(both['NSE'], both['BSE'], .15), ['isin', 'date', 'NSE', 'BSE'])
 
     def t_results(self):
@@ -245,7 +251,10 @@ class Audit:
         for n in ('public_holders', 'bse_public_holders'):
             H = self.read(f'clean/current/{n}.parquet')
             self._members(n, H, 'holder_key', None)
-            self.check(n, 'holder type not known', H, H['holders_check'].ne('ok'), ['symbol', 'quarter_end', 'category', 'section'])
+            c = ['symbol', 'quarter_end', 'type', 'category', 'shares', 'pct_of_company']
+            self.check(n, 'holder type not known', H, H['type'].isna(), c)
+            self.check(n, 'filing names holders in a section not read', H, H['holders_check'].eq('unmapped'), c)
+            self.check(n, 'named holders add up to more than their category', H, H['holders_check'].eq('over_category'), c)
 
     def t_sast(self):
         for n in ('sast', 'bse_sast'):
@@ -265,6 +274,20 @@ class Audit:
             self.check(n, 'filed before the trade', L, day(L['broadcast_ts']) < day(L['transaction_date']), c)
             self.check(n, 'filed over 90 days after the trade', L, (day(L['broadcast_ts']) - day(L['transaction_date'])).dt.days.gt(90), c)
             self.check(n, 'promoter flag says no but the mode is inter-se', L, ~L['is_promoter'].astype(bool) & L['mode'].astype(str).str.contains('inter', case=False), c + ['mode'])
+
+    def t_depository_trades(self):
+        t, T = 'depository_trades', self.read('clean/current/depository_trades.parquet')
+        if T is None or T.empty:
+            print(f'note {t}: no table')
+            return
+        c = ['symbol', 'trade_date', 'made_public', 'side', 'route', 'shares', 'pct_of_company', 'shares_before', 'shares_after', 'pct_after']
+        self.check(t, 'no company matched', T, T['isin'].isna(), c)
+        self.check(t, 'the same trade twice', T, T.duplicated(['isin_filed', 'holder_id', 'trade_date', 'type_filed', 'shares', 'shares_after'], keep=False), c)
+        moved = (num(T['shares_after']) - num(T['shares_before'])).abs()
+        self.check(t, 'shares before and after do not differ by the trade', T, (moved - num(T['shares'])).abs().gt(1), c)
+        self.check(t, 'made public before the trade', T, day(T['made_public']) < day(T['trade_date']), c)
+        days = T.groupby(day(T['trade_date']))['event_id'].size().rename('trades').reset_index()
+        self.check(t, 'weekday with under a tenth of the usual trades', days, days['trades'] < days['trades'].median() * .1, ['trade_date', 'trades'])
 
     def t_encumbrances(self):
         for t in ('encumbrances', 'bse_encumbrances'):
@@ -435,7 +458,7 @@ def run(r2, only=()) -> int:
                 x = load_prefix(r2, BUCKET, 'prices/daily/')
                 x['date'] = pd.to_datetime(x['date'])
                 x = x.dropna(subset=['isin'])
-                x = x[x['isin'].astype(str).str.match(r'INE.{4}01')]
+                x = x[x['isin'].astype(str).str.match(r'INE.{4}(?:01|23|25)')]   # shares, and units of InvITs and REITs
                 print('price columns:', ', '.join(x.columns))
                 x = adjust.regular_series(x)
                 x['_v'] = pd.to_numeric(x['value'], errors='coerce').fillna(0)
