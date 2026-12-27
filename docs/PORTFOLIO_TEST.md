@@ -95,3 +95,14 @@ Percent a year, 1 Jan 2020 to 24 Dec 2026, waiting money in cash.
 - **It has not worked lately**: begun in 2024, 1.1 a year (-0.4 from Rs 500 Cr) against 6.8 for the Nifty 500 and 8.2 for the Smallcap 250.
 - **The largest buy first is not a good rule**: names in a random order made 27.9 (24.5 from Rs 500 Cr). A cluster or a 0.15% build-up carries no single
   value, so it went last on a crowded day.
+
+# Rs 500 Cr and up against random strong shares
+
+Asked 27 Dec 2026 (owner: "Yes", to running the missing Rs 500 Cr test). **Written before the run.** Workflow: research = `strength`; reads only. In 2010 to 2015 the site's rule from Rs 500 Cr
+was ahead of only 37% of random companies also near their high (`docs/EARLY_TEST.md`); for 2020 to 2026 that was measured for all sizes only.
+
+- **The rule is unchanged**: near-high and cluster buys, 25 slots, six months, 0.25% each way, main board, waiting money earns nothing, companies worth Rs 500 Cr or more on the day.
+- **The answer**: from the first session of 2020, against 200 portfolios that buy, on the same days, random companies of the same size of trading, worth Rs 500 Cr or more and within 5% of their high.
+  **The insiders add something if they are ahead of 95% of them.** The middle of the 200 says how much.
+- Beside it: the same begun in 2024; all sizes; and random companies with no rule about their high.
+- Known beforehand: about 37.8 a year from 2020, and that the signals were chosen on 2016 to 2025, so passing proves less than failing would.

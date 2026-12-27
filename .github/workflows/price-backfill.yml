@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, test, signal-only, frameworks, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, test, signal-only, frameworks, strength, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -33,7 +33,7 @@ permissions:
 # The research runs touch only research/ and one artifact. The one that asks NSE keeps to the shared line, so NSE is never
 # asked by two runs at once; the others have their own.
 concurrency:
-  group: ${{ (inputs.research == 'save-bse' || startsWith(inputs.research, 'bse-old-') || inputs.research == 'test' || startsWith(inputs.research, 'early') || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}-{1}', inputs.research, startsWith(inputs.research, 'bse-old-') && inputs.from || '') || 'r2-archive-writes' }}
+  group: ${{ (inputs.research == 'save-bse' || startsWith(inputs.research, 'bse-old-') || inputs.research == 'test' || startsWith(inputs.research, 'early') || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'strength' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}-{1}', inputs.research, startsWith(inputs.research, 'bse-old-') && inputs.from || '') || 'r2-archive-writes' }}
   cancel-in-progress: false
 
 jobs:
@@ -74,6 +74,8 @@ jobs:
             signal-only) python -u scripts/research_test.py --signal-only ;;
             # reads only: many entries and exits side by side, Rs 500 Cr and up (docs/FRAMEWORKS.md)
             frameworks) python -u scripts/research_test.py --frameworks ;;
+            # reads only: the site's rule against random strong shares, Rs 500 Cr and up (docs/PORTFOLIO_TEST.md)
+            strength) python -u scripts/research_test.py --strength ;;
             # reads only: filed splits whose ratio is not read
             splits) python -u scripts/research_test.py --splits ;;
             # reads only: the nightly record and the Ideas cards as they would read
