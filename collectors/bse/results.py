@@ -67,6 +67,19 @@ def link_of(v) -> str | None:
     return '/XBRLFILES/IFNBFCUploadDocument/' + name if name.startswith('Integrated_Finance_NBFC') else f'{head}/{name}'
 
 
+def readdress(arch: pd.DataFrame | None) -> pd.DataFrame:
+    """Archive rows whose file was asked for at an address `link_of` has since corrected and answered 404: the right address, pending
+    again (28 Dec 2026: every finance company's results, Bengal & Assam and AK Capital among them, had stayed "no file")."""
+    if arch is None or arch.empty:
+        return pd.DataFrame(columns=COLUMNS)
+    home = HOME.rstrip('/')
+    rows = arch[arch['xbrl_status'].eq(NO_FILE) & arch['xbrl_url'].notna()].copy()
+    right = rows['xbrl_url'].map(lambda u: home + (link_of(u[len(home):]) or '') if str(u).startswith(home) else u)
+    rows = rows[right.ne(rows['xbrl_url']) & right.ne(home)].copy()
+    rows['xbrl_url'], rows['xbrl_status'] = right[rows.index], 'pending'
+    return rows
+
+
 def filing_rows(rows: list[dict], code: str) -> pd.DataFrame:
     """One row per XBRL file of BSE's list for one company, from SINCE on."""
     out = {}
@@ -228,6 +241,10 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
         stats['stopped'] = str(exc)
     stats['lists_read'] = len(listed)
     known = store.whole('results')
+    moved = readdress(known)
+    if len(moved):
+        stats['asked_again_at_the_right_address'] = len(moved)
+        _merge(store, moved, today.isoformat())
     new = pd.concat([f for f in frames if len(f)], ignore_index=True) if any(len(f) for f in frames) else pd.DataFrame(columns=COLUMNS)
     if known is not None and len(new):
         new = new[~new['event_id'].isin(known['event_id'])]

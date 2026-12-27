@@ -194,3 +194,14 @@ def test_a_pledge_on_bse_alone_is_read_and_stops_being_unread():
     assert not unread_pledges(listed, p.assign(symbol='544987', isin='INE9'), None, '2026-12-28')
     nse = p.assign(symbol='CO')
     assert offers.not_on_nse(p.assign(symbol='CO'), nse).empty and len(offers.not_on_nse(p.assign(symbol='CO', shares=9.0), nse)) == 1
+
+
+def test_a_file_asked_for_at_the_old_address_is_asked_again():
+    base = 'https://www.bseindia.com/XBRLFILES/'
+    row = lambda i, folder, status: {'event_id': f'bse:result:{i}', 'xbrl_url': base + folder + f'/Integrated_Finance_{i}.xml', 'xbrl_status': status, 'period_end': '2026-09-30'}   # noqa: E731
+    a = pd.DataFrame([row('NBFC_1', 'NBFCUploadDocument', br.NO_FILE), row('NBFC_2', 'IFNBFCUploadDocument', br.NO_FILE), row('Ind_As_3', 'IFIndAsDuplicateUploadDocument', br.NO_FILE),
+                      row('NBFC_4', 'NBFCUploadDocument', 'ok'), {'event_id': 'bse:result:5', 'xbrl_url': None, 'xbrl_status': br.NO_FILE, 'period_end': '2026-09-30'}])
+    r = br.readdress(a)
+    assert list(r['event_id']) == ['bse:result:NBFC_1'] and r['xbrl_status'].eq('pending').all()
+    assert r['xbrl_url'].iloc[0] == base + 'IFNBFCUploadDocument/Integrated_Finance_NBFC_1.xml'
+    assert br.readdress(None).empty and br.readdress(r.assign(xbrl_status=br.NO_FILE)).empty      # refused at the right address: not a loop
