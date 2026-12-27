@@ -140,7 +140,7 @@ filings don't; promoters appear too (`is_promoter`).
 | `shares_traded`, `percent_equity_traded` | Acquired minus sold; empty when the filing gives neither (a filed 0 stays 0) |
 | `broadcast_ts`, `application_no`, `attachment` | NSE's publication time, filing number, attachment link |
 | `holder_kind` | (19 Nov 2026, `insiders_clean/sast.py`) `lender` (a lender's trustee, security agent or bank branch by name: shares held as security; a mutual fund's trustee filing for a scheme is a `holder`), `filing_agent` (a named law firm, or advocates/solicitors, filing for someone), else `holder`. Also on `bse_sast` |
-| `held_back_reason` | (19 Nov 2026) Why the row is held back from the signal pages; empty for a holder's move. `lender_or_trustee` and `encumbrance_mode` (mode says pledge, encumbrance, release, invocation, lien): an encumbrance event, shown as "Encumbrance" on Stakes, never "Bought"; `filed_by_law_firm`; `promoter_whole_stake_out_mode_others` (a promoter's 70%+ to 0% with mode Others). Rows are kept; counted per reason in the nightly report (`streams.sast.held_back`, BSE `held_back`). Also on `bse_sast` |
+| `held_back_reason` | (19 Nov 2026) Why the row is held back from the signal pages; empty for a holder's move. `lender_or_trustee` and `encumbrance_mode` (mode says pledge, encumbrance, release, invocation, lien): an encumbrance event, shown as "Encumbrance" on Stakes, never "Bought"; `filed_by_law_firm`; `promoter_whole_stake_out_mode_others` (a promoter's 70%+ to 0% with mode Others); `figures_disagree` (27 Dec 2026: shares, % moved and stake after contradict each other by over 2x). A trade dated after its filing takes the filing's day, the typed date in `trade_date_filed`. Rows are kept; counted per reason in the nightly report (`streams.sast.held_back`, BSE `held_back`). Also on `bse_sast` |
 
 ### actions — corporate actions
 
@@ -847,7 +847,7 @@ NSE's daily `mcap` file from the PR zip. One row per date, symbol, series. Raw: 
 
 One row per ISIN, rewritten after each nightly run by `scripts/precompute_slim.py`
 (workflow "Precompute slim assets"), so the site never loads the full price table.
-Prices adjusted for splits, bonuses and filed demergers (a demerger at its ex-date close, owner directive 20 Nov 2026).
+Prices adjusted for splits, bonuses, filed demergers and rights issues (a demerger at its ex-date close, owner directive 20 Nov 2026).
 
 | Column | Meaning |
 |---|---|
@@ -880,7 +880,7 @@ insider table on every rerun. Read by `store.snapshot()`. A figure the data lack
 | Column | Meaning |
 |---|---|
 | `isin`, `symbol`, `company` | Identity; `company` is the security master's display name, else the price file's name |
-| `price_date`, `latest_close`, `high_52w`, `low_52w`, `pct_off_high`, `ret_90d` | From the price summary (adjusted for splits, bonuses and filed demergers) |
+| `price_date`, `latest_close`, `high_52w`, `low_52w`, `pct_off_high`, `ret_90d` | From the price summary (adjusted for splits, bonuses, filed demergers and rights issues) |
 | `range_pos` | Where the close sits in the 52-week range: 0 at the low, 100 at the high; blank for a flat range |
 | `market_cap`, `mcap_bucket` | NSE's market cap on the last stored day and the size bucket by rank (as the price summary) |
 | `promoter`, `pledge`, `mf`, `fpi`, `insurance`, `aif`, `retail` | The latest filed value of each, in % (promoter holding, pledge as % of promoter shares, and the share of the company held by mutual funds, foreign portfolio investors, insurers, AIFs, retail), from NSE's shareholding table plus BSE-only companies |

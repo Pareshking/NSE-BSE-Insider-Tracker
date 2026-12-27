@@ -274,6 +274,15 @@ route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_marke
 - **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording`.
 - **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
 - **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them).
+- **Rights issues** below the market are price-adjusted from the filed ratio and issue price (kind `rights`, basis `rights_terms`) when the
+  day's move agrees. BSE's list prints no terms: a rights issue only BSE names stays as printed.
+- **Actions NSE's list leaves out** come from the company's own filing (`reference_data/filed_actions.json`, each row names its document).
+- **A trust's distribution** is the total it opens with, not the total plus its parts.
+- **Results**: a profit whose sign the earnings per share contradict, or above the whole income without the profit before tax to explain it,
+  is blanked; `quarter_profit_filed` and `figures_doubt` keep the figure and the reason. One result under two symbols counts once.
+- **Stakes**: `figures_disagree` holds a row back; a trade dated after its own filing takes the filing's day (`trade_date_filed`).
+- **Issues**: an allotment filed twice counts once (`same_allotment_twice`); a price of 0 is worked from amount / shares or blank; a QIP floor
+  under half the issue price is a face value and is blanked.
 
 ## Rules
 

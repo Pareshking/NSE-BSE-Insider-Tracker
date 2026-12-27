@@ -221,6 +221,29 @@ def add_lock_in(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def same_allotment_twice(df: pd.DataFrame) -> pd.Series:
+    """True on the older listing filing of one allotment sent twice: same company, allotment day, shares and price."""
+    key = ['isin', 'allotment_date', 'shares_allotted', 'offer_price']
+    out = pd.Series(False, index=df.index)
+    if not {*key, 'stage'} <= set(df.columns):
+        return out
+    lst = df[df['stage'].eq('listing')].dropna(subset=key).sort_values('posted_on', na_position='first', kind='stable')
+    out.loc[lst.index[lst.duplicated(key, keep='last')]] = True
+    return out
+
+
+def price_from_amount(df: pd.DataFrame) -> int:
+    """An issue price filed as 0 is no price: amount raised / shares where both are filed (IDFC First Bank, Oct 2025: 2,623 cr for
+    43.7 cr shares, Rs 60), else blank. Marked `offer_price_basis` = 'amount_over_shares'."""
+    if not {'offer_price', 'shares_allotted', 'amount_raised'} <= set(df.columns):
+        return 0
+    zero = df['offer_price'].eq(0).fillna(False).astype(bool)
+    worked = (df['amount_raised'] / df['shares_allotted'].where(df['shares_allotted'] > 0)).where(zero)
+    df['offer_price'] = df['offer_price'].mask(zero, worked.round(2))
+    df['offer_price_basis'] = pd.Series(None, index=df.index, dtype=object).mask(zero & worked.notna(), 'amount_over_shares')
+    return int(zero.sum())
+
+
 def clean_issues(raw: pd.DataFrame, kind: str, filings: pd.DataFrame | None = None,
                  daily: pd.DataFrame | None = None, split_dates: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """(clean table, report) for kind 'preferential' or 'rights'. `raw` is the
@@ -236,6 +259,10 @@ def clean_issues(raw: pd.DataFrame, kind: str, filings: pd.DataFrame | None = No
         report['window_filings'] = len(window)
     if df.empty:
         return df, report
+    twice = same_allotment_twice(df)
+    report['same_allotment_twice'] = int(twice.sum())
+    df = df[~twice].reset_index(drop=True)
+    report['price_filed_as_zero'] = price_from_amount(df)
     if kind == 'preferential':
         df = add_xbrl(df, xbrl_facts(filings), filings)
         df, report['amount_power_of_ten'] = check_approved_amount(df)
@@ -658,6 +685,11 @@ def clean_qip(filings: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame,
     df['amount_unreliable'] = bad_total | bad_raised
     df.loc[bad_total, 'amount_total'] = None
     df.loc[bad_raised, 'amount_raised'] = None
+    # The floor is the market's two-week average; a floor under half the issue price is the face value typed in its box (JSW Energy, May
+    # 2026: floor 10, issue 525).
+    typed = df['floor_price'].notna() & (df['floor_price'] < df['issue_price'] / 2)
+    report['floor_is_not_a_price'] = int(typed.sum())
+    df.loc[typed, 'floor_price'] = None
     df['issue_vs_floor'] = _pct_vs(df['issue_price'], df['floor_price'])
     df = link_stages(df)
     old = pd.to_datetime(df['posted_on'], errors='coerce') < pd.Timestamp(PRODUCT_START)   # counted, kept

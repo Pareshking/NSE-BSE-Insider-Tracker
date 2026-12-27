@@ -19,7 +19,10 @@ def site(data_dir, tmp_path_factory):  # noqa: F811
     import site_sample
     root = tmp_path_factory.mktemp('plain') / 'site'
     shutil.copytree(data_dir, root)
-    return site_sample.write(root)
+    yield site_sample.write(root)
+    import streamlit as st     # the next module reads another folder: none of these tables may stay cached
+    st.cache_data.clear()
+    st.cache_resource.clear()
 
 
 def text(at) -> str:

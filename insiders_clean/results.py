@@ -265,7 +265,7 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
         rows.append({**{k: v for k, v in r.items() if k != 'xbrl_json'}, **s})
     out = pd.DataFrame(rows).sort_values('broadcast_at', ascending=False, na_position='last').reset_index(drop=True)
     out['ytd_disagrees'] = ytd_disagrees(out)
-    return derive_quarters(mark_superseded(out))
+    return hold_doubtful(derive_quarters(same_result_twice(mark_superseded(out))))
 
 
 # Lines that add up over periods (EPS does not: the share count changes), so a quarter is the year to date less the
@@ -345,6 +345,46 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
            df['consolidated'].astype(str).str.strip().str.lower()]
     latest = at.groupby(key).transform('max')
     df['superseded'] = (at < latest).fillna(False).astype(bool)
+    return df
+
+
+def same_result_twice(df: pd.DataFrame) -> pd.DataFrame:
+    """One result listed under two symbols of one ISIN (NAHARENTP and NAHARINDUS, 27 Dec 2026), figures alike: the
+    last listed stays, the rest are superseded. An ISIN alone is not enough: companies mistype it."""
+    need = ['isin', 'period_end', 'consolidated', 'quarter_revenue', 'quarter_profit']
+    if df.empty or not {*need, 'superseded', 'event_id'} <= set(df.columns):
+        return df
+    df = df.copy()
+    live = df[~df['superseded'].astype(bool)].dropna(subset=need).sort_values('event_id')
+    df.loc[live.index[live.duplicated(need, keep='last')], 'superseded'] = True
+    return df
+
+
+def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
+    """A profit the filing itself contradicts is blanked, so nothing ranks or grows on it: the figure stays in
+    `quarter_profit_filed` / `ytd_profit_filed` and the reason in `figures_doubt` (whole-site audit, 27 Dec 2026).
+    - the sign of the profit (the owners' share where filed) is not the sign of the earnings per share: about 170 rows;
+    - the profit is above the whole income and as far from the profit before tax: a tax or total typed in another unit (Salasar
+      Techno, Sep 2026: tax of -774 Cr on 17 Cr before tax, so a 791 Cr profit on 430 Cr of income)."""
+    if df.empty:
+        return df
+    df = df.copy()
+    num = lambda c: pd.to_numeric(df[c], errors='coerce') if c in df else pd.Series(float('nan'), index=df.index)   # noqa: E731
+    reason = pd.Series('', index=df.index)
+    for a in ('quarter', 'ytd'):
+        if f'{a}_profit' not in df:
+            continue
+        p, own, eps = num(f'{a}_profit'), num(f'{a}_profit_owners'), num(f'{a}_eps_basic')
+        income, before = num(f'{a}_total_income').abs(), num(f'{a}_profit_before_tax')
+        base = own.where(own.notna() & own.ne(0), p)
+        sign = (base * eps < 0) & base.abs().gt(1e7) & eps.abs().gt(.1)
+        unit = p.abs().gt(1e7) & (p.abs() > income) & ((p - before).abs() > income) & ~sign
+        df[f'{a}_profit_filed'] = p
+        df[f'{a}_profit'] = p.mask(sign | unit)
+        name = {'quarter': 'quarter', 'ytd': 'year to date'}[a]
+        for m, why in ((sign, 'profit and earnings per share have opposite signs'), (unit, 'profit above the whole income, not explained by the profit before tax')):
+            reason = reason.mask(m, reason.where(reason.eq(''), reason + '; ') + f'{name}: {why}')
+    df['figures_doubt'] = reason.where(reason.ne(''), None)
     return df
 
 
