@@ -32,8 +32,10 @@ TABLES += ('public_holders',)   # public shareholders over 1%, from the same XBR
 # Tables read as one with another of the same columns, written by a different collector: BSE-only companies' public
 # holders over 1% (collectors/bse/events.py, 11 Dec 2026) are read with NSE's. Stacked, nothing else: the BSE table
 # holds only companies NSE's shareholding table does not, so no company is in both.
-WITH = {'public_holders': ('bse_public_holders',)}
-TABLES += ('results',)   # NSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
+# Results filed with BSE only, or missing from NSE's list (collectors/bse/results.py, 27 Dec 2026): NSE's columns, and no period
+# and basis NSE's table holds for the same company.
+WITH = {'public_holders': ('bse_public_holders',), 'results': ('bse_results',), 'encumbrances': ('bse_encumbrances',)}   # and pledges filed with BSE alone (collectors/bse/offers.py)
+TABLES += ('results',)   # NSE and BSE results from the XBRL (insiders_clean/results.py): the last full year behind a card's size
 TABLES += ('encumbrances',)   # SAST Reg 31 (collectors/nse_events): the lender on a promoter's pledge row
 TABLES += ('bse_results_filed',)   # results filed with BSE, listed from its announcements, PDFs not read (collectors/bse/announcements.py)
 TABLES += ('bse_reg31',)   # SAST Reg 31 filings on BSE, listed from its announcements, PDFs not read (collectors/bse/announcements.py)
@@ -79,7 +81,7 @@ def _read(key: str) -> bytes | None:
 PREFETCH = tuple(f'clean/current/{t}.parquet' for t in (
     'universe', 'insider_trades', 'deals', 'securities', 'sast', 'bse_sast', 'actions', 'bse_actions', 'meetings',
     'shareholding', 'bse_shareholding', 'preferential', 'rights', 'results', 'buybacks', 'tradability', 'qip', 'promoter_group',
-    'public_holders', 'bse_public_holders', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
+    'public_holders', 'bse_public_holders', 'bse_results', 'bse_encumbrances', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances')) + tuple(f'artifacts/{a}' for a in (
         'prices_summary_slim.parquet', 'price_history.parquet', 'track_summary.parquet',
         'track_events.parquet', 'forward_outcomes.parquet', 'basket_positions.parquet', 'basket_nav.parquet')) + (
     'clean/latest.json',)
@@ -125,7 +127,7 @@ ONLY = {'results': ('isin', 'period_end', 'consolidated', 'ytd_revenue', 'ytd_to
                     'quarter_revenue', 'quarter_profit', 'ytd_start', 'superseded', 'ytd_disagrees',
                     'symbol', 'company', 'quarter_derived', 'revenue_basis'),   # the Company timeline's quarter line (audit 22 Oct); Results page names, derived mark (13 Nov), revenue line (20 Nov)
         # the Stakes page nets pledges per company and day and shows % of the company, encumbered after and the filing (13 Nov)
-        'encumbrances': ('symbol', 'company', 'event_type', 'encumbrance_type', 'lender', 'shares', 'pct_of_company',
+        'encumbrances': ('isin', 'symbol', 'company', 'event_type', 'encumbrance_type', 'lender', 'shares', 'pct_of_company',
                          'post_event_holding_pct', 'promoter_id', 'broadcast_date', 'attachment'),
         'promoter_group': ('isin', 'symbol', 'quarter_end', 'member_name', 'sub_category', 'shares', 'pct_of_company',
                            'pledged_shares'),   # the company page's card; the whole table was 76 MB in memory

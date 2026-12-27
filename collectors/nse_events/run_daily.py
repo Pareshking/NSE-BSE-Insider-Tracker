@@ -612,7 +612,8 @@ def build_buybacks(r2, master, run_date, report) -> None:
             for s in ('tenders', 'daily_buybacks', 'actions')}
     if all(a is None or a.empty for a in arch.values()):
         return
-    bb, rep = buybacks.build(arch['tenders'], arch['daily_buybacks'], arch['actions'])
+    terms = read_parquet(r2, 'archive/bse_events/buyback_terms/all.parquet')   # collectors/bse/offers.py
+    bb, rep = buybacks.build(arch['tenders'], arch['daily_buybacks'], arch['actions'], terms)
     report['buybacks'] = rep
     if not bb.empty:
         put_parquet(r2, 'clean/current/buybacks.parquet', add_identity(bb, master))

@@ -48,7 +48,8 @@ RATIO_TOL = 0.015      # a reset within 1.5% of a clean split/bonus ratio counts
 # Owner's clean-data order (27 Dec 2026): a rights issue below the market is adjusted too, by the arithmetic every price
 # vendor uses and never by the day's move: factor = (held x last close + new x issue price) / (held + new) / last close,
 # from the filed ratio and issue price (basis `rights_terms`), only where the day's own move agrees. SADHNANIQ
-# (18 Feb 2026) had read as a 70% fall. BSE's action list prints no terms, so a rights issue only BSE names stays as printed.
+# (18 Feb 2026) had read as a 70% fall. BSE's action list prints no terms; the company's listing filing on BSE does
+# (collectors/bse/rights.py), so a rights issue only BSE names is adjusted once that is filed, weeks after its ex-date.
 KIND_ADJUSTED = ('split_bonus', 'demerger', 'rights')
 SCHEME_PURPOSES = ('demerger', 'scheme')   # filed purposes whose base-price reset is applied (collectors parsers)
 MOVE_TOL = 1.25        # a filed factor is applied on an unreset base price when close / previous close is within this of it
@@ -150,7 +151,7 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     a['_rp'] = pd.Series(issue, index=a.index).where(purpose.eq('rights') & keep.notna())
     a['_rn'] = (1 / keep - 1).where(a['_rp'] > 0)
     # One filing seen twice (NSE and BSE, or two captures) counts once per purpose.
-    a = a.drop_duplicates(['isin', 'ex_date', 'purpose', '_f'])
+    a = a.drop_duplicates(['isin', 'ex_date', 'purpose', '_f', '_rp', '_rn'])   # terms filed with one exchange only are kept
     g = a.groupby(['isin', 'ex_date'])
     out = pd.DataFrame({'expected': g['_f'].apply(lambda s: s.prod() if s.notna().any() else np.nan),
                         'split_bonus': g['_sb'].any(), 'scheme': g['_sch'].any(),

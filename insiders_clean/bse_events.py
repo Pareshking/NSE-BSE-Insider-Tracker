@@ -173,8 +173,13 @@ def unread_pledges(listed: pd.DataFrame | None, reg31: pd.DataFrame | None, trad
     b = b[(b['_d'] <= ref) & (b['_d'] > ref - pd.Timedelta(days=days))]
     read: dict = {}
     if reg31 is not None and not reg31.empty and {'symbol', 'broadcast_date'} <= set(reg31.columns):
-        for s, d in zip(reg31['symbol'].astype(str).str.upper(), pd.to_datetime(reg31['broadcast_date'], errors='coerce')):
+        at = pd.to_datetime(reg31['broadcast_date'], errors='coerce')
+        for s, d in zip(reg31['symbol'].astype(str).str.upper(), at):
             read.setdefault(s, []).append(d)
+        if 'isin' in reg31:   # a company without an NSE symbol (BSE's own pledge list, collectors/bse/offers.py)
+            for i, d in zip(reg31['isin'], at):
+                if isinstance(i, str):
+                    read.setdefault(i, []).append(d)
     if trades is not None and not trades.empty and {'isin', 'kind', 'broadcast_date'} <= set(trades.columns):
         t = trades[trades['kind'].astype(str).str.startswith('pledge')]
         for i, d in zip(t['isin'], pd.to_datetime(t['broadcast_date'], errors='coerce')):

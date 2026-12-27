@@ -279,6 +279,48 @@ class BSEClient:
             url = HOME.rstrip('/') + url
         return self.fetch_url(url, {}, 'shareholding_xbrl', covers, file=True)
 
+    def rights_issues(self) -> list[dict]:
+        """Every rights issue on BSE's Public Issues page, with the links of its two XBRL filings (in-principle, listing)."""
+        payload = self._payload('Pubissues_FurtherIssuesummary_RI_isd_ng/w', {'fromdt': '', 'todt': '', 'company': ''},
+                                'rights_issues', None)
+        rows = payload.get('table') if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise Blocked('rights issues: JSON without a row list')
+        return rows
+
+    def buybacks(self, route: str) -> list[dict]:
+        """Buyback offers with their XBRL filings before and after: `tender` or `open` (market). Latest per company."""
+        path = {'tender': 'Mkt_Pubissues_FIS_BuybackTenderoffer_isd_ng/w', 'open': 'Pubissues_FIS_Buyback_Openmkt_isd_ng/w'}[route]
+        payload = self._payload(path, {'fromdt': '', 'todt': '', 'company': ''}, f'buybacks_{route}', None)
+        rows = payload.get('table') if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise Blocked(f'buybacks {route}: JSON without a row list')
+        return rows
+
+    def pledges(self, code: str) -> list[dict]:
+        """Every Reg 31 event of one company, newest first."""
+        return self._json('SastPledge/w', {'scripcode': code}, 'pledges', {'bse_code': code})
+
+    def results_recent(self, flag: int) -> list[dict]:
+        """Results filed lately, all companies (checked 27 Dec 2026): 1 = the last day, 2 = a week, 3 = 15 days, 4 = a
+        month. Longer periods time out."""
+        return self._json('Corp_FinanceResult_ng_new/w', {'SCRIP_CD': '', 'FlagDur': flag, 'HFQ': '', 'ISUBGROUP_CODE': '',
+                                                          'segment': 'C'}, 'results_recent', {'flag': flag})
+
+    def results_list(self, code: str) -> list[dict]:
+        """Every results filing of one company, with its XBRL links (raw copy gzip-compressed: ~130 rows a company)."""
+        body = self.fetch_url(API + 'Result_Arch_ng/w', {'scrip_cd': code}, 'results_list', {'bse_code': code}, file=True)
+        try:
+            payload = json.loads(body.decode('utf-8', errors='replace'))
+        except ValueError:
+            raise Blocked(f'not JSON from Result_Arch_ng ({body[:60]!r})') from None
+        rows = payload.get('Table') if isinstance(payload, dict) else payload
+        return rows if isinstance(rows, list) else []
+
+    def filing_xml(self, url: str, dataset: str, covers: dict | None = None) -> bytes:
+        """One filing's XBRL from BSE's file store, as sent (raw copy gzip-compressed)."""
+        return self.fetch_url(HOME.rstrip('/') + url if url.startswith('/') else url, {}, dataset, covers, file=True)
+
     def close(self):
         if self.in_page is not None:
             self.in_page.close()

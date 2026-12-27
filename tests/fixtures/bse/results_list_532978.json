@@ -1,0 +1,68 @@
+{
+"Table": [
+{
+"Year": "2026-2027",
+"Status": "New",
+"Quarter": "Consolidated-Sep-26;SQ2026-2027;131.00;c",
+"stand_xbrl_link": null,
+"conso_xbrl_link": "/XBRLFILES/NBFCUploadDocument/Integrated_Finance_NBFC_532978_31120262181.xml",
+"Filing_Date_Time": "2026-11-03T21:08:01.343",
+"Revised_Date_Time": null,
+"qtr": 131.0,
+"Revision_Reason": "",
+"Trend": "stock-share-price/bajaj-finserv-ltd/bajajfinsv/532978/financials-results/",
+"Fld_QuarterName": "Quarter",
+"scripcode": 532978,
+"Companyname": "Bajaj Finserv Ltd",
+"Weburl": "https://www.bseindia.com/corporates/NBFC_Consolidated_par.aspx?Code=532978&qtr=378&Rtype=P&Company=Bajaj Finserv Ltd"
+},
+{
+"Year": "2026-2027",
+"Status": "New",
+"Quarter": "Standalone-Sep-26;SQ2026-2027;131.00;D",
+"stand_xbrl_link": "/XBRLFILES/NBFCUploadDocument/Integrated_Finance_NBFC_532978_311202621723.xml",
+"conso_xbrl_link": null,
+"Filing_Date_Time": "2026-11-03T21:07:29.463",
+"Revised_Date_Time": null,
+"qtr": 131.0,
+"Revision_Reason": "",
+"Trend": "stock-share-price/bajaj-finserv-ltd/bajajfinsv/532978/financials-results/",
+"Fld_QuarterName": "Quarter",
+"scripcode": 532978,
+"Companyname": "Bajaj Finserv Ltd",
+"Weburl": "https://www.bseindia.com/corporates/NBFC_Par.aspx?Code=532978&qtr=378&Rtype=P&Company=Bajaj Finserv Ltd"
+},
+{
+"Year": "2026-2027",
+"Status": "New",
+"Quarter": "Consolidated-Jun-26;JQ2026-2027;130.00;c",
+"stand_xbrl_link": null,
+"conso_xbrl_link": "/XBRLFILES/NBFCUploadDocument/Integrated_Finance_NBFC_532978_3172026163517.xml",
+"Filing_Date_Time": "2026-07-31T16:35:17.427",
+"Revised_Date_Time": null,
+"qtr": 130.0,
+"Revision_Reason": "",
+"Trend": "stock-share-price/bajaj-finserv-ltd/bajajfinsv/532978/financials-results/",
+"Fld_QuarterName": "Quarter",
+"scripcode": 532978,
+"Companyname": "Bajaj Finserv Ltd",
+"Weburl": "https://www.bseindia.com/corporates/NBFC_Consolidated_par.aspx?Code=532978&qtr=374&Rtype=P&Company=Bajaj Finserv Ltd"
+},
+{
+"Year": "2026-2027",
+"Status": "New",
+"Quarter": "Standalone-Jun-26;JQ2026-2027;130.00;D",
+"stand_xbrl_link": "/XBRLFILES/NBFCUploadDocument/Integrated_Finance_NBFC_532978_3172026163148.xml",
+"conso_xbrl_link": null,
+"Filing_Date_Time": "2026-07-31T16:31:48.987",
+"Revised_Date_Time": null,
+"qtr": 130.0,
+"Revision_Reason": "",
+"Trend": "stock-share-price/bajaj-finserv-ltd/bajajfinsv/532978/financials-results/",
+"Fld_QuarterName": "Quarter",
+"scripcode": 532978,
+"Companyname": "Bajaj Finserv Ltd",
+"Weburl": "https://www.bseindia.com/corporates/NBFC_Par.aspx?Code=532978&qtr=374&Rtype=P&Company=Bajaj Finserv Ltd"
+}
+]
+}

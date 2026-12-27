@@ -1,0 +1,52 @@
+name: BSE results (companies that file with BSE only)
+
+# collectors/bse/results.py: the integrated-filing XBRL of companies NSE's results list leaves out. Writes its own files
+# only (archive/bse_events/results/, clean/current/bse_results.parquet), so it holds no lock of the other jobs. It asks
+# BSE with four clients, the most allowed: started when the BSE steps of R2 Storage Write are not running (they take
+# 37 10, 7 18 and 7 23 UTC).
+on:
+  schedule:
+    - cron: '23 14 * * *'   # 19:53 IST
+    - cron: '41 4 * * *'    # 10:11 IST: what was filed late in the evening
+  workflow_dispatch:
+    inputs:
+      max_files:
+        description: 'XBRL files to read this run (blank = 900; the first catch-up: 9000)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Only say who would be asked'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bse-results
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      MAX_FILES: ${{ inputs.max_files }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Read results filed with BSE
+        run: |
+          args=(--max-files "${MAX_FILES:-900}")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python -u -m collectors.bse.results "${args[@]}"
