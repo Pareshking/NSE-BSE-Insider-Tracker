@@ -374,7 +374,9 @@ class Audit:
         P = self.read('clean/current/preferential.parquet')
         c = ['symbol', 'stage', 'allotment_date', 'listing_date', 'offer_price', 'shares_allotted', 'amount_raised', 'amount_total', 'amount_unreliable']
         self.check('preferential', 'price zero', P, num(P['offer_price']).eq(0), c)
-        self.check('preferential', 'raised is not shares x price', P, far(P['amount_raised'], num(P['shares_allotted']) * num(P['offer_price']), .1, 1e5) & ~P['amount_unreliable'].astype(bool), c)
+        full = num(P['shares_allotted']) * num(P['offer_price'])
+        turned = ~far(P['amount_raised'], full * .75, .02)      # warrants turned into shares: a quarter was paid when they were issued
+        self.check('preferential', 'raised is not shares x price', P, far(P['amount_raised'], full, .1, 1e5) & ~turned & ~P['amount_unreliable'].astype(bool), c)
         x = P[P['stage'].eq('listing')]
         self.check('preferential', 'listing rows alike in date, shares and price', x, x.duplicated(['symbol', 'allotment_date', 'shares_allotted', 'offer_price'], keep=False) & x['shares_allotted'].notna(), c)
         cap = self.read('clean/current/securities.parquet').set_index('isin')['market_cap']
@@ -473,7 +475,7 @@ class Audit:
         cur = own['nse_symbol'].map(now).fillna(own['bse_code'].map(code))
         left = cur[cur.notna() & (cur != cur.index)]
         for t in ('insider_trades', 'deals', 'sast', 'bse_sast', 'encumbrances', 'actions', 'bse_actions', 'meetings', 'shareholding', 'bse_shareholding', 'results',
-                  'preferential', 'rights', 'qip', 'tenders', 'buybacks', 'promoter_group', 'public_holders', 'mf_holdings'):
+                  'preferential', 'rights', 'qip', 'tenders', 'buybacks', 'promoter_group', 'public_holders'):   # a fund's holding keeps the ISIN of its month-end
             try:
                 X = self.read(f'clean/current/{t}.parquet')
             except Exception:   # noqa: BLE001

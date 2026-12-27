@@ -273,7 +273,7 @@ route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_marke
   in `rights_entitlement_rows`. The rows stay in the table.
 - **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording` (`same_move`: same person, day and odd share count, price within 10%).
 - **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
-- **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them).
+- **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them). Where neither agrees with it and the gap is not a split ratio, shares x close itself (`market_cap_from_shares`).
   An exchange counts only the shares listed on it, so a company with shares not yet listed (HMT, SEPC, CALSOFT) reads lower there than shares x close.
 - **Shareholding**: a filing out of line with the ones before and after it, which agree with each other, is held (`figures_doubt`; as filed in
   `promoter_holding_pct_filed`, `total_shares_filed`; report key `passing_jumps_held`).
@@ -731,3 +731,7 @@ traded range, 106 between 2% and 20% outside (marked only: about 1.2%, mostly mu
 average), 215 more than 20% outside. Most of those 215 were two filing errors, now named and held back with their
 own reasons: the value field holding one share's price (`value_filed_as_price_per_share`) and shares valued at
 face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
+
+## One share code and one time form (28 Dec 2026)
+- A split gives a company a new ISIN with the same first nine characters. A row on the old one goes to the new one when the old one has no market cap and exactly one other of the line has (`SecurityMaster.now`). Partly paid lines (IN9...) in the depository trades go to the company's ordinary share. A fund's holding keeps the ISIN of its month-end; the month-on-month change bridges the split.
+- `broadcast_ts` and `intimation_ts` of BSE's tables, `broadcast_at` and `revised_at` of results are written in one form each, so no reader has to guess.

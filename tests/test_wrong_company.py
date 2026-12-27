@@ -56,10 +56,14 @@ def test_a_stale_nse_market_cap_gives_way_to_bse_when_shares_x_close_agrees():
     assert capped(2360.0, 7602.0) == (7602.0, {'INE262A01018'})
 
 
-@pytest.mark.parametrize('nse,bse,kw', [(7600.0, 7602.0, {}), (7600.0, 2360.0, {}), (2360.0, 9999.0, {}),
+@pytest.mark.parametrize('nse,bse,kw', [(7600.0, 7602.0, {}), (7600.0, 2360.0, {}), (3800.0, 9999.0, {}),
                                         (2360.0, 7602.0, {'days_old': 40})])
 def test_nse_is_kept_where_nothing_shows_it_wrong(nse, bse, kw):
     assert capped(nse, bse, **kw) == (nse, set())
+
+
+def test_shares_x_close_is_used_where_neither_exchange_agrees_with_it():
+    assert capped(2360.0, 9999.0) == (7600.0, set())      # HMT: NSE counts the listed shares, BSE an old price
 
 
 def test_rights_rows_stay_in_the_deals_without_a_company():
@@ -81,3 +85,17 @@ def test_the_writers_isin_is_refused_under_the_same_test():
     assert m.writer_isin('INE423A01024', 'ADANIENT-RE', 'Adani Enterprises Limited') is None
     assert m.writer_isin('INE0LEZ01016', 'ATHERENERG', 'Ather Energy Ltd') == 'INE0LEZ01016'
     assert m.writer_isin('INE999X01011', 'GONE', 'A Company No Longer Listed') == 'INE999X01011'
+
+
+def test_a_split_moves_an_old_isin_to_the_one_the_company_has_today():
+    m = master([('INE133A01011', 'AKZOINDIA', 'Akzo Nobel India Limited'), ('INE133A01029', 'JSWDULUX', 'JSW Dulux Limited'),
+                ('INE410P01011', 'NH', 'Narayana Hrudayalaya Limited')])
+    m.records['INE133A01029']['nse_market_cap'] = 1e11
+    assert m.resolve('nse', 'AKZOINDIA')[0] == 'INE133A01029' and m.resolve('nse', isin='INE133A01011')[0] == 'INE133A01029'
+    assert m.resolve('nse', 'NH')[0] == 'INE410P01011'
+
+
+def test_time_stamps_are_kept_in_one_form():
+    from insiders_clean.bse_events import one_form
+    got = one_form(pd.Series(['04 Nov 2025', '2026-11-07T21:20:38.123', None]))
+    assert got[0] == '2025-11-04T00:00:00' and got[1] == '2026-11-07T21:20:38' and got[2] is None

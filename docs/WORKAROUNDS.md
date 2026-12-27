@@ -33,7 +33,7 @@ and add a line the same day a new one works. A workaround finds the real figure 
 | A merger or demerger | New shares read as bought | The houses' own counts give the ratio: `mf_holdings.share_swaps` |
 
 | A deal in a trust or a rights entitlement (NHIT, IRBINVIT, ADANI-RE) | Symbol on no list; the lookup took the company whose symbol opens the same way | The company name printed on the row must agree (`securities.names_agree`); otherwise the row stays with no company and is counted |
-| Two market caps for one company, over 15% apart | NSE's can be months old (HMT) | Shares in issue from the shareholding filing x the latest close decides (`SecurityMaster._market_cap`) |
+| Two market caps for one company, over 15% apart | NSE's can be months old (HMT) | Shares in issue from the shareholding filing x the latest close decides (`SecurityMaster._market_cap`). Where neither exchange agrees with it, it is used itself (HMT 6,038 cr; NSE counts only the listed shares) |
 | Results filed with BSE only (every BSE-only company; Abbott India, Kovai Medical) | NSE's list never names them; the PDFs are not data | `Result_Arch_ng` (`scrip_cd`) lists each company's filings with the same integrated-filing XBRL NSE uses, so NSE's reader reads it: `collectors/bse/results.py` |
 | BSE finance companies' results files | The list's own link (`NBFCUploadDocument`) answers 404 | The same name under `IFNBFCUploadDocument`, where BSE's page opens it |
 | A rights issue only BSE names | Its action list has no ratio or price | The listing-stage XBRL behind Public Issues (`Pubissues_FurtherIssuesummary_RI_isd_ng`): `RightRatio`, `OfferPricePerSecurity`, `RecordDate`: `collectors/bse/rights.py`. Filed after allotment, weeks later |

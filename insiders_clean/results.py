@@ -265,8 +265,10 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
         rows.append({**{k: v for k, v in r.items() if k != 'xbrl_json'}, **s})
     out = pd.DataFrame(rows).sort_values('broadcast_at', ascending=False, na_position='last').reset_index(drop=True)
     if 'broadcast_at' in out:     # one form, to the second, in India's time: what every page parses
-        at = _moments(out['broadcast_at'])
-        out['broadcast_at'] = at.dt.tz_convert(IST).dt.floor('s').map(lambda t: t.isoformat() if pd.notna(t) else None).where(at.notna(), out['broadcast_at'])
+        for c in ('broadcast_at', 'revised_at'):
+            if c in out and out[c].notna().any():
+                at = _moments(out[c])
+                out[c] = at.dt.tz_convert(IST).dt.floor('s').map(lambda t: t.isoformat() if pd.notna(t) else None).where(at.notna(), out[c])
     out = wrong_unit(out)
     out['ytd_disagrees'] = ytd_disagrees(out)
     return hold_doubtful(derive_quarters(same_result_twice(mark_superseded(out))))
