@@ -1,0 +1,437 @@
+"""Read-only audit of every table the site reads (SITE_AUDIT in Clean peek, 28 Dec 2026).
+
+One line per check: table, what would be wrong, rows that fail, rows tested, and up to eight examples (company, date,
+figures: never a person's name, the log is public). A check whose columns are missing says so and is not counted as passed.
+Nothing is written.
+"""
+from __future__ import annotations
+
+import io
+import sys
+import traceback
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (str(ROOT), str(ROOT / 'scripts')):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+START = pd.Timestamp('2025-10-08')
+SHOW = 8
+
+
+def num(s):
+    return pd.to_numeric(s, errors='coerce').astype('float64')
+
+
+def day(s):
+    """A date column as days, whatever the source wrote ('2025-10-08', '05-Oct-2026 21:47:48', a timestamp)."""
+    d = pd.to_datetime(s, errors='coerce', format='mixed', dayfirst=False, utc=True)
+    return d.dt.tz_localize(None).dt.normalize()
+
+
+def far(a, b, tol, least=0.0):
+    """Where two figures differ by more than `tol` of the larger, and by more than `least`."""
+    a, b = num(a), num(b)
+    return ((a - b).abs() > np.maximum(tol * np.maximum(a.abs(), b.abs()), least)) & a.notna() & b.notna()
+
+
+class Audit:
+    def __init__(self, read, out=print):
+        self.read, self.out, self.found = read, out, []
+
+    def check(self, table, what, df, bad, cols=(), tested=None):
+        bad = pd.Series(bad, index=df.index).fillna(False).astype(bool)
+        n, of = int(bad.sum()), int(len(df) if tested is None else pd.Series(tested, index=df.index).fillna(False).sum())
+        self.found.append((table, what, n, of))
+        self.out(f'{"FAIL" if n else "ok  "} {table}: {what}: {n} of {of}')
+        if n and len(cols):
+            x = df.loc[bad, [c for c in dict.fromkeys(cols) if c in df]].head(SHOW)
+            self.out('       ' + x.to_string(index=False, max_colwidth=34).replace('\n', '\n       '))
+
+    def run(self, only=()):
+        for name in [n for n in dir(self) if n.startswith('t_')]:
+            if only and name[2:] not in only:
+                continue
+            try:
+                getattr(self, name)()
+            except Exception:
+                self.found.append((name[2:], 'the check itself failed', 1, 1))
+                self.out(f'NOT CHECKED {name[2:]}: ' + traceback.format_exc().strip().splitlines()[-1])
+                self.out('       ' + ' | '.join(traceback.format_exc().strip().splitlines()[-3:-1]))
+        bad = sorted((f for f in self.found if f[2]), key=lambda f: -f[2])
+        self.out(f'\n{len(self.found)} checks, {len(bad)} with something to look at')
+        for t, w, n, of in bad:
+            self.out(f'{n:>8} of {of:<8} {t}: {w}')
+        return self.found
+
+    # ---- one method a table ----
+    def t_insider_trades(self):
+        t, T = 'insider_trades', self.read('clean/current/insider_trades.parquet')
+        c = ['symbol', 'trade_date_from', 'trade_date_to', 'broadcast_date', 'kind', 'side', 'quantity', 'price', 'value',
+             'day_low', 'day_high', 'price_check']
+        q, v, p = num(T['quantity']), num(T['value']), num(T['price'])
+        eq = ~T['security_type_raw'].astype(str).str.contains('other', case=False)
+        self.check(t, 'repeated trade_id', T, T['trade_id'].duplicated(keep=False), c)
+        P = T[T['is_primary'].astype(bool)]
+        key = ['isin', 'person_id', 'side', 'kind', 'quantity', 'trade_date_from', 'trade_date_to', 'holding_after']
+        self.check(t, 'counted rows alike in person, side, shares, dates and holding', P,
+                   P.duplicated(key, keep=False) & num(P['quantity']).gt(0), c + ['exchange', 'holding_after'])
+        key2 = ['isin', 'person_id', 'side', 'quantity', 'trade_date_to']
+        d = P.duplicated(key2, keep=False) & num(P['quantity']).gt(0) & P['exchange'].groupby([P[k] for k in key2]).transform('nunique').gt(1)
+        self.check(t, 'both exchanges\' copy counted', P, d, c + ['exchange'])
+        self.check(t, 'no shares', T, ~q.gt(0), c)
+        self.check(t, 'side blank on a trade kind that has one', T, T['side'].isna() & ~T['kind'].astype(str).str.startswith('pledge'), c + ['mode_raw', 'transaction_type_raw'])
+        self.check(t, 'value is not shares x price', T, far(v, q * p, .02, 2), c)
+        m = T['is_market'].astype(bool) & eq
+        lo, hi = num(T['day_low']), num(T['day_high'])
+        self.check(t, 'market trade with a price outside its days\' range by over 5%', T, m & ((p < lo * .95) | (p > hi * 1.05)), c + ['marks'], m & p.notna() & lo.notna())
+        self.check(t, 'market trade with no value', T, m & ~v.gt(0), c, m)
+        self.check(t, 'over 25% of the company in one row', T, num(T['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
+        a, b = day(T['trade_date_from']), day(T['trade_date_to'])
+        pub = day(T['broadcast_date'])
+        self.check(t, 'dates out of order', T, (a > b) | (b > pub), c)
+        self.check(t, 'trade before the site\'s window', T, b < START, c)
+        self.check(t, 'one row covers over 60 days', T, (b - a).dt.days.gt(60), c)
+        hb, ha = num(T['holding_before']), num(T['holding_after'])
+        sgn = T['side'].map({'BUY': 1, 'SELL': -1})
+        self.check(t, 'holding moves by other than the shares traded', T, far(ha, hb + sgn * q, .02, 10) & sgn.notna(), c + ['holding_before', 'holding_after', 'holding_check'], sgn.notna())
+        cap = num(T['market_cap'])
+        self.check(t, 'market cap under Rs 1 Cr', T, cap.lt(1e7), c + ['market_cap'])
+        self.check(t, 'market cap at trade 5x off the latest', T, (cap / num(T['market_cap_at_trade'])).pipe(lambda r: r.gt(5) | r.lt(.2)), ['symbol', 'trade_date_to', 'market_cap', 'market_cap_at_trade', 'market_cap_basis'])
+        self.check(t, 'person role missing', T, T['person_role'].eq('missing'), c + ['person_category_raw'])
+        g = P[P['is_market'].astype(bool)].groupby(['isin', 'person_id', 'trade_date_to'])['side'].transform('nunique')
+        self.check(t, 'same person bought and sold the same day in the market', P[P['is_market'].astype(bool)], g.gt(1), c)
+
+    def t_deals(self):
+        t, D = 'deals', self.read('clean/current/deals.parquet')
+        c = ['symbol', 'date', 'exchange', 'feeds', 'side', 'quantity', 'price', 'value', 'market_cap_at_trade']
+        q, p, v = num(D['quantity']), num(D['price']), num(D['value'])
+        self.check(t, 'repeated deal_id', D, D['deal_id'].duplicated(keep=False), c)
+        self.check(t, 'value is not shares x price', D, far(v, q * p, .01, 2), c)
+        self.check(t, 'over 25% of the company', D, num(D['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
+        self.check(t, 'no company matched', D, D['security_match'].eq('unmatched'), c + ['company'])
+        self.check(t, 'no market cap', D, D['market_cap_at_trade'].isna(), c)
+        key = ['isin', 'client_id', 'side', 'quantity', 'date']
+        x = D.groupby(key)['exchange'].transform('nunique').gt(1)
+        self.check(t, 'same client, side, shares and day on both exchanges', D, x, c)
+        x = D['client_name'].isna() | D['client_name'].astype(str).str.strip().isin(['', '-', 'nan'])
+        self.check(t, 'no client name', D, x, c)
+        px = self.prices()
+        if px is not None:
+            m = D.assign(d=day(D['date']), ex=D['exchange'].str.upper()).merge(px, left_on=['isin', 'd', 'ex'], right_on=['isin', 'date', 'exchange'], how='left', suffixes=('', '_px'))
+            mp, mq = num(m['price']), num(m['quantity'])
+            cc = c + ['low', 'high', 'volume']
+            self.check(t, 'price outside the day\'s range by over 10%', m, (mp < m['low'] * .9) | (mp > m['high'] * 1.1), cc, m['low'].notna())
+            blk = m['feeds'].eq('bulk')
+            self.check(t, 'bulk deal of more shares than traded that day', m, blk & (mq > m['volume'] * 1.01), cc, blk & m['volume'].notna())
+            self.check(t, 'no price held for the company that day', m, m['low'].isna(), c)
+
+    def prices(self):
+        if not hasattr(self, '_px'):
+            self._px = self.read('PRICES')
+        return self._px
+
+    def t_prices(self):
+        t, x = 'prices', self.prices()
+        if x is None:
+            return
+        c = ['symbol', 'exchange', 'series', 'date', 'open', 'high', 'low', 'close', 'volume']
+        o, h, l, k = (num(x[i]) for i in ('open', 'high', 'low', 'close'))
+        self.check(t, 'close outside the day\'s low and high', x, (k > h * 1.001) | (k < l * .999), c, h.gt(0))
+        self.check(t, 'zero or negative close', x, ~k.gt(0), c)
+        self.check(t, 'more than one row for a company, exchange and day', x, x.duplicated(['isin', 'exchange', 'date'], keep=False), c)
+        n = x[x['date'] >= START].groupby(['exchange', 'date'])['isin'].nunique().unstack(0)
+        med = n.rolling(21, center=True, min_periods=5).median()
+        low = n[(n < med * .9).any(axis=1)]
+        self.check(t, 'day with under 90% of the usual companies', n.reset_index(), (n < med * .9).any(axis=1).to_numpy(), ['date', 'NSE', 'BSE'])
+        both = x[x['date'] >= START].pivot_table(index=['isin', 'date'], columns='exchange', values='close').dropna().reset_index()
+        self.check(t, 'NSE and BSE close more than 15% apart', both, far(both['NSE'], both['BSE'], .15), ['isin', 'date', 'NSE', 'BSE'])
+
+    def t_results(self):
+        t, R = 'results', self.read('clean/current/results.parquet')
+        self._results(t, R)
+
+    def _results(self, t, R):
+        c = ['symbol', 'period_end', 'consolidated', 'rounding', 'broadcast_date', 'quarter_revenue', 'quarter_profit', 'quarter_eps_basic']
+        L = R[~R['superseded'].astype(bool)].copy() if 'superseded' in R else R.copy()
+        self.check(t, 'two live rows for a company, quarter and basis', L, L.duplicated(['isin', 'period_end', 'consolidated'], keep=False), c + ['event_id'])
+        for a in ('quarter', 'ytd'):
+            g = {k: num(L[f'{a}_{k}']) for k in ('revenue', 'other_income', 'total_income', 'total_expenses', 'profit_before_tax', 'tax', 'profit', 'eps_basic', 'profit_before_exceptional_and_tax', 'exceptional_items')}
+            cc = ['symbol', 'period_end', 'consolidated', 'rounding', 'kind'] + [f'{a}_{k}' for k in g]
+            nb = ~L['kind'].isin(['BANKING', 'LI', 'GI', 'INS_IND_AS'])
+            self.check(t, f'{a}: income is not revenue + other income', L, nb & far(g['total_income'], g['revenue'] + g['other_income'].fillna(0), .02, 1e6), cc[:8], nb)
+            self.check(t, f'{a}: profit before tax is not income - expenses + exceptional (5%)', L, nb & far(g['profit_before_tax'], g['total_income'] - g['total_expenses'] + g['exceptional_items'].fillna(0), .05, 5e6) & far(g['profit_before_tax'], g['total_income'] - g['total_expenses'] - g['exceptional_items'].fillna(0), .05, 5e6), cc, nb)
+            self.check(t, f'{a}: profit and EPS of opposite signs', L, (g['profit'] * g['eps_basic'] < 0) & g['profit'].abs().gt(1e7) & g['eps_basic'].abs().gt(.1), cc[:4] + [f'{a}_profit', f'{a}_profit_owners', f'{a}_eps_basic'])
+            self.check(t, f'{a}: profit above income', L, (g['profit'] > g['total_income'].clip(lower=0) * 1.5) & g['profit'].gt(1e8) & ~g['exceptional_items'].abs().gt(0), cc)
+        L['pe'] = day(L['period_end'])
+        L = L.sort_values(['isin', 'consolidated', 'pe'])
+        rev = num(L['quarter_revenue'])
+        G = L.groupby(['isin', 'consolidated'])
+        med = rev.groupby([L['isin'], L['consolidated']]).transform('median')
+        n = G['pe'].transform('size')
+        self.check(t, 'quarter revenue 20x off the company\'s own median (over Rs 5 Cr)', L, n.ge(3) & ((rev > med * 20) & rev.gt(5e7) & med.gt(1e6) | (rev < med / 20) & med.gt(5e7)), c + ['kind'])
+        sh = num(L['quarter_profit']) / num(L['quarter_eps_basic']).where(num(L['quarter_eps_basic']).abs() > .5)
+        ms = sh.groupby([L['isin'], L['consolidated']]).transform('median')
+        self.check(t, 'shares implied by profit / EPS 20x off the company\'s own median', L, n.ge(3) & ((sh / ms).gt(20) | (sh / ms).between(0, .05)), c)
+        b = day(L['broadcast_date'])
+        self.check(t, 'filed before the quarter ended', L, b < L['pe'], c)
+        self.check(t, 'no quarter revenue', L, rev.isna(), c + ['xbrl_status', 'kind'])
+        sec = self.read('clean/current/securities.parquet')
+        big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
+        have = set(L.loc[L['pe'].eq(pd.Timestamp('2026-09-30')), 'isin'])
+        self.check(t, 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+
+    def _holding(self, t, S):
+        c = ['symbol', 'quarter_end', 'submission_date', 'promoter_holding_pct', 'public_holding_pct', 'employee_trust_pct', 'total_shares']
+        S = S.copy()
+        S['q'] = day(S['quarter_end'])
+        self.check(t, 'two rows for a company and quarter', S, S.duplicated(['isin' if S['isin'].notna().all() else 'symbol', 'q'], keep=False), c + ['revised'])
+        tot = num(S['promoter_holding_pct']).fillna(0) + num(S['public_holding_pct']).fillna(0) + num(S['employee_trust_pct']).fillna(0)
+        self.check(t, 'promoter + public + trust is not 100', S, (tot - 100).abs().gt(1), c)
+        kinds = [k for k in S.columns if k.endswith('_pct') and k.split('_pct')[0] in ('promoter', 'mf', 'insurance', 'banks_fi', 'aif', 'other_dii', 'fpi', 'other_foreign', 'govt', 'retail', 'hni', 'corporate', 'other_public', 'non_public_other')]
+        k = S[kinds].apply(num)
+        self.check(t, 'holder kinds do not add up to 100', S, (k.sum(axis=1) - 100).abs().gt(1) & k.notna().any(axis=1), c + kinds, k.notna().any(axis=1))
+        self.check(t, 'read promoter % differs from the exchange\'s by over 1 point', S, (num(S['promoter_pct']) - num(S['promoter_holding_pct'])).abs().gt(1), c + ['promoter_pct'])
+        self.check(t, 'pledge over 100% of the promoters\' holding', S, num(S['promoter_encumbered_pct']).gt(100.5) | num(S['promoter_pledge_pct']).gt(100.5), c + ['promoter_pledge_pct', 'promoter_encumbered_pct'])
+        self.check(t, 'promoter % and shares disagree', S, (num(S['promoter_shares']) / num(S['pct_base_shares']) * 100 - num(S['promoter_pct'])).abs().gt(1), c + ['promoter_shares', 'promoter_pct'])
+        self.check(t, 'quarter end not a quarter end', S, ~(S['q'].dt.is_quarter_end), c)
+        self.check(t, 'filed before the quarter ended', S, day(S['submission_date']) < S['q'], c)
+        self.check(t, 'the filing was not read', S, ~S['xbrl_status'].eq('ok'), c + ['xbrl_status', 'xbrl_error'])
+        S = S.sort_values(['symbol', 'q'])
+        g = S.groupby('symbol')
+        for col, lim in (('promoter_holding_pct', 20), ('mf_pct', 10), ('fpi_pct', 15)):
+            x = num(S[col])
+            prev, nxt = x.groupby(S['symbol']).shift(), x.groupby(S['symbol']).shift(-1)
+            self.check(t, f'{col} leaves by over {lim} points and comes back next quarter', S.assign(prev=prev, next=nxt), (x - prev).abs().gt(lim) & (x - nxt).abs().gt(lim) & (prev - nxt).abs().lt(lim / 4), ['symbol', 'quarter_end', 'prev', col, 'next', 'total_shares'])
+        n = num(S['total_shares'])
+        prev, nxt = n.groupby(S['symbol']).shift(), n.groupby(S['symbol']).shift(-1)
+        self.check(t, 'share count leaves 3x and comes back', S.assign(prev=prev, next=nxt), ((n / prev).gt(3) | (n / prev).lt(1 / 3)) & (nxt / prev).between(.7, 1.4), ['symbol', 'quarter_end', 'prev', 'total_shares', 'next'])
+
+    def t_shareholding(self):
+        S = self.read('clean/current/shareholding.parquet')
+        self._holding('shareholding', S)
+        sec = self.read('clean/current/securities.parquet')
+        big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
+        have = set(S.loc[day(S['quarter_end']).eq(pd.Timestamp('2026-09-30')), 'isin'])
+        self.check('shareholding', 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+
+    def t_bse_shareholding(self):
+        self._holding('bse_shareholding', self.read('clean/current/bse_shareholding.parquet'))
+
+    def _members(self, t, M, key, hold):
+        c = ['symbol', 'quarter_end', 'shares', 'pct_of_company', 'type', 'section']
+        base = num(M['shares']) / num(M['pct_of_company']) * 100
+        g = base.where(num(M['pct_of_company']).gt(.5)).groupby(M['event_id']).transform('median')
+        off = far(num(M['shares']) / g * 100, num(M['pct_of_company']), .1, .3)
+        self.check(t, 'a holder\'s % does not follow from the shares', M, off, c)
+        tot = num(M['pct_of_company']).groupby(M['event_id']).transform('sum')
+        self.check(t, 'holders of one filing add up to over 100.5%', M, tot.gt(100.5), c)
+        self.check(t, 'same holder, shares and filing twice', M, M.duplicated(['event_id', key, 'shares', 'section'], keep=False) & num(M['shares']).gt(0), c)
+        self.check(t, 'no company matched', M, M['isin'].isna(), c)
+
+    def t_promoter_group(self):
+        for n in ('promoter_group', 'bse_promoter_group'):
+            self._members(n, self.read(f'clean/current/{n}.parquet'), 'member_id', None)
+
+    def t_public_holders(self):
+        for n in ('public_holders', 'bse_public_holders'):
+            H = self.read(f'clean/current/{n}.parquet')
+            self._members(n, H, 'holder_key', None)
+            self.check(n, 'holder type not known', H, H['holders_check'].ne('ok'), ['symbol', 'quarter_end', 'category', 'section'])
+
+    def t_sast(self):
+        for n in ('sast', 'bse_sast'):
+            S = self.read(f'clean/current/{n}.parquet')
+            c = ['symbol', 'transaction_date', 'broadcast_ts', 'action_type', 'shares_acquired', 'shares_sold', 'shares_after', 'pct_acquired', 'pct_sold', 'post_stake_pct', 'is_promoter']
+            L = S[S['held_back_reason'].isna()]
+            a, b = num(L['shares_acquired']), num(L['shares_sold'])
+            self.check(n, 'repeated event', S, S['event_id'].duplicated(keep=False), c)
+            self.check(n, 'live rows alike in holder, date and shares', L, L.duplicated(['symbol', 'acquirer_id', 'transaction_date', 'shares_acquired', 'shares_sold', 'post_stake_pct'], keep=False), c)
+            self.check(n, 'neither bought nor sold', L, a.fillna(0).le(0) & b.fillna(0).le(0), c + ['mode'])
+            self.check(n, 'stake after over 100%, or below 0', L, num(L['post_stake_pct']).gt(100) | num(L['post_stake_pct']).lt(0), c)
+            r = num(L['shares_after']) / num(L['post_stake_pct']) * 100
+            pa, ps = num(L['pct_acquired']), num(L['pct_sold'])
+            for q, p, w in ((a, pa, 'bought'), (b, ps, 'sold')):
+                self.check(n, f'% {w} does not follow from the shares (2x)', L, p.gt(.05) & q.gt(0) & ~(q / r * 100 / p).between(.5, 2) & r.gt(0) & np.isfinite(r), c, p.gt(.05) & r.gt(0))
+            self.check(n, 'no company matched', L, L['isin'].isna(), c + ['company'])
+            self.check(n, 'filed before the trade', L, day(L['broadcast_ts']) < day(L['transaction_date']), c)
+            self.check(n, 'filed over 90 days after the trade', L, (day(L['broadcast_ts']) - day(L['transaction_date'])).dt.days.gt(90), c)
+            self.check(n, 'promoter flag says no but the mode is inter-se', L, ~L['is_promoter'].astype(bool) & L['mode'].astype(str).str.contains('inter', case=False), c + ['mode'])
+
+    def t_encumbrances(self):
+        E = self.read('clean/current/encumbrances.parquet')
+        c = ['symbol', 'event_type', 'event_from', 'broadcast_date', 'shares', 'pct_of_company', 'encumbered_shares', 'encumbered_pct', 'pre_event_holding', 'pre_event_holding_pct', 'post_event_holding', 'post_event_holding_pct']
+        self.check('encumbrances', 'no shares', E, ~num(E['shares']).gt(0), c)
+        self.check('encumbrances', 'alike rows', E, E.duplicated(['symbol', 'promoter_id', 'lender', 'event_type', 'event_from', 'shares'], keep=False), c)
+        base = num(E['pre_event_holding']) / num(E['pre_event_holding_pct']) * 100
+        self.check('encumbrances', '% of company does not follow from the shares (2x)', E, num(E['pct_of_company']).gt(.05) & ~(num(E['shares']) / base * 100 / num(E['pct_of_company'])).between(.5, 2) & np.isfinite(base), c)
+        self.check('encumbrances', 'more pledged than held', E, num(E['shares']) > num(E['pre_event_holding']) * 1.01, c)
+        self.check('encumbrances', 'over 90 days late', E, (day(E['broadcast_date']) - day(E['event_from'])).dt.days.gt(90), c)
+
+    def t_actions(self):
+        for n in ('actions', 'bse_actions'):
+            A = self.read(f'clean/current/{n}.parquet')
+            c = ['symbol', 'purpose', 'subject', 'ex_date', 'ratio', 'dividend_per_share', 'rights_issue_price']
+            self.check(n, 'alike rows', A, A.duplicated(['isin', 'purpose', 'ex_date', 'subject'], keep=False), c)
+            self.check(n, 'bonus or split without its ratio', A, A['purpose'].eq('bonus') & A['ratio'].isna() | A['purpose'].eq('split') & A['face_value_to'].isna(), c)
+            self.check(n, 'dividend with no amount', A, A['purpose'].eq('dividend') & A['dividend_per_share'].isna(), c)
+            px = self.last_close()
+            if px is not None:
+                m = A['isin'].map(px)
+                self.check(n, 'dividend over 30% of the latest price', A.assign(close=m), num(A['dividend_per_share']) > m * .3, c + ['close'])
+            self.check(n, 'purpose missing or other', A, A['purpose'].isna() | A['purpose'].isin(['other', '']), c)
+        a, b = self.read('clean/current/actions.parquet'), self.read('clean/current/bse_actions.parquet')
+        k = ['bonus', 'split']
+        n1, b1 = a[a['purpose'].isin(k)], b[b['purpose'].isin(k)]
+        nse = set(self.read('clean/current/securities.parquet').loc[lambda d: d['nse_symbol'].notna(), 'isin'])
+        x = b1[b1['isin'].isin(nse)]
+        self.check('actions', 'bonus or split at BSE that NSE\'s table lacks', x, ~pd.MultiIndex.from_frame(x[['isin', 'purpose']]).isin(pd.MultiIndex.from_frame(n1[['isin', 'purpose']])), ['symbol', 'purpose', 'subject', 'ex_date'])
+
+    def last_close(self):
+        x = self.prices()
+        if x is None:
+            return None
+        return x.sort_values('date').drop_duplicates('isin', keep='last').set_index('isin')['close']
+
+    def t_meetings(self):
+        for n in ('meetings', 'bse_meetings'):
+            M = self.read(f'clean/current/{n}.parquet')
+            c = ['symbol', 'meeting_date', 'purposes', 'description']
+            self.check(n, 'alike rows', M, M.duplicated(['symbol', 'meeting_date', 'purposes'], keep=False), c)
+            self.check(n, 'meeting over a year ahead', M, day(M['meeting_date']) > pd.Timestamp('2027-12-31'), c)
+            self.check(n, 'no purpose read', M, M['purposes'].isna() | M['purposes'].astype(str).str.strip().eq(''), c)
+
+    def t_issues(self):
+        P = self.read('clean/current/preferential.parquet')
+        c = ['symbol', 'stage', 'allotment_date', 'listing_date', 'offer_price', 'shares_allotted', 'amount_raised', 'amount_total', 'amount_unreliable']
+        self.check('preferential', 'price zero', P, num(P['offer_price']).eq(0), c)
+        self.check('preferential', 'raised is not shares x price', P, far(P['amount_raised'], num(P['shares_allotted']) * num(P['offer_price']), .1, 1e5) & ~P['amount_unreliable'].astype(bool), c)
+        x = P[P['stage'].eq('listing')]
+        self.check('preferential', 'listing rows alike in date, shares and price', x, x.duplicated(['symbol', 'allotment_date', 'shares_allotted', 'offer_price'], keep=False) & x['shares_allotted'].notna(), c)
+        cap = self.read('clean/current/securities.parquet').set_index('isin')['market_cap']
+        self.check('preferential', 'raised over the whole market cap', P.assign(mcap=num(P['isin'].map(cap))), num(P['amount_raised']) > num(P['isin'].map(cap)), c + ['mcap'])
+        self.check('preferential', 'allotted before the site\'s first year', P, day(P['allotment_date']) < pd.Timestamp('2024-01-01'), c)
+        A = self.read('clean/current/preferential_allottees.parquet')
+        self.check('preferential_allottees', 'columns', A, [False] * len(A), A.columns)
+        self.out('       columns: ' + ', '.join(A.columns))
+        Q = self.read('clean/current/qip.parquet')
+        c = ['symbol', 'stage', 'allotment_date', 'floor_price', 'issue_price', 'issue_vs_floor', 'shares_allotted', 'amount_raised', 'amount_unreliable']
+        self.check('qip', 'issue price over 6% below, or 25% above, the floor', Q, num(Q['issue_vs_floor']).lt(-6) | num(Q['issue_vs_floor']).gt(25), c)
+        self.check('qip', 'raised is not shares x price', Q, far(Q['amount_raised'], num(Q['shares_allotted']) * num(Q['issue_price']), .05, 1e5), c)
+        self.check('qip', 'same company and allotment twice', Q[Q['stage'].eq('listing')], Q[Q['stage'].eq('listing')].duplicated(['isin', 'allotment_date'], keep=False), c)
+        q = self.read('clean/current/qip_allottees.parquet')
+        s = q.groupby('app_id').agg(symbol=('symbol', 'first'), listed=('shares', 'sum'), pct=('pct_of_issue', 'sum')).join(Q.set_index('app_id')['shares_allotted'])
+        self.check('qip_allottees', 'allottees\' shares are not the issue\'s', s, far(s['listed'], s['shares_allotted'], .02), s.columns)
+        R = self.read('clean/current/rights.parquet')
+        self.check('rights', 'raised is not shares x price', R, far(R['amount_raised'], num(R['shares_allotted']) * num(R['offer_price']), .1, 1e5) & ~R['amount_unreliable'].astype(bool), ['symbol', 'offer_price', 'shares_allotted', 'amount_raised', 'amount_total'])
+        self.check('rights', 'closed before it opened', R, day(R['issue_close_date']) < day(R['issue_open_date']), ['symbol', 'issue_open_date', 'issue_close_date'])
+
+    def t_offers(self):
+        B = self.read('clean/current/buybacks.parquet')
+        c = ['symbol', 'route', 'offer_price', 'shares_sought', 'offer_value', 'shares_tendered', 'offer_open', 'offer_close', 'record_date', 'source']
+        self.check('buybacks', 'value is not shares x price', B, far(B['offer_value'], num(B['shares_sought']) * num(B['offer_price']), .05), c)
+        self.check('buybacks', 'no price', B, B['offer_price'].isna(), c)
+        self.check('buybacks', 'no route', B, B['route'].isna(), c)
+        self.check('buybacks', 'closed before it opened', B, day(B['offer_close']) < day(B['offer_open']), c)
+        T = self.read('clean/current/tenders.parquet')
+        c = ['symbol', 'offer_type', 'offer_price', 'shares_sought', 'shares_tendered', 'offer_open', 'offer_close']
+        self.check('tenders', 'alike rows', T, T.duplicated(['symbol', 'offer_type', 'offer_open'], keep=False), c)
+        self.check('tenders', 'closed before it opened', T, day(T['offer_close']) < day(T['offer_open']), c)
+        n = T[day(T['offer_open']) >= START]
+        self.check('tenders', 'in the site\'s window with no company matched', n, n['isin'].isna(), c + ['company'])
+
+    def t_market_flows(self):
+        M = self.read('clean/current/market_flows.parquet')
+        c = ['date', 'source', 'segment', 'category', 'buy_cr', 'sell_cr', 'net_cr']
+        self.check('market_flows', 'net is not buy - sell', M, far(M['net_cr'], num(M['buy_cr']) - num(M['sell_cr']), 0, .1), c)
+        self.check('market_flows', 'repeated', M, M.duplicated(['date', 'source', 'segment', 'category'], keep=False), c)
+        px = self.prices()
+        if px is not None:
+            days = sorted(px.loc[px['exchange'].eq('NSE') & (px['date'] >= START), 'date'].unique())
+            for s, g in M.groupby('source'):
+                h = set(day(g['date']))
+                first = min(h)
+                miss = pd.DataFrame({'date': [d for d in days if d not in h and d >= first]})
+                self.check('market_flows', f'{s}: trading day missing since {first:%Y-%m-%d}', miss, [True] * len(miss), ['date'])
+                if len(miss) > SHOW:
+                    self.out('       all: ' + ' '.join(f'{d:%d%b%y}' for d in miss['date']))
+        F = self.read('clean/current/fpi_sector_flows.parquet')
+        g = F.groupby('fortnight_end').agg(sectors=('sector', 'nunique'), equity=('net_equity_cr', 'sum')).reset_index()
+        self.check('fpi_sector_flows', 'fortnight with fewer sectors than usual', g, g['sectors'] < g['sectors'].median(), g.columns)
+        prev = g.set_index('fortnight_end')
+        p = F.groupby('prev_period_end')['prev_net_equity_cr'].sum()
+        j = prev.join(p.rename('as_restated')).dropna().reset_index()
+        self.check('fpi_sector_flows', 'fortnight\'s total differs from the next report\'s figure for it by over 5%', j, far(j['equity'], j['as_restated'], .05, 100), j.columns)
+
+    def t_securities(self):
+        S = self.read('clean/current/securities.parquet')
+        c = ['isin', 'nse_symbol', 'bse_code', 'display_name', 'nse_market_cap', 'bse_market_cap', 'market_cap', 'sector', 'bse_group']
+        self.check('securities', 'NSE symbol on two companies', S, S['nse_symbol'].notna() & S['nse_symbol'].duplicated(keep=False), c)
+        self.check('securities', 'BSE code on two companies', S, S['bse_code'].notna() & S['bse_code'].duplicated(keep=False), c)
+        self.check('securities', 'NSE and BSE market cap over 25% apart', S, far(S['nse_market_cap'], S['bse_market_cap'], .25), c)
+        self.check('securities', 'no market cap', S, S['market_cap'].isna(), c)
+        self.check('securities', 'market cap under Rs 1 Cr', S, num(S['market_cap']).lt(1e7), c)
+        self.check('securities', 'same name on two ISINs', S, S['display_name'].duplicated(keep=False), c)
+        h = self.read('clean/current/shareholding.parquet').assign(q=lambda d: day(d['quarter_end'])).sort_values('q').drop_duplicates('isin', keep='last').set_index('isin')['total_shares']
+        px = self.last_close()
+        if px is not None:
+            x = S.assign(shares=num(S['isin'].map(h)), close=num(S['isin'].map(px)))
+            x['shares_x_close'] = x['shares'] * x['close']
+            self.check('securities', 'market cap over 30% off shares x close', x, far(x['shares_x_close'], x['market_cap'], .3), ['isin', 'nse_symbol', 'display_name', 'market_cap', 'shares_x_close', 'shares', 'close'], x['shares_x_close'].notna())
+        I = self.read('clean/current/industry.parquet')
+        big = S[num(S['market_cap']).ge(1e9)]
+        j = big.merge(I[['isin', 'macro', 'sector', 'basic_industry', 'source']], on='isin', how='left', suffixes=('', '_ind'))
+        self.check('industry', 'company over Rs 100 Cr with no full industry', j, j['basic_industry'].isna(), ['isin', 'nse_symbol', 'display_name', 'sector_ind', 'source', 'market_cap'])
+        self.check('industry', 'repeated company', I, I['isin'].duplicated(keep=False), I.columns)
+        T = self.read('clean/current/tradability.parquet')
+        self.check('tradability', 'last price over 10 days old', T, day(T['last_price_date']) < pd.Timestamp('2026-12-14'), ['symbol', 'series', 'last_price_date'])
+
+    def t_announcements(self):
+        for n in ('announcement_reads', 'announcement_reads_history'):
+            A = self.read(f'clean/current/{n}.parquet')
+            self.check(n, 'repeated event', A, A['event_id'].duplicated(keep=False), ['symbol', 'broadcast_date', 'subject'])
+            self.out('       status: ' + A['status'].value_counts().to_dict().__repr__())
+            s = A.groupby('broadcast_date').size()
+            self.out(f'       days {s.index.min()} to {s.index.max()}, {len(s)} days with any')
+
+    def t_slim(self):
+        C = self.read('artifacts/company_snapshot.parquet')
+        self.out('       company_snapshot columns: ' + ', '.join(C.columns))
+        P = self.read('artifacts/prices_summary_slim.parquet')
+        self.out('       prices_summary_slim columns: ' + ', '.join(P.columns))
+        H = self.read('artifacts/price_history.parquet')
+        self.out('       price_history columns: ' + ', '.join(H.columns))
+        d, k = [x for x in H.columns if 'date' in x][0], [x for x in H.columns if 'isin' in x][0]
+        v = [x for x in H.columns if x not in (d, k)][0]
+        H = H.assign(d=day(H[d])).sort_values([k, 'd'])
+        r = num(H[v]) / num(H[v]).groupby(H[k]).shift()
+        self.check('price_history', 'point 60% or more from the one before', H.assign(times=r), r.gt(2.5) | r.lt(.4), [k, d, v, 'times'])
+
+
+def run(r2, only=()) -> int:
+    from r2_writer import BUCKET
+    kept = {}
+
+    def read(path):
+        if path not in kept:
+            if path == 'PRICES':
+                from price_coverage import load_prefix
+                from insiders_clean import adjust
+                x = load_prefix(r2, BUCKET, 'prices/daily/')
+                x['date'] = pd.to_datetime(x['date'])
+                x = x.dropna(subset=['isin'])
+                x = x[x['isin'].astype(str).str.match(r'INE.{5}01')]
+                print('price columns:', ', '.join(x.columns))
+                x = adjust.regular_series(x)
+                x['_v'] = pd.to_numeric(x['value'], errors='coerce').fillna(0)
+                x = x.sort_values('_v', ascending=False).drop_duplicates(['exchange', 'isin', 'date']).drop(columns='_v')
+                kept[path] = x
+            else:
+                kept[path] = pd.read_parquet(io.BytesIO(r2.get_object(Bucket=BUCKET, Key=path)['Body'].read()))
+        return kept[path]
+    Audit(read).run(only)
+    return 0
