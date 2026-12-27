@@ -44,3 +44,25 @@ def big_no_result(r2) -> None:
         twins = sec.loc[sec['bse_code'].astype(str).str.replace('.0', '', regex=False).eq(code), 'isin'].tolist()
         print(f"{c['nse_symbol']} {code} {c['isin']} twins {twins} | archive {last(a)} | site bse {last(bse[bse['bse_code'].astype(str).eq(code)])}"
               f" isin {bse.loc[bse['bse_code'].astype(str).eq(code), 'isin'].unique().tolist()} | site nse {last(nse[nse['isin'].eq(c['isin'])])}")
+
+
+def caps(r2) -> None:
+    """Market caps against shares in issue x the latest close: both exchanges' shares filings, both exchanges' caps."""
+    sec = read_parquet(r2, 'clean/current/securities.parquet')
+    q = lambda t: (read_parquet(r2, f'clean/current/{t}.parquet').assign(q=lambda d: pd.to_datetime(d['quarter_end'], errors='coerce'))   # noqa: E731
+                   .sort_values('q').drop_duplicates('isin', keep='last').set_index('isin'))
+    N, B = q('shareholding'), q('bse_shareholding')
+    px = read_parquet(r2, 'artifacts/current/prices_summary_slim.parquet').drop_duplicates('isin').set_index('isin')
+    out = sec[['isin', 'nse_symbol', 'bse_code', 'nse_market_cap', 'bse_market_cap', 'market_cap']].copy()
+    for c in ('nse_market_cap', 'bse_market_cap', 'market_cap'):
+        out[c] = (pd.to_numeric(out[c], errors='coerce') / 1e7).round(1)
+    out['close'] = out['isin'].map(px['latest_close'])
+    for tag, T in (('n', N), ('b', B)):
+        out[tag + '_q'] = out['isin'].map(T['q']).dt.strftime('%Y-%m-%d')
+        out[tag + '_worked'] = (pd.to_numeric(out['isin'].map(T['total_shares']), errors='coerce') * out['close'] / 1e7).round(1)
+    w = out['n_worked'].fillna(out['b_worked'])
+    r = out['market_cap'] / w
+    print(f'with both a cap and a worked figure: {int(r.notna().sum()):,}; within 5%: {int(r.between(.95, 1.05).sum()):,}')
+    far = out[(r.gt(1.15) | r.lt(1 / 1.15))].assign(r=r.round(2)).sort_values('market_cap', ascending=False)
+    print(f'over 15% apart: {len(far)}')
+    print(far.head(150).to_string())

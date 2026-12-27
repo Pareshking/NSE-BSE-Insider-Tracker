@@ -9,8 +9,8 @@ trade on NSE as well (Abbott India, Kovai Medical). Their pages said "No results
 company's filings with the same integrated-filing XBRL, so NSE's reader (insiders_clean/results.py) reads it as it is.
 
 Who is asked: companies of the study universe (Rs 100 Cr and up, the only ones the site shows) with a BSE code whose
-latest quarter NSE's table does not hold. Each company's list is read once, then again only when BSE's "filed lately"
-list names it (15 days nightly; a month when the last run is older). Filings from 1 April 2025, when integrated filing
+latest quarter NSE's table does not hold. Each company's list is read once, then again when its last due quarter is
+still missing (BSE's list is at times an old copy) or BSE's "filed lately" list names it (15 days nightly; a month when the last run is older). Filings from 1 April 2025, when integrated filing
 began and where NSE's archive starts. One row per XBRL file: a quarter and its half year are often two lines and one file.
 
 Raw first (raw_v2/bse/results_list, results_xbrl), then archive/bse_events/results/year=YYYY.parquet, then
@@ -226,9 +226,11 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
     except (Blocked, Failed) as exc:
         stats['recent_failed'] = str(exc)
     known = store.whole('results')
-    held = set() if known is None else set(known['bse_code'].astype(str))
-    # listed once and nothing kept (28 Dec 2026: 35 companies, 30 of them finance companies over Rs 500 Cr): asked again, once a day
-    asked = [c for c in codes if c not in state['listed'] or c in lately or (c not in held and state['listed'][c] != today.isoformat())]
+    # BSE's list is at times an old copy (28 Dec 2026: AK Capital's 169 filings to 2025, an hour later 183 to 12 Nov 2026): a
+    # company whose last due quarter is not in the archive is asked again on every run, until it is
+    now_held = known is not None and pd.to_datetime(known['period_end'], errors='coerce') >= last_due_quarter(today)
+    held = set() if known is None else set(known.loc[now_held, 'bse_code'].astype(str))
+    asked = [c for c in codes if c not in state['listed'] or c in lately or c not in held]
     stats['lists_to_read'] = len(asked)
     frames, listed = [], {}
 

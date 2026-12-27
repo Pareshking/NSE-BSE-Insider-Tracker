@@ -281,8 +281,16 @@ class BSEClient:
         return {'Table': payload['Table'], 'Table1': payload.get('Table1') or []}
 
     def shareholding_filings(self, flag: int) -> list[dict]:
-        return self._json('Corp_Shareholding_ng/w', {'scripcode': '', 'flag': str(flag), 'indtype': ''},
-                          'shareholding_filings', {'flag': flag})
+        """An empty object is asked for once more: BSE answered one on 27 Dec 2026 and the whole list half an hour later."""
+        ask = ('Corp_Shareholding_ng/w', {'scripcode': '', 'flag': str(flag), 'indtype': ''}, 'shareholding_filings', {'flag': flag})
+        payload = self._payload(*ask)
+        if payload in ({}, None):
+            self.sleep(20)
+            return self._json(*ask)
+        rows = payload.get('Table') if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise Blocked('JSON without a row list from Corp_Shareholding_ng/w')
+        return rows
 
     def shareholding_xbrl(self, url: str, covers: dict | None = None) -> bytes:
         """One filing's inline XBRL, as sent (raw copy gzip-compressed)."""

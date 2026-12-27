@@ -1494,8 +1494,10 @@ def main() -> int:
         return errors_peek.after(r2)
     if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
         return promoter_pct(r2)
-    if syms and (syms[0].startswith('ROWS|') or syms == ['BIG_NO_RESULT']):   # rows of a table for a few companies (28 Dec 2026)
+    if syms and (syms[0].startswith('ROWS|') or syms in (['BIG_NO_RESULT'], ['CAPS'])):   # rows of a table for a few companies (28 Dec 2026)
         import rows_peek
+        if syms == ['CAPS']:
+            return rows_peek.caps(r2)
         return rows_peek.big_no_result(r2) if syms == ['BIG_NO_RESULT'] else rows_peek.rows(r2, os.environ['SYMBOLS'])
     if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
         import mf_gap_peek
