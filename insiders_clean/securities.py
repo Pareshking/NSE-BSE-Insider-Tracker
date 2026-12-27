@@ -47,6 +47,26 @@ def norm_name(name) -> str:
     return s if len(s.replace(' ', '')) >= 6 else ''
 
 
+RIGHTS_SYMBOL = re.compile(r'-RE\d*$')
+TRUST_NAME = re.compile(r'\b(invit|reit|trust)\b', re.I)
+
+
+def is_rights_entitlement(symbol) -> bool:
+    """A rights entitlement trades under its company's symbol with "-RE" (ADANI-RE, OLAELEC-RE1): a right to buy a share,
+    at a fraction of the share's price, and never a deal in the share itself."""
+    return not is_missing(symbol) and bool(RIGHTS_SYMBOL.search(str(symbol).strip().upper()))
+
+
+def names_agree(a, b) -> bool:
+    """Two company names open with the same two words (one, where a name has only one). A trust never agrees with a company:
+    "IRB InvIT Fund" is not "IRB Infrastructure Developers"."""
+    if bool(TRUST_NAME.search(str(a))) != bool(TRUST_NAME.search(str(b))):
+        return False
+    x, y = (_NAME_NOISE.sub(' ', str(n).lower().replace('&', ' and ')).split() for n in (a, b))
+    n = min(2, len(x), len(y))
+    return n > 0 and x[:n] == y[:n]
+
+
 def display_name(name) -> str | None:
     """Short readable company name: corporate suffix dropped, and an
     all-capitals name put into title case. Mixed-case names from the
@@ -132,6 +152,8 @@ class SecurityMaster:
         self._sector_by_nse: dict[str, tuple] = {}
         self._sector_by_bse: dict[str, tuple] = {}
         self._prefix_cache: dict[str, str | None] = {}
+        self._worked_cap: dict = {}          # shares in issue x the latest close (use_shares)
+        self.cap_from_bse: set = set()       # ISINs whose NSE market cap was out of date
         self._name_index: dict | None = None
         self.bse_group_by_code: dict[str, str] = {}
         self.sme_isins: set[str] = set()
@@ -229,7 +251,7 @@ class SecurityMaster:
         return self._by_line.get(line) or self.symbol_days.last_isin[line]
 
     def resolve(self, exchange: str, symbol=None, isin=None, name=None, day=None) -> tuple[str | None, str]:
-        """(isin, how). `how` is one of: native_isin, symbol, symbol_on_the_day, code, prefix, name, unmatched. `day`: the trade's day. `name` (the filing's company name) is
+        """(isin, how). `how` is one of: native_isin, symbol, symbol_on_the_day, code, prefix, name, rights_entitlement (no ISIN: not the share), unmatched. `day`: the trade's day. `name` (the filing's company name) is
         the last resort, taken only when it equals exactly one listed company's name once "Limited", "Ltd" and punctuation are
         set aside (owner, 28 Nov 2026: holds are to be solved, not left); never a guess between several."""
         if isin and isinstance(isin, str) and isin.strip():
@@ -237,6 +259,8 @@ class SecurityMaster:
         hit_name = self._by_name().get(norm_name(name)) if not is_missing(name) else None
         if is_missing(symbol):
             return (hit_name, 'name') if hit_name else (None, 'unmatched')
+        if is_rights_entitlement(symbol):
+            return None, 'rights_entitlement'
         key = str(symbol).strip()
         if key.endswith('.0') and key[:-2].isdigit():
             key = key[:-2]
@@ -254,9 +278,24 @@ class SecurityMaster:
         if hit:
             return hit, 'symbol'
         prefix = self._unique_prefix(key.upper())
-        if prefix:
+        # the name printed beside the symbol must be the company's (27 Dec 2026: NHIT, a highway trust, was read as Narayana
+        # Hrudayalaya by its NH, and Rs 7,319 cr of the trust's deals went to the hospital)
+        if prefix and (is_missing(name) or names_agree(name, (self.records.get(prefix) or {}).get('name'))):
             return prefix, 'prefix'
         return (hit_name, 'name') if hit_name else (None, 'unmatched')
+
+    def writer_isin(self, isin, symbol=None, name=None) -> str | None:
+        """The ISIN the nightly writer put on a row, for a row nothing here resolves. Its own symbol lookup also takes a
+        prefix, so it is refused under the same test: not for a rights entitlement, nor where the ISIN's symbol only opens
+        like the row's and the company named is another."""
+        if is_missing(isin) or is_rights_entitlement(symbol):
+            return None
+        rec = self.records.get(str(isin).strip()) or {}
+        theirs, ours = str(rec.get('nse_symbol') or '').upper(), str(symbol or '').strip().upper()
+        opens_alike = theirs and ours and theirs != ours and (theirs.startswith(ours) or ours.startswith(theirs))
+        if opens_alike and not is_missing(name) and not names_agree(name, rec.get('name')):
+            return None
+        return isin
 
     def _unique_prefix(self, sym: str) -> str | None:
         """NSE disclosure feeds sometimes use an older or longer symbol
@@ -269,13 +308,37 @@ class SecurityMaster:
             self._prefix_cache[sym] = self.by_nse[next(iter(cands))] if len(cands) == 1 else None
         return self._prefix_cache[sym]
 
+    def use_shares(self, shares: pd.DataFrame | None, closes: pd.DataFrame | None) -> None:
+        """Shares in issue x the latest BSE close per ISIN: the judge where the two exchanges' market caps disagree."""
+        if shares is None or shares.empty or closes is None or closes.empty:
+            return
+        last = closes.sort_values('date').drop_duplicates('isin', keep='last')
+        last = last[last['date'] >= last['date'].max() - pd.Timedelta(days=10)].set_index('isin')['close']
+        n = shares.sort_values('quarter_end').drop_duplicates('isin', keep='last').set_index('isin')['total_shares']
+        self._worked_cap = (n * last).dropna().to_dict()
+
+    def _market_cap(self, isin, rec):
+        """NSE's figure, BSE's where NSE has none. Where they are over 15% apart one of them is out of date (HMT: NSE 2,360
+        cr, BSE 7,602 cr): BSE's is taken only when it agrees with shares x close and NSE's does not."""
+        nse, bse = rec['nse_market_cap'], rec['bse_market_cap']
+        if nse is None:
+            return bse
+        worked = self._worked_cap.get(isin)
+        if not bse or not nse or not worked or max(nse, bse) <= 1.15 * min(nse, bse):
+            return nse
+        off = lambda v: max(v, worked) / min(v, worked)     # noqa: E731
+        if off(bse) <= 1.15 < off(nse):
+            self.cap_from_bse.add(isin)
+            return bse
+        return nse
+
     def record(self, isin) -> dict | None:
         rec = self.records.get(isin)
         if rec is None:
             return None
         sector = (self._sector_by_nse.get(rec['nse_symbol'] or '')
                   or self._sector_by_bse.get(rec['bse_code'] or '') or (None, None, None))
-        mcap = rec['nse_market_cap'] if rec['nse_market_cap'] is not None else rec['bse_market_cap']
+        mcap = self._market_cap(isin, rec)
         bse_group = self.bse_group_by_code.get(str(rec.get('bse_code') or '').strip())
         bse_sme_group = bse_group in {'M', 'MT', 'MS', 'TS', 'SME', 'BSE SME'}
         is_sme = isin in self.sme_isins or (bse_sme_group and isin not in self.main_board_isins)

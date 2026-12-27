@@ -180,7 +180,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     df = add_entity_columns(df, 'client_raw', prefix='client')
 
     resolved = [master.resolve(ex, s, name=nm, day=d) for ex, s, nm, d in zip(df['exchange'], df['symbol'], df['company_raw'], df['date'])]
-    writer_isin = _col(raw, 'canonical_isin')
+    writer_isin = [master.writer_isin(w, s, nm) for w, s, nm in zip(_col(raw, 'canonical_isin'), df['symbol'], df['company_raw'])]
     df['isin'] = [r[0] or (w if present(w) else None) for r, w in zip(resolved, writer_isin)]
     df['security_match'] = [r[1] if r[0] or not present(w) else 'writer_isin' for r, w in zip(resolved, writer_isin)]
     df['security_key'] = df['isin'].fillna(df['exchange'] + ':' + df['symbol'].astype(str))
@@ -355,7 +355,10 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
         for i in np.flatnonzero(np.asarray(mask.fillna(False), dtype=bool)):
             flags[i].append(name)
 
-    flag(legs['isin'].isna(), 'unmatched_security')
+    rights = legs['security_match'].eq('rights_entitlement')
+    t['rights_entitlement_rows'] = int(rights.sum())
+    flag(rights, 'rights_entitlement')
+    flag(legs['isin'].isna() & ~rights, 'unmatched_security')
     flag(~(legs['price'] > 0) | ~(legs['quantity'] > 0), 'missing_price_or_quantity')
     flag(legs['side'].isna(), 'missing_side')
     flag(legs['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')

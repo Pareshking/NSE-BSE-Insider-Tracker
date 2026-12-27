@@ -130,6 +130,10 @@ def drop_sast_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     at = pd.to_datetime(df['broadcast_ts'], errors='coerce', format='mixed') if 'broadcast_ts' in df else pd.Series(pd.NaT, index=df.index)
     order = df.assign(_at=at).sort_values('_at', kind='stable')
     keep = ~order.duplicated(cols, keep='last')
+    # filed again with the percentage rounded another way (Kronox 29 Sep 2026: 85,66,400 shares as 23.08% then 23.09%; Century
+    # Ply, Electcast, Raj TV): the same shares on the same days, leaving the same stake, is the same move (28 Dec 2026)
+    sized = pd.to_numeric(order['shares_traded'], errors='coerce').abs() > 0
+    keep &= ~(sized & order['post_stake_pct'].notna() & order.duplicated([c for c in cols if c != 'percent_equity_traded'], keep='last'))
     # the same disclosure under a longer or shorter spelling of one name ("Gulshan V Chopra" and "Gulshan Chopra", Niraj Cement,
     # 20 Nov 2026: one move of 21.44 points listed twice): every word of one name is in the other, all else equal
     rest = [c for c in cols if c != 'acquirer_id']
@@ -141,6 +145,26 @@ def drop_sast_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
             if any(len(words[a] & words[b]) >= 2 and (words[a] <= words[b] or words[b] <= words[a]) for b in idx[i + 1:]):
                 keep[a] = False
     return order[keep].drop(columns='_at').sort_index(), int((~keep).sum())
+
+
+ENCUMBRANCE_SAME = ['symbol', 'promoter_id', 'lender', 'event_type', 'event_from', 'event_to', 'shares']
+
+
+def drop_encumbrance_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """One Reg 31 event filed again is one row (28 Dec 2026: 76 of 1,020 rows; Incredible Industries' release of 86,25,763
+    shares sent twice within a minute, Anand Rathi's of 27 May 2026 again on 9 Jun with the opening pledge corrected). Same
+    company, promoter, lender, event, days and shares, and either the same pledge left after it or another reporting day:
+    the latest broadcast is kept. Two equal pledges in one filing leave different totals, so they stay two."""
+    if df.empty or not {*ENCUMBRANCE_SAME, 'post_event_holding', 'reporting_date', 'broadcast_ts'} <= set(df.columns):
+        return df, 0
+    order = df.assign(_at=pd.to_datetime(df['broadcast_ts'], errors='coerce', format='mixed')).sort_values('_at', kind='stable')
+    sized = pd.to_numeric(order['shares'], errors='coerce') > 0
+    again = sized & order.duplicated([*ENCUMBRANCE_SAME, 'post_event_holding'], keep='last')
+    left = order[~again]
+    for _, g in left[left.duplicated(ENCUMBRANCE_SAME, keep=False) & sized[left.index]].groupby(ENCUMBRANCE_SAME, dropna=False):
+        last = g['reporting_date'].iloc[-1]
+        again.loc[[i for i, d in zip(g.index[:-1], g['reporting_date'].iloc[:-1]) if d != last]] = True
+    return order[~again].drop(columns='_at').sort_index(), int(again.sum())
 
 
 ENCUMBRANCE_COLUMNS = ['event_id', 'symbol', 'company', 'promoter_name', 'promoter_id', 'lender', 'event_type',

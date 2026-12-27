@@ -1094,6 +1094,8 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             # holders that are not investors (a lender's trustee, a law firm, a whole promoter stake out as "Others"):
             # kept, with the reason the pages hold them back for (insiders_clean/sast.py, 19 Nov 2026)
             clean, entry['held_back'] = sast_rules.hold_back(clean)
+        if stream == ENCUMBRANCES:
+            clean, entry['refiled_removed'] = parsers.drop_encumbrance_refilings(clean)
         if stream == 'shareholding':
             clean = clean_shareholding(clean)
             entry['coverage'] = shareholding_coverage(clean)
