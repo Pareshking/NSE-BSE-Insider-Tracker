@@ -278,6 +278,35 @@ def _house(ctx) -> None:
     p.listing('fh_' + keys[got], [('All it holds', 'hold', 'Largest first'), ('Bought', 'up', ''), ('Sold', 'down', ''), ('Sold out', 'out', '')], frame(rows, ['Fund house', 'Month', 'Company', 'Shares', 'Change in shares', 'Value (Rs Cr)']), 'Company', c.meta(ctx), csv=f'{keys[got]}-{m}')
 
 
+def sebi_basis(month: str) -> tuple | None:
+    """(net Rs Cr traded, Rs Cr of shares got in new issues) from the houses we read, on what SEBI counts: shares as filed, bought or sold in
+    the market. None until the fund tables carry the two columns."""
+    st_ = store.table('mf_stock_month')
+    if st_.empty or not {'filed_net_cr', 'new_issue'} <= set(st_.columns):
+        return None
+    x = fl.by_kind(st_, 'mf')
+    x = x[x['month'].eq(month)]
+    new = x['new_issue'].fillna(False).astype(bool)
+    return float(x.loc[~new, 'filed_net_cr'].sum()), float(x.loc[new, 'filed_net_cr'].sum())
+
+
+def sebi_note(m: pd.Period, v: float, ours: tuple | None, blank: list) -> str:
+    """The regulator's figure beside ours on the same basis, and the days it has no figure for."""
+    side = lambda q: f'{w.cr(q)} net {"bought" if q >= 0 else "sold"}'  # noqa: E731
+    t = f'SEBI’s own figure for {mon(m, "%B")}, every fund house: {side(v)} in the market.'
+    if ours:
+        t += f' The houses we read, counted the same way: {side(ours[0])}.'
+        if ours[1] >= 1:
+            t += f' New share issues, which SEBI leaves out, added {w.cr(ours[1])}.'
+        t += ' The total above also leaves out hedged shares.'
+    else:
+        t += ' Ours is worked out from what each house held, with hedged shares left out, so the two never match exactly.'
+    days = [pd.Timestamp(x) for x in blank if pd.Period(x, 'M') == m and pd.Timestamp(x).weekday() < 5]
+    if days:
+        t += f' SEBI shows no figure for {", ".join(w.day(x) for x in days)}.'
+    return t
+
+
 def funds():
     ctx = c.ready()
     if ctx is None:
@@ -295,8 +324,7 @@ def funds():
             sebi = dash.flow_days(store.table('market_flows'), 'sebi', 'mf', ('equity',))   # the regulator's own total beside ours, so a fault in ours shows
             sebi = sebi[sebi['date'].dt.strftime('%Y-%m').eq(d['month'])] if len(sebi) else sebi
             if len(sebi):
-                v = float(sebi['net_cr'].sum())
-                body += p.note(f'SEBI’s own figure for {mon(m, "%B")}, every fund house: {w.cr(v)} net {"bought" if v >= 0 else "sold"}. Ours is worked out from what each house held, with hedged shares left out, so the two never match exactly.')
+                body += p.note(sebi_note(m, float(sebi['net_cr'].sum()), sebi_basis(d['month']), dash.blank_days(store.table('market_flows'), 'sebi', 'mf', 'equity')))
             if len(d['months']) > 1:
                 body += p.h2('Month by month', 'All houses we read, net, ₹ Cr.') + p.columns(d['months'], 'Mutual funds net by month, crore', short)
             body += p.h2('Into which sectors?', f'{mon(m, "%B")}, net.') + p.divbars(d['sector']) if d['sector'] else ''

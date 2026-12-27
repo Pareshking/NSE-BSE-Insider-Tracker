@@ -26,3 +26,12 @@ and add a line the same day a new one works. A workaround finds the real figure 
 | AMFI notes, brokers' PDFs | The web reader returns raw bytes | Download the file and run `pdftotext -layout` |
 | R2 (no keys in the container) | Real data cannot be read locally | A read-only check through Clean peek (`scripts/clean_peek.py`), run on the branch; `MF_REBUILD` and `MF_GAP` rebuild in memory and write nothing |
 | Fund houses that refuse GitHub's runners | See `houses.RUNNER_BLOCKED`, `NOT_COLLECTED` | Kotak (CAPTCHA) and Navi (challenge page) are not read; the shareholding pattern names their holdings over 1% each quarter |
+| SEBI fund trends, one month in doubt | The page's own days are blank | SEBI's monthly bulletin (PDF and tables, from its publications list) prints the month's official total: July 2026 is 11,598 Cr there too |
+| Old Bridge, March 2026 | Two of three schemes' monthly files never posted | The half-yearly statement of the same day (31 March, 30 September) holds every scheme in full: `House.stand_in`, read alone |
+| A scheme with no file for one month (Invesco Midcap, March 2026; JM Value, July and August) | Read as sold, then bought back | `mf_holdings.carry_missing`: its last filed shares stand in, marked `carried`, only when it filed before and after. The latest month is never filled |
+| Futures filed without a quantity (Aditya Birla from April 2026) or not read (HDFC, January 2026) | Arbitrage shares show as owned | An arbitrage scheme is wholly hedged (98 to 100% at the 18 houses that file it): `mf_holdings.arbitrage_hedges` |
+| A merger or demerger | New shares read as bought | The houses' own counts give the ratio: `mf_holdings.share_swaps` |
+
+## Still shut
+- **Invesco's list** (`/api/CompleteMonthlyHoldings`): 403 from this container and, on 27 Dec 2026, from GitHub, with a current browser's name too. Not asked
+  again that day. It answered on 19 November; if it refuses in January its month is named missing.

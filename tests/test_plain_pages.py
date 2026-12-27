@@ -164,3 +164,14 @@ def test_the_governments_sale_is_said():
 def test_a_deal_names_the_side_that_is_named():
     from screens.plain import evidence as e
     assert e._between('A', 'B') == 'A bought from B' and e._between('', 'B') == 'B sold. The buyer is not named' and e._between('A', '') == 'A bought. The seller is not named'
+
+
+def test_sebi_note_compares_on_sebis_basis():
+    """27 Dec 2026: SEBI counts trades in the market, so ours beside it is the shares as filed less new issues; a day SEBI left blank is named."""
+    import pandas as pd
+    from screens.plain.evidence import sebi_note
+    m = pd.Period('2026-07', 'M')
+    s = sebi_note(m, 11598.0, (21000.0, 7213.0), [pd.Timestamp('2026-07-24'), pd.Timestamp('2026-07-25'), pd.Timestamp('2026-11-06')])
+    assert 'counted the same way' in s and '7,213' in s and 'no figure for 24 Jul' in s and '25 Jul' not in s and 'Nov' not in s
+    old = sebi_note(m, -5.0, None, [])
+    assert 'sold in the market' in old and 'counted the same way' not in old and 'no figure' not in old
