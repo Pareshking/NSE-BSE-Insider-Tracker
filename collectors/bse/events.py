@@ -82,7 +82,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from collectors.bse import parsers, rights
+from collectors.bse import offers, parsers, rights
 from collectors.bse.client import BSEClient, Blocked, Failed
 from collectors.nse_events import parsers as nse_parsers
 from insiders_clean import archive, bse_events, promoter_group, public_holders
@@ -803,6 +803,14 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             clean = rights.fill(clean, terms, stats)
         _units(f'bse_{stream}', clean, stats, report)
         store.cw.put_parquet(store.r2, f'clean/current/bse_{stream}.parquet', clean)
+    if store is not None and 'actions' in streams and not blocked:   # buyback terms and BSE-only pledges (27 Dec 2026)
+        for name, work in (('buyback_terms', lambda s: offers.update_buybacks(store, bse, run_date, s)),
+                           ('pledges', lambda s: offers.update_pledges(store, bse, today, s))):
+            stats = report[name] = {}
+            try:
+                work(stats)
+            except Exception as exc:  # noqa: BLE001 -- extras: never cost the streams above
+                report['notes'].append(f'{name}: not updated ({type(exc).__name__}: {exc})')
     report['bse_calls'] = bse.calls
     report['via'] = bse.via
     if store is not None:
@@ -967,6 +975,9 @@ def main(argv=None):
         bse.close()
     for name, s in report['streams'].items():
         print(f'  {name}: {json.dumps(s, default=str)[:1500]}')
+    for name in ('buyback_terms', 'pledges'):
+        if name in report:
+            print(f'  {name}: {json.dumps(report[name], default=str)}')
     for n in report['notes']:
         print(f'  note: {n}')
     print(f'  BSE calls: {report["bse_calls"]} ({report["via"]})')

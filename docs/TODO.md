@@ -30,6 +30,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Rights issues only BSE names: terms from the companies' listing filings on BSE (`collectors/bse/rights.py`).
 - [ ] Industry blank for 418 companies over 100 Cr, mostly NSE SMEs.
 - [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results). First catch-up to run after the merge.
+- [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [ ] Preferential issues and QIPs of BSE-only companies: BSE lists them with XBRL as well (addresses in `docs/WORKAROUNDS.md`); not collected.
 - [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.
 

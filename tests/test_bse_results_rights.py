@@ -150,3 +150,47 @@ def test_rights_filings_are_read_once():
     assert n == st['rights_read'] == len(t) and n >= 1
     rights.update(s, c, '2026-12-29', {})
     assert len(c.files) == n
+
+
+# --- buyback terms and pledges filed with BSE (collectors/bse/offers.py) ---
+
+def _terms(**k):
+    base = {'event_id': 'x', 'route': 'tender offer', 'phase': 'before', 'company': 'Co', 'isin': 'INE1', 'bse_code': '500001', 'nse_symbol': 'CO',
+            'record_date': '2026-11-25', 'offer_open': '2026-12-01', 'offer_close': '2026-12-07', 'announced': None, 'price': 91.0,
+            'shares_sought': 65934065, 'shares_bought': None, 'filed_on': '2026-11-27', 'url': 'u', 'read_on': '2026-12-28'}
+    return base | k
+
+
+def test_buyback_blanks_are_filled_from_the_companys_filing():
+    from insiders_clean import buybacks
+    acts = pd.DataFrame([{'purpose': 'buyback', 'symbol': 'CO', 'company': 'Co', 'isin': 'INE1', 'record_date': '2026-11-25', 'ex_date': '2026-11-25'}])
+    daily = pd.DataFrame([{'symbol': 'OM', 'company': 'Om', 'report_date': d} for d in ('2026-09-07', '2026-09-08')])
+    terms = pd.DataFrame([_terms(), _terms(phase='after', price=None, shares_sought=None, shares_bought=65934065, offer_open=None, filed_on='2026-12-15'),
+                          _terms(route='open market', isin='INE2', nse_symbol='OM', record_date=None, offer_open='2026-09-04', offer_close='2026-12-11', price=1530.0, shares_sought=5882352),
+                          _terms(isin='INE3', nse_symbol=None, bse_code='500003', offer_open='2026-03-02', record_date='2026-02-20', filed_on='2026-02-25')])
+    b, rep = buybacks.build(None, daily, acts, terms)
+    b = b.set_index('symbol')
+    assert (b.loc['CO', 'route'], b.loc['CO', 'offer_price'], b.loc['CO', 'shares_bought']) == ('tender offer', 91.0, 65934065)
+    assert pd.isna(b.loc['OM', 'offer_price']) and b.loc['OM', 'max_price'] == 1530 and b.loc['OM', 'daily_reports'] == 2
+    assert b.loc['500003', 'source'] == 'BSE buyback filing' and rep['bse_terms_filled'] == 2 and rep['bse_rows_added'] == 1
+    odd, _ = buybacks.build(None, None, None, pd.DataFrame([_terms(price=2.82e9), _terms(isin='T', nse_symbol=None, bse_code='600001', shares_sought=99)]))
+    assert len(odd) == 1 and pd.isna(odd.loc[0, 'offer_price']) and odd.loc[0, 'shares_sought'] == 65934065   # a price in crores is not a price
+    # an old buyback of the same company is not this one
+    old, rep = buybacks.build(None, None, acts.assign(record_date='2025-11-25', ex_date='2025-11-25'), terms.iloc[:1])
+    assert len(old) == 2 and rep['bse_terms_filled'] == 0 and old['route'].isna().sum() == 1
+
+
+def test_a_pledge_on_bse_alone_is_read_and_stops_being_unread():
+    from collectors.bse import offers
+    from insiders_clean.bse_events import unread_pledges
+    row = {'Fld_ID': 60736, 'FLD_ScripCode': 544987, 'Fld_NameOfTC': 'Co', 'FLD_DateOfReporting': '2026-12-22T00:00:00', 'Fld_PromoterName': 'A Holder',
+           'Fld_Pre_NoOfShares': '33542000', 'Fld_Pre_PercentageOfShares': '17.32', 'Fld_DetailsOfEvents': 'Creation', 'Date': '16/12/2026',
+           'Fld_AuthoriseDate': '2026-12-23T12:31:33', 'Fld_PreEvent_No': ' 12505300', 'Fld_PreEvent_Percent': '6.46', 'Fld_Present_No': '250000',
+           'Fld_Present_Percent': '0.75', 'ENTITY': None, 'Fld_TotalShares_No': '12755300', 'Fld_TotalShares_Percent': '6.59'}
+    p = offers.parse_pledges([row, row | {'Fld_ID': 1, 'FLD_DateOfReporting': '2021-07-16T00:00:00', 'Fld_AuthoriseDate': '2021-07-16T00:00:00'}])
+    assert len(p) == 1 and p.loc[0, 'shares'] == 250000 and p.loc[0, 'pct_of_company'] == pytest.approx(.1291, abs=1e-4)   # not the 0.75% of the holding filed
+    listed = pd.DataFrame([{'isin': 'INE9', 'nse_symbol': None, 'broadcast_date': '2026-12-23', 'bse_code': '544987'}])
+    assert unread_pledges(listed, None, None, '2026-12-28')
+    assert not unread_pledges(listed, p.assign(symbol='544987', isin='INE9'), None, '2026-12-28')
+    nse = p.assign(symbol='CO')
+    assert offers.not_on_nse(p.assign(symbol='CO'), nse).empty and len(offers.not_on_nse(p.assign(symbol='CO', shares=9.0), nse)) == 1

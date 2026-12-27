@@ -67,8 +67,11 @@ def rows(bb: pd.DataFrame, prices: pd.DataFrame, meetings: pd.DataFrame | None =
     r['announced'] = _announced(r, meetings)
     before = _close_before(r['isin'], r['announced']) if 'isin' in r else pd.Series(np.nan, index=r.index)
     r['vs_announce'] = ((offer / before - 1) * 100).where(offer.gt(0) & before.gt(0))
-    r['note'] = r['route'].map({'open market': 'daily reports filed'}).fillna('') + \
+    r['note'] = r['route'].map({'open market': 'daily reports filed'}).where(r['daily_reports'].notna()).fillna('') + \
         r['daily_reports'].map(lambda n: f': {int(n)}' if pd.notna(n) else '')
+    if 'max_price' in r:   # BSE's buyback filing (27 Dec 2026): the most an open-market buyback may pay
+        cap = pd.to_numeric(r['max_price'], errors='coerce')
+        r['note'] = [' · '.join(x for x in (f'up to {kit.price(c)} a share' if pd.notna(c) and c > 0 else '', n) if x) for c, n in zip(cap, r['note'])]
     return r.sort_values('when', ascending=False, na_position='last', kind='stable').reset_index(drop=True)
 
 
@@ -86,9 +89,9 @@ def card(bb: pd.DataFrame, prices: pd.DataFrame, meetings: pd.DataFrame | None =
                     help='The offer against the close of the session before the board meeting that considered the buyback'),
             kit.Col('offer_value', 'Size', 'money', phone=False), kit.Col('times_tendered', 'Tendered ×', 'num', phone=False),
             kit.Col('record_date', 'Record date', 'date', phone=False)], limit=100)
-        kit.caption("Tender offers: price, shares sought and times tendered from NSE's tender-offer list. Open market: the "
-                    "company files a daily buyback report with NSE; its maximum price is only in the PDF announcement, so "
-                    "it is blank. A 'Buy Back' corporate action with no tender record on NSE shows no route. Market price "
+        kit.caption("Tender offers: price, shares sought and times tendered from NSE's tender-offer list, and the company's own filing on BSE where NSE has none. Open market: the "
+                    "company buys at the market up to a highest price, shown under the route. A buyback neither exchange has terms "
+                    "for shows no route. Market price "
                     "now is the latest close in our price files; the offer against the close before the board meeting is the "
                     "premium when it was announced (blank where NSE lists no buyback meeting or our prices do not reach back).")
 
@@ -102,6 +105,8 @@ def events(bb: pd.DataFrame, prices: pd.DataFrame, meetings: pd.DataFrame | None
                 f'{kit.pct(x["vs_market"], 1, signed=True)} vs market now' if kit._finite(x.get('vs_market')) is not None else '',
                 f'{kit.pct(x["vs_announce"], 1, signed=True)} vs the close before the board meeting of {kit.day(x["announced"])}'
                 if kit._finite(x.get('vs_announce')) is not None else '',
+                f'at most {kit.price(x["max_price"])} a share' if kit._finite(x.get('max_price')) is not None else '',
+                f'{kit.indian(x["shares_bought"])} shares bought' if kit._finite(x.get('shares_bought')) is not None else '',
                 f'{kit.indian(x["daily_reports"])} daily reports to {kit.day(x["last_report"])}' if pd.notna(x.get('daily_reports')) else '']
         out.append({'date': x['when'], 'kind': 'action', 'meta': meta,
                     'amount': kit.price(x['offer_price']) if kit._finite(x.get('offer_price')) is not None else '',

@@ -288,6 +288,19 @@ class BSEClient:
             raise Blocked('rights issues: JSON without a row list')
         return rows
 
+    def buybacks(self, route: str) -> list[dict]:
+        """Buyback offers with their XBRL filings before and after: `tender` or `open` (market). Latest per company."""
+        path = {'tender': 'Mkt_Pubissues_FIS_BuybackTenderoffer_isd_ng/w', 'open': 'Pubissues_FIS_Buyback_Openmkt_isd_ng/w'}[route]
+        payload = self._payload(path, {'fromdt': '', 'todt': '', 'company': ''}, f'buybacks_{route}', None)
+        rows = payload.get('table') if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise Blocked(f'buybacks {route}: JSON without a row list')
+        return rows
+
+    def pledges(self, code: str) -> list[dict]:
+        """Every Reg 31 event of one company, newest first."""
+        return self._json('SastPledge/w', {'scripcode': code}, 'pledges', {'bse_code': code})
+
     def results_recent(self, flag: int) -> list[dict]:
         """Results filed lately, all companies (checked 27 Dec 2026): 1 = the last day, 2 = a week, 3 = 15 days, 4 = a
         month. Longer periods time out."""

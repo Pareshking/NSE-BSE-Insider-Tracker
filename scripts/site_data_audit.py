@@ -267,14 +267,21 @@ class Audit:
             self.check(n, 'promoter flag says no but the mode is inter-se', L, ~L['is_promoter'].astype(bool) & L['mode'].astype(str).str.contains('inter', case=False), c + ['mode'])
 
     def t_encumbrances(self):
-        E = self.read('clean/current/encumbrances.parquet')
-        c = ['symbol', 'event_type', 'event_from', 'broadcast_date', 'shares', 'pct_of_company', 'encumbered_shares', 'encumbered_pct', 'pre_event_holding', 'pre_event_holding_pct', 'post_event_holding', 'post_event_holding_pct']
-        self.check('encumbrances', 'no shares', E, ~num(E['shares']).gt(0), c)
-        self.check('encumbrances', 'alike rows', E, E.duplicated(['symbol', 'promoter_id', 'lender', 'event_type', 'event_from', 'shares'], keep=False), c)
+        for t in ('encumbrances', 'bse_encumbrances'):
+            E = self.read(f'clean/current/{t}.parquet')
+            if E is None or E.empty:
+                print(f'note {t}: no table')
+                continue
+            self._encumbrances(t, E)
+
+    def _encumbrances(self, t, E):
+        c = [x for x in ['symbol', 'bse_code', 'event_type', 'event_from', 'broadcast_date', 'shares', 'pct_of_company', 'encumbered_shares', 'encumbered_pct', 'pre_event_holding', 'pre_event_holding_pct', 'post_event_holding', 'post_event_holding_pct'] if x in E]
+        self.check(t, 'no shares', E, ~num(E['shares']).gt(0), c)
+        self.check(t, 'alike rows', E, E.duplicated(['symbol' if t == 'encumbrances' else 'bse_code', 'promoter_id', 'lender', 'event_type', 'event_from', 'shares'], keep=False), c)
         base = num(E['pre_event_holding']) / num(E['pre_event_holding_pct']) * 100
-        self.check('encumbrances', '% of company does not follow from the shares (2x)', E, num(E['pct_of_company']).gt(.05) & ~(num(E['shares']) / base * 100 / num(E['pct_of_company'])).between(.5, 2) & np.isfinite(base), c)
-        self.check('encumbrances', 'more pledged than held', E, num(E['shares']) > num(E['pre_event_holding']) * 1.01, c)
-        self.check('encumbrances', 'over 90 days late', E, (day(E['broadcast_date']) - day(E['event_from'])).dt.days.gt(90), c)
+        self.check(t, '% of company does not follow from the shares (2x)', E, num(E['pct_of_company']).gt(.05) & ~(num(E['shares']) / base * 100 / num(E['pct_of_company'])).between(.5, 2) & np.isfinite(base), c)
+        self.check(t, 'more pledged than held', E, num(E['shares']) > num(E['pre_event_holding']) * 1.01, c)
+        self.check(t, 'over 90 days late', E, (day(E['broadcast_date']) - day(E['event_from'])).dt.days.gt(90), c)
 
     def t_actions(self):
         for n in ('actions', 'bse_actions'):
