@@ -103,6 +103,9 @@ _ROLE_RULES = [
 _TYPE_KIND_RULES = [(r'invo[ck]', 'pledge_invoke'), (r'revo[ck]|releas', 'pledge_revoke'), (r'pledge|encumb', 'pledge_create')]
 
 
+PLACE_ONLY = ('other', 'off_market', 'market', 'unrecognised')   # modes that say nothing against a pledge typed in the next box
+
+
 def kind_from_type(transaction_type) -> str | None:
     """A pledge kind from the filed transaction type, or None."""
     s = '' if is_missing(transaction_type) else str(transaction_type).strip().lower()
@@ -665,7 +668,10 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df['kind'] = df['mode_raw'].map(classify_mode)
     # No mode filed, but the transaction type says pledge, release or invocation: that is the kind.
     by_type = df['transaction_type_raw'].map(kind_from_type)
-    from_type = df['kind'].eq('missing') & by_type.notna()
+    # Nor does a mode that only says where ("Others", "Off Market"): IRB's releases of 60.4 and 41.1 cr shares (Dec 2025, Rs 4,299 cr)
+    # and 176 more rows read as "other" (28 Dec 2026). A type that also names a purchase or a sale is a trade.
+    bare = df['transaction_type_raw'].map(_side_word).isna()
+    from_type = by_type.notna() & (df['kind'].eq('missing') | (df['kind'].isin(PLACE_ONLY) & bare))
     df.loc[from_type, 'kind'] = by_type[from_type]
     t['kind_from_transaction_type'] = int(from_type.sum())
     df['is_market'] = df['kind'].eq('market')
