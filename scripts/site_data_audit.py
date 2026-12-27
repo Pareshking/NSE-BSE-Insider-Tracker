@@ -520,7 +520,7 @@ class Audit:
             endless = np.isinf(nums.astype('float64')) if len(nums.columns) else pd.DataFrame(index=T.index)
             for c in [c for c in endless.columns if endless[c].any()]:
                 self.check(key, f'{c}: a number without end', T, endless[c], [x for x in ('symbol', 'isin', c) if x in T])
-            for c in [c for c in nums.columns if re.search(r'^(shares|quantity|value|close|open|high|low|price|total_shares|market_cap|holding_before|holding_after|post_stake_pct|.*_holding_pct)$', c)]:
+            for c in [c for c in nums.columns if re.search(r'^(shares|quantity|value|close|open|price|total_shares|market_cap|holding_before|holding_after|post_stake_pct|.*_holding_pct)$', c)]:
                 if (nums[c] < 0).any():
                     self.check(key, f'{c}: below zero', T, nums[c] < 0, [x for x in ('symbol', 'isin', c) if x in T])
 

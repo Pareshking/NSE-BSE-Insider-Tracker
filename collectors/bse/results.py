@@ -46,6 +46,7 @@ WORKERS = 4                # BSE at most 4 clients (docs/PRODUCT.md)
 PACE = (0.3, 0.7)
 MAX_FILES = 900
 BATCH = 800                # files read between two writes to the archive, so a stopped run keeps its work
+ASKS = 4                   # times a list behind on the due quarter is asked for in one run
 FILED_WITHIN = 60          # a company has this many days to file a quarter (45, 60 for the last one)
 NO_FILE = 'no_xbrl_at_bse'
 KINDS = (('Integrated_Finance_Ind_As', 'INDAS'), ('Integrated_Finance_NBFC', 'NBFC_INDAS'), ('IFBanking', 'BANKING'),
@@ -232,11 +233,16 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
     held = set() if known is None else set(known.loc[now_held, 'bse_code'].astype(str))
     asked = [c for c in codes if c not in state['listed'] or c in lately or c not in held]
     stats['lists_to_read'] = len(asked)
-    frames, listed = [], {}
+    frames, listed, due = [], {}, last_due_quarter(today)
 
     def one(client, code):
         try:
-            frames.append(filing_rows(client.results_list(code), code))
+            for _ in range(ASKS):      # the old copy and the new one come by turns: asked again while the due quarter is not in it
+                got = filing_rows(client.results_list(code), code)
+                frames.append(got)
+                if len(got) and pd.to_datetime(got['period_end']).max() >= due:
+                    break
+                stats['asked_again'] = stats.get('asked_again', 0) + 1
             listed[code] = today.isoformat()
         except Failed:
             stats['lists_failed'] = stats.get('lists_failed', 0) + 1
@@ -249,7 +255,7 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
     if len(moved):
         stats['asked_again_at_the_right_address'] = len(moved)
         _merge(store, moved, today.isoformat())
-    new = pd.concat([f for f in frames if len(f)], ignore_index=True) if any(len(f) for f in frames) else pd.DataFrame(columns=COLUMNS)
+    new = pd.concat([f for f in frames if len(f)], ignore_index=True).drop_duplicates('event_id', keep='last') if any(len(f) for f in frames) else pd.DataFrame(columns=COLUMNS)
     if known is not None and len(new):
         new = new[~new['event_id'].isin(known['event_id'])]
     stats['filings_new'] = len(new)
