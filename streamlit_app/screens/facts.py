@@ -66,6 +66,19 @@ def _day(_ctx, ref_key: str) -> dict:
             'has_flags': not store.table('tradability').empty, 'funds_known': not store.table('mf_stock_month').empty}
 
 
+def owners_locks(ctx) -> set:
+    """The allotments (`app_id`) made to owners only. Their lock also covers what the owner held before, so its end is no new supply:
+    HDFC Life, 14 Jan 2027, 50% of the company, is HDFC Bank's old holding."""
+    x = ctx.preferential
+    return set() if x is None or x.empty or not {'app_id', 'allottee_category'} <= set(x) else set(x.loc[x['allottee_category'].eq('PROMOTER'), 'app_id'].dropna())
+
+
+def owners_lock(g: pd.DataFrame, mine: set) -> bool:
+    """Whether every locked line of one day is the owners' own."""
+    who = g['who'].eq('Promoters') if 'who' in g else pd.Series(False, index=g.index)
+    return bool((who | g['app_id'].isin(mine)).all()) if 'app_id' in g else bool(who.all())
+
+
 def shared(ctx) -> dict:
     return _day(ctx, str(ctx.ref))
 
@@ -150,6 +163,13 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     if len(s) and float(s['value'].sum()) > 0:
         f.update(money_sold=float(s['value'].sum()), pct_sold=week.num(s['pct_of_company'].sum(min_count=1)), who_sold=who(s), last_sold=s['last'].max())
     e = get(ctx.eligible, 'eligible')
+    # the Government's sale by offer for sale is no insider's view, but the page must not say that nobody sold (SAIL, Dec 2026)
+    gv = signals.government_sales(t)
+    gv = gv[pd.to_datetime(gv['seen'], errors='coerce') > ref - pd.Timedelta(days=YEAR)] if len(gv) else gv
+    if len(gv):
+        q, n = pd.to_numeric(gv['quantity'], errors='coerce').sum(), week.num(h.get('total_shares'))
+        f['gov_sold'] = {'value': float(pd.to_numeric(gv['value'], errors='coerce').sum()), 'pct': q / n * 100 if n and q else None, 'day': pd.to_datetime(gv['seen']).max(), 'left': None}
+        f['gov_sold']['after_mix'] = pd.to_datetime(gv['trade_date_to'], errors='coerce').max()
     y = cg.insider_flow(e, ref, YEAR)
     f['year_net'], f['year_buy'], f['year_sell'] = y['net'], y['buy'], y['sell']
     if len(t) and 'insider_filed_late' in t:
@@ -199,8 +219,11 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     tot = week.num(h.get('total_shares'))
     lk = d['lock'][d['lock']['isin'] == isin] if not d['lock'].empty and 'isin' in d['lock'] else pd.DataFrame()
     if len(lk):
-        x = lk.assign(_s=pd.to_numeric(lk['shares'], errors='coerce'), _d=pd.to_datetime(lk['expires']).dt.normalize()).groupby('_d').agg(s=('_s', lambda v: v.sum(min_count=1)), v=('at_market', 'sum'))
-        f['locks'] = [{'day': k, 'pct': r.s / tot * 100 if tot and week.num(r.s) else None, 'value': r.v} for k, r in x.iterrows()]
+        lk = lk.assign(_s=pd.to_numeric(lk['shares'], errors='coerce'), _d=pd.to_datetime(lk['expires']).dt.normalize())
+        mine = owners_locks(ctx)
+        own = {k: owners_lock(g, mine) for k, g in lk.groupby('_d')}
+        x = lk.groupby('_d').agg(s=('_s', lambda v: v.sum(min_count=1)), v=('at_market', 'sum'))
+        f['locks'] = [{'day': k, 'pct': r.s / tot * 100 if tot and week.num(r.s) else None, 'value': r.v, 'owners': own[k]} for k, r in x.iterrows()]
     ch = d['issues'][d['issues']['isin'] == isin] if not d['issues'].empty else pd.DataFrame()
     if len(ch):
         r = ch.iloc[0]
@@ -237,7 +260,7 @@ def _week(_ctx, ref_key: str) -> dict:
     if not d['lock'].empty:
         for i in d['lock']['isin'].dropna().unique():
             if big(i):
-                locks += [{**base(i), 'pct': x['pct'], 'when': w.day(x['day'])} for x in _one(ctx, ref_key, i).get('locks') or []]
+                locks += [{**base(i), 'pct': x['pct'], 'when': w.day(x['day']), 'owners': x['owners']} for x in _one(ctx, ref_key, i).get('locks') or []]
     # new pledges, netted per company over NEW_PLEDGE_DAYS
     pledges, en = [], ctx.encumbrances
     if en is not None and not en.empty and {'symbol', 'event_type', 'pct_of_company', 'broadcast_date'} <= set(en):
@@ -248,7 +271,7 @@ def _week(_ctx, ref_key: str) -> dict:
             i = d['isin_of'].get(str(s).upper())
             if i and big(i) and g['_n'].sum() >= week.NEW_PLEDGE_PCT:
                 made = g[g['event_type'] == 'Creation'].sort_values('_n', ascending=False)
-                pledges.append({**base(i), 'pct': float(g['_n'].sum()), 'when': w.day(g['_w'].max()), 'lender': w.person(made['lender'].iloc[0], 40) if len(made) and isinstance(made['lender'].iloc[0], str) else ''})
+                pledges.append({**base(i), 'pct': float(g['_n'].sum()), 'when': w.day(g['_w'].max()), 'lender': w.lender(made['lender'].iloc[0]) if len(made) and isinstance(made['lender'].iloc[0], str) else ''})
     # price now against a large deal of the last weeks
     below, dl = [], ctx.deals
     if dl is not None and not dl.empty:

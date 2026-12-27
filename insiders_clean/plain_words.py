@@ -4,6 +4,8 @@ home page and for My stocks. Every sentence is built from a figure in the facts 
 missing, never left to look like a zero. Pure functions, no Streamlit; text only, no HTML."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 from .week import CHECKS, FPI_MIN_PTS, FUND_MIN_CR, PLEDGE_COMPANY, PLEDGE_HIGH, THIN_MARGIN, WINDOW, num
@@ -127,6 +129,12 @@ def person(name, n: int = 44) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + '…'
 
 
+def lender(name) -> str:
+    """Who holds the pledge: 'CTL Trusteeship Limited Lender - Poonawalla Fincorp Limited' is 'CTL Trusteeship Ltd for Poonawalla Fincorp Ltd'."""
+    a, sep, b = re.sub(r'\s*[-,(]*\s*\blenders?\b\s*[-:)]+\s*', '\0', ' '.join(str(name or '').split()), count=1, flags=re.I).partition('\0')
+    return f'{person(a)} for {person(b)}' if sep and a and b else person(a or b, 60)
+
+
 # ---- what one company's facts say -------------------------------------------------------------------------------------------
 
 def bought(f: dict) -> str:
@@ -161,6 +169,11 @@ def years(f: dict) -> float | None:
     return m / p if m and p and p > 0 else None
 
 
+def gov_said(f: dict) -> str:
+    g = f['gov_sold']
+    return f'The Government sold {rupees(g["value"])} of its shares' + (f', {pct(g["pct"])} of the company' if num(g.get('pct')) else '') + f', in an offer for sale filed on {day(g["day"])}.'
+
+
 def say(f: dict) -> str:
     """The two or three sentences under the name."""
     out = []
@@ -173,6 +186,8 @@ def say(f: dict) -> str:
     elif num(f.get('year_net')):
         v = f['year_net']
         out.append(f'Owners and officers {"bought" if v > 0 else "sold"} {rupees(v)} net on the market in 12 months, none of it in the last {WINDOW} days.')
+    elif f.get('gov_sold'):
+        out.append(gov_said(f) + ' No other owner, director or senior officer has traded on the market in 12 months.')
     else:
         out.append('No owner, director or senior officer has bought or sold on the market in 12 months.')
     if f.get('round_trip'):
@@ -204,10 +219,12 @@ def bad(f: dict) -> list[tuple[str, str]]:
         o.append(('Sold before', f'The same people also sold {rupees(f["before_sold"])} in the 90 days before.'))
     if num(f.get('money_sold')) and (num(f.get('pct_sold')) or 0) >= 0.1:
         o.append(('Owners sold', f'{f.get("who_sold") or "Owners"} sold {rupees(f["money_sold"])}, {pct(f["pct_sold"])} of the company, in {WINDOW} days.'))
+    if f.get('gov_sold'):
+        o.append(('Owner sold', gov_said(f) + ' It is raising money, not judging the company, but more can follow.'))
     if f.get('unread'):
         o.append(('Unread filing', f'A filing of the kind used for pledges reached BSE on {day(f["unread"])}. We have not read it. If shares were pledged to pay for the buying, the signal is much weaker.'))
     for x in (f.get('locks') or [])[:2]:
-        o.append(('Coming free', f'{pct(x["pct"])} of the company can be sold from {day(x["day"])}.' if num(x.get('pct')) else f'Locked shares can be sold from {day(x["day"])}. How many is not filed.'))
+        o.append(('Coming free', f'{pct(x["pct"])} of the company can be sold from {day(x["day"])}.' + (' These are the owners’ own shares, so a sale is less likely.' if x.get('owners') else '') if num(x.get('pct')) else f'Locked shares can be sold from {day(x["day"])}. How many is not filed.'))
     if f.get('watch_list'):
         o.append(('Watch list', f'On the exchange’s {f["watch_list"]} list, kept for shares it is worried about.'))
     if f.get('band'):
@@ -291,7 +308,7 @@ def ask(f: dict) -> list[str]:
         o.append('Why do the owners and one client buy from and sell to each other within weeks?')
     if (num(f.get('pledge')) or 0) >= 10:
         o.append('What was the pledged money used for?')
-    if f.get('locks'):
+    if any(not x.get('owners') for x in f.get('locks') or []):
         o.append('Who holds the shares that come free: owners, lenders or outsiders?')
     if f.get('results_unread'):
         o.append(f'Read the results filed on BSE on {day(f["results_unread"])}: sales, profit and debt.')

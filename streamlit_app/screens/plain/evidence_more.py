@@ -149,7 +149,7 @@ def sectors():
 
 def dates_head(ctx) -> str:
     x = c.ahead(ctx, c.key(ctx))
-    x = x[(x['kind'] == 'lock') & x['pct'].notna()] if len(x) else x
+    x = x[(x['kind'] == 'lock') & x['pct'].notna() & ~x['owners'].eq(True)] if len(x) else x   # an owner's own holding is no news (HDFC Life)
     if not len(x) or x['pct'].max() < 1:
         return 'No large block of shares comes free in 30 days'
     r = x.loc[x['pct'].idxmax()]
@@ -165,14 +165,14 @@ def dates():
     rows = []
     for r in x.to_dict('records'):
         big = num(r['pct'])
-        rows.append({'tag': r['kind'], 'isin': r['isin'], 'sym': r['sym'], 'name': r['name'], 'right': w.day(r['date']), 'a': (f'{w.pct(big)} of the company can be sold' if big else esc(r['what'])), 'b': (w.rupees(r['value']) if big and num(r['value']) else ''), 'warn': bool(big and big >= 10), 'href': c.href(ctx, r['isin'], r['sym']), 'date': r['date'],
+        rows.append({'tag': r['kind'], 'isin': r['isin'], 'sym': r['sym'], 'name': r['name'], 'right': w.day(r['date']), 'a': (f'{w.pct(big)} of the company can be sold' if big else esc(r['what'])) + (', the owners’ own shares' if r['owners'] is True else ''), 'b': (w.rupees(r['value']) if big and num(r['value']) else ''), 'warn': bool(big and big >= 10 and r['owners'] is not True), 'href': c.href(ctx, r['isin'], r['sym']), 'date': r['date'],
                      'Date': w.day(r['date'], True), 'Company': facts.shared(ctx)['names'].get(r['isin']) or r['alt'], 'What': r['what'], 'More': r['more'], '% of company': big, 'Value (Rs)': r['value']})
     with p.page():
         left, right = p.two()
         with left:
             top = x[(x['kind'] == 'lock') & x['pct'].ge(5)].sort_values('pct', ascending=False).head(5) if len(x) else x
             p.show(p.h1(dates_head(ctx), f'{w.span(ref, ref + pd.Timedelta(days=c.AHEAD))}.') + c.ribbon(ctx, x)
-                   + (p.h2('Largest blocks coming free', 'These holders could not sell until that day. It does not mean they will.') + ''.join(p.row(r['name'], w.pct(r['pct']), p.bar(r['pct']), f'From {w.day(r["date"])}', w.rupees(r['value']) if num(r['value']) else '', href=c.href(ctx, r['isin'], r['sym'])) for r in top.to_dict('records')) if len(top) else ''))
+                   + (p.h2('Largest blocks coming free', 'These holders could not sell until that day. It does not mean they will.') + ''.join(p.row(r['name'], w.pct(r['pct']), p.bar(r['pct']), f'From {w.day(r["date"])}' + (', the owners’ own shares' if r['owners'] is True else ''), w.rupees(r['value']) if num(r['value']) else '', href=c.href(ctx, r['isin'], r['sym'])) for r in top.to_dict('records')) if len(top) else ''))
         with right:
             p.listing('dat', [('Shares coming free', 'lock', 'In date order'), ('Board meetings', 'meet', 'On raising money or a buyback, in date order'), ('Results', 'results', 'In date order'), ('Offers', 'offer', 'In date order'), ('Dividends and splits', 'other', 'The day the share trades without it')],
                       frame(rows, ['Date', 'Company', 'What', '% of company', 'Value (Rs)', 'More']), 'Find a company', c.meta(ctx), first=10, csv='dates')
@@ -222,6 +222,8 @@ def _offers(_ctx, ref_key: str) -> dict:
         x = x[(x['_a'] >= since) & (x['_a'] <= ref)].sort_values('_a', ascending=False)
         for r in x.to_dict('records'):
             paid, now, mv, amt = num(r.get(price_)), num(r.get('latest_close')), num(r.get('vs_market')), num(r.get('amount_raised'))
+            # `vs_market` is the issue price against today's; the page says today's against the issue price (Hubtown, 27 Dec 2026: 219 then, 159 now, is 27% lower)
+            mv = (100 / (100 + mv) - 1) * 100 if mv is not None and mv > -100 else None
             who = to or {'PROMOTER': 'Owners', 'NON_PROMOTER': 'Chosen buyers', 'MIXED': 'Owners and others'}.get(r.get('allottee_category'), 'Chosen buyers')
             rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.rs(paid) if paid else 'no price', 'mid': p.ladder(mv, 40) if mv is not None else '', 'a': (f'{who}' + (f', raised {w.rupees(amt)}' if amt else '')) if tag != 'r' else f'{esc(r.get("ratio") or "")} new for old' + (f', raised {w.rupees(amt)}' if amt else ''),
                          'b': w.day(r['_a']), 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_a'], 'mv': mv, 'Company': r['company'], 'Kind': {'q': 'Sold to institutions', 'p': 'Sold to chosen buyers', 'r': 'Rights issue'}[tag], 'Issue price': paid, 'Price now': now, 'Price now against it, %': mv, 'Raised (Rs)': amt, 'To': who, 'Allotted': w.day(r['_a'], True)})

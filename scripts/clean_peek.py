@@ -1111,6 +1111,21 @@ def mf_flows(r2) -> int:
     return 0
 
 
+def mf_rebuild_flows(r2) -> int:
+    """MF_REBUILD: the fund tables rebuilt in memory with this branch's code, nothing written, then MF_FLOWS on them."""
+    import clean_writer
+    import mf_portfolios
+    made: dict = {}
+    clean_writer.put_parquet = lambda _r2, key, df, *a, **k: made.__setitem__(key, df)
+    rep = mf_portfolios.rebuild(r2)
+    print('actions left out:', rep['actions_left_out'])
+    print('house-months compared as filed:', rep['hedge_months_as_filed'])
+    print('scheme rows not adding up:', rep['schemes'].get('not_adding_up'))
+    real = globals()['read_parquet']
+    globals()['read_parquet'] = lambda r, k: made[k] if k in made else real(r, k)
+    return mf_flows(r2)
+
+
 def mf_stock(r2, sym: str, pattern: str = '') -> int:
     """MF_STOCK:SYMBOL[:regex] (19 Nov): every fund table row behind one company on the Funds page (mf_holdings,
     mf_changes, mf_stock_month, its shareholding total_shares, actions), ISINs found by symbol and by name, and the
@@ -1466,6 +1481,8 @@ def main() -> int:
         return errors_peek.after(r2)
     if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
         return promoter_pct(r2)
+    if syms == ['MF_REBUILD']:
+        return mf_rebuild_flows(r2)
     if syms == ['MF_FLOWS']:   # funds' months against SEBI's (27 Dec 2026)
         return mf_flows(r2)
     if syms == ['MARKET_FLOWS']:   # is November's FPI equity figure real (19 Nov)

@@ -153,7 +153,7 @@ def careful(stopped: list[dict], locks: list[dict], pledges: list[dict], below: 
     rows = []
     for x in locks:
         s = num(x.get('pct'))
-        if s is not None and s >= LOCK_MIN_PCT:
+        if s is not None and s >= LOCK_MIN_PCT and not x.get('owners'):   # an owner's own old holding is no new supply (HDFC Life)
             rows.append({**x, 'kind': 'lock', 'big': f'{s:.0f}%', 'share': s, 'weight': s, 'text': f'of the company can be sold from {x["when"]}.',
                          'check': 'Who holds the shares that come free: owners, lenders or outsiders?'})
     for x in stopped:

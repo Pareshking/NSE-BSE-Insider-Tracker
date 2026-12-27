@@ -313,7 +313,7 @@ def listing(key: str, chips: list[tuple], df: pd.DataFrame, ph: str, meta: dict 
         show((f'<p class="sm" aria-live="polite" style="margin: 8px 0">{tail}</p>' if tail else '') + head
              + (''.join(row(r['name'], r.get('right') or '', r.get('mid') or '', r.get('a') or '', r.get('b') or '', bool(r.get('warn')), r.get('det') or '', r.get('href') or '')
                         for r in x.head(n).to_dict('records')) or '<p class="t">None match.</p>'))
-        if len(x) > n and st.button(f'Show {min(STEP, len(x) - n)} more of {len(x) - n:,}', key=f'{key}_more'):
+        if len(x) > n and st.button(f'Show {STEP} more of {len(x) - n:,}' if len(x) - n > STEP else f'Show the other {len(x) - n}' if len(x) - n > 1 else 'Show one more', key=f'{key}_more'):
             st.session_state[f'{key}_n'] = n + STEP
             st.rerun(scope='fragment')
         cols = [c for c in df.attrs.get('csv', []) if c in df]

@@ -429,6 +429,11 @@ def _deals(_ctx, ref_key: str) -> dict:
     end = pd.Timestamp(d['date'].max())
     wk = d[d['date'] > end - pd.Timedelta(days=7)]
     who = [(n, float(wk.loc[wk['_k'].eq(n) & wk['side'].eq('BUY'), '_v'].sum()), float(wk.loc[wk['_k'].eq(n) & wk['side'].eq('SELL'), '_v'].sum())) for n, _ in KINDS]
+    # an owner selling to an owner of the same company moves nothing in or out (Network18, 23 Dec 2026: Reliance's own companies)
+    ow = wk[wk['_own']].groupby(['isin', 'side'])['_v'].sum().unstack(fill_value=0.0).reindex(columns=['BUY', 'SELL'], fill_value=0.0)
+    inside = ow.min(axis=1)
+    inside = inside[inside > 0]
+    who = [(n, b - inside.sum(), s - inside.sum()) if n == 'Owners' else (n, b, s) for n, b, s in who]
     big = max([x for x in who[:-1] if x[1] or x[2]] or who, key=lambda x: abs(x[1] - x[2]))   # 'Everyone else' is no finding
     x = wk[wk['_k'].eq(big[0]) & wk['side'].eq('SELL' if big[2] > big[1] else 'BUY')]
     by = x.groupby('isin')['_v'].sum().sort_values(ascending=False)
@@ -444,7 +449,7 @@ def _deals(_ctx, ref_key: str) -> dict:
         v = max(b['_v'].sum(), s['_v'].sum())
         pick = lambda q: q.groupby('client_name')['_v'].sum().sort_values(ascending=False)  # noqa: E731
         bb, ss = pick(b), pick(s)
-        nm = lambda q: (w.person(q.index[0], 40) + (f' and {len(q) - 1} other{"s" * (len(q) > 2)}' if len(q) > 1 else '')) if len(q) else 'names not filed'  # noqa: E731
+        nm = lambda q: (w.person(q.index[0], 40) + (f' and {len(q) - 1} other{"s" * (len(q) > 2)}' if len(q) > 1 else '')) if len(q) else ''  # noqa: E731
         px, now = (b if len(b) else s), c.close(ctx, i)
         paid = float((px['_adj'] * px['_v']).sum() / px['_v'].sum()) if px['_v'].sum() else None
         mv = (now / paid - 1) * 100 if paid and now else None
@@ -454,7 +459,7 @@ def _deals(_ctx, ref_key: str) -> dict:
         pc = max(b['_p'].sum(), s['_p'].sum())
         det = [('Bought by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in bb.head(5).items()) or 'not named')), ('Sold by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in ss.head(5).items()) or 'not named'))]
         det += [('Price', f'{w.rs(paid)}, now {w.rs(now)}')] if paid else []
-        base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': f'<p class="t">{esc(nm(bb))} bought from {esc(nm(ss))}</p>', 'a': f'{w.pct(pc)} of the company' if num(pc) else '', 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
+        base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': f'<p class="t">{esc(_between(nm(bb), nm(ss)))}</p>', 'a': (f'{w.pct(pc)} of the company' if num(pc) else '') + (', between its own owners' if v and inside.get(i, 0) >= .8 * v else ''), 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
                 'det': p.grid(det) + (p.btn(h, 'Open ' + c.name(ctx, i, t)) if h else ''), 'date': x['date'].max(), 'Company': t, 'Day': w.day(x['date'].max(), True), 'Value (Rs Cr)': v, 'Bought by': '; '.join(bb.head(5).index), 'Sold by': '; '.join(ss.head(5).index), 'Price': paid, 'Price now against it, %': mv}
         tags = ['all'] + (['fund'] if fund and len(b) else []) + (['own'] if s['_own'].any() else []) + (['ownb'] if b['_own'].any() else []) + (['fii'] if s['_k'].eq('Foreign funds').any() and s.loc[s['_k'].eq('Foreign funds'), '_v'].sum() >= .5 * s['_v'].sum() else [])
         rows += [{**base, 'tag': t_} for t_ in tags]
@@ -473,7 +478,11 @@ def _deals(_ctx, ref_key: str) -> dict:
         if s90['_p'].sum() >= 2:
             rows.append({'tag': 'q', 'isin': i, 'sym': n['syms'].get(i), 'name': c.name(ctx, i, g90['company'].iloc[-1]), 'right': w.pct(s90['_p'].sum()), 'a': f'{w.cr(s90["_v"].sum())} changed hands', 'b': f'last {w.day(g90["date"].max())}', 'href': c.href(ctx, i), 'Company': g90['company'].iloc[-1], 'Value (Rs Cr)': s90['_v'].sum(), '_o': s90['_p'].sum()})
     rows = [r for r in rows if r['tag'] != 'q'] + sorted((r for r in rows if r['tag'] == 'q'), key=lambda r: -r['_o'])
-    return {'rows': rows, 'who': who, 'big': big, 'main': main, 'from': wk['date'].min(), 'to': end}
+    return {'rows': rows, 'who': who, 'big': big, 'main': main, 'inside': [(c.name(ctx, i, None), float(v)) for i, v in inside.sort_values(ascending=False).items()], 'from': wk['date'].min(), 'to': end}
+
+
+def _between(buyer: str, seller: str) -> str:
+    return f'{buyer} bought from {seller}' if buyer and seller else f'{buyer} bought. The seller is not named' if buyer else f'{seller} sold. The buyer is not named'
 
 
 def deals_head(ctx) -> str:
@@ -510,7 +519,8 @@ def deals():
         with left:
             m = d.get('main')
             p.show(p.h1(deals_head(ctx), f'{w.span(d["from"], d["to"])}, ₹ Cr. The number on the right is bought less sold.' if d['who'] else '') + (_sides(d['who']) if d['who'] else '')
-                   + (p.note(f'{m[0]} alone is {w.cr(m[1])}, {m[2] * 100:.0f}% of that side.') if m and m[2] >= .3 else ''))
+                   + (p.note(f'{m[0]} alone is {w.cr(m[1])}, {m[2] * 100:.0f}% of that side.') if m and m[2] >= .3 else '')
+                   + (p.note(f'Left out of the owners’ line: {w.cr(sum(v for _, v in d["inside"]))} that owners sold to owners of the same company' + (f', mostly {d["inside"][0][0]}.' if len(d['inside']) > 1 else f' ({d["inside"][0][0]}).')) if d.get('inside') else ''))
         with right:
             p.show(p.h2('Who bought from whom', 'Named large deals. Traders who buy and sell the same day are left out.'))
             p.listing('dea', [('Largest', 'all', 'This week, largest first'), ('Funds bought', 'fund', 'Mutual funds or insurers took half or more'), ('Owners sold', 'own', 'An owner is among the sellers'), ('Owners bought', 'ownb', 'An owner is among the buyers'), ('Foreign sold', 'fii', 'Foreign funds were half the sellers or more'),
@@ -603,14 +613,20 @@ def _stakes(_ctx, ref_key: str) -> dict:
     x = x.assign(_k=[(r['isin'] or r['symbol'], round(float(r['before']), 1), round(float(r['after']), 1)) for r in x.to_dict('records')], _m=(x['after'] - x['before'])).drop_duplicates('_k')
     x = x.reindex(x['_m'].abs().sort_values(ascending=False).index)
     rows, cross = [], []
+    # an owner's holding that moved off the exchange is most often a gift or a family trust, not a view (Ginni Filaments, Dec 2026)
+    own = lambda r: r.get('is_promoter') is True and r.get('is_market') is False and bool(str(r.get('mode') or '').strip())  # noqa: E731
     for r in x.to_dict('records'):
         lender = bool(ideas.SECURITY_HOLDER.search(str(r['acquirer_name'])))
         why = 'May be loan security, not a purchase' if lender else 'Off the exchange' if 'is_market' in r and not r['is_market'] and str(r.get('mode') or '').strip() else ''
         base = {'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{r["before"]:.1f}% to {r["after"]:.1f}%', 'mid': p.move(r['before'], r['after']), 'a': esc(w.person(r['acquirer_name'], 36)), 'b': why, 'warn': lender, 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_f'],
                 'Company': r['company'], 'Holder': r['acquirer_name'], 'Before, %': r['before'], 'After, %': r['after'], 'How': r.get('mode'), 'Made public': w.day(r['_f'], True)}
+        if own(r):
+            rows.append({**base, 'tag': 'own', 'b': 'Owner, off the exchange'})
+            continue
         rows.append({**base, 'tag': 'up' if r['up'] else 'down'})
         if r['cross']:
             rows.append({**base, 'tag': 'cross', 'b': f'Went {"above" if r["up"] else "below"} {r["cross"]}'})
+    x = x[[not own(r) for r in x.to_dict('records')]]
     for t in LEVELS:
         a, b = int(((x['before'] < t) & (x['after'] >= t)).sum()), int(((x['after'] < t) & (x['before'] >= t)).sum())
         if a or b:
@@ -635,9 +651,9 @@ def stakes():
     with p.page():
         left, right = p.two()
         with left:
-            p.show(p.h1(stakes_head(ctx), f'{w.span(ref - pd.Timedelta(days=29), ref)}. Holders above 5% must report. Moves inside one owner family are left out.')
+            p.show(p.h1(stakes_head(ctx), f'{w.span(ref - pd.Timedelta(days=29), ref)}. Holders above 5% must report. Owners’ moves off the exchange are listed apart: most are gifts or family trusts.')
                    + (p.h2('Lines crossed', 'A holder passing these shares of a company.') + p.grid(d['cross']) if d['cross'] else ''))
         with right:
-            p.listing('sta', [('Cut', 'down', 'Largest first, 30 days'), ('Added', 'up', 'Largest first, 30 days'), ('Crossed a line', 'cross', '5, 10, 15, 20, 25, 50 or 75% of the company')], frame(d['rows'], ['Company', 'Holder', 'Before, %', 'After, %', 'How', 'Made public']), 'Company or holder', c.meta(ctx), csv='stake-changes',
+            p.listing('sta', [('Cut', 'down', 'Largest first, 30 days'), ('Added', 'up', 'Largest first, 30 days'), ('Crossed a line', 'cross', '5, 10, 15, 20, 25, 50 or 75% of the company'), ('Owners, off the exchange', 'own', 'Gifts, trusts and transfers by owners, largest first')], frame(d['rows'], ['Company', 'Holder', 'Before, %', 'After, %', 'How', 'Made public']), 'Company or holder', c.meta(ctx), csv='stake-changes',
                       head='<div class="lh" style="grid-template-columns: 1fr auto"><span>Ring before, dot after</span><span>0 to 100% of the company</span></div>')
             p.show(p.full('stakes-full'))

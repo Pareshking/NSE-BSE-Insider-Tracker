@@ -75,6 +75,9 @@ def _owners(ctx, f, sh, e) -> str:
     last = mix['quarter'].max()
     now = mix[mix['quarter'] == last].set_index('group')['pct']
     out = p.h2('Who owns it', f'{w.day(last, True)}.') + p.stack([(t, now.get(k, 0), col) for k, t, col in p.OWN])
+    g = f.get('gov_sold')
+    if g and pd.notna(g['after_mix']) and g['after_mix'] > pd.Timestamp(last) and c.num(g.get('pct')):
+        out += f'<p class="t">Since then the Government sold {w.pct(g["pct"])} of the company, so owners now hold less than this.</p>'
     d = cg.mix_delta(mix)
     big = d[d['pts'].abs() >= .2].sort_values('pts', key=abs, ascending=False) if len(d) else d
     if len(big):
@@ -159,6 +162,8 @@ def _filings(ctx, sym, t, d, raises) -> pd.DataFrame:
             f'{who}: stake change' if k == 'SAST' else who if k == 'Corporate action' else f'{k}: {who}' if who else k
         if k == 'Staff trade':
             title = f'{who}, staff'
+        if k == 'Results' and r.get('sub'):   # two filings of one quarter, told apart
+            title += ', whole group' if r['sub'] == 'consolidated' else ', the company alone'
         note = ' '.join(x for x in (f'at {w.rs(px)}' if px else '', {'Bulk deal': 'in a large deal', 'Block deal': 'in a large deal'}.get(k, ''), str(r['text']).replace('quarter: ', '').replace(' · ', ', ') if k not in ('Bulk deal', 'Block deal') else '') if x)
         det = [(a, p.esc(b)) for a, b in r['_facts'] if str(b).strip() and str(b) != '—'] + ([('Shares', w.shares(r['qty']))] if c.num(r['qty']) and not any(a == 'Shares' for a, _ in r['_facts']) else [])
         det += [('Filing', f'<a href="{p.esc(u)}" target="_blank" rel="noopener">Open it</a>') for _, u in r['_links']]

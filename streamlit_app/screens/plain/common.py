@@ -70,6 +70,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
     ctx, ref = _ctx, pd.Timestamp(_ctx.ref).normalize()
     d = facts.shared(ctx)
     end, rows = ref + pd.Timedelta(days=AHEAD), []
+    mine = facts.owners_locks(ctx)
     lk = d['lock']
     if not lk.empty:
         x = lk.assign(_d=pd.to_datetime(lk['expires']).dt.normalize(), _s=pd.to_numeric(lk['shares'], errors='coerce'))
@@ -78,7 +79,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
             v = pd.to_numeric(g['at_market'], errors='coerce').sum(min_count=1) if 'at_market' in g else None
             pct = s / tot * 100 if tot and num(s) else None
             whom = ' and '.join(dict.fromkeys(str(q) for q in g['what'].dropna())) if 'what' in g else ''
-            rows.append({'kind': 'lock', 'date': day, 'isin': i, 'sym': d['syms'].get(i) or g['symbol'].iloc[0], 'pct': pct, 'value': v,
+            rows.append({'kind': 'lock', 'owners': facts.owners_lock(g, mine), 'date': day, 'isin': i, 'sym': d['syms'].get(i) or g['symbol'].iloc[0], 'pct': pct, 'value': v,
                          'what': 'Locked shares can be sold' + ('' if pct else f': {w.rupees(v)}, share of the company not known' if num(v) else ', how many is not filed'), 'more': whom})
     u, _ = fa._upcoming(ctx, ref, fa._names(ctx))
     if not u.empty:
@@ -98,7 +99,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
         for r in a[(when >= ref) & (when <= end)].to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())
             rows.append({'kind': 'other', 'date': pd.Timestamp(r['ex_date']), 'isin': i, 'sym': r.get('symbol'), 'what': str(r.get('subject') or r.get('purpose') or '').strip(), 'more': 'Last day to own it for this is the trading day before', 'alt': r.get('company')})
-    out = pd.DataFrame(rows, columns=['kind', 'date', 'isin', 'sym', 'what', 'more', 'pct', 'value', 'alt'])
+    out = pd.DataFrame(rows, columns=['kind', 'date', 'isin', 'sym', 'what', 'more', 'pct', 'value', 'alt', 'owners'])
     if out.empty:
         return out
     out['name'] = [name(ctx, i, a) for i, a in zip(out['isin'], out['alt'])]
@@ -125,7 +126,8 @@ def ribbon(ctx, x: pd.DataFrame) -> str:
     for d in mt['date'].drop_duplicates():
         g += f'<path d="M{X(d):.1f} 91l7 7l-7 7l-7 -7z" fill="{p.I}"></path>'
     if len(lk):
-        r = lk.loc[lk['pct'].idxmax()]
+        big = lk[~lk['owners'].eq(True)] if (~lk['owners'].eq(True)).any() else lk
+        r = big.loc[big['pct'].idxmax()]
         a = min(max(X(r['date']), 70), 280)
         g += p.T(a, 104 - r['pct'] / top * 76 - 8, f'{str(r["name"])[:22]} {w.pct(r["pct"])}', 'middle', 600)
     return p.svg(130, g, 'Shares coming free by day, as a share of each company') + '<p class="sm" style="margin: 2px 0 4px">Bar: share of the company that can be sold from that day. Diamond: a board meeting.</p>'
