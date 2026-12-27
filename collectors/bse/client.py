@@ -238,6 +238,17 @@ class BSEClient:
         return self._json('Corporatesast/w', {'scripcode': '', 'ddlregul': 'ALL', 'fromdate': ymd(a), 'todate': ymd(b)},
                           'sast', {'from': a.isoformat(), 'to': b.isoformat()})
 
+    def depository_trades(self, flag: str, a: date, b: date) -> list[dict]:
+        """Trades the depositories report themselves, by trade date: flag 0 promoters, 1 other holders of 5% and more
+        (raw copy gzip-compressed: up to 7 MB a month)."""
+        body = self.fetch_url(API + 'sddsastPM/w', {'Flag': flag, 'FDate': dmy(a), 'TDate': dmy(b), 'scripcode': ''}, 'depository_trades',
+                              {'from': a.isoformat(), 'to': b.isoformat(), 'flag': flag}, file=True)
+        payload = json.loads(body)
+        rows = payload.get('Table') if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise Blocked('JSON without a row list from sddsastPM')
+        return rows
+
     def actions(self, a: date, b: date) -> list[dict]:
         return self._json('DefaultData/w', {'ddlcategorys': 'E', 'ddlindustrys': '', 'segment': '0', 'strSearch': 'S',
                                             'Fdate': ymd(a), 'TDate': ymd(b), 'Purposecode': '', 'scripcode': ''},
