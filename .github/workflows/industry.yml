@@ -33,7 +33,7 @@ on:
         required: false
         default: ''
       sources:
-        description: 'Comma list of nse, bse, index (the index company's member lists)'
+        description: 'Comma list of nse, bse, index (member lists of the NSE indices)'
         required: false
         default: 'nse,bse,index'
       build_only:

@@ -30,3 +30,9 @@ def test_a_result_sent_twice_at_one_moment_is_live_once():
     d = mark_superseded(pd.DataFrame([r | {'event_id': 'x:1', 'quarter_profit': 2.0}, r | {'event_id': 'x:2'}, r | {'event_id': 'x:3', 'consolidated': 'Consolidated'},
                                       r | {'event_id': 'x:0', 'broadcast_at': '2026-11-14T10:00:00+05:30', 'quarter_profit': 9.0}]))
     assert d.set_index('event_id')['superseded'].to_dict() == {'x:1': False, 'x:2': True, 'x:3': False, 'x:0': True}
+
+
+def test_a_time_stamp_with_fractions_of_a_second_is_read_too():
+    r = {'symbol': 'ALPHA', 'period_end': '2026-09-30', 'consolidated': 'Standalone', 'quarter_revenue': 1.0}
+    d = mark_superseded(pd.DataFrame([r | {'event_id': 'a', 'broadcast_at': '2026-11-15T10:00:00+05:30'}, r | {'event_id': 'b', 'broadcast_at': '2026-11-16T10:00:00.073000+05:30'}]))
+    assert d['superseded'].tolist() == [True, False]

@@ -280,6 +280,32 @@ class Audit:
             self.check(n, 'filed over 90 days after the trade', L, (day(L['broadcast_ts']) - day(L['transaction_date'])).dt.days.gt(90), c)
             self.check(n, 'promoter flag says no but the mode is inter-se', L, ~L['is_promoter'].astype(bool) & L['mode'].astype(str).str.contains('inter', case=False), c + ['mode'])
 
+    DATED = ('insider_trades', 'deals', 'sast', 'bse_sast', 'depository_trades', 'encumbrances', 'bse_encumbrances', 'actions', 'bse_actions', 'meetings', 'bse_meetings',
+             'results', 'bse_results', 'shareholding', 'bse_shareholding', 'preferential', 'qip', 'rights', 'buybacks', 'tenders', 'mf_holdings', 'mf_changes')
+
+    def t_dates(self):
+        """Every date column of every table: a value that is there and that pandas, reading the column in one go as the pages do, turns blank;
+        and dates before 2015 or over a year ahead."""
+        for t in self.DATED:
+            try:
+                T = self.read(f'clean/current/{t}.parquet')
+            except Exception:  # noqa: BLE001 -- a table not built yet
+                T = None
+            if T is None or T.empty:
+                continue
+            for c in [c for c in T.columns if c.endswith(('_date', '_at', '_ts', '_from', '_to', '_end', '_public', '_day')) or c in ('date', 'day', 'month')]:
+                v = T[c]
+                if v.map(lambda x: isinstance(x, (int, float)) and x == x).any() or v.isna().all():
+                    continue
+                own, page = pd.to_datetime(v, errors='coerce', format='mixed', utc=True), pd.to_datetime(v, errors='coerce', utc=True)
+                if own.isna().all():
+                    continue
+                lost, odd = v.notna() & own.notna() & page.isna(), (own < pd.Timestamp('2015-01-01', tz='UTC')) | (own > pd.Timestamp.now(tz='UTC') + pd.Timedelta(days=366))
+                unread = v.notna() & v.astype(str).str.strip().ne('') & own.isna()
+                for m, why in ((lost, 'a date a page reads as blank'), (unread, 'a date nobody can read'), (odd, 'a date before 2015 or over a year ahead')):
+                    if m.any():
+                        self.check(t, f'{c}: {why}', T.assign(value=v.astype(str)), m, [x for x in ('symbol', 'isin', 'value') if x == 'value' or x in T])
+
     def t_depository_trades(self):
         t, T = 'depository_trades', self.read('clean/current/depository_trades.parquet')
         if T is None or T.empty:

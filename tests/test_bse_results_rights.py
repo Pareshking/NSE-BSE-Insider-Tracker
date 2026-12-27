@@ -205,3 +205,13 @@ def test_a_file_asked_for_at_the_old_address_is_asked_again():
     assert list(r['event_id']) == ['bse:result:NBFC_1'] and r['xbrl_status'].eq('pending').all()
     assert r['xbrl_url'].iloc[0] == base + 'IFNBFCUploadDocument/Integrated_Finance_NBFC_1.xml'
     assert br.readdress(None).empty and br.readdress(r.assign(xbrl_status=br.NO_FILE)).empty      # refused at the right address: not a loop
+
+
+def test_a_company_listed_once_with_nothing_kept_is_asked_again():
+    s, c = store(), Client()
+    s.put_json(br.STATE, {'listed': {'500120': '2026-12-20', '532978': '2026-12-20'}, 'ran': '2026-12-27'})
+    br.run(s, [c], date(2026, 12, 28), 100, log=lambda *_: None)
+    assert sorted(c.asked) == ['500120', '532978']
+    again = Client()
+    br.run(s, [again], date(2026, 12, 29), 100, log=lambda *_: None)
+    assert again.asked == []

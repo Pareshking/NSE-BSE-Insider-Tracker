@@ -225,7 +225,10 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
             lately = {str(r.get('Scrip_cd')) for r in clients[0].results_recent(3 if ago <= 12 else 4)}
     except (Blocked, Failed) as exc:
         stats['recent_failed'] = str(exc)
-    asked = [c for c in codes if c not in state['listed'] or c in lately]
+    known = store.whole('results')
+    held = set() if known is None else set(known['bse_code'].astype(str))
+    # listed once and nothing kept (28 Dec 2026: 35 companies, 30 of them finance companies over Rs 500 Cr): asked again, once a day
+    asked = [c for c in codes if c not in state['listed'] or c in lately or (c not in held and state['listed'][c] != today.isoformat())]
     stats['lists_to_read'] = len(asked)
     frames, listed = [], {}
 
@@ -240,7 +243,6 @@ def run(store, clients: list, today: date, max_files: int = MAX_FILES, minutes: 
     except Blocked as exc:
         stats['stopped'] = str(exc)
     stats['lists_read'] = len(listed)
-    known = store.whole('results')
     moved = readdress(known)
     if len(moved):
         stats['asked_again_at_the_right_address'] = len(moved)

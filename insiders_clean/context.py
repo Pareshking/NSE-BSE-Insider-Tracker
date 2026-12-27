@@ -42,7 +42,7 @@ def last_year(results: pd.DataFrame | None, isin, as_of) -> dict | None:
     if r.empty:
         return None
     r['_cons'] = r['consolidated'].astype(str).str.lower().eq('consolidated')
-    r['_at'] = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True)
+    r['_at'] = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True, format='mixed')
     best = r.sort_values(['_end', '_cons', '_at']).iloc[-1]
     end = best['_end']
     return {'fy': f'FY{end.year % 100:02d}', 'revenue': float(best['_rev']), 'profit': _number(best.get('ytd_profit')),
@@ -67,7 +67,7 @@ def _quarter_rows(results: pd.DataFrame, isin, both: bool = False) -> pd.DataFra
                                                                           r.get('quarter_total_income', pd.Series(dtype=float, index=r.index)))]
     r['_profit'] = [_number(x) for x in r.get('quarter_profit', pd.Series(dtype=float, index=r.index))]
     r['_cons'] = r['consolidated'].astype(str).str.lower().eq('consolidated')
-    r['_at'] = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True)
+    r['_at'] = pd.to_datetime(r.get('broadcast_at'), errors='coerce', utc=True, format='mixed')
     r = r[r['_rev'] > 0]
     # one row a period: consolidated before standalone, the latest revision; with `both`, one a period and basis
     return r.sort_values(['_end', '_cons', '_at']).drop_duplicates(['_end', '_cons'] if both else '_end', keep='last')
