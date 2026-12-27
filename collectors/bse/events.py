@@ -810,7 +810,9 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
         if stream == 'sast':   # threshold crossings the depositories report and no filing we hold covers (27 Dec 2026)
             extra = stats['depository'] = {}
             try:
-                trades = depository.update(store, bse, today, get_master(), extra, ask=not blocked, start=a if history else None)
+                known = sast_rules.promoters_known(*(store.cw.read_parquet(store.r2, f'clean/current/{t}.parquet') for t in sast_rules.PROMOTER_LISTS))
+                trades = depository.update(store, bse, today, get_master(), extra, ask=not blocked, start=a if history else None, promoters=known)
+                extra['filings_promoters_named_elsewhere'] = sast_rules.mark_promoters(clean, known)
                 more, extra['sast'] = depository_rules.as_sast(trades, list(clean.columns), nse, clean)
                 more, extra['held_back'] = sast_rules.hold_back(more)
                 more['on_nse'], more['listed_on'] = False, 'bse'
