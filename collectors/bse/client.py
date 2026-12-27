@@ -299,6 +299,15 @@ class BSEClient:
             raise Blocked('rights issues: JSON without a row list')
         return rows
 
+    def preferential_issues(self) -> list[dict]:
+        """Each company's latest preferential issue, with the links of its two XBRL filings (in-principle, listing)."""
+        payload = self._payload('Pubissues_FurtherIssuesummary_Pref_isd_ng/w', {'fromdt': '', 'todt': '', 'company': ''},
+                                'preferential_issues', None)
+        rows = payload.get('table') if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            raise Blocked('preferential issues: JSON without a row list')
+        return rows
+
     def buybacks(self, route: str) -> list[dict]:
         """Buyback offers with their XBRL filings before and after: `tender` or `open` (market). Latest per company."""
         path = {'tender': 'Mkt_Pubissues_FIS_BuybackTenderoffer_isd_ng/w', 'open': 'Pubissues_FIS_Buyback_Openmkt_isd_ng/w'}[route]
