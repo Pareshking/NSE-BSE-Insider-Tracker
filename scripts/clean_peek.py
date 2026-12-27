@@ -1540,6 +1540,9 @@ def main() -> int:
         return results_xbrl(r2, [syms[0].split(':', 1)[1]] + syms[1:])
     if syms == ['DEAL_DAYS']:    # TODO 18: bulk and block deals per day and exchange around 07-08 Oct 2026
         return deal_days(r2)
+    if syms == ['MF_HEDGES']:   # futures matched to no company; how far arbitrage schemes are hedged (27 Dec 2026)
+        import mf_hedges_peek
+        return mf_hedges_peek.run(r2)
     if syms and syms[0].startswith('MF_FUTURES:'):   # how a house files its stock futures, from raw (27 Dec 2026)
         import mf_futures_peek
         for x in syms:
