@@ -69,9 +69,10 @@ def index_level(st: Store, sessions) -> dict:
     return {'Nifty 500': whole.ffill(), 'Smallcap 100': small.reindex(sessions).ffill()}
 
 
-def main() -> None:
+def main(others: Store | None = None) -> dict | None:
+    """`others`: hand the cleaned data to scripts/others_test.py instead of testing the insiders."""
     import r2_writer
-    st, check = Store(r2_writer.r2_client(), r2_writer.BUCKET), '--check' in sys.argv
+    st, check = others or Store(r2_writer.r2_client(), r2_writer.BUCKET), '--check' in sys.argv
     listed = scrips(st)
     px = early_prices(st)
     px, how = oi.fill_isins(px, listed)
@@ -127,6 +128,8 @@ def main() -> None:
     say(f'market buys {len(buys)}, by role {buys["role"].value_counts().to_dict()}; other holders of 5% or more {int((buys["role"].eq("other") & buys["pct_after"].ge(5)).sum())}')
     close = pd.DataFrame(panel.exact, index=panel.sessions, columns=panel.lines)
     big = np.nan_to_num(cap) >= fw.MIN_CAP
+    if others is not None:
+        return {'t': t, 'panel': panel, 'close': close, 'big': big, 'sme': sme, 'find': lt.symbol_lines(px), 'names': names, 'codes': codes(listed, panel), 'listed': listed}
 
     def events(**k):
         ev = track.events(oi.for_signals(t, price, worth, **k), None, close)

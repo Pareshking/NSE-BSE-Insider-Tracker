@@ -128,10 +128,10 @@ def clean_filings(st: Store, find, panel, names, px) -> pd.DataFrame:
     return t.assign(market_cap=t['market_cap_at_trade'].where(t['market_cap_basis'].ne('none')))
 
 
-def clean_all_deals(st: Store, find, names) -> pd.DataFrame:
+def clean_all_deals(st: Store, find, names, at: str = 'research/nse/') -> pd.DataFrame:
     parts = []
     for cat in ('bulk_deals', 'block_deals'):
-        parts += [normalise(d).assign(exchange='nse', category=cat) for d in st.many(f'research/nse/{cat}/')]
+        parts += [normalise(d).assign(exchange='nse', category=cat) for d in st.many(f'{at}{cat}/')]
     raw = pd.concat(parts, ignore_index=True)
     day = pd.to_datetime(parse_dates(raw['BD_DT_DATE']), errors='coerce')
     ask = pd.DataFrame({'s': raw['canonical_symbol'], 'd': day}).drop_duplicates()
@@ -601,6 +601,8 @@ def run(st: Store, alone: str = '') -> pd.DataFrame | None:
         x = both['a'] / both['b']
         say(f'market cap today against the site: {len(both)} companies, middle ratio {x.median():.2f}, within 10% {x.between(.9, 1.1).mean() * 100:.0f}%, '
             f'same side of Rs 500 Cr {((both["a"] >= fw.MIN_CAP) == (both["b"] >= fw.MIN_CAP)).mean() * 100:.0f}%')
+        if alone == 'others':       # scripts/others_test.py
+            return {'t': t, 'ins': ins, 'panel': panel, 'close': close, 'big': big, 'sme': sme, 'find': find, 'deals': clean_all_deals(st, find, names)}
         if alone == 'strength':
             return strength(ins, panel, close, st, sme, big)
         signal_only(ins, panel, close, st, sme, big)
