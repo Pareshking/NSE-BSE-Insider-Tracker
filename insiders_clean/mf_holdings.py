@@ -948,6 +948,73 @@ def join_renamed(sc: pd.DataFrame, factors: dict | None = None) -> tuple[pd.Data
     return x, names
 
 
+CARRY_MONTHS = 3      # a scheme's file missing for at most this many month-ends in a row is carried
+CARRY_UNKNOWN = 0.3   # not carried when schemes seen in that month alone hold this share of its rupees: it may be there under another name
+
+
+def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame | None = None, factors: dict | None = None,
+                  swaps: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame | None, list, list]:
+    """A scheme whose file the house did not post for a month-end, with a file before and after: its last filed shares stand in for that month
+    (a split or merger since applied), in the house's and the scheme's rows, with `carried` the shares so filled. Left out, its whole book read
+    as sold in one month and bought back in the next (Invesco Midcap, March 2026: Rs 9,445 Cr sold, Rs 11,750 Cr bought; neither happened).
+    Its real changes over the gap all show in the month its file is back. The latest month is never filled: nothing after it says the scheme
+    is still there. Not filled when the scheme was read that month with no equity (`lists`), or when a scheme seen in that month alone may be
+    it under another name (April 2026: Motilal's 66 schemes under one wrong name). Returns h, sc, what was carried and what was not."""
+    h = h.assign(carried=0.0)
+    if sc is None or sc.empty:
+        return h, sc, [], []
+    sc = sc.assign(carried=0.0)
+    joined, names = join_renamed(sc, factors)
+    read = {(r.amc, r.month, names.get((r.amc, r.scheme_key), r.scheme_key)) for r in lists.itertuples()} if lists is not None and len(lists) else set()
+    qty = [c for c in ('shares', 'shares_gross', 'hedged', 'hedged_arb') if c in sc]
+    gross = 'shares_gross' if 'shares_gross' in sc else 'shares'
+    price = h[h['value_lakh'].gt(0) & h[gross].gt(0)].groupby(['month', 'isin'])[['value_lakh', gross]].sum()
+    price = price['value_lakh'] / price[gross]
+    rows, done, left = [], [], []
+    for amc, g in joined.groupby('amc', sort=False):
+        months = sorted(g['month'].unique())
+        seen = g.groupby('scheme_key')['month'].agg(set).to_dict()
+        worth = g.groupby(['month', 'scheme_key'])['value_lakh'].sum()
+        for key, have in seen.items():
+            for i, m in enumerate(months):
+                before = [x for x in months[:i] if x in have]
+                if m in have or not before or not any(x > m for x in have) or (amc, m, key) in read:
+                    continue
+                last = before[-1]
+                if i - months.index(last) > CARRY_MONTHS or (pd.Period(m, 'M') - pd.Period(last, 'M')).n > CARRY_MONTHS:
+                    continue
+                w = float(worth.get((last, key), 0.0))
+                alone = sum(float(worth.get((m, k), 0.0)) for k, v in seen.items() if m in v and months[i - 1] not in v and
+                            not (i + 1 < len(months) and months[i + 1] in v))
+                x = g[g['scheme_key'].eq(key) & g['month'].eq(last)]
+                note = {'amc': amc, 'month': m, 'scheme': str(x['scheme'].iloc[0])[:80], 'from': last, 'cr': round(w / 100)}
+                if alone >= CARRY_UNKNOWN * w:
+                    left.append(note)
+                    continue
+                for step in [s for s in sorted(factors or {}) if last < s <= m]:
+                    x = with_swaps(x, (swaps or {}).get(step), ['amc', 'scheme_key', 'isin'])
+                    f = (factors or {}).get(step)
+                    if f is not None and len(f):
+                        k = x['isin'].map(f.drop_duplicates('isin').set_index('isin')['factor']).fillna(1.0)
+                        x = x.assign(**{c: x[c] * k for c in qty}, value_lakh=x['value_lakh'])
+                at = pd.Series([price.get((m, s)) for s in x['isin']], index=x.index, dtype='float64')
+                rows.append(x.assign(month=m, carried=x[gross], value_lakh=(at * x[gross]).fillna(x['value_lakh'])))
+                done.append(note)
+    if not rows:
+        return h, sc, done, left
+    add = pd.concat(rows, ignore_index=True)
+    active = ~add['passive'].astype(bool)
+    y = add.assign(active_shares=add['shares'].where(active, 0.0), schemes=1, active_schemes=active.astype(int),
+                   active_gross=add[gross].where(active, 0.0), kind=add['amc'].map(h.drop_duplicates('amc').set_index('amc')['kind']) if 'kind' in h else None)
+    y = y[[c for c in h.columns if c in y]]
+    key = ['amc', 'month', 'isin']
+    hit = pd.MultiIndex.from_frame(h[key]).isin(pd.MultiIndex.from_frame(y[key]))
+    both = pd.concat([h[hit], y], ignore_index=True)
+    nums = [c for c in both.columns if c not in key and pd.api.types.is_numeric_dtype(both[c])]
+    both = both.groupby(key, as_index=False, sort=False).agg({**{c: 'sum' for c in nums}, **{c: 'first' for c in both.columns if c not in key + nums}})
+    return pd.concat([h[~hit], both[h.columns]], ignore_index=True), pd.concat([sc, add[sc.columns]], ignore_index=True), done, left
+
+
 def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per house, scheme and ISIN between two month-ends: shares at the start (a split or bonus in between applied, as in
     `changes`) and at the end, the change, the value at the end (Rs lakh, as filed), and `status`: new, added, cut, exit

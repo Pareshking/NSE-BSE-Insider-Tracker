@@ -1121,6 +1121,8 @@ def mf_rebuild_flows(r2) -> int:
     print('actions left out:', rep['actions_left_out'])
     print('house-months compared as filed:', rep['hedge_months_as_filed'])
     print('scheme rows not adding up:', rep['schemes'].get('not_adding_up'))
+    print('--- schemes carried (no file that month)\n' + pd.DataFrame(rep['carried']).to_string())
+    print('not carried:', rep['not_carried'])
     print('--- shares given for shares\n' + pd.DataFrame(rep['swaps']).to_string())
     st = made['clean/current/mf_stock_month.parquet']
     st = st[st['house_kind'].eq('mf')]
@@ -1551,6 +1553,11 @@ def main() -> int:
     if syms == ['MF_HEDGES']:   # futures matched to no company; how far arbitrage schemes are hedged (27 Dec 2026)
         import mf_hedges_peek
         return mf_hedges_peek.run(r2)
+    if syms and syms[0].startswith('MF_LISTING:'):   # what a house's own site lists for a month (27 Dec 2026)
+        import mf_listing_peek
+        for x in syms:
+            mf_listing_peek.run(x.split(':')[1].lower(), x.split(':')[2])
+        return 0
     if syms and syms[0].startswith(('MF_FUTURES:', 'MF_FILES:')):   # how a house files its stock futures, from raw (27 Dec 2026)
         import mf_futures_peek
         for x in syms:

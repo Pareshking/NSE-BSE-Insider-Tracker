@@ -839,7 +839,6 @@ def rebuild(r2) -> dict:
         hg = hg[hg['amc'].isin(netted)]
     h, sc = mf_holdings.net_hedges(h, sc if len(sc) else None, hg if len(hg) else None)
     sc = sc if sc is not None else pd.DataFrame()
-    put_parquet(r2, CLEAN['holdings'], h)
     months = sorted(h['month'].unique())
     acts = [read_parquet(r2, k) for k in ('clean/current/actions.parquet', 'clean/current/bse_actions.parquet')]
     acts = pd.concat([a for a in acts if a is not None and len(a)], ignore_index=True) if any(
@@ -847,10 +846,15 @@ def rebuild(r2) -> dict:
     acts, not_moved = mf_holdings.unmoved_actions(acts, h)   # a bonus of preference shares multiplies no holding (TVS Holdings)
     gaps = mf_holdings.hedge_gaps(h)
     ch, factors, swaps = [], {}, {}
+    fund = h[h['kind'].eq('mf')]
     for prev, cur in zip(months, months[1:]):
-        f = factors[cur] = mf_holdings.share_factors(acts, prev, cur)
-        fund = h[h['kind'].eq('mf')]
+        factors[cur] = mf_holdings.share_factors(acts, prev, cur)
         swaps[cur] = mf_holdings.share_swaps(fund[fund['month'] == cur], fund[fund['month'] == prev], acts)
+    lists = _concat(r2, SCHEME_LIST_ARCHIVE)
+    h, sc, carried, not_carried = mf_holdings.carry_missing(h, sc, lists, factors, swaps)
+    put_parquet(r2, CLEAN['holdings'], h)
+    for prev, cur in zip(months, months[1:]):
+        f = factors[cur]
         g = {a for a, m in gaps if m in (prev, cur)}
         ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(h[h['month'] == prev], g), factors=f, swaps=swaps[cur]))
     chg = pd.concat(ch, ignore_index=True) if ch else pd.DataFrame()
@@ -867,7 +871,7 @@ def rebuild(r2) -> dict:
         stock['new_issue'] = mf_holdings.new_issues(stock, h, first_traded(r2, months), pd.concat(swaps.values(), ignore_index=True))
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
-    lists, amfi = _concat(r2, SCHEME_LIST_ARCHIVE), _concat(r2, AMFI_ARCHIVE)
+    amfi = _concat(r2, AMFI_ARCHIVE)
     schemes = {}
     if len(sc) or len(lists):
         schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors, gaps, swaps)
@@ -911,7 +915,7 @@ def rebuild(r2) -> dict:
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
+            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'carried': carried, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 
