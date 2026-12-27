@@ -58,4 +58,5 @@ def test_dividend_amounts_as_nse_prints_them():
     from collectors.nse_events.parsers import dividend_amount
     assert dividend_amount('Interim Dividend - Rs 5 Per Share/ Special Dividend - Rs 15 Per Share') == 20
     assert dividend_amount('Distribution - Rs 3.60 Per Unit') == 3.6
+    assert dividend_amount('Distribution - Rs 1.556 Consisting Of Dividend - Rs 1.40 Per Unit/ Interest - Rs 0.156 Per Unit') == 1.556
     assert dividend_amount('Dividend') is None

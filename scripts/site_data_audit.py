@@ -197,8 +197,8 @@ class Audit:
         self.check(t, 'no quarter revenue', L, rev.isna(), c + ['xbrl_status', 'kind'])
         sec = self.read('clean/current/securities.parquet')
         big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
-        have = set(L.loc[L['pe'].eq(pd.Timestamp('2026-09-30')), 'isin'])
-        self.check(t, 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+        have = set(L.loc[L['pe'].eq(pd.Timestamp('2026-09-30')), 'isin']) | self.quarter_at_bse('bse_results', 'period_end')
+        self.check(t, 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'bse_code', 'isin', 'display_name', 'market_cap'])
 
     def _holding(self, t, S):
         c = ['symbol', 'quarter_end', 'submission_date', 'promoter_holding_pct', 'public_holding_pct', 'employee_trust_pct', 'total_shares']
@@ -231,8 +231,8 @@ class Audit:
         self._holding('shareholding', S)
         sec = self.read('clean/current/securities.parquet')
         big = sec[num(sec['market_cap']).ge(5e9) & sec['nse_symbol'].notna() & ~sec['is_sme'].astype(bool)]
-        have = set(S.loc[day(S['quarter_end']).eq(pd.Timestamp('2026-09-30')), 'isin'])
-        self.check('shareholding', 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'isin', 'display_name', 'market_cap'])
+        have = set(S.loc[day(S['quarter_end']).eq(pd.Timestamp('2026-09-30')), 'isin']) | self.quarter_at_bse('bse_shareholding', 'quarter_end')
+        self.check('shareholding', 'NSE company over Rs 500 Cr with no September 2026 quarter', big, ~big['isin'].isin(have), ['nse_symbol', 'bse_code', 'isin', 'display_name', 'market_cap'])
 
     def t_bse_shareholding(self):
         self._holding('bse_shareholding', self.read('clean/current/bse_shareholding.parquet'))
@@ -428,6 +428,14 @@ class Audit:
         self.check('industry', 'repeated company', I, I['isin'].duplicated(keep=False), I.columns)
         T = self.read('clean/current/tradability.parquet')
         self.check('tradability', 'last price over 10 days old', T, day(T['last_price_date']) < pd.Timestamp('2026-12-14'), ['symbol', 'series', 'last_price_date'])
+
+    def quarter_at_bse(self, table, col, quarter='2026-09-30'):
+        """Companies whose quarter is read from BSE's own list (NSE's list leaves out Abbott India, MCX and others)."""
+        try:
+            B = self.read(f'clean/current/{table}.parquet')
+        except Exception:   # noqa: BLE001   not built yet
+            return set()
+        return set() if B is None or B.empty else set(B.loc[day(B[col]).eq(pd.Timestamp(quarter)), 'isin'].dropna())
 
     def t_left_isins(self):
         """A split or a merger gives a company a new ISIN: a table still on the old one shows half a history on its page."""

@@ -256,6 +256,10 @@ def dividend_amount(subject) -> float | None:
     """Rupees a share (or a trust's unit) in an action's line: the sum of its dividends, or, where a trust's line opens with the
     total distribution and then lists its parts (interest, dividend, repayment), that total alone. None when no amount is printed."""
     amounts = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*(?:sh|unit)', str(subject or ''), re.IGNORECASE)]
+    # "Distribution - Rs 1.556 Consisting Of ..." (Knowledge Realty Trust, Nov 2025): the total, without "per unit"
+    total = re.match(r'\s*distribution\W*r[se]\.?\s*(\d+(?:\.\d+)?)', str(subject or ''), re.IGNORECASE)
+    if total:
+        return float(total.group(1))
     if not amounts:
         return None
     return amounts[0] if re.match(r'\s*distribution', str(subject), re.IGNORECASE) else sum(amounts)
