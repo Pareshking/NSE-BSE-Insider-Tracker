@@ -1,0 +1,28 @@
+# Workarounds that worked
+
+Owner, 27 Dec 2026: clean data comes first; everything on the site is from the exchanges and regulators and can be checked again case by
+case or day by day; when stuck, find a way round and keep going, and write the way down here. Read this before calling anything blocked,
+and add a line the same day a new one works. A workaround finds the real figure by another road. It never fills a gap with a guess
+(CLAUDE.md rule 7), and a gap that stays is named.
+
+## When stuck, in this order
+1. **Is the comparison fair?** Read what the source says it counts before calling ours wrong (SEBI's fund figure is shares traded, so it is set
+   against the shares as filed, not with futures hedges taken off: February 2026 is 11,558 against 11,422 that way, 22,085 the other).
+2. **Is the source's own figure in our copy complete?** Add up another publication's total for the same months (January to June 2026: 2,94,444 Cr
+   both ways, so those six were right and July alone was short).
+3. **Split the gap** by day, by company, by fund house: a real fault sits in a few rows (`scripts/mf_gap_peek.py`).
+4. **The raw files** (`raw_v2/`) hold what was received: read them again with a better reader before downloading.
+5. **Another official road to the same fact:** the other exchange, the depository, the regulator, the company's own filing, the fund house's
+   own site, a file in place of the page's API.
+6. **Another machine:** GitHub's runner where this container is refused, or the other way round.
+
+## By source
+| Source | What stops us | What works |
+|---|---|---|
+| BSE data service (`api.bseindia.com`) | 403 to a request naming an old browser (Chrome 139, 140, 145) | Name a current one (150, 153): `collectors/bse/client.py`. Its plain files do not mind |
+| SEBI fund trends | 530 "BLOCKED" to the cloud container | GitHub's runner: Market flows backfill, `sources=sebi`. Past months answer too (read from Oct 2025), one form post a month |
+| SEBI fund trends | Prints 0.00 for a day not reported yet and fills it in weeks later | Blank until filled; the nightly reads older months again while a day the exchange was open is missing (`late_sebi_months`) |
+| NSE | Moved to `nseindia.in`; one session, never in parallel | `collectors` clients as they are |
+| AMFI notes, brokers' PDFs | The web reader returns raw bytes | Download the file and run `pdftotext -layout` |
+| R2 (no keys in the container) | Real data cannot be read locally | A read-only check through Clean peek (`scripts/clean_peek.py`), run on the branch; `MF_REBUILD` and `MF_GAP` rebuild in memory and write nothing |
+| Fund houses that refuse GitHub's runners | See `houses.RUNNER_BLOCKED`, `NOT_COLLECTED` | Kotak (CAPTCHA) and Navi (challenge page) are not read; the shareholding pattern names their holdings over 1% each quarter |

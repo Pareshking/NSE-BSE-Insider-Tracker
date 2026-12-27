@@ -8,7 +8,7 @@ decision) and `docs/TODO.md` (where things stand, what is next) first.
 - `insiders_clean/`: cleaning, archive, raw store, signals, prices, Ideas cards (`cards.py`).
 - `collectors/nse_events/`: SAST, corporate actions, board meetings, shareholding.
 - `streamlit_app/`: the site (`app.py`, `screens/` pages (`screens/plain/`: the main pages from 27 Dec 2026; the older ones at `-full` addresses), `ui/` design kit (`plain.py` for the main pages), `data/store.py` reads R2). Deployed from `main` to insiders.streamlit.app.
-- `docs/`: `PRODUCT.md`, `DATA_TO_PAGES.md`, `SIGNALS.md`, `CLEAN_LAYER.md`, `DATA_DICTIONARY.md`, `TODO.md` (history: `TODO_DONE.md`), `ANNOUNCEMENT_READER.md` (model reader: state, decisions, plan).
+- `docs/`: `PRODUCT.md`, `DATA_TO_PAGES.md`, `SIGNALS.md`, `CLEAN_LAYER.md`, `DATA_DICTIONARY.md`, `TODO.md` (history: `TODO_DONE.md`), `WORKAROUNDS.md` (ways round a blocked or short source: read before calling anything blocked), `ANNOUNCEMENT_READER.md` (model reader: state, decisions, plan).
 
 ## Commands
 - Setup: `pip install -r requirements.txt -r streamlit_app/requirements.txt pytest`
@@ -25,3 +25,4 @@ decision) and `docs/TODO.md` (where things stand, what is next) first.
 6. Product window: transactions from 8 Oct 2025 (`insiders_clean/pipeline.py`). Earlier years (2016 on) are in their own files (`research/`, `artifacts/past_*`), never mixed into the live tables.
 7. Never invent data, columns, endpoints or results; say what is missing.
 8. Never half a document: a filing is read in full or marked not read with the reason; a day of announcements is complete (the exchange's own count) or named short.
+9. Clean data is the first priority (owner, 27 Dec 2026). When stuck, find a way round and keep going: every figure comes from an exchange or a regulator and can be checked again by case or by day. Write each workaround that works in `docs/WORKAROUNDS.md` the same day. Rule 7 still holds.
