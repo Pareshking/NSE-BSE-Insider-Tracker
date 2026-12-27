@@ -562,3 +562,15 @@ def test_a_new_isin_in_one_house_does_not_empty_the_others():
     h = _hold([('a', '1', 'OLD', 'Mcx Ltd', 100, 0, 1.), ('b', '1', 'OLD', 'Mcx Ltd', 50, 0, 1.), ('a', '2', 'NEW', 'Mcx Ltd', 100, 0, 1.), ('b', '2', 'OLD', 'Mcx Ltd', 60, 0, 1.)])
     ch = m.changes(h[h['month'] == '2'], h[h['month'] == '1']).set_index(['amc', 'isin'])['change']
     assert ch.to_dict() == {('a', 'NEW'): 0, ('b', 'OLD'): 10}
+
+
+def test_a_future_named_beside_its_direction_is_matched_to_the_company():
+    """WhiteOak: 'Short | | Swiggy Limited | Retailing | -7700' (Nov 2026): all 365 futures were read as a company called "Short"."""
+    import json as j
+    base = {'scheme': 'A Fund', 'row_type': 'value', 'isin': None, 'section': 'Details of Stock Future / Index Future'}
+    ln = pd.DataFrame([{**base, 'name': 'Short', 'quantity': -7700.0, 'cells': j.dumps(['Short', None, 'Swiggy Limited', 'Retailing', '-7700', '-13.98'])},
+                       {**base, 'name': 'Short', 'quantity': -75.0, 'cells': j.dumps(['Short', None, 'Nifty Index', 'Index', '-75', '-19.1'])}])
+    f = m._sheet_futures(ln)
+    assert f[['future', 'futures_qty']].values.tolist() == [['Swiggy Limited', -7700.0]]
+    eq = pd.DataFrame({'scheme': ['A Fund'], 'isin': ['INE00H001014'], 'name': ['Swiggy Limited'], 'quantity': [7700.0]})
+    assert m._match(f, eq)['isin'].tolist() == ['INE00H001014']

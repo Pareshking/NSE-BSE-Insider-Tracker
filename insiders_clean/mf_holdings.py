@@ -1337,6 +1337,9 @@ def _sheet_futures(ln: pd.DataFrame) -> pd.DataFrame:
     cells = ln['cells'].fillna('[]').map(json.loads) if 'cells' in ln else pd.Series([[]] * len(ln), index=ln.index)
     side = cells.map(lambda cs: next((DIRECTION.match(str(c)).group(1).lower() for c in cs
                                       if c is not None and DIRECTION.match(str(c))), None))
+    # 'Short' stands where the name should and the company in the next column (WhiteOak, 28 Dec 2026)
+    beside = cells.map(lambda cs: next((str(c).strip() for c in cs if isinstance(c, str) and re.search('[A-Za-z]{3}', c) and not DIRECTION.match(c)), None))
+    nm = nm.where(~nm.str.match(DIRECTION) | beside.isna(), beside)
     text = cells.map(lambda cs: ' '.join(str(c) for c in cs if isinstance(c, str)))   # every word on the line
     no_isin = ~ln['isin'].fillna('').astype(str).str.match(ISIN.pattern)
     # named a future, under a futures heading, a 'Short' / 'Long' cell, or 'Stock Futures' in another column (DSP)
