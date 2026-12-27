@@ -292,7 +292,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
     return out
 
 
-FIRST = ('house', 'month', 'found', 'why')
+FIRST = ('house', 'month', 'found', 'why', 'kept_archive')
 
 
 def log_line(res: dict) -> dict:
@@ -329,6 +329,20 @@ def _house_failed(house, months: list[str], done: list[dict], exc: Exception) ->
     return done + left
 
 
+KEEP_SHARE = 0.95   # a month fetched again must hold this share of the archived rupees to replace it
+
+
+def fewer_than_kept(r2, house, month: str, hold: pd.DataFrame) -> str | None:
+    """Why a month fetched again does not replace the one archived: its files hold under KEEP_SHARE of the archived value (the house took a
+    scheme's file down, or one did not download). None when it may be written."""
+    from clean_writer import read_parquet
+    old = read_parquet(r2, f'{ARCHIVE}month={month}/{house.key}.parquet')
+    if old is None or not len(old):
+        return None
+    was, now = float(old['value_lakh'].sum()) / 100, float(hold['value_lakh'].sum()) / 100
+    return f'fetched again: Rs {now:,.0f} Cr against {was:,.0f} archived, not replaced' if now < KEEP_SHARE * was else None
+
+
 def run_house(house, months: list[str], browser=None, r2=None) -> list[dict]:
     """Collect one house's months, archive each one found (unless `r2` is None, a dry run), print a line per month,
     and return the report's results for the house. An error stops this house only: the months it did not reach are
@@ -346,7 +360,11 @@ def run_house(house, months: list[str], browser=None, r2=None) -> list[dict]:
                 eq = sl[sl['equity_lines'].gt(0)]
                 res['schemes'] = {'read': int(len(sl)), 'equity': int(len(eq)),
                                   'active_equity': int((~eq['passive'].astype(bool)).sum())}
-                if r2 is not None:
+                short = fewer_than_kept(r2, house, res['month'], hold) if r2 is not None else None
+                if short:   # the archived month stays, with its scheme and hedge rows: a short answer never replaces a fuller one
+                    res['kept_archive'] = short
+                    rows = None
+                elif r2 is not None:
                     from clean_writer import put_parquet
                     put_parquet(r2, f'{ARCHIVE}month={res["month"]}/{house.key}.parquet', hold)
                     put_schemes(r2, house, res['month'], rows)
@@ -565,8 +583,8 @@ def _backfill_house(r2, h, todo: list[str], browser=None, fetch: bool = True) ->
 
 
 def _backfill_months(r2, h, todo: list[str], browser, fetch: bool, r: dict) -> None:
-    from clean_writer import read_parquet
-    got ={m: ('from_raw', rows) for m, rows in raw_rows(r2, h, set(todo)).items()}
+    from clean_writer import put_parquet, read_parquet
+    got = {m: ('from_raw', rows) for m, rows in raw_rows(r2, h, set(todo)).items()}
     left = [m for m in todo if m not in got]
     if left and fetch:
         for res in collect_house(h, left, browser):
@@ -605,6 +623,8 @@ def _backfill_months(r2, h, todo: list[str], browser, fetch: bool, r: dict) -> N
                 r.setdefault('differs', {})[m] = add_up_detail(sc, hold, RAW_FILES.get((h.key, m)) if how == 'from_raw' else None)
             continue
         put_schemes(r2, h, m, rows)
+        # The house's rows too: they add up, and what is read from the scheme's name (index fund or not, how many schemes) may have changed.
+        put_parquet(r2, f'{ARCHIVE}month={m}/{h.key}.parquet', mf_holdings.holdings(rows, h.key, m).assign(kind=h.kind))
         r[how].append(m)
 
 
