@@ -15,7 +15,7 @@ permissions:
 jobs:
   peek:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45   # MF_REBUILD reads every fund archive
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

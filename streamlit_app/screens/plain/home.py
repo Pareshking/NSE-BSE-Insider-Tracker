@@ -79,7 +79,7 @@ def render():
             body = p.h2('Be careful with these', 'If you own one, check it today.') + ''.join(care(r) for r in care_[:6]) if care_ else p.h2('Be careful with these') + '<p class="t">Nothing new crossed our lines this week.</p>'
             body += fold(f'{w.count(len(care_) - 6, "more", "more")}', [(link(r), p.esc(f'{r["big"]} {r["text"]}')) for r in care_[6:]]) if len(care_) > 6 else ''
             if len(ah):
-                big = ah[(ah['kind'] == 'lock') & ah['pct'].notna()]
+                big = ah[(ah['kind'] == 'lock') & ah['pct'].notna() & ~ah['owners'].eq(True)]
                 r = big.loc[big['pct'].idxmax()] if len(big) else ah.iloc[0]
                 body += p.h2('Next dates') + c.ribbon(ctx, ah) + p.lnk('/dates', f'{r["name"]}, {w.day(r["date"])}', f'See all {len(ah)} dates')
             body += p.lnk('/evidence', 'All the evidence', 'Every buyer, seller, warning and result we hold')

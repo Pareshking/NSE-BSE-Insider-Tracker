@@ -45,7 +45,13 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 - **Built, 27 Dec** (owner: "yes, fix the errors first then build the design"): This week, My stocks, a plain company page, Evidence and its 14 pages (`streamlit_app/screens/plain/`, kit `ui/plain.py`). The items
   the design lacked are in: flows by month, insiders' net by day, one fund house's whole list, foreign holdings by sector, all companies owners and funds both bought, filters by size, sector and date, CSV download.
   Every older page stays, at its address or at "-full". My stocks lives in the reader's browser, never with us.
-- Open: the bars of April and May 2026 on Funds (above); results filed only with BSE; reading BSE's pledge PDFs; debt and cash are not collected.
+- **Read on real data, 27 Dec (run 52133996632), and fixed**: Offers showed the price since an issue the wrong way round (Hubtown "38% higher" is 27% lower); SAIL said no owner sold above the Government's 4,510 Cr sale;
+  HDFC Life's 50% was a warning though it is the owners' own holding; owners selling to owners of the same company counted as owners' buying and selling (Network18, 1,954 Cr that week); owners' moves off the
+  exchange led Stakes (now a list of their own); the Dashboard read each result one at a time (26 s, now 8).
+- **Funds' months against SEBI's own figure** (`scripts/clean_peek.py` MF_FLOWS, MF_REBUILD). Three faults found, fixed in the next rebuild of the fund tables: TVS Holdings' Sep 2026 action read as 47 shares for one
+  (73,202 Cr of false selling; the price did not move, so `unmoved_actions` leaves it out); hedges not read for HDFC in Jan 2026 and ABSL in Apr 2026 (`hedge_gaps`, compared as filed); MCX's new ISIN in one
+  house read as the others selling out (`carry_isins`). The Funds page now shows SEBI's figure beside ours.
+- Open: ABSL's futures are not read from April 2026 on (its reader); April and May 2026 in "Which schemes bought and sold" (above; the monthly bars are near SEBI's); results filed only with BSE; reading BSE's pledge PDFs; debt and cash are not collected.
 
 ## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
 
