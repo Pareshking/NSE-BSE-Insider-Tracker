@@ -48,15 +48,19 @@ COLORS = {
     'own-promoter': '#22324A', 'own-mf': '#1F5FA8', 'own-insurance': '#7FA6D6', 'own-fpi': '#2F7E6F', 'own-dii': '#9CC8B9',
     'own-retail': '#D9B76E', 'own-others': '#D3D7DD',
     'band': '#F4EAD2', 'mark-sast': '#6B4FA0',
+    # The plain kit (27 Dec 2026, ui/plain.py): ink, muted text, lines, one blue for buying, one orange for selling and warnings
+    'p-ink': '#111B2E', 'p-mute': '#52607A', 'p-line': '#DCE2EB', 'p-blue': '#1D5FBF', 'p-blue2': '#6A90CF', 'p-warn': '#A9460F', 'p-grey': '#7A869C',
+    'p-track': '#EAEEF4', 'p-navy': '#0F2F63', 'p-blue3': '#9DB7E3', 'p-blue4': '#C7D6EF', 'p-grey2': '#B4BDCB', 'p-grey3': '#DDE3EC',
 }
 
 FONTS = {
     'ui': "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
     'mono': "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
     'display': "'Source Serif 4', Georgia, 'Times New Roman', serif",   # headlines, section questions and their answers
+    'f-text': "'IBM Plex Sans', Arial, sans-serif", 'f-head': "'Schibsted Grotesk', Arial, sans-serif",   # the plain kit
 }
 FONT_LINK = ('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400..600'
-             '&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&display=swap')
+             '&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&family=IBM+Plex+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap')
 
 # ---- Type scale (px): one per role. Headline is the page's news line; title a section's; the rest by use.
 TYPE = {
@@ -94,7 +98,7 @@ def _css() -> str:
 
 # v4.css is the one stylesheet the redesign grows into (docs/DESIGN_V4.md): pages move onto it one at a time, and when the last
 # has moved the five before it are deleted.
-CSS_FILES = ('insiders.css', 'table.css', 'ds.css', 'dt.css', 'look.css', 'v4.css')
+CSS_FILES = ('insiders.css', 'table.css', 'ds.css', 'dt.css', 'look.css', 'v4.css', 'plain.css')
 
 
 @lru_cache(maxsize=2)

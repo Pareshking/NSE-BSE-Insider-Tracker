@@ -158,16 +158,18 @@ def careful(stopped: list[dict], locks: list[dict], pledges: list[dict], below: 
                          'check': 'Who holds the shares that come free: owners, lenders or outsiders?'})
     for x in stopped:
         pl, co = num(x.get('pledge')), num(x.get('pledged_company'))
-        rest = '; '.join(x['stops'])
-        said = f'Owners or officers bought {x["money"]} in {WINDOW} days, but {rest}.'
+        # the reason already in large type is not said again
+        def said(skip: str = '\0') -> str:
+            rest = '; '.join(s for s in x['stops'] if skip not in s)
+            return f'Owners or officers bought {x["money"]} in {WINDOW} days' + (f', but {rest}.' if rest else '.')
         if pl is not None and co is not None and pl >= PLEDGE_HIGH and co >= PLEDGE_COMPANY:
-            rows.append({**x, 'kind': 'pledged', 'big': f'{pl:.0f}%', 'share': pl, 'weight': 30 + co, 'text': f'of the owners’ shares are pledged. {said}',
+            rows.append({**x, 'kind': 'pledged', 'big': f'{pl:.0f}%', 'share': pl, 'weight': 30 + co, 'text': f'of the owners’ shares are pledged. {said("pledged")}',
                          'check': 'What was the pledged money used for, and is this buying paid for with it?'})
         elif x.get('fell'):
             f = abs(x['fell'][0])
-            rows.append({**x, 'kind': 'fell', 'big': f'{f:.0f}% fall', 'share': f, 'weight': 20 + f, 'text': f'within a week. {said}', 'check': 'Why it fell. Our files give no reason.'})
+            rows.append({**x, 'kind': 'fell', 'big': f'{f:.0f}% fall', 'share': f, 'weight': 20 + f, 'text': f'within a week. {said("price fell")}', 'check': 'Why it fell. Our files give no reason.'})
         else:
-            rows.append({**x, 'kind': 'doubt', 'big': 'Doubtful buy', 'share': None, 'weight': 20 + min(20, 4 * (num(x.get('pct')) or 0)), 'text': said,
+            rows.append({**x, 'kind': 'doubt', 'big': 'Doubtful buy', 'share': None, 'weight': 20 + min(20, 4 * (num(x.get('pct')) or 0)), 'text': said(),
                          'check': 'Who really gained shares over the last six months?'})
     for x in pledges:
         s = num(x.get('pct'))
