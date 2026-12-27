@@ -297,7 +297,8 @@ def sebi_note(m: pd.Period, v: float, ours: tuple | None, blank: list) -> str:
     if ours:
         t += f' The houses we read, counted the same way: {side(ours[0])}.'
         if ours[1] >= 1:
-            t += f' New share issues, which SEBI leaves out, added {w.cr(ours[1])}.'
+            t += f' Shares of newly listed companies, got in the offer, added {w.cr(ours[1])}; SEBI leaves those out.'
+        t += ' SEBI also leaves out shares a listed company sells straight to funds; the files do not mark those, so they are in ours.'
         t += ' The total above also leaves out hedged shares.'
     else:
         t += ' Ours is worked out from what each house held, with hedged shares left out, so the two never match exactly.'
