@@ -111,7 +111,7 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, since: pd.Timestamp
         if str(i).startswith('IN9') and len(ordinary.get(str(i)[3:7], [])) == 1:
             return ordinary[str(i)[3:7]][0]
         if i in known and ((known[i] or {}).get('nse_symbol') or (known[i] or {}).get('bse_code')):
-            return i
+            return master.now(i)
         others = [x for x in by_issuer.get(str(i)[:7], []) if str(x)[7:9] == '01' and ((known[x] or {}).get('nse_symbol') or (known[x] or {}).get('bse_code'))]
         return others[0] if len(others) == 1 else i if i in known else None
     to = {i: current(i) for i in df['isin_filed'].dropna().unique()}

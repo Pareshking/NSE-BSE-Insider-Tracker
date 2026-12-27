@@ -36,12 +36,22 @@ def _day(s: pd.Series) -> pd.Series:
     return pd.to_datetime(s, errors='coerce').dt.normalize()
 
 
+def one_form(s: pd.Series) -> pd.Series:
+    """Time stamps written in several ways ('04 Nov 2025', '2026-11-07T21:20:38.123') in one: a page that lets pandas guess the form
+    from the first row reads the others as blank (4,100 of BSE's 12,590 big-shareholder rows, 28 Dec 2026)."""
+    t = pd.to_datetime(s, errors='coerce', format='mixed')
+    return t.dt.strftime('%Y-%m-%dT%H:%M:%S').where(t.notna(), s.where(s.notna(), None)).astype(object)
+
+
 def add_identity(df: pd.DataFrame, master: SecurityMaster) -> pd.DataFrame:
     """ISIN from the BSE code; `symbol` becomes the NSE symbol when the
     company has one (pages and the Company page are keyed by it), else the
     BSE code."""
     df = df.copy()
     df['isin'] = [master.resolve('bse', c)[0] if isinstance(c, str) and c else None for c in df['bse_code']]
+    for c in ('broadcast_ts', 'intimation_ts'):
+        if c in df:
+            df[c] = one_form(df[c])
     recs = {i: master.record(i) for i in df['isin'].dropna().unique()}
     df['nse_symbol'] = df['isin'].map(lambda i: (recs.get(i) or {}).get('nse_symbol'))
     df['symbol'] = df['nse_symbol'].where(df['nse_symbol'].notna(), df['bse_code'])
@@ -95,7 +105,7 @@ def drop_moved(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     listed, away = df[~moved], df[moved]
     if away.empty:
         return listed, 0
-    ts = lambda s: pd.to_datetime(s, errors='coerce')  # noqa: E731
+    ts = lambda s: pd.to_datetime(s, errors='coerce', format='mixed')  # noqa: E731
     last_move = (away.assign(day=_day(away['meeting_date']), t=ts(away['intimation_ts']))
                      .groupby(['bse_code', 'day'])['t'].max())
     key = pd.MultiIndex.from_arrays([listed['bse_code'], _day(listed['meeting_date'])])

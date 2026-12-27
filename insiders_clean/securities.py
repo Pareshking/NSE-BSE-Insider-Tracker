@@ -139,6 +139,9 @@ def bse_list_frame(market_cap_rows) -> pd.DataFrame:
     }).drop_duplicates('bse_code')
 
 
+SPLIT_RATIOS = (2, 3, 4, 5, 6, 8, 10, 20)
+
+
 class SecurityMaster:
     """Lookups from any identifier a source row might carry to one ISIN,
     plus the per-ISIN record (names, both exchange identifiers, sector,
@@ -153,6 +156,9 @@ class SecurityMaster:
         self._sector_by_bse: dict[str, tuple] = {}
         self._prefix_cache: dict[str, str | None] = {}
         self._worked_cap: dict = {}          # shares in issue x the latest close (use_shares)
+        self._now: dict = {}                 # isin -> the company's ISIN today (now)
+        self._lines: tuple | None = None
+        self.cap_from_shares: set = set()    # ISINs where neither exchange's agreed with shares x close: that is used
         self.cap_from_bse: set = set()       # ISINs whose NSE market cap was out of date
         self._name_index: dict | None = None
         self.bse_group_by_code: dict[str, str] = {}
@@ -250,7 +256,27 @@ class SecurityMaster:
             return None
         return self._by_line.get(line) or self.symbol_days.last_isin[line]
 
+    def now(self, isin: str | None) -> str | None:
+        """The company's ISIN today: a split gives it a new one with the same first nine characters. Moved only when the row's
+        own has no market cap at either exchange and exactly one other of the same line has (JSW Dulux, Infibeam, 28 Dec 2026)."""
+        if not isin or isin in self._now:
+            return self._now.get(isin) if isin else isin
+        live = lambda i: any((self.records.get(i) or {}).get(c) for c in ('nse_market_cap', 'bse_market_cap'))     # noqa: E731
+        if self._lines is None or self._lines[0] != len(self.records):
+            lines: dict = {}
+            for i in self.records:
+                lines.setdefault(str(i)[:9], []).append(i)
+            self._lines = (len(self.records), lines)
+        others = [] if live(isin) else [i for i in self._lines[1].get(str(isin)[:9], []) if i != isin and live(i)]
+        self._now[isin] = others[0] if len(others) == 1 else isin
+        return self._now[isin]
+
     def resolve(self, exchange: str, symbol=None, isin=None, name=None, day=None) -> tuple[str | None, str]:
+        """`_resolve`, and the ISIN the company has today where a split has changed it."""
+        got, how = self._resolve(exchange, symbol, isin, name, day)
+        return self.now(got), how
+
+    def _resolve(self, exchange: str, symbol=None, isin=None, name=None, day=None) -> tuple[str | None, str]:
         """(isin, how). `how` is one of: native_isin, symbol, symbol_on_the_day, code, prefix, name, rights_entitlement (no ISIN: not the share), unmatched. `day`: the trade's day. `name` (the filing's company name) is
         the last resort, taken only when it equals exactly one listed company's name once "Limited", "Ltd" and punctuation are
         set aside (owner, 28 Nov 2026: holds are to be solved, not left); never a guess between several."""
@@ -319,7 +345,9 @@ class SecurityMaster:
 
     def _market_cap(self, isin, rec):
         """NSE's figure, BSE's where NSE has none. Where they are over 15% apart one of them is out of date (HMT: NSE 2,360
-        cr, BSE 7,602 cr): BSE's is taken only when it agrees with shares x close and NSE's does not."""
+        cr, BSE 7,602 cr): BSE's is taken only when it agrees with shares x close and NSE's does not. Where neither agrees, shares
+        x close itself is used (NSE counts HMT's listed shares alone, BSE an old price: 6,038 cr), unless it is off by a bonus
+        or split ratio, when the shares filing is the one behind (Bosch, 20 for 1 after September)."""
         nse, bse = rec['nse_market_cap'], rec['bse_market_cap']
         if nse is None:
             return bse
@@ -330,6 +358,10 @@ class SecurityMaster:
         if off(bse) <= 1.15 < off(nse):
             self.cap_from_bse.add(isin)
             return bse
+        ratio = lambda v: any(abs(off(v) / k - 1) <= .01 for k in SPLIT_RATIOS)     # noqa: E731
+        if off(nse) > 1.15 and off(bse) > 1.15 and not ratio(nse) and not ratio(bse):
+            self.cap_from_shares.add(isin)
+            return worked
         return nse
 
     def record(self, isin) -> dict | None:

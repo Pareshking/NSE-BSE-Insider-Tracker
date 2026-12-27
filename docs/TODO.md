@@ -38,6 +38,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] 28 Dec: results of 843 BSE-only companies read (8,335 files, none failed); September 2026 missing for companies over Rs 500 Cr: 131 to 30, and those 30 are finance companies whose files were asked for at a wrong address (`readdress`, next BSE results run).
 - [ ] 12-16 Oct 2026: BSE's depository list holds 81 trades for the week (a usual day has 130); the source itself is thin, asked again every Friday for 80 days.
 - [x] 28 Dec: 1,029 preferential issues at BSE-only companies; pledges of all 111 waiting BSE companies; partly paid lines (IN9...) joined to their company in the depository trades; a check of every date column.
+- [x] 28 Dec: BSE's stale results lists asked again until the due quarter is held; market cap of HMT and Shalimar Paints from all shares x price; old ISINs moved to today's.
 - [ ] Depository trades from 2018 (2.7 lakh rows on BSE) for the research files; no page shows the daily trades below a threshold yet.
 - [x] Preferential issues of BSE-only companies (`collectors/bse/issues.py`). QIPs are not worth a reader: 3 of BSE's 52 since Oct 2025 are of companies not on NSE.
 - [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.

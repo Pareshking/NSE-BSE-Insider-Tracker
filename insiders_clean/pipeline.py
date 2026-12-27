@@ -107,6 +107,7 @@ def run(canonical: dict, run_date: str, calendar_state: dict, vr_master: pd.Data
     # Every company the master knows, not only those with insider or deal filings: a company with only a
     # corporate action, SAST or shareholding filing needs its name and page too (VRL Logistics, audit 22 Oct).
     securities = master.frame()
+    report.data['market_cap_from_shares'] = len(master.cap_from_shares)   # neither exchange's agreed with shares x close
     report.data['market_cap_from_bse'] = len(master.cap_from_bse)   # NSE's figure out of date, BSE's agreed with shares x close
     uni = universe.table(master.frame())   # every ISIN we know, not only those in filings
     report.data['universe'] = universe.report(uni)

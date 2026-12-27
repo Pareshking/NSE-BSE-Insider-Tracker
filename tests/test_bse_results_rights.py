@@ -95,7 +95,7 @@ def test_nse_companies_are_left_to_nse():
     assert br.last_due_quarter(date(2026, 11, 20)) == pd.Timestamp('2026-06-30')   # September still inside its filing time
 
 
-def test_run_reads_writes_and_does_not_ask_twice():
+def test_run_reads_writes_and_does_not_ask_twice(monkeypatch):
     nse = pd.DataFrame([{'isin': 'INE918I01026', 'period_end': '2026-06-30', 'consolidated': 'Consolidated'}])
     s, c = store(nse), Client()
     r = br.run(s, [c], date(2026, 12, 28), 100, log=lambda *_: None)
@@ -107,6 +107,7 @@ def test_run_reads_writes_and_does_not_ask_twice():
     # Bajaj Finserv's June consolidated result is in NSE's table: not shown twice
     b = t[t['bse_code'].eq('532978')]
     assert not (b['period_end'].eq('2026-06-30') & b['consolidated'].eq('Consolidated')).any() and len(b) and r['clean']['on_nse_left_out'] == 1
+    monkeypatch.setattr(br, 'last_due_quarter', lambda today: pd.Timestamp('2025-09-30'))   # the last due quarter is held
     again = Client()
     r2 = br.run(s, [again], date(2026, 12, 29), 100, log=lambda *_: None)
     assert again.asked == [] and r2['fetch_failed'] == 4 and r2['pending'] == 4   # only what is unread is tried again
@@ -207,11 +208,24 @@ def test_a_file_asked_for_at_the_old_address_is_asked_again():
     assert br.readdress(None).empty and br.readdress(r.assign(xbrl_status=br.NO_FILE)).empty      # refused at the right address: not a loop
 
 
-def test_a_company_listed_once_with_nothing_kept_is_asked_again():
+def test_a_company_behind_on_its_quarter_is_asked_until_it_is_held(monkeypatch):
+    """BSE's list is at times an old copy (28 Dec 2026: 11 large finance companies a year behind)."""
     s, c = store(), Client()
-    s.put_json(br.STATE, {'listed': {'500120': '2026-12-20', '532978': '2026-12-20'}, 'ran': '2026-12-27'})
+    s.put_json(br.STATE, {'listed': {'500120': '2026-12-28', '532978': '2026-12-28'}, 'ran': '2026-12-27'})
     br.run(s, [c], date(2026, 12, 28), 100, log=lambda *_: None)
     assert sorted(c.asked) == ['500120', '532978']
     again = Client()
-    br.run(s, [again], date(2026, 12, 29), 100, log=lambda *_: None)
-    assert again.asked == []
+    br.run(s, [again], date(2026, 12, 28), 100, log=lambda *_: None)
+    assert '500120' in again.asked      # still nothing for September 2026
+    monkeypatch.setattr(br, 'last_due_quarter', lambda today: pd.Timestamp('2025-09-30'))
+    last = Client()
+    br.run(s, [last], date(2026, 12, 28), 100, log=lambda *_: None)
+    assert '500120' not in last.asked
+
+
+def test_an_empty_shareholding_list_is_asked_for_once_more():
+    from collectors.bse.client import BSEClient
+    waits, answers = [], [{}, {'Table': [{'a': 1}]}]
+    c = BSEClient(sleep=waits.append)
+    c._payload = lambda *_: answers.pop(0)
+    assert c.shareholding_filings(6) == [{'a': 1}] and waits == [20]
