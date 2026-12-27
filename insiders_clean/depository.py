@@ -12,6 +12,7 @@ flagged as a Reg 29(1) or 29(2) disclosure, in the SAST table's columns, less th
 """
 from __future__ import annotations
 
+import io
 import re
 
 import pandas as pd
@@ -210,3 +211,27 @@ def as_sast(trades: pd.DataFrame, columns: list[str], *filings) -> tuple[pd.Data
         'exchange': 'BSE', 'bse_code': d['bse_code'], 'isin': d['isin'], 'nse_symbol': d['nse_symbol'], 'company_display': d['company'],
         'unmatched_security': False, 'source': 'depository'})
     return out, n
+
+
+DAYS = ('transaction_date', 'trade_date_from', 'trade_date_to', 'trade_date_filed', 'broadcast_date')
+
+
+def join(filings: pd.DataFrame, more: pd.DataFrame) -> pd.DataFrame:
+    """The filings with the depository's rows under them, each day written the way the filings' own column writes it (text, a date
+    or a timestamp): one column of two kinds cannot be saved, and that stopped the whole BSE step on 27 Dec 2026."""
+    more = more.copy()
+    for c in DAYS:
+        if c not in more:
+            continue
+        have = filings[c].dropna() if c in filings else pd.Series(dtype=object)
+        day = pd.to_datetime(more[c], errors='coerce')
+        one = have.iloc[0] if len(have) else ''
+        if isinstance(one, str):
+            more[c] = day.dt.strftime('%Y-%m-%d').where(day.notna(), None)
+        elif not isinstance(one, pd.Timestamp):
+            more[c] = day.dt.date.where(day.notna(), None)
+        else:
+            more[c] = day
+    out = pd.concat([filings.assign(source='filing'), more], ignore_index=True)
+    out.to_parquet(io.BytesIO(), index=False)     # refused here, where the caller keeps the filings, not at the save
+    return out

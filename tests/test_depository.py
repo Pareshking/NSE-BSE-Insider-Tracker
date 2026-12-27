@@ -101,3 +101,18 @@ def test_the_first_run_reads_the_window_and_the_next_only_the_last_weeks():
     bse.asked, bse.rows = [], [row(1), row(9, day='2026-12-24')]
     t = collect.update(store, bse, date(2026, 12, 28), Master(), stats := {})
     assert bse.asked[0][1] == date(2026, 12, 7) and stats['new'] == 1 and len(t) == 3
+
+
+def test_the_joined_table_can_be_saved_whatever_the_filings_dates_are():
+    import io
+    t, _ = trades(row(1, day='2026-12-08', reg='29(2)', qty=300000))
+    base = filing(event_id='f1', transaction_date='2026-12-01', trade_date_from='2026-12-01', broadcast_ts='02 Dec 2026', broadcast_date=pd.Timestamp('2026-12-02'),
+                  is_promoter=False, is_market=True, shares_sold=999.0, isin='INE222A01011')
+    as_date = base.assign(**{c: [date(2026, 12, 1)] for c in ('transaction_date', 'trade_date_from', 'trade_date_to')})
+    for f in (base, as_date, base.assign(transaction_date=pd.Timestamp('2026-12-01'))):
+        more, _n = D.as_sast(t, list(f.columns), f)
+        got = D.join(f, hold_back(more)[0])
+        buf = io.BytesIO()
+        got.to_parquet(buf, index=False)
+        back = pd.read_parquet(buf)
+        assert back['source'].tolist() == ['filing', 'depository'] and [str(d)[:10] for d in back['transaction_date']] == ['2026-12-01', '2026-12-08']
