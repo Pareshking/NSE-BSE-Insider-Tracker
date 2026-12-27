@@ -424,7 +424,7 @@ def run(r2, only=()) -> int:
                 x = load_prefix(r2, BUCKET, 'prices/daily/')
                 x['date'] = pd.to_datetime(x['date'])
                 x = x.dropna(subset=['isin'])
-                x = x[x['isin'].astype(str).str.match(r'INE.{5}01')]
+                x = x[x['isin'].astype(str).str.match(r'INE.{4}01')]
                 print('price columns:', ', '.join(x.columns))
                 x = adjust.regular_series(x)
                 x['_v'] = pd.to_numeric(x['value'], errors='coerce').fillna(0)
