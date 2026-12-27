@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, test, signal-only, frameworks, strength, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, others-check, others, test, signal-only, frameworks, strength, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -33,7 +33,7 @@ permissions:
 # The research runs touch only research/ and one artifact. The one that asks NSE keeps to the shared line, so NSE is never
 # asked by two runs at once; the others have their own.
 concurrency:
-  group: ${{ (inputs.research == 'save-bse' || startsWith(inputs.research, 'bse-old-') || inputs.research == 'test' || startsWith(inputs.research, 'early') || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'strength' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}-{1}', inputs.research, startsWith(inputs.research, 'bse-old-') && inputs.from || '') || 'r2-archive-writes' }}
+  group: ${{ (inputs.research == 'save-bse' || startsWith(inputs.research, 'bse-old-') || inputs.research == 'test' || startsWith(inputs.research, 'early') || startsWith(inputs.research, 'others') || inputs.research == 'signal-only' || inputs.research == 'frameworks' || inputs.research == 'strength' || inputs.research == 'splits' || inputs.research == 'against' || inputs.research == 'dry-run') && format('research-{0}-{1}', inputs.research, startsWith(inputs.research, 'bse-old-') && inputs.from || '') || 'r2-archive-writes' }}
   cancel-in-progress: false
 
 jobs:
@@ -67,6 +67,9 @@ jobs:
             # reads only: the site's signals on 2010-2015 (docs/EARLY_TEST.md); early-check prints counts and no return
             early-check) python -u scripts/early_test.py --check ;;
             early) python -u scripts/early_test.py ;;
+            # reads only: placements, QIPs, stakes, buybacks, pledges, fund portfolios, foreign holdings (docs/OTHERS_TEST.md)
+            others-check) python -u scripts/others_test.py --check ;;
+            others) python -u scripts/others_test.py ;;
             save-bse) python -u scripts/research_save.py --what bse ;;
             # then the nightly record as it would read with these results: writes nothing
             test) python -u scripts/research_test.py && python -u scripts/precompute_slim.py --dry-run ;;
