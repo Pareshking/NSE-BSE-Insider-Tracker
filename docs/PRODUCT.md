@@ -100,7 +100,8 @@ reader can't get by scrolling the exchange pages:
 - **Speed: parallel requests only to hosts that are slow to answer** (owner, Nov 2026, with the speed fixes
   #315-#318, after the BSE speed test of PR #313, 20 Nov). A host that is slow to answer but not slow to allow (BSE:
   3.5 s an answer one at a time, 0.13 s four at a time, 40 of 40 answered) is asked by at most 4 clients side by side, each with its own session and a 1-2 s pause;
-  the first refusal (401/403/429) stops them all for the run, with no retry around it. NSE is never asked in
+  the first refusal (401/403/429) stops them all for the run, with no retry around it.
+  For the one-time read of the 2010-2015 filings only, up to 12 (owner, 27 Dec 2026: "Use work around for faster even for BSE"), each with the same pause; the first refusal still stops them all. NSE is never asked in
   parallel, with one exception: filing text downloads from NSE's archive host, up to 4 at once (owner, 11 Dec 2026,
   knowing that downloads are about 2% of that run's time and that the host also serves the price files). Our own bucket (R2) and separate sites (one fund house each) are not covered by the limit: raw flush runs
   16 at a time, fund houses side by side with each house's own requests sequential (#317). In code:

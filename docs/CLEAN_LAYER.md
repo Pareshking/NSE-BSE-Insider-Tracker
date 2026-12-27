@@ -604,6 +604,10 @@ dry run; dry run is the default and writes nothing), or locally:
     to one trade only and the trades of a page must stand alike. All 367 filings of 1 to 10 Aug 2011 read by both: 171 read either way, 314 trades became 265, opposites 33 became 1 (a real sale whose
     form says "Market Purchase"). By eye on 9 pages: the dropped ones were false but for one real sale; one false trade is left (another form layout), and rows can still be missed. What version 1 wrote is read again.
     A trade whose label says the opposite of its numbers must not enter a backtest.
+  - **BSE's own SAST table reaches 2010 with no PDF to read** (found 27 Dec 2026 on the owner's hint): about 580 to 2,065 rows a month in seven months tried, with buy or sale, quantity, dates and mode; regulations 7(1),
+    7(1A), 7(3) and 3(3) until late 2011, then 29(1), 29(2), 10(5), 10(6). It holds large holders and promoters only, not the smaller trades of directors, so it adds to the PDFs and does not replace them. The same trade
+    is often there more than once (2,578 of 8,783 rows share holder, date and quantity with another): to be counted once before any test. `scripts/bse_old_sast.py` (research = `bse-old-sast`), to `research/early/bse/sast/`.
+  - Speed: a machine reads about 26 scans a minute, as fast as it downloads them, so shorter pauses alone gain nothing. The read is spread over up to 12 machines.
   - Before any backtest: value must be checked against quantity times the day's price (one of the 30 values lost a digit); whether the half not read differs by size of company; which filings are the
     same trade told twice; and BSE codes put to ISINs, delisted companies included.
   - **The forms carry PANs and home addresses: neither is ever stored, logged or shown.** Names are not kept either, only role words (promoter, director...). The PDFs stay on BSE's site.
