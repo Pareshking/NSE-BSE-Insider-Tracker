@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
+from pathlib import Path
 
 from collectors.mf_portfolios import apis, apis2
 from collectors.mf_portfolios.find import UA, House
 
 _YEAR = date.today().year
-_FY = _YEAR if date.today().month >= 4 else _YEAR - 1     # Indian financial year (April to March) it starts in
 
 
 def _trust(month: str) -> list[tuple[str, str]]:
@@ -60,6 +60,17 @@ def _zerodha(month: str) -> list[tuple[str, str]]:
     return re.findall(r'"name":"([^"]+)","url":"(https://[^"]+/portfolio-disclosures/[^"]+)"', t)
 
 
+def _saved(key: str):
+    """The month's file addresses from saved_lists.json, for a house whose page refuses GitHub's runners while its files' own server
+    may not (28 Dec 2026). The list is taken from the house's page on a machine the page answers: scripts/mf_saved_lists.py."""
+    def listed(month: str) -> list[tuple[str, str]]:
+        import json
+        lists = json.loads((Path(__file__).parent / 'saved_lists.json').read_text())
+        label = f'{calendar.month_name[int(month[5:])]} {month[:4]}'
+        return [(f'Monthly portfolio {label}', u) for u in lists.get(key, {}).get(month, [])]
+    return listed
+
+
 HOUSES = [
     House('sbi', 'SBI Mutual Fund', 'https://www.sbimf.com/portfolios', render=True, must=r'all[ -]schemes'),
     House('nippon', 'Nippon India Mutual Fund',
@@ -69,6 +80,9 @@ HOUSES = [
           render=True, must=r'monthly'),
     House('dsp', 'DSP Mutual Fund', 'https://www.dspim.com/mandatory-disclosures/portfolio-disclosures', must=r'month[_ -]?end'),
     House('ppfas', 'PPFAS Mutual Fund', 'https://amc.ppfas.com/downloads/portfolio-disclosure/', must=r'monthly'),
+    House('whiteoak', 'WhiteOak Capital Mutual Fund', 'https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios',
+          mode='all', api=_saved('whiteoak'), base_exclude=False),
+    House('bajaj', 'Bajaj Finserv Mutual Fund', 'https://www.bajajamc.com/downloads', mode='all', api=_saved('bajaj'), base_exclude=False),
     House('barodabnp', 'Baroda BNP Paribas Mutual Fund', 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme',
           must=r'monthly', api=apis2.barodabnp),   # the date is in the text beside each link (Nov 2026 file name: no year)
     House('hdfc', 'HDFC Mutual Fund', 'https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio',
@@ -210,12 +224,8 @@ NOT_COLLECTED = [
     ('IL&FS Mutual Fund (IDF)', 'an infrastructure debt fund: no equity'),
     ('Angel One Mutual Fund', 'its site answers HTTP 403 (AWS load balancer, "403 Forbidden") to the GitHub runners the '
                               'collector runs on, to a plain request and to a browser visit'),
-    ('WhiteOak Capital Mutual Fund', 'its page and file list service answer HTTP 403 (CloudFront, "The request could not '
-                                     'be satisfied") to the GitHub runners the collector runs on, also to a browser visit'),
     ('Edelweiss Mutual Fund', 'its portfolio page answers HTTP 403 "Access Denied" to a browser visit from the GitHub '
                               'runners the collector runs on (probe 44666019308)'),
-    ('Bajaj Finserv Mutual Fund', 'its downloads page answers HTTP 403 (CloudFront, "The request could not be '
-                                  'satisfied") to the GitHub runners the collector runs on, also to a browser visit'),
 ]
 
 # Houses whose page or list service refuses the GitHub runners the collector runs on. Angel One, WhiteOak and Bajaj
@@ -223,20 +233,13 @@ NOT_COLLECTED = [
 # 403 to an ordinary browser visit from a runner too (probes 44663322178 and 44666019308, 20 Nov 2026: Angel One from an
 # AWS load balancer, WhiteOak and Bajaj from CloudFront, Edelweiss "Access Denied"). The same requests are answered from
 # a cloud machine elsewhere (20 Nov 2026), so nothing in the request is wrong: the runners' addresses are refused.
-# Nothing is worked around. Listed in NOT_COLLECTED, left out of the default run, and kept here so `--house bajaj` reads
-# them by hand from a machine they answer; mf-probe.yml asks them again from a runner. Access requests:
-# docs/MF_ACCESS_REQUESTS.md.
+# WhiteOak and Bajaj are read since 28 Dec 2026: their lists are taken where the page answers (saved_lists.json), the files
+# from the house's own file server. The two below are listed in NOT_COLLECTED and left out of the default run. Access
+# requests: docs/MF_ACCESS_REQUESTS.md.
 RUNNER_BLOCKED = [
     House('angelone', 'Angel One Mutual Fund', 'https://www.angelonemf.com/downloads', mode='all', must=r'monthly-portfolio'),
-    House('whiteoak', 'WhiteOak Capital Mutual Fund', 'https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios',
-          mode='all', must=r'monthly portfolio', api=apis2.whiteoak),
     # Edelweiss: read in a browser (apis2.edelweiss); until 20 Nov 2026 it also failed on the nested-Playwright error.
     House('edelweiss', 'Edelweiss Mutual Fund', apis2.EDELWEISS, must=r'monthly', api=apis2.edelweiss),
-    # Portfolio tab, then the Monthly Portfolio year and month lists (the 28th and 29th <select> on the page): this
-    # financial year's and last year's, each month in turn; each pick draws that month's one file.
-    House('bajaj', 'Bajaj Finserv Mutual Fund', 'https://www.bajajamc.com/downloads', render=True, must=r'monthly-portfolio',
-          click=["css=a:text-is('Portfolio')"] + [c for fy in (_FY, _FY - 1) for c in
-                 [f'select:27:{fy}-{(fy + 1) % 100:02d}'] + [f'select:28:{calendar.month_name[(i + 3) % 12 + 1]}' for i in range(12)]]),
 ]
 
 # Union refuses connections from outside India (geography, not a bot check): every machine we have (a cloud machine,
