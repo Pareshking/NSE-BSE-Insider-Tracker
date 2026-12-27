@@ -130,6 +130,16 @@ def drop_sast_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     at = pd.to_datetime(df['broadcast_ts'], errors='coerce', format='mixed') if 'broadcast_ts' in df else pd.Series(pd.NaT, index=df.index)
     order = df.assign(_at=at).sort_values('_at', kind='stable')
     keep = ~order.duplicated(cols, keep='last')
+    # the same disclosure under a longer or shorter spelling of one name ("Gulshan V Chopra" and "Gulshan Chopra", Niraj Cement,
+    # 20 Nov 2026: one move of 21.44 points listed twice): every word of one name is in the other, all else equal
+    rest = [c for c in cols if c != 'acquirer_id']
+    left = order[keep]
+    words = left['acquirer_id'].astype(str).str.split('-').map(set)
+    for _, g in left[left.duplicated(rest, keep=False) & left['shares_traded'].notna()].groupby(rest, dropna=False):
+        idx = list(g.index)
+        for i, a in enumerate(idx):
+            if any(len(words[a] & words[b]) >= 2 and (words[a] <= words[b] or words[b] <= words[a]) for b in idx[i + 1:]):
+                keep[a] = False
     return order[keep].drop(columns='_at').sort_index(), int((~keep).sum())
 
 

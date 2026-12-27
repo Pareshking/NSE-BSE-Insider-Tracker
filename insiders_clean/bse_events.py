@@ -145,6 +145,9 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, nse: pd.DataFrame |
         extra['not_parsed_yet'] = int((~parsed).sum())
         df = df[parsed]
         nse = None   # BSE-only companies: nothing to link
+    if stream == 'sast':   # one disclosure filed again is one row, as on NSE's list (27 Dec 2026)
+        from collectors.nse_events.parsers import drop_sast_refilings
+        df, extra['refiled_removed'] = drop_sast_refilings(df)
     df = link_to_nse(df, nse, stream)
     if stream == 'sast':   # holders that are not investors, kept with a reason (insiders_clean/sast.py, 19 Nov 2026)
         df, extra['held_back'] = sast_rules.hold_back(df)
@@ -152,6 +155,36 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, nse: pd.DataFrame |
               'unmatched_securities': int(df['unmatched_security'].sum()),
               'nse_rows_compared': 0 if nse is None else len(nse), **extra}
     return df.reset_index(drop=True), counts
+
+
+PLEDGE_NEAR = 7   # days: a pledge filing this close to BSE's, from the same company, is taken as the same news
+
+
+def unread_pledges(listed: pd.DataFrame | None, reg31: pd.DataFrame | None, trades: pd.DataFrame | None, ref,
+                   days: int = 90) -> dict:
+    """{isin: the latest day a Reg 31 filing was made on BSE that we list and have not read}, over the `days` to `ref`, where
+    no pledge row we did read (NSE's Reg 31 feed, or an insider filing of a pledge) was made public within PLEDGE_NEAR days of
+    it. Its shares and lender are in a PDF, so a page may say it exists, never "no pledge" (27 Dec 2026: Varmora's filings of
+    22 and 26 Dec were listed while its page said no red flags)."""
+    if listed is None or listed.empty or not {'isin', 'broadcast_date'} <= set(listed.columns):
+        return {}
+    ref = pd.Timestamp(ref).normalize()
+    b = listed.assign(_d=pd.to_datetime(listed['broadcast_date'], errors='coerce').dt.normalize()).dropna(subset=['isin', '_d'])
+    b = b[(b['_d'] <= ref) & (b['_d'] > ref - pd.Timedelta(days=days))]
+    read: dict = {}
+    if reg31 is not None and not reg31.empty and {'symbol', 'broadcast_date'} <= set(reg31.columns):
+        for s, d in zip(reg31['symbol'].astype(str).str.upper(), pd.to_datetime(reg31['broadcast_date'], errors='coerce')):
+            read.setdefault(s, []).append(d)
+    if trades is not None and not trades.empty and {'isin', 'kind', 'broadcast_date'} <= set(trades.columns):
+        t = trades[trades['kind'].astype(str).str.startswith('pledge')]
+        for i, d in zip(t['isin'], pd.to_datetime(t['broadcast_date'], errors='coerce')):
+            read.setdefault(i, []).append(d)
+    out: dict = {}
+    for i, s, d in zip(b['isin'], b['nse_symbol'].astype(str).str.upper() if 'nse_symbol' in b else b['isin'], b['_d']):
+        near = [x for x in read.get(i, []) + read.get(s, []) if pd.notna(x) and abs((x.normalize() - d).days) <= PLEDGE_NEAR]
+        if not near:
+            out[i] = max(d, out.get(i, d))
+    return out
 
 
 def with_bse(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:

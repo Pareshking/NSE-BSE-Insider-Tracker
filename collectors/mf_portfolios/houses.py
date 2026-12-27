@@ -93,7 +93,9 @@ HOUSES = [
           must=r'monthly_portfolio_disclosure'),
     House('oldbridge', 'Old Bridge Mutual Fund', 'https://oldbridgemf.com/statutory-disclosures.html', mode='all',
           must=r'_portfolio_', exclude=r'notice|overlap|(?<![a-z])hy_|half',   # HY_..._March26: the half-yearly one
-          index='Old-Bridge-Mutual-Fund'),   # Jan 2026 and Jun 2026 file names lack '_portfolio_' or the month
+          index='Old-Bridge-Mutual-Fund',
+          # March 2026: only Flexi Cap's monthly file is on the page; the half-yearly statement of the same day has all three schemes in full
+          stand_in={'2026-03': 'https://oldbridgemf.com/uploads/HY_OBMF_Portfolio_March26_4d69f7c64f.xlsx'}),   # Jan 2026 and Jun 2026 file names lack '_portfolio_' or the month
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
           must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,

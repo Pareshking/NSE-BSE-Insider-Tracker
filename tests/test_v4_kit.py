@@ -65,7 +65,7 @@ def test_the_stylesheet_reads_tokens_only_and_is_loaded_last():
     css = (theme.HERE / 'v4.css').read_text(encoding='utf-8')
     import re
     assert not re.search(r'#[0-9a-fA-F]{3,8}\b', re.sub(r'/\*.*?\*/', '', css, flags=re.S))     # no colour of its own
-    assert 'important' not in re.sub(r'/\*.*?\*/', '', css, flags=re.S) and theme.CSS_FILES[-1] == 'v4.css'
+    assert 'important' not in re.sub(r'/\*.*?\*/', '', css, flags=re.S) and theme.CSS_FILES[-2:] == ('v4.css', 'plain.css')   # the plain kit's rules start with .pl or .st-key-pl_
     for token in ('fs-v4-headline', 'fs-v4-dek', 'fs-v4-numeral', 'series-mf', 'own-promoter', 'mark-sast', 'series-dii'):
         assert token in {**theme.COLORS, **theme.TYPE}, token
 

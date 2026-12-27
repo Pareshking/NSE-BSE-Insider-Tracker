@@ -1066,6 +1066,79 @@ def market_flows_check(r2) -> int:
     return 0
 
 
+def mf_flows(r2) -> int:
+    """MF_FLOWS (27 Dec 2026): each month's net fund buying worked out from the portfolios, beside SEBI's own figure, on the filed shares
+    (gross) and with hedged shares taken off (what the site shows); then, per month, the houses and shares behind the gap and how much
+    was hedged. Finds a month where part of a house's portfolio, or its hedges, was not read. Read-only."""
+    H = read_parquet(r2, 'clean/current/mf_holdings.parquet')
+    ch = read_parquet(r2, 'clean/current/mf_changes.parquet')
+    f = read_parquet(r2, 'clean/current/market_flows.parquet')
+    f = f[(f['source'] == 'sebi') & (f['category'] == 'mf') & (f['segment'] == 'equity')].assign(m=lambda x: pd.to_datetime(x['date']).dt.strftime('%Y-%m'))
+    sebi, days = f.groupby('m')['net_cr'].sum(), f.dropna(subset=['net_cr']).groupby('m').size()
+    H = H[H['kind'].fillna('mf').eq('mf')] if 'kind' in H else H
+    ch = ch[ch['house_kind'].eq('mf')] if 'house_kind' in ch else ch
+    gross = 'shares_gross' if 'shares_gross' in H else 'shares'
+    px = H.groupby(['month', 'isin']).agg(v=('value_lakh', 'sum'), s=(gross, 'sum'))
+    px = (px['v'] * 1e5 / px['s'].where(px['s'].gt(0))).rename('px')
+    ms = sorted(ch['month'].unique())
+    before = {b: a for a, b in zip(sorted(H['month'].unique()), sorted(H['month'].unique())[1:])}
+    g0 = H.set_index(['month', 'amc', 'isin'])[gross]
+    x = ch.join(px, on=['month', 'isin'])
+    prev = x['month'].map(before)
+    # an exit by every house has no price at the later month-end: the earlier one stands in, on the later share basis
+    old = px.reindex(pd.MultiIndex.from_arrays([prev, x['isin_before'].fillna(x['isin'])])).to_numpy()
+    x['px'] = x['px'].fillna(pd.Series(old, index=x.index) / x['factor'])
+    was = g0.reindex(pd.MultiIndex.from_arrays([prev, x['amc'], x['isin_before'].fillna(x['isin'])])).fillna(0).to_numpy()
+    now = g0.reindex(pd.MultiIndex.from_arrays([x['month'], x['amc'], x['isin']])).fillna(0).to_numpy()
+    x['net'], x['gross'] = x['change'] * x['px'] / 1e7, (now - was * x['factor']) * x['px'] / 1e7
+    hv = H.assign(hv=H.get('hedged', 0) * pd.MultiIndex.from_frame(H[['month', 'isin']]).map(px).to_numpy() / 1e7, val=H['value_lakh'] / 100)
+    tot = hv.groupby('month').agg(value=('val', 'sum'), hedged=('hv', 'sum'), houses=('amc', 'nunique'))
+    print('--- month | SEBI net (days) | portfolios, filed shares | portfolios, hedges off | hedged at month-end | held at month-end | houses (Rs Cr)')
+    for m in ms:
+        y = x[x['month'] == m]
+        print(f'{m} | {sebi.get(m, float("nan")):10,.0f} ({days.get(m, 0):2d}) | {y["gross"].sum():11,.0f} | {y["net"].sum():11,.0f} | {tot.at[m, "hedged"]:11,.0f} | {tot.at[m, "value"]:12,.0f} | {int(tot.at[m, "houses"])}')
+    val = hv.pivot_table(index='amc', columns='month', values='val', aggfunc='sum')
+    hed = hv.pivot_table(index='amc', columns='month', values='hv', aggfunc='sum')
+    for m in ms[-12:]:
+        y = x[x['month'] == m]
+        a = y.groupby('amc')[['gross', 'net']].sum()
+        a['held_before'], a['held'] = val[before[m]].reindex(a.index), val[m].reindex(a.index)
+        a['hedged_before'], a['hedged'] = hed[before[m]].reindex(a.index), hed[m].reindex(a.index)
+        a = a.reindex(a[['gross', 'net']].abs().max(axis=1).sort_values(ascending=False).index).head(7)
+        print(f'\n--- {m}: houses\n' + a.round(0).to_string())
+        b = y.groupby('isin').agg(name=('name', 'first'), gross=('gross', 'sum'), net=('net', 'sum'), houses=('amc', 'nunique'), factor=('factor', 'max'))
+        print(b.reindex(b[['gross', 'net']].abs().max(axis=1).sort_values(ascending=False).index).head(8).round(1).to_string())
+    return 0
+
+
+def mf_rebuild_flows(r2) -> int:
+    """MF_REBUILD: the fund tables rebuilt in memory with this branch's code, nothing written, then MF_FLOWS on them."""
+    import clean_writer
+    import mf_portfolios
+    made: dict = {}
+    clean_writer.put_parquet = lambda _r2, key, df, *a, **k: made.__setitem__(key, df)
+    rep = mf_portfolios.rebuild(r2)
+    print('actions left out:', rep['actions_left_out'])
+    print('house-months compared as filed:', rep['hedge_months_as_filed'])
+    print('scheme rows not adding up:', rep['schemes'].get('not_adding_up'))
+    print('--- schemes carried (no file that month)\n' + pd.DataFrame(rep['carried']).to_string())
+    print('not carried:', rep['not_carried'])
+    a = pd.concat([read_parquet(r2, f'clean/current/{k}.parquet') for k in ('actions', 'bse_actions')], ignore_index=True)
+    a = a[a['purpose'].astype(str).str.contains('demerg|arrange|amalg|merger|spin', case=False)]
+    print('--- demergers and mergers filed\n' + a[[c for c in ('nse_symbol', 'symbol', 'company', 'isin', 'ex_date', 'purpose') if c in a]].to_string())
+    print('--- shares given for shares\n' + pd.DataFrame(rep['swaps']).to_string())
+    st = made['clean/current/mf_stock_month.parquet']
+    st = st[st['house_kind'].eq('mf')]
+    f = read_parquet(r2, 'clean/current/market_flows.parquet')
+    f = f[(f['source'] == 'sebi') & (f['segment'] == 'equity')]
+    t = pd.DataFrame({'sebi': f.groupby(pd.to_datetime(f['date']).dt.strftime('%Y-%m'))['net_cr'].sum(), 'ours, traded': st[~st['new_issue']].groupby('month')['filed_net_cr'].sum(),
+                      'new issues': st[st['new_issue']].groupby('month')['filed_net_cr'].sum(), 'site (hedges off)': st.groupby('month')['all_net_cr'].sum()})
+    print("--- on SEBI's basis, Rs Cr\n" + t.round(0).to_string())
+    real = globals()['read_parquet']
+    globals()['read_parquet'] = lambda r, k: made[k] if k in made else real(r, k)
+    return mf_flows(r2)
+
+
 def mf_stock(r2, sym: str, pattern: str = '') -> int:
     """MF_STOCK:SYMBOL[:regex] (19 Nov): every fund table row behind one company on the Funds page (mf_holdings,
     mf_changes, mf_stock_month, its shareholding total_shares, actions), ISINs found by symbol and by name, and the
@@ -1413,8 +1486,21 @@ def promoter_pct(r2) -> int:
 def main() -> int:
     r2 = r2_client()
     syms = [x.strip().upper() for x in os.environ.get('SYMBOLS', '').split(',') if x.strip()]
+    if syms == ['ERRORS_27DEC']:   # the rows behind the site errors listed on 27 Dec (docs/TODO.md)
+        import errors_peek
+        return errors_peek.run(r2)
+    if syms == ['ERRORS_AFTER']:   # the rules that fix them, run on the real tables (nothing written)
+        import errors_peek
+        return errors_peek.after(r2)
     if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
         return promoter_pct(r2)
+    if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
+        import mf_gap_peek
+        return mf_gap_peek.run(r2)
+    if syms == ['MF_REBUILD']:
+        return mf_rebuild_flows(r2)
+    if syms == ['MF_FLOWS']:   # funds' months against SEBI's (27 Dec 2026)
+        return mf_flows(r2)
     if syms == ['MARKET_FLOWS']:   # is November's FPI equity figure real (19 Nov)
         return market_flows_check(r2)
     if syms == ['MCAP_GAP']:     # why a BSE-only row is still on the latest market cap: no shares, or no BSE close
@@ -1467,6 +1553,22 @@ def main() -> int:
         return results_xbrl(r2, [syms[0].split(':', 1)[1]] + syms[1:])
     if syms == ['DEAL_DAYS']:    # TODO 18: bulk and block deals per day and exchange around 07-08 Oct 2026
         return deal_days(r2)
+    if syms == ['MF_HEDGES']:   # futures matched to no company; how far arbitrage schemes are hedged (27 Dec 2026)
+        import mf_hedges_peek
+        return mf_hedges_peek.run(r2)
+    if syms and syms[0].startswith('MF_LISTING:'):   # what a house's own site lists for a month (27 Dec 2026)
+        import mf_listing_peek
+        for x in syms:
+            mf_listing_peek.run(x.split(':')[1].lower(), x.split(':')[2])
+        return 0
+    if syms and syms[0].startswith(('MF_FUTURES:', 'MF_FILES:')):   # how a house files its stock futures, from raw (27 Dec 2026)
+        import mf_futures_peek
+        for x in syms:
+            if x.startswith('MF_FILES:'):
+                mf_futures_peek.files(r2, x.split(':')[1].lower(), x.split(':')[2:])
+                continue
+            mf_futures_peek.run(r2, x.split(':')[1].lower(), x.split(':')[2:])
+        return 0
     if syms and syms[0].startswith('MF_STOCK:'):   # one company's fund rows and raw scheme lines (19 Nov)
         parts = syms[0].split(':')
         return mf_stock(r2, parts[1], parts[2] if len(parts) > 2 else '')

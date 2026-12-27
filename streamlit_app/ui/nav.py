@@ -21,10 +21,16 @@ export default function (component) {
   window.__insidersPaths = new Set((data && data.paths) || []);
   if (window.__insidersNav) return;
   window.__insidersNav = true;
+  // the marked tab is brought into view on a phone, where the row of tabs is wider than the screen
+  const seen = new WeakSet();
+  const show = () => { const t = document.querySelector('.pl .tabs [aria-current]'); if (!t || seen.has(t)) return; seen.add(t);
+    const box = t.parentElement; box.scrollLeft = Math.max(0, t.offsetLeft - box.offsetLeft - (box.clientWidth - t.offsetWidth) / 2); };
+  new MutationObserver(show).observe(document.body, { childList: true, subtree: true });
+  show();
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest('a[href]');
-    if (!a || !a.closest('[data-testid="stHtml"]') || (a.target && a.target !== '_self')) return;
+    if (!a || !a.closest('[data-testid="stHtml"], .pl') || (a.target && a.target !== '_self')) return;
     const href = a.getAttribute('href') || '';
     if (!href.startsWith('/') || href.startsWith('//')) return;
     const path = href.split(/[?#]/)[0].replace(/^\\/+|\\/+$/g, '');

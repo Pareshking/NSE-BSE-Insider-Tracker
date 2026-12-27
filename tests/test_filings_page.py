@@ -337,5 +337,6 @@ filings_all.render()
 
 def test_filings_is_in_the_menu():
     src = (__import__('pathlib').Path(__file__).resolve().parents[1] / 'streamlit_app' / 'app.py').read_text()
-    more = src.split("'More': [", 1)[1].split('],', 1)[0]
-    assert "url_path='filings-all'" in more
+    assert "url_path='filings-all'" in src and "url_path='filings-all-full'" in src
+    from ui import plain
+    assert 'filings-all' in [a for _, items in plain.GROUPS for a, _ in items]

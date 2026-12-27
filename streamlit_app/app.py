@@ -75,6 +75,9 @@ from screens.search import search_options
 from data import store
 from insiders_clean.freshness import update_late  # noqa: E402
 from ui import kit, theme, v4
+from ui import plain  # noqa: E402
+from screens.plain import company as plain_company  # noqa: E402
+from screens.plain import evidence, evidence_more, hub, home, mine  # noqa: E402
 
 theme.inject()
 
@@ -88,37 +91,55 @@ M = lambda name: f':material/{name}:'  # noqa: E731 -- Material icon shortcode
 # without requiring AI API, do it"): one page per question. The top bar keeps the daily pages in sight and groups the rest.
 # Redesign of 13 Nov 2026 (owner: dense tables, a Situations page, 9 pages; design synthesis of 12 Nov from the raw
 # exchange data): the menu holds the 9 pages; the earlier pages stay reachable by their addresses.
-SECTIONS = {
-    '': [
-        # Dashboard first and the default (owner, 19 Nov 2026: "Why don't we have a beautiful dashboard?"); Today stays as it is
-        st.Page(dashboard.render, title='Dashboard', icon=M('dashboard'), url_path='dashboard', default=True),
-        st.Page(proto.today, title='Today', icon=M('today'), url_path='today'),
-        # Ideas beside Today (owner, 17 Dec 2026: "Which companies should I track? Why?"; "Existing pages stays, add new
-        # page"): buy, research and avoid cards from insiders_clean/cards.py; Dashboard stays the default
-        st.Page(ideas_page.render, title='Ideas', icon=M('lightbulb'), url_path='ideas'),
-        st.Page(proto.insiders, title='Insiders', icon=M('person'), url_path='insiders'),
-        st.Page(funds.render, title='Funds', icon=M('account_balance_wallet'), url_path='funds'),
-        # Foreign investors beside Funds (owner, 28 Nov 2026: "what FII buying, like we did for Funds"): market flows, sectors,
-        # quarterly holdings and large deals; no month-end portfolio exists for FPIs (screens/foreign_investors.py)
-        st.Page(foreign_investors.render, title='Foreign investors', icon=M('public'), url_path='foreign-investors'),
-        st.Page(proto.deals, title='Deals', icon=M('swap_horiz'), url_path='deals'),
-        st.Page(proto.stakes, title='Stakes', icon=M('pie_chart'), url_path='stakes'),
-        st.Page(proto.situations, title='Situations', icon=M('local_offer'), url_path='situations'),
-    ],
-    'More': [
-        st.Page(proto.results, title='Results', icon=M('receipt_long'), url_path='results'),
-        st.Page(proto.calendar, title='Calendar', icon=M('calendar_month'), url_path='calendar'),
-        # Every filing, by day if wanted: in the menu from 19 Nov (owner could not find a day's insider buys; the
-        # page was only reachable by its address)
-        st.Page(filings_all.render, title='Filings', icon=M('list'), url_path='filings-all'),
-        st.Page(company.render, title='Companies', icon=M('apartment'), url_path='company'),
-        st.Page(proto.investors_directory, title='Investors', icon=M('account_balance'), url_path='investors'),
-        st.Page(proto.data_health, title='Data health', icon=M('fact_check'), url_path='data-health'),
-        # Words and units explained once (owner, 28 Nov 2026: the redesign's glossary; docs/BENCHMARK_TIPSHEET.md)
-        st.Page(glossary.render, title='Glossary', icon=M('menu_book'), url_path='glossary'),
-        st.Page(method.render, title='Method', icon=M('rule'), url_path='method'),
-    ],
-}
+# Redesign of 27 Dec 2026 (owner: "even 1 name is good if it's strong signal"; "I want clean and informative website"; approved: "build
+# the design"): three places (This week, My stocks, Evidence), one finding a page, drawn by screens/plain with ui/plain.py. Nothing was
+# dropped ("don't drop anything without asking"): each page it replaced is kept whole at its name with "-full", linked from the new one,
+# and every other earlier page stays at its own address, from "Older pages" at the foot.
+PLAIN = [
+    st.Page(home.render, title='This week', icon=M('today'), url_path='week', default=True),
+    st.Page(mine.render, title='My stocks', icon=M('star'), url_path='my-stocks'),
+    st.Page(hub.render, title='Evidence', icon=M('list'), url_path='evidence'),
+    st.Page(plain_company.render, title='Company', icon=M('apartment'), url_path='company'),
+    st.Page(evidence.insiders, title='Insiders', icon=M('person'), url_path='insiders'),
+    st.Page(evidence.funds, title='Funds', icon=M('account_balance_wallet'), url_path='funds'),
+    st.Page(evidence.foreign, title='Foreign investors', icon=M('public'), url_path='foreign-investors'),
+    st.Page(evidence.deals, title='Big deals', icon=M('swap_horiz'), url_path='deals'),
+    st.Page(evidence_more.investors, title='Investors', icon=M('account_balance'), url_path='investors'),
+    st.Page(evidence_more.sectors, title='Sectors', icon=M('category'), url_path='sectors'),
+    st.Page(evidence.warnings, title='Warnings', icon=M('warning'), url_path='warnings'),
+    st.Page(evidence.stakes, title='Stake changes', icon=M('pie_chart'), url_path='stakes'),
+    st.Page(evidence_more.dates, title='Dates', icon=M('calendar_month'), url_path='dates'),
+    st.Page(evidence_more.offers, title='Offers', icon=M('local_offer'), url_path='offers'),
+    st.Page(evidence_more.ideas, title='All ideas', icon=M('lightbulb'), url_path='ideas'),
+    st.Page(evidence_more.results, title='Results', icon=M('receipt_long'), url_path='results'),
+    st.Page(evidence_more.filings, title='Filings', icon=M('list'), url_path='filings-all'),
+    st.Page(evidence_more.about, title='About the data', icon=M('fact_check'), url_path='about'),
+]
+OLDER = [
+    st.Page(dashboard.render, title='Dashboard', icon=M('dashboard'), url_path='dashboard'),
+    st.Page(proto.today, title='Today', icon=M('today'), url_path='today'),
+    # Ideas (owner, 17 Dec 2026): buy, research and avoid cards from insiders_clean/cards.py
+    st.Page(ideas_page.render, title='Ideas, every card', icon=M('lightbulb'), url_path='ideas-full'),
+    st.Page(proto.insiders, title='Insiders, every table', icon=M('person'), url_path='insiders-full'),
+    st.Page(funds.render, title='Funds, every table', icon=M('account_balance_wallet'), url_path='funds-full'),
+    # Foreign investors (owner, 28 Nov 2026: "what FII buying, like we did for Funds"): market flows, sectors, quarterly holdings and
+    # large deals; no month-end portfolio exists for FPIs (screens/foreign_investors.py)
+    st.Page(foreign_investors.render, title='Foreign investors, every table', icon=M('public'), url_path='foreign-investors-full'),
+    st.Page(proto.deals, title='Deals, every table', icon=M('swap_horiz'), url_path='deals-full'),
+    st.Page(proto.stakes, title='Stakes, every table', icon=M('pie_chart'), url_path='stakes-full'),
+    st.Page(proto.situations, title='Situations', icon=M('local_offer'), url_path='situations'),
+    st.Page(proto.results, title='Results, every table', icon=M('receipt_long'), url_path='results-full'),
+    st.Page(proto.calendar, title='Calendar', icon=M('calendar_month'), url_path='calendar'),
+    # Every filing, by day if wanted (19 Nov: the owner could not find a day's insider buys)
+    st.Page(filings_all.render, title='Filings, every table', icon=M('list'), url_path='filings-all-full'),
+    st.Page(company.render, title='Companies', icon=M('apartment'), url_path='company-full'),
+    st.Page(proto.investors_directory, title='Investors, every table', icon=M('account_balance'), url_path='investors-full'),
+    st.Page(proto.data_health, title='Data health', icon=M('fact_check'), url_path='data-health'),
+    # Words and units explained once (owner, 28 Nov 2026: docs/BENCHMARK_TIPSHEET.md)
+    st.Page(glossary.render, title='Glossary', icon=M('menu_book'), url_path='glossary'),
+    st.Page(method.render, title='Method', icon=M('rule'), url_path='method'),
+]
+SECTIONS = {'': PLAIN, 'Older': OLDER}
 ALL_PAGES = [p for ps in SECTIONS.values() for p in ps]
 def _search_picked():
     """The top search: remember where to go (a company or a person / fund), clear the box (so the next page does not
@@ -142,10 +163,10 @@ HIDDEN = [DATA_PAGE, ENTITY_PAGE, st.Page(kit_gallery.render, title='Kit', icon=
           st.Page(more_pages.screener, title='Screener', icon=M('filter_list'), url_path='screener', visibility='hidden'),
           st.Page(pages.raises, title='Raises', icon=M('payments'), url_path='raises', visibility='hidden'),
           st.Page(pages.ownership, title='Holders', icon=M('pie_chart'), url_path='ownership', visibility='hidden'),
-          st.Page(more_pages.sectors, title='Sectors', icon=M('category'), url_path='sectors', visibility='hidden'),
+          st.Page(more_pages.sectors, title='Sectors, every table', icon=M('category'), url_path='sectors-full', visibility='hidden'),
           st.Page(pages.risks, title='Risks', icon=M('warning'), url_path='risks', visibility='hidden'),
           st.Page(investors.render, title='Investor flows', icon=M('account_balance'), url_path='investor-flows', visibility='hidden'),
-          st.Page(track_record.render, title='Evidence', icon=M('query_stats'), url_path='track-record', visibility='hidden')]
+          st.Page(track_record.render, title='Track record', icon=M('query_stats'), url_path='track-record', visibility='hidden')]
 ALL = ALL_PAGES + HIDDEN
 # Old addresses keep working.
 MOVED = {'confluence_screener': 'Today', 'entity_tracker': 'People & funds', 'transactions': 'Filings', 'promoter_activity': 'Filings',
@@ -153,7 +174,7 @@ MOVED = {'confluence_screener': 'Today', 'entity_tracker': 'People & funds', 'tr
          'filings': 'Today',   # AI filing cards off the site (owner, 21 Oct); the reader code is kept
          'market': 'Today', 'actions': 'Today', 'brief': 'Today', 'shareholding': 'Today',
          'insider-trades': 'Insiders', 'other-filings': 'Filings', 'capital-raises': 'Raises',
-         'proto-today': 'Today', 'proto-insiders': 'Insiders', 'proto-deals': 'Deals', 'proto-stakes': 'Stakes',
+         'proto-today': 'Today', 'proto-insiders': 'Insiders', 'proto-deals': 'Big deals', 'proto-stakes': 'Stake changes',
          'proto-situations': 'Situations', 'proto-results': 'Results', 'proto-calendar': 'Calendar', 'proto-data': 'Data health'}
 
 
@@ -164,12 +185,15 @@ def _redirect(path: str, target: str):
     return st.Page(go, title=f'moved {path}', url_path=path, visibility='hidden')
 
 
-st.logo(str(HERE / 'ui' / 'logo.svg'), size='large', link=None)
-nav = st.navigation({**SECTIONS, '': SECTIONS[''] + HIDDEN + [_redirect(p, t) for p, t in MOVED.items()]}, position='top')   # top bar, no side menu (owner, 21 Oct)
+nav = st.navigation({**SECTIONS, '': SECTIONS[''] + HIDDEN + [_redirect(p, t) for p, t in MOVED.items()]}, position='hidden')   # the site draws its own menu (ui/plain.header)
+HERE_PLAIN = nav.url_path in {p.url_path for p in PLAIN} | {''}
 
 ctx = load()
 
-if not ctx.trades.empty:
+_ran = (ctx.latest or {}).get('date')
+plain.header(nav.url_path or '', f'The nightly update is late: it last ran on {plain.w.day(_ran)}.' if ctx.ref is not None and update_late(_ran) else '', wide=not HERE_PLAIN)
+
+if not ctx.trades.empty and not HERE_PLAIN:   # the older pages keep their data line and search; the plain pages search on My stocks
     e = ctx.eligible
     parts = []   # the index line (Nifty 500, Smallcap 250, Microcap 250 vs 200D) is off the site (owner, 22 Oct)
     # The latest day only (owner, 22 Oct): what was made public that day, each filing and deal once (NSE and BSE
@@ -211,12 +235,20 @@ if not ctx.trades.empty:
         st.switch_page(ENTITY_PAGE, query_params={'id': go[1]})
 
 # A link the pages draw (a company, a person, Filings) switches page in this session, with its own address.
-inapp.links({**{p.url_path: p for p in ALL}, '': SECTIONS[''][0]})
+inapp.links({**{p.url_path: p for p in ALL}, '': PLAIN[0]})
 inapp.apply_query()
+# An address saved from before 27 Dec 2026 with a date range in it: the full page has the ranges, the plain one does not.
+_full = next((p for p in ALL if p.url_path == f'{nav.url_path}-full'), None)
+if _full is not None and {'range', 'from', 'to', 'day', 'kind'} & set(st.query_params):
+    st.session_state['_nav_query'] = st.query_params.to_dict()
+    st.switch_page(_full)
 
 nav.run()
 
 # The page foot (28 Nov 2026): the words and the method, the state of the data, and what the figures are. The charts' credit, which their
 # licence asks for, is on the Data quality page.
-v4.footer([('glossary', 'Glossary'), ('method', 'Method'), ('data-health', 'Data health'), ('data', 'How clean is the data?')],
-          'Public disclosures from NSE, BSE, NSDL, the companies and the fund houses, cleaned and sized here. A reading aid, not investment advice.')
+if HERE_PLAIN and ctx.ref is not None:
+    plain.footer(ctx.ref)
+else:
+    v4.footer([('glossary', 'Glossary'), ('method', 'Method'), ('data-health', 'Data health'), ('data', 'How clean is the data?')],
+              'Public disclosures from NSE, BSE, NSDL, the companies and the fund houses, cleaned and sized here. A reading aid, not investment advice.')

@@ -40,6 +40,8 @@ def months(st: Store, what: str, day: str | None = None) -> pd.DataFrame:
     """A table of scripts/bse_old_tables.py; `day`: keep a row only in the file of the month it was told (BSE adds strays of Apr 2009 to some)."""
     out = []
     for k in st.keys(f'research/early/bse/{what}/'):
+        if k[-15:-8] > f'{END:%Y-%m}':      # the takeover filings of 2016 on are beside these since 27 Dec 2026
+            continue
         d = st.read(k)
         out.append(d[pd.to_datetime(d[day], errors='coerce').dt.strftime('%Y-%m').eq(k[-15:-8])] if day else d)
     return pd.concat(out, ignore_index=True)
@@ -67,9 +69,10 @@ def index_level(st: Store, sessions) -> dict:
     return {'Nifty 500': whole.ffill(), 'Smallcap 100': small.reindex(sessions).ffill()}
 
 
-def main() -> None:
+def main(others: Store | None = None) -> dict | None:
+    """`others`: hand the cleaned data to scripts/others_test.py instead of testing the insiders."""
     import r2_writer
-    st, check = Store(r2_writer.r2_client(), r2_writer.BUCKET), '--check' in sys.argv
+    st, check = others or Store(r2_writer.r2_client(), r2_writer.BUCKET), '--check' in sys.argv
     listed = scrips(st)
     px = early_prices(st)
     px, how = oi.fill_isins(px, listed)
@@ -80,6 +83,7 @@ def main() -> None:
     px = px[px['isin'].astype(str).str.match(rt.SHARES) | px['isin'].astype(str).str.startswith('?')]
     names = px.assign(line=lt.line_of(px['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
     sme = px[px['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
+    find = lt.symbol_lines(px)
     acts = pd.concat(st.many('research/early/nse/actions/'), ignore_index=True)
     say(f'actions {len(acts)}, with an ISIN {int(acts["isin"].notna().sum())}: {acts["purpose"].value_counts().head(8).to_dict()}')
     px, f = lt.adjusted(lt.one_series(px, None), oi.filed_actions(acts))
@@ -125,6 +129,8 @@ def main() -> None:
     say(f'market buys {len(buys)}, by role {buys["role"].value_counts().to_dict()}; other holders of 5% or more {int((buys["role"].eq("other") & buys["pct_after"].ge(5)).sum())}')
     close = pd.DataFrame(panel.exact, index=panel.sessions, columns=panel.lines)
     big = np.nan_to_num(cap) >= fw.MIN_CAP
+    if others is not None:
+        return {'t': t, 'panel': panel, 'close': close, 'big': big, 'sme': sme, 'find': find, 'names': names, 'codes': codes(listed, panel), 'listed': listed}
 
     def events(**k):
         ev = track.events(oi.for_signals(t, price, worth, **k), None, close)

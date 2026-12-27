@@ -114,6 +114,23 @@ def month_ends(start: date, end: date) -> list[date]:
     return out
 
 
+def late_sebi_months(r2, end: date, back: int = 12, most: int = 3) -> list[date]:
+    """Month-ends older than last month where SEBI's table still has no equity figure for a day the exchange was open: SEBI prints zeros until
+    the custodians' reports are in, and the nightly reads this month and the last one only (July 2026 stayed Rs 3,584 Cr short: 11,598 against
+    15,182). The newest `most` such months are read again each night. Open days come from the exchange's own index file."""
+    from clean_writer import read_parquet
+    first, out = end.replace(day=1), []
+    for to in reversed(month_ends((pd.Timestamp(first) - pd.DateOffset(months=back)).date(), end)[:-2]):
+        idx = read_parquet(r2, f'indices/daily/nse/{to:%Y-%m}.parquet')
+        arch = read_parquet(r2, f'{ARCHIVE}sebi/year={to.year}.parquet')
+        if idx is None or arch is None or idx.empty or arch.empty:
+            continue
+        eq = arch[arch['segment'].eq('equity') & (arch['buy_cr'] + arch['sell_cr']).ge(M.SEBI_NO_TRADES)]
+        if set(pd.to_datetime(idx['date']).dt.date) - set(pd.to_datetime(eq['date']).dt.date):
+            out.append(to)
+    return sorted(out[:most])
+
+
 # ---- fetchers: each returns parsed rows and notes; raw bytes are captured on arrival -------------
 
 def fetch_nse(nse: NSEClient, day: date, report: dict) -> pd.DataFrame:
@@ -277,7 +294,7 @@ def latest_by_source(df: pd.DataFrame) -> dict:
 
 
 def collect(day: date, start: date | None, end: date, sources, report: dict, have_sectors=frozenset(),
-            nse: NSEClient | None = None, web: Web | None = None) -> dict:
+            nse: NSEClient | None = None, web: Web | None = None, late=()) -> dict:
     """Fetch and parse every source asked for. Returns {source: rows}."""
     out = {}
     web = web or Web()
@@ -293,7 +310,7 @@ def collect(day: date, start: date | None, end: date, sources, report: dict, hav
     if 'nsdl' in sources:
         out['nsdl'] = fetch_nsdl(web, months, report)
     if 'sebi' in sources:
-        out['sebi'] = fetch_sebi(web, months, report)
+        out['sebi'] = fetch_sebi(web, sorted({*late, *months}), report)
     if 'sectors' in sources:
         out['nsdl_sector'] = fetch_sectors(web, start, end, set(have_sectors), report)
     report['web_calls'] = web.calls
@@ -312,7 +329,9 @@ def run(r2, day: date, start: date | None, end: date, sources, nse: NSEClient | 
     if 'sectors' in sources and start is None:
         frames = [read_parquet(r2, k) for k in list_keys(r2, f'{ARCHIVE}nsdl_sector/') if k.endswith('.parquet')]
         have = {d.date() for f in frames if f is not None for d in pd.to_datetime(f['fortnight_end']).unique()}
-    got = collect(day, start, end, sources, report, have, nse=nse, web=web)
+    late = late_sebi_months(r2, end) if 'sebi' in sources and start is None else []
+    report['sebi_months_read_again'] = [f'{d:%Y-%m}' for d in late]
+    got = collect(day, start, end, sources, report, have, nse=nse, web=web, late=late)
     flows = []
     for source in ('nse', 'nsdl', 'sebi'):
         hist = store(r2, source, got.get(source), M.COLUMNS[:4])

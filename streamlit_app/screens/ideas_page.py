@@ -13,6 +13,7 @@ import streamlit as st
 from data import store
 
 from insiders_clean import cards
+from insiders_clean.bse_events import unread_pledges
 from screens import moves
 from screens.ctx import load, need_data
 from ui import ds, kit
@@ -56,7 +57,7 @@ def _cards(_ctx, ref_key: str) -> pd.DataFrame:
     _, _, names = moves.lookups(ctx)
     return cards.build(cards.with_government_sales(ctx.eligible, ctx.trades, ctx.shareholding, ctx.prices), ctx.ref, ctx.shareholding, ctx.prices, ctx.deals, store.table('tradability'), ctx.results,
                        store.artifact('artifacts/track_summary.parquet'), names, bse_filed=store.table('bse_results_filed'),
-                       history=_closes(ctx))
+                       history=_closes(ctx), pledges_unread=unread_pledges(store.table('bse_reg31'), ctx.encumbrances, ctx.trades, ctx.ref))
 
 
 def _f(v):

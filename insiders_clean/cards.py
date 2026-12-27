@@ -22,12 +22,15 @@ Research: the same buying where one question is open (revenue falling, profit do
   surveillance, already MOVED_MIN% above the insider's price, a pledge of PLEDGE_RESEARCH% or more of promoter shares
   that is PLEDGED_COMPANY_MIN% of the company or more, a kind not measured ahead), or an investor's net deal buying of
   DEAL_MIN_PCT% of the company or more in DEAL_WINDOW days. The open question is said.
+  Since 27 Dec 2026 also: a buyer who with the 90 days before is a net seller of the company, and a stock that fell FALL_PCT%
+  or more within FALL_DAYS sessions in the last FALL_WITHIN.
 Also bought: the same buying whose only questions are routine buying (ideas.ROUTINE_MONTHS of the 12 months before)
   or a kind ahead of its peers by less than that: listed for reference, not a reason to act.
 Avoid: a director or KMP net seller of OFFICER_SELL_MIN or more (the one warning that holds in our record); a promoter
   group net seller of PROMOTER_EXIT_PCT% of the company or more by choice; GSM, ESM or IBC; insider buying under a
   pledge of PLEDGE_AVOID% or more of promoter shares that is PLEDGED_COMPANY_MIN% of the company or more; a "buy" whose
-  other side is a lender's trustee or the buyer's own family (no owner changed).
+  other side is a lender's trustee or the buyer's own family (no owner changed), or who trades back and forth with one
+  client (sold to it one day, bought from it another; ROUND_DAYS).
 Not a signal: a promoter sale placed with several buyers, a sale by a promoter over the 75% cap (the public-shareholding
   rule forces it) and a government's stake sale. Listed apart, never a warning.
 
@@ -44,8 +47,8 @@ import pandas as pd
 from . import bse_events, context, evidence, ideas, signals, slim, track
 
 # .2: evidence on the average against peers, and the ten-year test where it covers the kind. .3: BUY_KINDS; near the high on the day of the filing
-# .4: 'buy' only from BUY_MIN_MCAP
-CARDS_VERSION = '2026-12-26.4'
+# .4: 'buy' only from BUY_MIN_MCAP. 27.1: net seller with the 90 days before, back and forth with one client, a sharp fall
+CARDS_VERSION = '2026-12-27.1'
 WINDOW = 30                 # days of insider filings a card reads
 DEAL_WINDOW = 14            # days of bulk and block deals for an investor's buying
 DEAL_MIN_PCT = 1.0          # an investor's net deal buying, % of the company
@@ -69,6 +72,9 @@ PROFIT_FALL = -25.0         # % on a year ago
 CAP = 75.0                  # minimum public shareholding: a promoter holds at most 75%
 CAP_NEAR = 2.0              # points from the cap
 LAKH = 1e5
+ROUND_DAYS = 120            # days in which an owner's trades both ways against one client are read as back and forth
+ROUND_SHARE = 0.5           # ... that client took this share of the owner's shares on a day each way
+FALL_PCT, FALL_DAYS, FALL_WITHIN = -15.0, 5, 10   # a fall this large within 5 sessions, seen in the last 10
 MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10, 'also_bought': 0}   # also bought: a collapsed table
 AVOID_FLAGS = ('GSM', 'ESM', 'IBC')
 RESEARCH_FLAGS = ('ASM',)
@@ -190,7 +196,7 @@ def _flags(trad: pd.DataFrame | None) -> dict:
 def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timestamp, days: int) -> pd.DataFrame:
     """Net bulk/block buying per company and client over `days`, % of the company (value over market cap): primary rows,
     market makers and promoters out, a deal that is an insider's own filed trade left to the insider rows."""
-    cols = ['isin', 'client_name', 'client_type', 'net_pct', 'net_value', 'price', 'last', 'company', 'nse_symbol', 'market_cap']
+    cols = ['isin', 'client_name', 'client_type', 'net_pct', 'net_value', 'price', 'last', 'company', 'nse_symbol', 'market_cap', 'sellers']
     if deals is None or deals.empty:
         return pd.DataFrame(columns=cols)
     b = lambda c: deals[c].astype('boolean').fillna(False) if c in deals else pd.Series(False, index=deals.index)  # noqa: E731
@@ -211,8 +217,64 @@ def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timest
     out = g.agg(client_type=('client_type', 'last'), net_pct=('_p', 'sum'), net_value=('_v', 'sum'), gross_value=('_pv', 'sum'),
                 gross_q=('_pq', 'sum'), last=('date', 'max'), company=('company', 'last'), nse_symbol=('nse_symbol', 'last'),
                 market_cap=('market_cap', 'last')).reset_index()
+    out['sellers'] = (g['counterparties'].agg(lambda s: list(dict.fromkeys(x.strip() for v in s for x in _names(v) if x.strip()))).to_numpy()
+                      if 'counterparties' in d else [[] for _ in range(len(out))])
     out['price'] = out['gross_value'] / out['gross_q'].where(out['gross_q'] > 0)
     return out[cols]
+
+
+def back_and_forth(t: pd.DataFrame, deals: pd.DataFrame | None, ref: pd.Timestamp, isins) -> dict:
+    """{isin: client} where an owner or officer sold on a day one client bought ROUND_SHARE or more as many shares, and bought on
+    another day that client sold as many (Onix Solar: 13 Oct and 21 Dec 2026). A person and their HUF are one client; market
+    makers are left out. It is a pattern in two exchange lists, not proof of an arrangement."""
+    if deals is None or deals.empty or t is None or t.empty or not len(isins):
+        return {}
+    since = ref - pd.Timedelta(days=ROUND_DAYS)
+    own = t[t['isin'].isin(set(isins)) & t['person_role'].isin(signals.DECISION_ROLES) & t['side'].isin(('BUY', 'SELL')) & (t['seen'] <= ref)]
+    own = own.assign(_d=pd.to_datetime(own['trade_date_to'], errors='coerce').dt.normalize(), _q=pd.to_numeric(own['quantity'], errors='coerce'))
+    own = own[own['_d'] > since]
+    own = own.assign(_q=own['_q'].where(own['side'] == 'BUY', -own['_q'])).groupby(['isin', '_d'])['_q'].sum()
+    flag = lambda c: deals[c].astype('boolean').fillna(False) if c in deals else pd.Series(False, index=deals.index)  # noqa: E731
+    d = deals[deals['isin'].isin(set(isins)) & flag('is_primary') & ~flag('client_is_market_maker') & ~flag('client_is_promoter')]
+    d = d.assign(_d=pd.to_datetime(d['date'], errors='coerce').dt.normalize(), _q=pd.to_numeric(d['quantity'], errors='coerce'),
+                 _c=d['client_name'].astype(str).str.replace(r'\s*\bhuf\b\.?\s*', ' ', regex=True, case=False).str.strip().str.casefold())
+    d = d[(d['_d'] > since) & (d['_d'] <= ref)]
+    if own.empty or d.empty:
+        return {}
+    net = d.assign(_q=d['_q'].where(d['side'] == 'BUY', -d['_q'])).groupby(['isin', '_c', '_d'])['_q'].sum()
+    shown = d.drop_duplicates(['isin', '_c']).set_index(['isin', '_c'])['client_name']
+    ways: dict = {}
+    for (isin, c, day), q in net.items():
+        o = own.get((isin, day))
+        if o and q * o < 0 and abs(q) >= ROUND_SHARE * abs(o):
+            ways.setdefault((isin, c), set()).add(o > 0)
+    return {isin: str(shown[(isin, c)]) for (isin, c), w in ways.items() if len(w) == 2}
+
+
+def sharp_fall(history: pd.DataFrame | None) -> dict:
+    """{isin: (fall %, day of the low)}: the largest fall within FALL_DAYS sessions ending in the last FALL_WITHIN, where it is
+    FALL_PCT% or more and the price has not come back above the midpoint. `history`: slim.price_history (split adjusted)."""
+    out: dict = {}
+    if history is None or not len(history):
+        return out
+    for isin, g in history.groupby('isin', sort=False, observed=True):
+        c = g.assign(date=pd.to_datetime(g['date'])).set_index('date')['close'].astype(float).sort_index().tail(FALL_WITHIN + FALL_DAYS)
+        if len(c) < 2:
+            continue
+        top = c.rolling(FALL_DAYS + 1, min_periods=2).max()
+        off = ((c / top - 1) * 100).tail(FALL_WITHIN)
+        if off.min() <= FALL_PCT and c.iloc[-1] < (c[off.idxmin()] + top[off.idxmin()]) / 2:
+            out[isin] = (float(off.min()), off.idxmin())
+    return out
+
+
+def listed_months(history: pd.DataFrame | None, ref: pd.Timestamp) -> dict:
+    """{isin: months of prices on file} for a stock with under a year of them (a new listing): "first in 12 months" cannot be said."""
+    if history is None or not len(history):
+        return {}
+    first = pd.to_datetime(history['date']).groupby(history['isin'], observed=True).min()
+    first = first[first > ref - pd.Timedelta(days=365)]
+    return {i: max(1, round((ref - d).days / 30.4)) for i, d in first.items()}
 
 
 def _family(r: dict) -> bool:
@@ -222,6 +284,18 @@ def _family(r: dict) -> bool:
         return False
     surnames = {str(p).split()[-1].lower() for p in (r.get('people') or []) if p and not _CORPORATE.search(str(p))}
     return any('huf' in n.lower() and any(s in n.lower() for s in surnames) for n in names)
+
+
+def _names(v) -> list:
+    """The names on the other side of a deal row: the clean table holds them as one text joined by '; ', or a list."""
+    if isinstance(v, str):
+        return v.split('; ')
+    return [str(x) for x in v] if v is not None and not isinstance(v, float) else []
+
+
+def _sellers(r: dict) -> str:
+    s = r.get('sellers') or []
+    return ', '.join(s[:2]) + (f' and {len(s) - 2} more' if len(s) > 2 else '')
 
 
 def _who(r: dict) -> str:
@@ -269,11 +343,11 @@ def _growth(q: dict | None, bse_last=None) -> tuple[str, list, list]:
 def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, prices: pd.DataFrame | None = None,
           deals: pd.DataFrame | None = None, trad: pd.DataFrame | None = None, results: pd.DataFrame | None = None,
           summary: pd.DataFrame | None = None, names: dict | None = None, days: int = WINDOW,
-          bse_filed: pd.DataFrame | None = None, history: pd.DataFrame | None = None) -> pd.DataFrame:
+          bse_filed: pd.DataFrame | None = None, history: pd.DataFrame | None = None, pledges_unread: dict | None = None) -> pd.DataFrame:
     """Cards to `ref` from the eligible insider table (signals.eligible; with `split_factor` the prices are on today's
     basis), the shareholding table, the price summary (slim.COLUMNS), deals, today's tradability flags, results, the
     track summary, BSE's results filings (bse_results_filed) and the daily closes (`history`, slim.price_history; without them
-    the distance from the high is today's). One row per company and verdict, ranked within each
+    the distance from the high is today's), and the Reg 31 filings on BSE listed but not read (bse_events.unread_pledges). One row per company and verdict, ranked within each
     verdict (`sort`)."""
     names = names or {}
     bse_last = {}
@@ -286,6 +360,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
     clus, spot = ideas.marked(t, ref) if t is not None and not t.empty else (set(), set())
     then = off_high_when_public(t, ref, days, history) if history is not None and len(history) and t is not None and not t.empty else None
     dn = _deal_net(deals, t, ref, DEAL_WINDOW)
+    rounds = back_and_forth(t, deals, ref, buys['isin'].dropna().unique()) if not buys.empty else {}
+    fell, new_listing, unread = sharp_fall(history), listed_months(history, ref), pledges_unread or {}
     # results cut once to the companies that can get a card, one frame each (a scan of the whole table per company took
     # 2 s of the page's 4 on real data, Site preview 17 Dec 2026)
     need = set(buys['isin'].dropna()) if not buys.empty else set()
@@ -353,7 +429,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                      split_adjusted=bool(r.get('split_adjusted')), move_since=move,
                      last_seen=g['last'].max(), signal=ev['signal'], evidence=ev['line'], evidence_kind=ev['kind'],
                      evidence_tag=ev['tag'],
-                     label=kind + (' · first in 12 months' if first else f' · routine, {r["prior_months"]} of 12 months' if routine else ''))
+                     label=kind + ((f' · first in the {new_listing[isin]} month{"s" * (new_listing[isin] > 1)} of prices on file' if isin in new_listing else
+                                      ' · first in 12 months') if first else f' · routine, {r["prior_months"]} of 12 months' if routine else ''))
             own = _f(r.get('group_change')) if r['promoter_group'] else _f(r.get('own_change'))
             others = f' and {g["dm"].nunique() - 1} more decision-maker{"s" if g["dm"].nunique() > 2 else ""}' if g['dm'].nunique() > 1 else ''
             c['what'] = (f'{_who(r)}{others} bought {_rs(value)} on the market {_when(r)}'
@@ -366,7 +443,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             if adv and adv > 0 and value / adv >= 2:
                 c['why'].append(f'{value / adv:.1f} times a normal day\'s trading in the stock.')
             if first:
-                c['why'].append('Not a routine buyer: no buying on this side in the 12 months before.')
+                c['why'].append('Not a routine buyer: no buying on this side in the 12 months before.' if isin not in new_listing else
+                                f'No earlier buying on file, but the stock has only {new_listing[isin]} month{"s" * (new_listing[isin] > 1)} of prices.')
             qtr = quarter(isin)
             gtext, opens, checks = _growth(qtr, bse_last.get(isin))
             if gtext:
@@ -382,6 +460,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             fl = flags.get(isin) or []
             if off is not None and off >= AT_HIGH:
                 c['check'].append('Already at its 52-week high.')
+            if isin in unread:
+                c['check'].append(f'A pledge filing was made on BSE on {_day(unread[isin])}; we list it but have not read it. Open it before buying.')
             if any(f.startswith('SME') for f in fl):
                 c['check'].append('SME board: shares trade in fixed lots; check the lot against ₹1 lakh.')
             c['check'] += checks
@@ -409,6 +489,19 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                                      'not a bet placed in the market')
             if _family(r):
                 reasons_avoid.append(f'the other side was {r["cross_with"][0]}, the buyer\'s own family: no owner changed')
+            if isin in rounds:
+                reasons_avoid.append(f'the same owner has sold to and bought from one client, {rounds[isin]}, on different days since '
+                                     f'{(ref - pd.Timedelta(days=ROUND_DAYS)):%d %b}: shares going back and forth, not a view')
+            had = _f(r.get('before_other_shares')) or 0.0
+            if had and (_f(r.get('shares')) or 0.0) + (_f(r.get('before_same_shares')) or 0.0) < had:
+                reasons_research.append(f'a net seller over a longer look: the same {"group" if r["promoter_group"] else "person"} sold '
+                                        f'{_rs(r["before_other_value"])} in the {ideas.BEFORE_DAYS} days before this buying')
+            elif had:
+                c['why'].append(f'The same {"group" if r["promoter_group"] else "person"} also sold {_rs(r["before_other_value"])} in the '
+                                f'{ideas.BEFORE_DAYS} days before.')
+            if isin in fell:
+                reasons_research.append(f'the stock fell {-fell[isin][0]:.0f}% within {FALL_DAYS} sessions to {_day(fell[isin][1])}: find out why first')
+                c['chips'].append((f'fell {-fell[isin][0]:.0f}%', 'dn'))
             if any(f.split()[0].endswith(AVOID_FLAGS) for f in fl if f):
                 reasons_avoid.append('on NSE\'s ' + ', '.join(f for f in fl if f.split()[0].endswith(AVOID_FLAGS)) + ' list')
             if any(k in f for f in fl for k in RESEARCH_FLAGS):
@@ -517,6 +610,8 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
                  open='; '.join(opens) or 'who the investor is and why now: a deal is one buyer\'s view',
                  sort=_strength(ev, len(opens), -float(r['net_pct'])))
         c['why'] = [gtext + '.'] if gtext else []
+        if _sellers(r):
+            c['why'].insert(0, f'Sold by {_sellers(r)}.')
         c['check'] = checks
         add(c)
 
@@ -572,7 +667,8 @@ def from_tables(clean: dict, prices: pd.DataFrame | None, summary: pd.DataFrame 
     names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and {'isin', 'display_name'} <= set(sec.columns)
              else {})
     out = build(elig, signals.as_of(trades), sh, prices, clean.get('deals'), clean.get('tradability'), clean.get('results'),
-                summary, names, bse_filed=clean.get('bse_results_filed'), history=history)
+                summary, names, bse_filed=clean.get('bse_results_filed'), history=history,
+                pledges_unread=bse_events.unread_pledges(clean.get('bse_reg31'), clean.get('encumbrances'), trades, signals.as_of(trades)))
     return out[out['isin'].isin(universe)].reset_index(drop=True) if universe is not None and len(out) else out
 
 

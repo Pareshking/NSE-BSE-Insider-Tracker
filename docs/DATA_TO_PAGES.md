@@ -124,6 +124,11 @@ The plan of 08 Oct 2026, kept as written; the pages on the site now are in "The 
 | Track record | Trusting a signal | S21 |
 | Data | Trusting the numbers | S22 |
 
+## The site from 27 Dec 2026 (`streamlit_app/screens/plain/`)
+
+The plain pages read the same clean tables as the full ones; `docs/SITE_INVENTORY.md` lists the tables behind each. `screens/facts.py` joins one company's facts once (trades, funds, foreign holders, results, pledges,
+shares coming free) and `insiders_clean/plain_words.py` turns them into sentences, so This week, My stocks and the company page cannot disagree.
+
 ## The site on 21 Nov 2026 (`streamlit_app/app.py`, `streamlit_app/data/store.py`)
 
 Every page reads `clean/current/{table}.parquet` (cut to the study universe on read) and the precompute artifacts

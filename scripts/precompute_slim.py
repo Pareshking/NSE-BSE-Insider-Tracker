@@ -215,7 +215,7 @@ def main() -> int:
     print(f'slim: isins {len(summary)}, with bucket {int(summary["mcap_bucket"].notna().sum())}, last session {close.index.max():%Y-%m-%d}')
     clean = {}
     for table in ('insider_trades', 'deals', 'universe', 'shareholding', 'bse_shareholding', 'securities', 'tradability',
-                  'results', 'bse_results_filed'):
+                  'results', 'bse_results_filed', 'bse_reg31', 'encumbrances'):
         try:
             clean[table] = pd.read_parquet(io.BytesIO(
                 client.get_object(Bucket=bucket, Key=f'clean/current/{table}.parquet')['Body'].read()))

@@ -17,16 +17,20 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-PAGES = [('', 'dashboard'), ('today', 'today'), ('ideas', 'ideas'), ('insiders', 'insiders'), ('deals', 'deals'), ('stakes', 'stakes'), ('situations', 'situations'),
-         ('results', 'results'), ('calendar', 'calendar'), ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=IIFL', 'company-iifl'), ('company?symbol=PARAS', 'company-paras'), ('company?symbol=SAIL', 'company-sail'), ('data-health', 'data-health'),
-         ('watchlist?watch=HAVELLS,JSL,HCLTECH,TITAN', 'watchlist'), ('raises', 'raises'), ('risks', 'risks'),
-         ('investors', 'investors'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('glossary', 'glossary'), ('method', 'method'), ('track-record', 'evidence'), ('filings-all', 'filings'), ('data', 'data'), ('market', 'old-market-address'),
-         ('proto-today', 'old-proto-address'),
-         # the shared date control (ui/dates.py): a preset, a Custom range and a past day, each from the address
+PAGES = [('', 'this-week'), ('my-stocks', 'my-stocks'), ('evidence', 'evidence'), ('insiders', 'insiders'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('deals', 'deals'),
+         ('investors', 'investors'), ('sectors', 'sectors'), ('warnings', 'warnings'), ('stakes', 'stakes'), ('dates', 'dates'), ('offers', 'offers'), ('ideas', 'ideas'), ('results', 'results'),
+         ('filings-all', 'filings'), ('about', 'about'),
+         ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=SUPREMEIND', 'company-supreme'), ('company?symbol=PARAS', 'company-paras'), ('company?symbol=SAIL', 'company-sail'),
+         # the older pages, every table and filter (27 Dec 2026: kept at their own address or at "-full")
+         ('dashboard', 'dashboard'), ('today', 'today'), ('ideas-full', 'ideas-full'), ('insiders-full', 'insiders-full'), ('funds-full', 'funds-full'), ('foreign-investors-full', 'foreign-investors-full'),
+         ('deals-full', 'deals-full'), ('stakes-full', 'stakes-full'), ('situations', 'situations'), ('results-full', 'results-full'), ('calendar', 'calendar'), ('company-full?symbol=IIFL', 'company-full-iifl'),
+         ('data-health', 'data-health'), ('watchlist?watch=HAVELLS,JSL,HCLTECH,TITAN', 'watchlist'), ('raises', 'raises'), ('risks', 'risks'), ('investors-full', 'investors-full'), ('sectors-full', 'sectors-full'),
+         ('glossary', 'glossary'), ('method', 'method'), ('track-record', 'track-record'), ('filings-all-full', 'filings-full'), ('data', 'data'), ('market', 'old-market-address'), ('proto-today', 'old-proto-address'),
+         # the shared date control (ui/dates.py): a preset, a Custom range and a past day, each from the address; the first two are old addresses
          ('insiders?range=1m', 'insiders-1m'), ('deals?from=2026-10-01&to=2026-10-31', 'deals-custom'),
          ('today?day=2026-11-10', 'today-past-day'), ('calendar?range=3m', 'calendar-3m'),
          ('entity?id=sbi-mutual-fund', 'entity-sbi-mf'), ('ownership', 'holders'), ('investor-flows', 'investor-flows'),
-         ('ownership', 'holders-90d'), ('foreign-investors', 'foreign-investors-ytd')]
+         ('ownership', 'holders-90d'), ('foreign-investors-full', 'foreign-investors-ytd')]
 # A period button pressed before the screenshot, where the default period is often empty.
 CLICK = {'holders-90d': '90 days', 'foreign-investors-ytd': 'YTD'}   # the sector tabs are the first with a YTD
 # Tall viewports: Streamlit scrolls inside its own container, so a "full page"
@@ -34,11 +38,12 @@ CLICK = {'holders-90d': '90 days', 'foreign-investors-ytd': 'YTD'}   # the secto
 WIDTHS = {'desktop': (1440, 2600), 'phone': (390, 2200)}
 # Long pages get a tall window: Streamlit scrolls inside its own container, so a full-page shot stops at the window's
 # height and the lower sections were never seen on real data (19 Nov 2026).
-TALL = {'foreign-investors': 7000, 'foreign-investors-ytd': 7000, 'funds': 9000, 'results': 7000, 'company-hcltech': 9000, 'company-iifl': 9000, 'company-paras': 9000, 'company-sail': 9000, 'dashboard': 7000,
-        'entity-sbi-mf': 5000, 'holders-90d': 3000, 'insiders': 6000, 'insiders-1m': 7000, 'deals': 6000, 'stakes': 5000}
+TALL = {'foreign-investors-full': 7000, 'foreign-investors-ytd': 7000, 'funds-full': 9000, 'results-full': 7000, 'company-full-iifl': 9000, 'dashboard': 7000, 'entity-sbi-mf': 5000, 'holders-90d': 3000,
+        'insiders-full': 6000, 'insiders-1m': 7000, 'deals-full': 6000, 'stakes-full': 5000, 'foreign-investors': 4000, 'company-hcltech': 4500, 'company-supreme': 4500, 'company-paras': 4500,
+        'company-sail': 4500, 'funds': 3000, 'about': 3000}
 # The page head the preview waits for: the older heads are `.head`, the redesign's (ui/v4.py) is `.v4-head`. Waiting on one
 # alone made every rebuilt page "never render" after 90 s (28 Nov 2026).
-HEAD_SELECTOR = '.head h1, .v4-head h1'
+HEAD_SELECTOR = '.head h1, .v4-head h1, .pl h1'
 # Streamlit marks the app "notRunning" once a script run has finished.
 RUN_FINISHED = "() => document.querySelector('[data-testid=\"stApp\"]')?.dataset.testScriptState === 'notRunning'"
 ERROR_MARKERS = ('Traceback (most recent call last)', 'This app has encountered an error', 'Error running app')
@@ -49,7 +54,8 @@ async def main(base: str, out: Path) -> int:
     problems, timings = [], []
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        for label, (w, h) in WIDTHS.items():
+
+        async def width(label: str, w: int, h: int) -> None:   # the two widths side by side: half the wait (27 Dec 2026)
             page = await browser.new_page(viewport={'width': w, 'height': h})
             for path, name in PAGES:
                 await page.set_viewport_size({'width': w, 'height': h})
@@ -90,6 +96,7 @@ async def main(base: str, out: Path) -> int:
                 hit = next((m for m in ERROR_MARKERS if m in text), None)
                 if hit:
                     problems.append({'page': name, 'width': label, 'error': hit})
+        await asyncio.gather(*(width(label, w, h) for label, (w, h) in WIDTHS.items()))
         await browser.close()
     (out / 'problems.json').write_text(json.dumps(problems, indent=2))
     (out / 'timings.json').write_text(json.dumps(timings, indent=2))

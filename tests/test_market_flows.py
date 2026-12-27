@@ -255,3 +255,18 @@ def test_flows_line_names_each_source_with_its_own_day(run_once):
     nse_only = t[(t['source'] == 'nse') & (t['segment'] == 'cash_nse')]
     assert flows_line(nse_only) == 'FPIs bought ₹4,554 Cr, DIIs sold ₹4,455 Cr on 18 Nov (NSE, provisional)'
     assert flows_line(pd.DataFrame()) == '' and flows_line(None) == ''
+
+
+def test_a_month_sebi_filled_in_late_is_read_again():
+    import market_flows as F
+    from clean_writer import put_parquet
+    from test_archive_and_writer import FakeR2
+    r2 = FakeR2()
+    row = lambda d, buy: {'date': pd.Timestamp(d), 'source': 'sebi', 'segment': 'equity', 'category': 'mf',   # noqa: E731
+                          'buy_cr': buy, 'sell_cr': 0.0, 'net_cr': buy}
+    # 6 Jul: zeros, though NSE was open. 7 Aug: zeros on a day NSE was shut. 1 Nov is this month, October the last: both read anyway.
+    put_parquet(r2, 'archive/market_flows/sebi/year=2026.parquet', pd.DataFrame(
+        [row('2026-07-03', 90.0), row('2026-07-06', 0.0), row('2026-08-06', 90.0), row('2026-08-07', 0.0), row('2026-10-05', 0.0)]))
+    for m, days in {'2026-07': ['2026-07-03', '2026-07-06'], '2026-08': ['2026-08-06'], '2026-10': ['2026-10-05']}.items():
+        put_parquet(r2, f'indices/daily/nse/{m}.parquet', pd.DataFrame({'date': pd.to_datetime(days), 'symbol': 'Nifty 50'}))
+    assert F.late_sebi_months(r2, date(2026, 11, 19)) == [date(2026, 7, 31)]

@@ -19,6 +19,57 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)
+
+- Design on the canvas, then **built on the site the same day** (below). A fund manager, an investor and a data designer wrote briefs and vote on the pages (two of three decides). Every set of data keeps a page;
+  the test results stay on their own page and off the others until the owner says otherwise.
+- **Found on the live site while reading it; checked on the real tables (run 52128908358), 27 Dec**. They show on the site after the merge, a Clean run and a rebuild of the fund tables:
+  - [x] Today says "three quarters" of the insider selling is Raghav Productivity; the figures give 97% (255.00 of 261.82 Cr). **Share worded by the figure ("nearly all" at 97%).**
+  - [x] Raghav's sale is 3.23% on Insiders and 2.78% on Deals: a deal's share of the company divides rupees at the deal price by value at today's price. Divide shares by shares. **Shares over shares.**
+  - [x] Onix Solar shows 28.86 Cr bought on Insiders and 15.18 net on Ideas; the first list should say the same side also sold. **A net seller over the 90 days before is marked and never a buy card.**
+  - [x] HSBC's renamed schemes read as about 19,000 Cr bought and the same sold ("Which schemes bought and sold"). Joined by holdings: 104 names of 1,381, 27 houses, 14 months. August's false buying fell from 8,93,069 to 24,217 Cr. **April and May 2026 still show about 2.2 and 2.05 lakh Cr: not explained.**
+  - [x] "SBI Focused Equity Fund" shows as new and gone in Hatsun because its name changed by a letter. **Same rule.**
+  - [x] Hatsun's founder is a director in one filing and a promoter in another, so "Promoters alone" reads 0. **Counted by the promoter group, not the role filed.**
+  - [x] Vedanta Power: Power Finance Corporation's +56.38 points may be loan security, not a purchase. Stakes puts it first. **Held back as a lender's or trustee's holding (security for a loan).**
+  - [x] Niraj Cement's one move of 21.44 points is listed more than once on Stakes. **Re-filings joined: 13 of 974 on NSE, 236 of 8,672 on BSE. The 18 Nov sale under two sellers cannot be proved and stays.**
+  - [x] Healthcare Global: Risks says promoters pledged; the filings seen say "pledge invoked" for a designated person. **No error: the pledge is as filed.**
+  - [x] Hubtown: 279.28 in a deal on 21 Dec, 159.47 on 24 Dec. Confirm the price. **No error: four lower circuits, 276.83, 221.47, 177.18, 159.47.**
+  - [x] "No red flags" cannot be proven for a company with a BSE pledge filing we list but have not read (147 of them; Varmora Granito, 22 Dec, is one). Say "not read". **Said as "not read".**
+  - [x] Price now is missing on most Deals rows; the site has the prices. **Filled from the site's prices.**
+  - [x] "First in 12 months" shows for companies whose prices and filings start only in September 2026 (Varmora Granito, Pranav Constructions, SS Retail). Say the history is short. **Says "since listing" when prices cover less than a year.**
+  - [x] Onix Solar: the owner's company and one large holder trade the same shares back and forth (Oct to Dec 2026). The buy should not read as a plain insider buy. **Round trips with one holder are named and are not a plain buy.**
+  - [x] Supreme Industries' results for the quarter to 30 Sep 2025 are dated 18 Nov 2026 and 5 Jan 2026 in "Every filing". Confirm the dates. **No error: the quarter was filed again on 5 Jan and 18 Nov 2026.**
+  - [x] Ideas shows Arihant Capital's buy without saying the price fell 27% in three days around it (79.06 to 57.57, 21 to 24 Dec). Cards should show a sharp recent fall. **A fall of 20% or more within a week is the first thing said.**
+- **Design redone and voted, 27 Dec**: 27 pages, phone first. Each company page has the price with owners' trades marked, sales and profit by quarter, owners, funds, holders over 1% and every filing.
+  Votes: one company opens the home page, evidence behind one link, six words instead of six bars, full searchable lists kept, Arihant moved to "Be careful" (3 of 3).
+- **Built, 27 Dec** (owner: "yes, fix the errors first then build the design"): This week, My stocks, a plain company page, Evidence and its 14 pages (`streamlit_app/screens/plain/`, kit `ui/plain.py`). The items
+  the design lacked are in: flows by month, insiders' net by day, one fund house's whole list, foreign holdings by sector, all companies owners and funds both bought, filters by size, sector and date, CSV download.
+  Every older page stays, at its address or at "-full". My stocks lives in the reader's browser, never with us.
+- **Read on real data, 27 Dec (run 52133996632), and fixed**: Offers showed the price since an issue the wrong way round (Hubtown "38% higher" is 27% lower); SAIL said no owner sold above the Government's 4,510 Cr sale;
+  HDFC Life's 50% was a warning though it is the owners' own holding; owners selling to owners of the same company counted as owners' buying and selling (Network18, 1,954 Cr that week); owners' moves off the
+  exchange led Stakes (now a list of their own); the Dashboard read each result one at a time (26 s, now 8).
+- **Funds' months against SEBI's own figure** (`scripts/clean_peek.py` MF_FLOWS, MF_GAP, MF_REBUILD; ways round in `docs/WORKAROUNDS.md`). No FII/DII double count: our figure is month-end holdings compared, not trades.
+  - [x] TVS Holdings' Sep 2026 action read as 47 shares for one (73,202 Cr of false selling); MCX's new ISIN; hedges of HDFC (Jan) and Aditya Birla (from Apr): arbitrage schemes are wholly hedged.
+  - [x] Compared on SEBI's basis: shares as filed, bought or sold in the market. SEBI's page still has no figure for 24 Jul and 6 Nov 2026; the page names such days.
+  - [x] A scheme with no file for a month (Invesco Midcap, March) is carried, not sold and bought back. Old Bridge's March from its half-yearly statement.
+  - [x] April and May's 2.2 lakh Cr in "Which schemes": Motilal's 66 schemes read under one wrong name; the reader is fixed, its months are read again after the merge.
+  - [ ] July 2026: ours stays well above SEBI's. Part is Adani Enterprises' 15,000 Cr sale to institutions (7 July), which no portfolio marks. The rest is not explained.
+  - [ ] Invesco's site refuses us since 27 Dec (403): its December 2026 file may not come in January.
+- Open: results filed only with BSE; 63 companies with a BSE pledge filing not read; debt and cash are not collected.
+
+## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
+
+- **Done**: funds, foreign holders, bulk and block deals, stake filings, placements, QIPs, rights, pledges and buybacks tested (`docs/OTHERS_TEST.md`, run 52106985715). Nothing passes. Indian funds' big
+  deals come closest (15.0% a year from 2024 against 6.8 for the Nifty 500, but 6.5 against 8.1 in 2010-15). Shares bought in bulk by individuals or ordinary companies lagged in every stretch since 2010.
+- **Saved for it**: BSE's stake filings Jan 2016 to Sep 2025 (`research/early/bse/sast/`) and NSE's placement, QIP and rights lists from Dec 2022 (`research/nse/issues/`).
+- Open: put it on the site (funds' deals as a second list, the warning on bulk buyers, the result on the Evidence page) with the redesign, once the owner agrees the design. Nothing is removed from the site or R2.
+- Design, 27 Dec: the 17 visible pages become five: This week, the company checklist, My stocks, All data and Does it work. All data holds Insiders, Funds, Big deals, Warnings, Offers and dates, Results, About the data.
+  Every section keeps its data; each filter says what the test of that kind of trade showed. Design only: the live site is unchanged.
+- Open: the Stakes page marks ICICI Prudential Mutual Fund as a promoter of Maruti Suzuki (filed 2 Dec): find out whether the filing or our reading is wrong.
+- Open: cards should name who sold in a big deal; the deals table has the name.
+- Open: run it again as months of fund and foreign holdings add up; one year cannot settle those.
+- Parked (owner, 27 Dec: "extra options"): a free Gemini reader on 10-20 shortlisted companies, to add reasons and red flags with a quote each. It may push a name down, not create an idea, until its own record shows otherwise.
+
 ## Which framework, 26 Dec 2026 (owner: "ignore near high etc rules, follow only signal"; "one Backtest isnt enough")
 
 - **Done**: insider buying alone (`docs/PORTFOLIO_TEST.md`) and 85 frameworks of Rs 500 Cr and up (`docs/FRAMEWORKS.md`). The site's present rule stays ahead, narrowly; 2026 was weak.

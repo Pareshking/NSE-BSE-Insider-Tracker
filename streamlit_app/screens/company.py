@@ -18,7 +18,8 @@ from ui.kit import esc
 from ui.table import facts
 
 from insiders_clean import evidence, ideas, ownership, participants, public_holders, signals
-from insiders_clean.results import basis_label
+from insiders_clean.bse_events import unread_pledges
+from insiders_clean.results import basis_label, first_filings, refiled
 from screens import buybacks
 from screens import company_glance as cg
 from ui import charts as cg_charts
@@ -260,6 +261,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
         mine = res[res['isin'] == isin]
         if 'superseded' in mine:   # a revised filing shows once, as revised (insiders_clean/results.py)
             mine = mine[~mine['superseded'].astype('boolean').fillna(False)]
+        first_filed = first_filings(res[res['isin'] == isin])
         for r in mine.to_dict('records'):
             # NSE's `consolidated` is text ("Consolidated" / "Non-Consolidated"): both read as true (audit 22 Oct).
             basis = 'consolidated' if str(r.get('consolidated') or '').strip().lower().startswith('consolidated') else 'standalone'
@@ -271,9 +273,11 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
             ytd = (f'{months} months: {top} {kit.rupees(r.get("ytd_revenue"))} · profit {kit.rupees(r.get("ytd_profit"))}'
                    if months and months > 3 and kit._finite(r.get('ytd_revenue')) is not None else '')
             more = [('Year to date', ytd)] if q and ytd else []
+            was = first_filed.get((str(r.get('period_end')), str(r.get('consolidated')).strip().lower()))
+            again = refiled(was, r.get('broadcast_at'))   # Supreme Industries: September 2025 filed again on 18 Nov 2026
             if r.get('ytd_disagrees') == True:   # noqa: E712 -- insiders_clean/results.ytd_disagrees
                 more.append(('Check the filing', "the quarter's revenue is above the year to date's: one of the two is wrong as filed"))
-            rows.append(_row(r.get('broadcast_at'), 'Results', f'Quarter to {kit.day(r.get("period_end"))}', basis,
+            rows.append(_row(r.get('broadcast_at'), 'Results', f'Quarter to {kit.day(r.get("period_end"))}' + (f', filed again (first on {kit.day(was)})' if again else ''), basis,
                              q or ytd, None, None, more))
     out = pd.DataFrame(rows)
     return out.dropna(subset=['date']).sort_values('date', ascending=False, kind='stable') if not out.empty else out
@@ -713,8 +717,9 @@ def render():
 
     e = mine(ctx.eligible)
     win = e[e['seen'] > ctx.ref - pd.Timedelta(days=365)]
-    prom = win[win['person_role'].isin(signals.PROMOTER_ROLES)]
-    off = win[win['person_role'].isin(['director', 'kmp'])]
+    in_group = signals.in_promoter_group(win) if len(win) else pd.Series(False, index=win.index)
+    prom = win[in_group]   # a founder filed as Director whom the promoter group names counts with the promoters (Hatsun)
+    off = win[win['person_role'].isin(['director', 'kmp']) & ~in_group]
     d = mine(ctx.deals) if not ctx.deals.empty else pd.DataFrame()
     d_all = d
     if not d.empty:
@@ -729,6 +734,10 @@ def render():
     headroom = _headroom(ctx, e, shr, mine_sh)
     enc = pd.to_numeric(mine_sh.sort_values('quarter_end')['promoter_encumbered_pct'], errors='coerce').iloc[-1] \
         if len(mine_sh) and 'promoter_encumbered_pct' in mine_sh else None
+
+    listed = store.table('bse_reg31')   # pledge filings on BSE, listed and not read
+    filed_unread = (unread_pledges(listed[listed['isin'] == isin], ctx.encumbrances, t, ctx.ref).get(isin)
+                    if isin and not listed.empty and 'isin' in listed else None)
 
     raises = {}
     for label, recs, build in (('Preferential issue', ctx.preferential, issue_rows), ('Rights issue', ctx.rights, rights_rows)):
@@ -789,7 +798,8 @@ def render():
                          len(late), list(cheap.loc[cheap['list'] == 'warn', 'sentence']) if not cheap.empty else [],
                          cg.results_doubts(ctx.results, isin), float(sold['value'].sum()) if not sold.empty else 0.0,
                          pd.to_numeric(sold['pct_of_mcap'], errors='coerce').sum() if not sold.empty else None, enc,
-                         government=said(government_text(gov_year)))
+                         government=said(government_text(gov_year)),
+                         pledge_unread=kit.day(filed, with_year=False) if filed_unread is not None else '')
     since = []
     if not mix.empty:
         gap = max((pd.Timestamp(ctx.ref) - pd.Timestamp(mix['quarter'].max())).days, 0)
@@ -867,7 +877,7 @@ def render():
     with left:
         _growth(ctx.results, isin)
     with right:
-        others_ = win[~win['person_role'].isin(list(signals.PROMOTER_ROLES) + ['director', 'kmp'])]
+        others_ = win[~win['person_role'].isin(['director', 'kmp']) & ~in_group]
         flows = [('Promoters', prom['signed_value'].sum(), f'{kit.pct(signed_mcap, 2, signed=True)} of the company'),
                  ('Directors and KMP', off['signed_value'].sum(), kit.plural(off['person_id'].nunique(), 'person', 'people')),
                  ('Staff and relatives', others_['signed_value'].sum(), 'not decision-makers'),

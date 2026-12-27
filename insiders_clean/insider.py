@@ -677,7 +677,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
     df['holding_change_pct'] = ((df['holding_after'] - df['holding_before']) / df['holding_before'] * 100
                                 ).where(df['holding_before'] >= HOLDING_BASE_MIN)
-    df['pct_of_mcap'] = (df['value'] / df['market_cap_at_trade'] * 100).where(df['market_cap_at_trade'] > 0)
+    df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df)
     sign = df['side'].map({'BUY': 1, 'SELL': -1})
     df['signed_value'] = df['value'] * sign
 
@@ -812,7 +812,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df.loc[done, 'quantity'] = fixed.loc[done, 'quantity']
     if done.any():
         df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
-        df['pct_of_mcap'] = (df['value'] / df['market_cap_at_trade'] * 100).where(df['market_cap_at_trade'] > 0)
+        df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df)
         df['signed_value'] = df['value'] * sign
 
     flags = [[] for _ in range(len(df))]

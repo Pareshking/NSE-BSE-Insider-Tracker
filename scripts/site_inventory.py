@@ -26,7 +26,7 @@ CTX = {'trades': ['insider_trades'], 'eligible': ['insider_trades'], 'deals': ['
        'sast': ['sast', 'bse_sast'], 'actions': ['actions', 'bse_actions'], 'meetings': ['meetings'],
        'shareholding': ['shareholding', 'bse_shareholding'], 'preferential': ['preferential'], 'rights': ['rights'],
        'results': ['results'], 'encumbrances': ['encumbrances'], 'prices': ['prices (artifact)']}
-HEADING_CALLS = {'section': 0, 'question': 0, 'question_html': 0, '_qa': 0, '_q': 0, 'card': 0, 'head_html': 1, 'head': 1}
+HEADING_CALLS = {'section': 0, 'question': 0, 'question_html': 0, '_qa': 0, '_q': 0, 'card': 0, 'head_html': 1, 'head': 1, 'h1': 0, 'h2': 0}
 
 
 def _str(node) -> str | None:
@@ -72,9 +72,9 @@ def pages() -> list[dict]:
 class Modules:
     def __init__(self) -> None:
         self.funcs: dict[str, dict[str, ast.FunctionDef]] = {}
-        for f in sorted((APP / 'screens').glob('*.py')):
+        for f in sorted((APP / 'screens').glob('*.py')) + sorted((APP / 'screens' / 'plain').glob('*.py')):
             tree = ast.parse(f.read_text(encoding='utf-8'))
-            self.funcs[f.stem] = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+            self.funcs[('plain_' if f.parent.name == 'plain' and f.stem == 'company' else '') + f.stem] = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
 
     def reach(self, module: str, fn: str) -> list[tuple[str, ast.FunctionDef]]:
         seen, todo, out = set(), [(module, fn)], []
@@ -102,7 +102,7 @@ def analyse(mods: Modules, tables: list[str], page: dict) -> dict:
                 if name in HEADING_CALLS and len(c.args) > HEADING_CALLS[name]:
                     s = _str(c.args[HEADING_CALLS[name]])
                     if s and len(s) > 3 and (name != 'card' or True):
-                        heads.append(('Head' if name in ('head', 'head_html') else 'Section', _clean(s)))
+                        heads.append(('Head' if name in ('head', 'head_html', 'h1') else 'Section', _clean(s)))
                 if name in ('tiles', 'tiles_html', 'stats') and c.args and isinstance(c.args[0], ast.List):
                     labels = [_str(e.elts[0]) for e in c.args[0].elts if isinstance(e, ast.Tuple) and e.elts]
                     tiles.append([_clean(x) for x in labels if x])
@@ -125,7 +125,7 @@ def analyse(mods: Modules, tables: list[str], page: dict) -> dict:
 def table_usage(mods: Modules, tables: list[str]) -> dict[str, set]:
     """Which screen modules name each table (a string, or a ctx attribute that carries it)."""
     use: dict[str, set] = {t: set() for t in tables}
-    for f in sorted((APP / 'screens').glob('*.py')) + sorted((APP / 'ui').glob('*.py')) + [APP / 'app.py']:
+    for f in sorted((APP / 'screens').glob('*.py')) + sorted((APP / 'screens' / 'plain').glob('*.py')) + sorted((APP / 'ui').glob('*.py')) + [APP / 'app.py']:
         src = f.read_text(encoding='utf-8')
         for t in tables:
             if re.search(r"['\"]%s['\"]" % re.escape(t), src):

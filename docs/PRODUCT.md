@@ -255,6 +255,18 @@ reader can't get by scrolling the exchange pages:
 
 ## Pages
 
+**From 27 Dec 2026** (owner: "clean and informative website"; the design voted by three invited specialists). Phone first, one finding as each page's headline, a share of the company before rupees, blue bought and
+orange sold or a warning, no scores and no past returns ("un learn Backtest" for the time being; the tests stay on `/track-record`).
+
+| Page | Question it answers |
+|---|---|
+| This week `/` | Is any company worth reading about, at most four, and which to be careful with? Rules: `insiders_clean/week.py`, `docs/SIGNALS.md` "This week" |
+| My stocks `/my-stocks` | Is anything wrong with what I own? The list is kept in the browser only |
+| Company `/company?symbol=` | What can go wrong, what is good, what to check, who owns it, every filing |
+| Evidence `/evidence` | One finding a page: Insiders, Funds, Foreign, Big deals, Investors, Sectors, Warnings, Stakes, Dates, Offers, All ideas, Results, Filings, About the data |
+
+Every page below is kept, at its own address or with `-full` after it (`/insiders-full`), linked from the foot of the plain page. Old addresses with a date range go to the full page.
+
 As on `main`, 21 Nov 2026 (`streamlit_app/app.py`). The tables behind each: `docs/DATA_TO_PAGES.md`, "The site on
 21 Nov 2026".
 

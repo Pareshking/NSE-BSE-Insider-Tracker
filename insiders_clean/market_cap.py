@@ -106,7 +106,7 @@ def validate(df: pd.DataFrame) -> dict:
 # --- Market cap at the trade date (clean step, read only) -------------------------------------------------------
 
 DAILY_KEY = 'marketcap/daily/nse/{month}.parquet'
-READ_COLUMNS = ['date', 'symbol', 'series', 'market_cap']
+READ_COLUMNS = ['date', 'symbol', 'series', 'market_cap', 'issue_size']
 # Equity series, in the order a symbol's row is chosen when it prints in more than one on a day.
 EQUITY_SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ')
 # A trade takes the market cap of its own session, or of the last session before it within this many calendar
@@ -118,13 +118,14 @@ BASES = ('trade_date', 'previous_session', 'shares_x_close', 'latest', 'none')
 
 def daily_frame(df: pd.DataFrame | None) -> pd.DataFrame:
     """Parsed mcap rows -> one row per symbol and date (an equity series first), market cap > 0."""
-    cols = ['symbol', 'date', 'market_cap']
+    cols = ['symbol', 'date', 'market_cap', 'issue_size']
     if df is None or df.empty:
         return pd.DataFrame(columns=cols)
     d = df[[c for c in READ_COLUMNS if c in df.columns]].copy()
     d['symbol'] = d['symbol'].astype('string').str.strip().str.upper()
     d['date'] = pd.to_datetime(d['date'], errors='coerce').dt.normalize()
     d['market_cap'] = pd.to_numeric(d['market_cap'], errors='coerce')
+    d['issue_size'] = pd.to_numeric(d['issue_size'], errors='coerce') if 'issue_size' in d else np.nan
     d = d[d['symbol'].fillna('').ne('') & d['date'].notna() & (d['market_cap'] > 0)]
     series = d['series'].astype('string').str.strip().str.upper() if 'series' in d else pd.Series('', index=d.index)
     rank = {s: i for i, s in enumerate(EQUITY_SERIES)}
@@ -164,12 +165,15 @@ def at_trade_date(symbols: pd.Series, days: pd.Series, daily: pd.DataFrame | Non
     """Per row: `market_cap_at_trade` = NSE's market cap of that symbol on `days` (as of: the session itself, else
     the last one before it within MAX_STALE_DAYS), `market_cap_date` (the session used) and `market_cap_basis`
     (BASES). `fallback_symbols` is tried where `symbols` finds no dated figure (a symbol renamed since the trade).
-    With no dated figure the row takes `latest` (basis 'latest'), or nothing ('none')."""
+    With no dated figure the row takes `latest` (basis 'latest'), or nothing ('none'). `shares_at_trade`: the shares in issue in
+    the same file, kept only for the trade's own session (a split between two sessions changes the count, not the market cap)."""
     idx = symbols.index
-    out = pd.DataFrame({'market_cap_at_trade': np.nan, 'market_cap_date': pd.NaT}, index=idx)
+    out = pd.DataFrame({'market_cap_at_trade': np.nan, 'market_cap_date': pd.NaT, 'shares_at_trade': np.nan}, index=idx)
     day = pd.to_datetime(days, errors='coerce').dt.normalize()
     if daily is not None and not daily.empty:
-        right = daily.rename(columns={'date': '_mdate'})[['symbol', '_mdate', 'market_cap']].sort_values('_mdate')
+        if 'issue_size' not in daily:
+            daily = daily.assign(issue_size=np.nan)
+        right = daily.rename(columns={'date': '_mdate'})[['symbol', '_mdate', 'market_cap', 'issue_size']].sort_values('_mdate')
         for syms in (symbols, fallback_symbols):
             if syms is None:
                 continue
@@ -186,8 +190,10 @@ def at_trade_date(symbols: pd.Series, days: pd.Series, daily: pd.DataFrame | Non
             rows = idx[hit['_i'].to_numpy()]
             out.loc[rows, 'market_cap_at_trade'] = hit['market_cap'].to_numpy()
             out.loc[rows, 'market_cap_date'] = hit['_mdate'].to_numpy()
+            out.loc[rows, 'shares_at_trade'] = hit['issue_size'].to_numpy()
     dated = out['market_cap_at_trade'].notna().to_numpy()
     same_day = (out['market_cap_date'] == day).to_numpy()
+    out['shares_at_trade'] = out['shares_at_trade'].where(same_day & (out['shares_at_trade'] > 0).to_numpy())
     lat = pd.to_numeric(latest, errors='coerce')
     lat = lat.where(lat > 0)
     use_latest = ~dated & lat.notna().to_numpy()
@@ -195,6 +201,18 @@ def at_trade_date(symbols: pd.Series, days: pd.Series, daily: pd.DataFrame | Non
     out['market_cap_basis'] = np.select([dated & same_day, dated, use_latest],
                                         ['trade_date', 'previous_session', 'latest'], 'none')
     return out
+
+
+def share_of_company(quantity: pd.Series, value: pd.Series, at: pd.DataFrame) -> pd.Series:
+    """% of the company traded: shares over the shares in issue that day; where that count is not known, rupees over the market cap.
+    Rupees are at the deal's own price and the market cap at the day's close, so a deal away from the close read wrong
+    (Raghav Productivity, 23 Dec 2026: 3.23% of the shares sold at 1,720 against a close of 2,000 showed as 2.78%). The share count is
+    used only where the trade's price is within half to twice that day's close, so a mistyped quantity cannot make a share."""
+    by_value = (value / at['market_cap_at_trade'] * 100).where(at['market_cap_at_trade'] > 0)
+    n = pd.to_numeric(at['shares_at_trade'], errors='coerce') if 'shares_at_trade' in at else pd.Series(np.nan, index=at.index)
+    q = pd.to_numeric(quantity, errors='coerce')
+    against_close = (value / q) / (at['market_cap_at_trade'] / n)
+    return (q / n * 100).where((n > 0) & (q > 0) & against_close.between(0.5, 2.0), by_value)
 
 
 # --- Market cap at the trade date for a company NSE does not list (BSE-only), from shares and the BSE close ----------
@@ -266,5 +284,6 @@ def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
     rows = out.index[px['_i'].to_numpy()]
     out.loc[rows, 'market_cap_at_trade'] = (px['total_shares'] * px['close']).to_numpy()
     out.loc[rows, 'market_cap_date'] = px['_cdate'].to_numpy()
+    out.loc[rows, 'shares_at_trade'] = px['total_shares'].to_numpy()
     out.loc[rows, 'market_cap_basis'] = 'shares_x_close'
     return out
