@@ -6,7 +6,7 @@ import pandas as pd
 
 from collectors.bse import depository as collect
 from insiders_clean import depository as D
-from insiders_clean.sast import hold_back
+from insiders_clean.sast import hold_back, mark_promoters, promoters_known
 
 
 def row(i, who='ASHA K RAO', day='2026-12-10', kind='Sale of Shares - market', before=1000000, qty=100000, pct=10.0, reg='NOT DISCLOSURE', isin='INE111A01025', prom='Non-Promoter'):
@@ -138,3 +138,14 @@ def test_shares_passed_between_promoters_are_a_transfer():
     assert set(mode(row(1, qty=300000, **sell), row(2, who='B RAO', qty=250000, **sell), row(3, qty=550000, **buy)).values()) == {'Inter-se transfer'}
     assert set(mode(row(1, qty=300000, **sell), row(2, qty=900000, **buy)).values()) == {'Market'}
     assert set(mode(row(1, qty=300000, **sell), row(2, qty=300000, **buy | {'prom': 'Non-Promoter'})).values()) == {'Market'}
+
+
+def test_a_promoter_the_depositories_call_an_ordinary_holder():
+    insider = pd.DataFrame([{'isin': 'INE111A01025', 'person_id': 'asha-k-rao', 'person_role': 'promoter'}, {'isin': 'INE222A01025', 'person_id': 'b-rao', 'person_role': 'promoter'},
+                            {'isin': 'INE111A01025', 'person_id': 'c-das', 'person_role': 'director'}])
+    members = pd.DataFrame([{'isin': 'INE111A01033', 'member_id': 'gamma-mutual-fund'}, {'isin': 'INE111A01033', 'member_id': None}])
+    known = promoters_known(insider, members, None)
+    df = pd.DataFrame({'isin': ['INE111A01033'] * 4, 'acquirer_id': ['asha-k-rao', 'b-rao', 'c-das', 'gamma-mutual-fund'],
+                       'acquirer_name': ['Asha K Rao', 'B Rao', 'C Das', 'Gamma Mutual Fund'], 'is_promoter': [False] * 4})
+    assert mark_promoters(df, known) == 1 and df['is_promoter'].tolist() == [True, False, False, False]   # b-rao is another company's
+    assert not df['promoter_as_filed'].any() and mark_promoters(df, set()) == 0

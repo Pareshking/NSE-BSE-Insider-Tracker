@@ -89,6 +89,36 @@ def _num(df: pd.DataFrame, col: str) -> pd.Series:
     return pd.to_numeric(df[col], errors='coerce') if col in df else pd.Series(float('nan'), index=df.index)
 
 
+PROMOTER_LISTS = ('insider_trades', 'promoter_group', 'bse_promoter_group')   # tables that name a company's promoters
+
+
+def promoters_known(insider: pd.DataFrame | None, *lists) -> set:
+    """(issuer, holder id) of everyone who filed as a company's promoter under PIT or stands in its promoter list (Table II)."""
+    out = set()
+    if insider is not None and {'isin', 'person_id', 'person_role'} <= set(insider.columns):
+        p = insider[insider['person_role'].isin(['promoter', 'promoter_group'])]
+        out |= set(zip(p['isin'].astype(str).str[:7], p['person_id'].astype(str)))
+    for t in lists:
+        if t is not None and {'isin', 'member_id'} <= set(t.columns):
+            out |= set(zip(t['isin'].astype(str).str[:7], t['member_id'].astype(str)))
+    return {(i, w) for i, w in out if i.startswith('IN') and w not in ('', 'None', 'nan', '<NA>')}
+
+
+def mark_promoters(df: pd.DataFrame, known: set, who: str = 'acquirer_id', name: str = 'acquirer_name') -> int:
+    """In place: a holder its own company's filings name as promoter is one, whatever this row says; `promoter_as_filed` keeps
+    what it said. The depositories call the promoters of 543520 and 540703 ordinary holders (28 Dec 2026), and their sales
+    then read as an outside investor's. Never a mutual fund, never a lender's trustee."""
+    if df.empty or not known or not {'isin', who, 'is_promoter'} <= set(df.columns):
+        return 0
+    said = df['is_promoter'].astype('boolean').fillna(False).astype(bool)
+    named = pd.Series([k in known for k in zip(df['isin'].astype(str).str[:7], df[who].astype(str))], index=df.index)
+    hit = named & ~said & ~_text(df, name).str.contains(MUTUAL_FUND) & ~_text(df, name).str.contains(SECURITY_HOLDER)
+    if 'promoter_as_filed' not in df:
+        df['promoter_as_filed'] = said
+    df['is_promoter'] = said | hit
+    return int(hit.sum())
+
+
 def figures_disagree(df: pd.DataFrame) -> pd.Series:
     """True where shares moved / shares after x stake after is over twice, or under half, the percentage filed (moves of 0.1% and more)."""
     shares = _num(df, 'shares_acquired').where(lambda v: v > 0).fillna(_num(df, 'shares_sold'))

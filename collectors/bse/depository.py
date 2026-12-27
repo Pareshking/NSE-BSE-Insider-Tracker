@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from insiders_clean import depository
+from insiders_clean import depository, sast
 
 PREFIX = 'archive/bse_events/depository/'
 TABLE = 'clean/current/depository_trades.parquet'
@@ -35,7 +35,7 @@ def whole(store) -> pd.DataFrame | None:
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def update(store, bse, today: date, master, stats: dict, ask: bool = True, start: date | None = None) -> pd.DataFrame:
+def update(store, bse, today: date, master, stats: dict, ask: bool = True, start: date | None = None, promoters: set | None = None) -> pd.DataFrame:
     """The clean trades table, after asking BSE for the days due (`ask` False: the archive as it stands)."""
     arch = whole(store)
     if ask:
@@ -57,5 +57,6 @@ def update(store, bse, today: date, master, stats: dict, ask: bool = True, start
                 store.cw.put_parquet(store.r2, f'{PREFIX}year={y}.parquet', arch[arch['trade_date'].dt.year == y].reset_index(drop=True))
     table, stats['clean'] = depository.clean(arch, master, pd.Timestamp(SINCE))
     if not table.empty:
+        stats['promoters_named_elsewhere'] = sast.mark_promoters(table, promoters or set(), 'holder_id', 'holder_name')
         store.cw.put_parquet(store.r2, TABLE, table)
     return table

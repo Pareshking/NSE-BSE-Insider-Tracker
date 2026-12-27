@@ -32,6 +32,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results). First catch-up to run after the merge.
 - [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [x] Depository trade reports (promoters and 5%+ holders, every trade): collected, and the crossings no filing covers join the SAST table.
+- [x] 28 Dec: insider filings checked against the depositories' record row by row. No double count: filed holdings run on from one row to the next; the depositories leave out members under 5%. Fixed there: shares that come back within 15 days (107 flagged rows), promoter to promoter (543 rows, a transfer), promoters reported as ordinary holders.
 - [ ] Depository trades from 2018 (2.7 lakh rows on BSE) for the research files; no page shows the daily trades below a threshold yet.
 - [x] Preferential issues of BSE-only companies (`collectors/bse/issues.py`). QIPs are not worth a reader: 3 of BSE's 52 since Oct 2025 are of companies not on NSE.
 - [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.
