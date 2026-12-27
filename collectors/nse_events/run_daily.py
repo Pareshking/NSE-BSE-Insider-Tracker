@@ -1104,6 +1104,10 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             filed = clean['instrument'] if 'instrument' in clean else pd.Series(None, index=clean.index, dtype=object)
             clean['instrument'] = filed.where(filed.notna(), clean['raw_json'].map(parsers.sast_instrument))
             entry['instrument'] = clean['instrument'].fillna('not filed').value_counts().to_dict()
+        if stream == 'actions':   # rows stored before trusts' distributions were read (27 Dec 2026): the amount is in the line itself
+            blank = clean['purpose'].eq('dividend') & pd.to_numeric(clean['dividend_per_share'], errors='coerce').isna()
+            clean.loc[blank, 'dividend_per_share'] = pd.to_numeric(clean.loc[blank, 'subject'].map(parsers.dividend_amount), errors='coerce')
+            entry['dividend_amount_read_from_line'] = int((blank & clean['dividend_per_share'].notna()).sum())
         if stream == 'sast':
             clean, entry['refiled_removed'] = parsers.drop_sast_refilings(clean)
             # holders that are not investors (a lender's trustee, a law firm, a whole promoter stake out as "Others"):

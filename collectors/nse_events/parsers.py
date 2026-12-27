@@ -252,6 +252,15 @@ def action_purpose(subject) -> str | None:
 ACTION_NOT_KEPT = 'purpose not kept (action_purpose)'
 
 
+def dividend_amount(subject) -> float | None:
+    """Rupees a share (or a trust's unit) in an action's line: the sum of its dividends, or, where a trust's line opens with the
+    total distribution and then lists its parts (interest, dividend, repayment), that total alone. None when no amount is printed."""
+    amounts = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*(?:sh|unit)', str(subject or ''), re.IGNORECASE)]
+    if not amounts:
+        return None
+    return amounts[0] if re.match(r'\s*distribution', str(subject), re.IGNORECASE) else sum(amounts)
+
+
 def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[pd.DataFrame, int]:
     """(kept actions, number dropped). Kept: buyback, bonus, split, demerger,
     capital reduction, scheme of arrangement or amalgamation, rights, dividend.
@@ -270,7 +279,6 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
         ratio = re.search(r'(\d+)\s*:\s*(\d+)', subject)
         price = re.search(r'(?:premium|@|price)[^0-9]*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
         fv = re.search(r'fro?m\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s+r[se]\.?\s*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
-        divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*(?:sh|unit)', subject, re.IGNORECASE)]
         out.append({
             'event_id': _id('ca', r.get('symbol'), r.get('series'), subject, r.get('exDate'), r.get('recDate')),
             'symbol': (r.get('symbol') or '').strip().upper() or None,
@@ -288,8 +296,7 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
             'rights_premium': float(price.group(1)) if price and purpose == 'rights' else None,
             'rights_issue_price': (float(price.group(1)) + (_num(r.get('faceVal')) or 0))
                                   if price and purpose == 'rights' and _num(r.get('faceVal')) is not None else None,
-            # a trust's line opens with the total and then lists its parts (interest, dividend, repayment): the total alone
-            'dividend_per_share': (divs[0] if re.match(r'\s*distribution', subject, re.I) else sum(divs)) if purpose == 'dividend' and divs else None,
+            'dividend_per_share': dividend_amount(subject) if purpose == 'dividend' else None,
             'face_value_from': float(fv.group(1)) if fv and purpose == 'split' else None,
             'face_value_to': float(fv.group(2)) if fv and purpose == 'split' else None,
             # Buyback price and route are not in this feed; the price-gap
