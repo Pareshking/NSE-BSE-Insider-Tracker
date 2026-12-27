@@ -1543,9 +1543,12 @@ def main() -> int:
     if syms == ['MF_HEDGES']:   # futures matched to no company; how far arbitrage schemes are hedged (27 Dec 2026)
         import mf_hedges_peek
         return mf_hedges_peek.run(r2)
-    if syms and syms[0].startswith('MF_FUTURES:'):   # how a house files its stock futures, from raw (27 Dec 2026)
+    if syms and syms[0].startswith(('MF_FUTURES:', 'MF_FILES:')):   # how a house files its stock futures, from raw (27 Dec 2026)
         import mf_futures_peek
         for x in syms:
+            if x.startswith('MF_FILES:'):
+                mf_futures_peek.files(r2, x.split(':')[1].lower(), x.split(':')[2:])
+                continue
             mf_futures_peek.run(r2, x.split(':')[1].lower(), x.split(':')[2:])
         return 0
     if syms and syms[0].startswith('MF_STOCK:'):   # one company's fund rows and raw scheme lines (19 Nov)
