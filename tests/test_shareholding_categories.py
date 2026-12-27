@@ -140,6 +140,18 @@ def test_cap_leaves_investor_types_pending_without_touching_parsed_members():
     assert out.loc['a', 'categories_status'] == 'pending' and out.loc['a', 'members_status'] == 'ok'
 
 
+def test_a_pending_filing_the_list_no_longer_shows_is_read_from_the_archives_link():
+    from collectors.nse_events.run_daily import fetch_xbrl
+    day = lambda y, m, d: [date(y, m, d)]   # noqa: E731
+    listing = pd.DataFrame({'event_id': ['now'], 'symbol': ['ZEEL'], 'xbrl_url': ['https://x/xbrl/-'], 'quarter_end': day(2026, 6, 30)})
+    old = pd.DataFrame({'event_id': ['old'], 'symbol': ['ZEEL'], 'xbrl_url': ['u1'], 'quarter_end': day(2025, 9, 30), 'xbrl_status': ['pending']})
+    done = old.assign(event_id='done', xbrl_status='ok')
+    nse, report = FakeNSE(), {'notes': []}
+    out = fetch_xbrl(nse, listing, pd.concat([old, done]), report).set_index('event_id')
+    assert nse.calls == 1 and report['xbrl_from_archive'] == 1 and list(out.index) == ['now', 'old']
+    assert out.loc['old', 'xbrl_status'] == 'ok' and out.loc['now', 'xbrl_status'] == 'no_xbrl'   # "-": no file was filed
+
+
 # --- re-parse of the kept raw XBRLs -------------------------------------------------
 
 @pytest.fixture()

@@ -344,13 +344,22 @@ def fetch_xbrl(nse: NSEClient, listing: pd.DataFrame, known: pd.DataFrame | None
         if 'categories_status' in known.columns:
             cdone = set(known.loc[known['categories_status'].astype(str).eq('ok'), 'event_id'])
         prev = known.set_index('event_id')
+    if known is not None and 'xbrl_status' in known.columns and 'event_id' in listing:
+        # filings still pending in the archive that NSE's list no longer goes back to (28 Dec 2026: 2,349, most of Sep 2025; the
+        # catch-up read the same 13 files every round): their links are in the archive
+        old = known[known['xbrl_status'].astype('string').eq('pending').fillna(False) & known['xbrl_url'].notna()
+                    & ~known['event_id'].isin(set(listing['event_id']))]
+        report['xbrl_from_archive'] = len(old)
+        if len(old):
+            listing = pd.concat([listing, old[[c for c in listing.columns if c in old.columns]]], ignore_index=True)
     latest = _latest_per_company(listing)
     listing = listing.copy()
+    listing['xbrl_url'] = listing['xbrl_url'].where(~listing['xbrl_url'].astype('string').str.endswith('/-').fillna(False), None)   # no file: NSE prints "-"
     for c in XBRL_COLS + MEMBER_COLS + CATEGORY_COLS:
         listing[c] = None
     fetched, blocked = 0, False
     # Newest quarters first: the latest filing per company is what the pages show.
-    for i, row in listing.sort_values('quarter_end', ascending=False, kind='stable').iterrows():
+    for i, row in listing.sort_values('quarter_end', ascending=False, kind='stable', key=lambda s: pd.to_datetime(s, errors='coerce')).iterrows():
         eid = row['event_id']
         totals_done = eid in done
         if prev is not None and eid in prev.index:
