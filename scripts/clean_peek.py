@@ -1497,6 +1497,15 @@ def main() -> int:
     if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
         import mf_gap_peek
         return mf_gap_peek.run(r2)
+    if syms and syms[0].startswith('SITE_AUDIT'):   # every table on the site checked, read only (28 Dec 2026)
+        import site_data_audit
+        return site_data_audit.run(r2, [x.lower() for x in syms[0].split(':')[1:]] + [x.lower() for x in syms[1:]])
+    if syms == ['COPIES']:   # rows filed twice that were not joined (28 Dec 2026)
+        import copies_peek
+        return copies_peek.run(r2)
+    if syms == ['COPIES2']:
+        import copies2_peek
+        return copies2_peek.run(r2)
     if syms == ['MF_REBUILD']:
         return mf_rebuild_flows(r2)
     if syms == ['MF_FLOWS']:   # funds' months against SEBI's (27 Dec 2026)

@@ -264,6 +264,17 @@ times the BSE close of the trade day (or of the last session before it within 10
 is then `shares_x_close`; with no close or no filed shares the row keeps `latest`. Only rows with no NSE symbol take this
 route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_market_cap_layer` in the cleaning report.
 
+## Whole-site audit, 27 Dec 2026
+`SITE_AUDIT` in Clean peek (`scripts/site_data_audit.py`) checks every table and writes nothing. What it found and the rule since:
+- **Wrong company by symbol prefix.** NHIT, IRBINVIT, CUBEINVIT and BIRET (trusts) were read as Narayana Hrudayalaya, IRB Infrastructure,
+  City Union Bank and Bilcare: about Rs 10,600 Cr of deals. A prefix match now needs the printed company name to agree, and the writer's own
+  ISIN is refused under the same test. A trust we have no list for stays `unmatched`.
+- **Rights entitlements** (`-RE`, `-RE1`) are not the share: `security_match = rights_entitlement`, no ISIN, flag of the same name, counted
+  in `rights_entitlement_rows`. The rows stay in the table.
+- **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording`.
+- **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
+- **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them).
+
 ## Rules
 
 Insider trades (`insiders_clean/insider.py`):

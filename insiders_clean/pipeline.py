@@ -65,6 +65,8 @@ def run(canonical: dict, run_date: str, calendar_state: dict, vr_master: pd.Data
     master = SecurityMaster(vr_master=vr_master, nse_list=nse_list_frame(*nse_lists),
                             bse_list=bse_list_frame(market_cap_rows), market_cap_rows=market_cap_rows)
     master.use_symbol_days(symbol_spans)
+    if bse_caps is not None:
+        master.use_shares(*bse_caps)
     if master.symbol_days is None:
         report.note("symbols looked up in today's list only: no price layer loaded")
     cal = Calendar.from_state(calendar_state)
@@ -105,6 +107,7 @@ def run(canonical: dict, run_date: str, calendar_state: dict, vr_master: pd.Data
     # Every company the master knows, not only those with insider or deal filings: a company with only a
     # corporate action, SAST or shareholding filing needs its name and page too (VRL Logistics, audit 22 Oct).
     securities = master.frame()
+    report.data['market_cap_from_bse'] = len(master.cap_from_bse)   # NSE's figure out of date, BSE's agreed with shares x close
     uni = universe.table(master.frame())   # every ISIN we know, not only those in filings
     report.data['universe'] = universe.report(uni)
     return {'insider_trades': insider, 'deals': deals, 'securities': securities, 'universe': uni}, report.data

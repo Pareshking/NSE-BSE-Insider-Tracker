@@ -32,6 +32,10 @@ and add a line the same day a new one works. A workaround finds the real figure 
 | Futures filed without a quantity (Aditya Birla from April 2026) or not read (HDFC, January 2026) | Arbitrage shares show as owned | An arbitrage scheme is wholly hedged (98 to 100% at the 18 houses that file it): `mf_holdings.arbitrage_hedges` |
 | A merger or demerger | New shares read as bought | The houses' own counts give the ratio: `mf_holdings.share_swaps` |
 
+| A deal in a trust or a rights entitlement (NHIT, IRBINVIT, ADANI-RE) | Symbol on no list; the lookup took the company whose symbol opens the same way | The company name printed on the row must agree (`securities.names_agree`); otherwise the row stays with no company and is counted |
+| Two market caps for one company, over 15% apart | NSE's can be months old (HMT) | Shares in issue from the shareholding filing x the latest close decides (`SecurityMaster._market_cap`) |
+| One trade told to both exchanges in different words | Kind or spelling of the name differs, so it read as two buyers | Same company, dates, shares and holding before and after: one trade (`insider._pair_other_wording`) |
+
 ## Still shut
 - **Invesco's list** (`/api/CompleteMonthlyHoldings`): 403 from this container and, on 27 Dec 2026, from GitHub, with a current browser's name too. Not asked
   again that day. It answered on 19 November; if it refuses in January its month is named missing.

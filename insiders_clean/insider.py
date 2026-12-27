@@ -401,6 +401,52 @@ def _pair_copies(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
     return pairs
 
 
+def _present_all(df: pd.DataFrame, cols: list[str]) -> pd.Series:
+    out = pd.Series(True, index=df.index)
+    for c in cols:
+        out &= df[c].notna()
+    return out
+
+
+def _pair_other_wording(nse: pd.DataFrame, bse: pd.DataFrame, same_person: bool) -> list[tuple]:
+    """Copies `_pair_copies` misses because the two exchanges word one filing differently (audit 28 Dec 2026):
+    another transaction kind for the same person (`same_person`; HSCL 7 Nov 2025: 'Preferential Offer' at NSE,
+    'Allotment' at BSE; 102 pairs), or the person's name spelled another way (KPIT 17 Nov 2025, Baluforge 26 Dec 2025:
+    about 200 pairs, each read as two people buying). The rest must agree: company, side, shares, both holdings and
+    the trade dates; one row on each side only, so nothing is guessed between look-alikes, and the holding must say
+    something (two new holders of equal grants, 0 before, need one kind and one value too, and a word of the name)."""
+    need = ['isin', 'person_id', 'quantity', 'holding_before', 'holding_after']
+    key = ['isin', '_side', 'quantity', 'holding_before', 'holding_after'] + (['person_id'] if same_person else ['kind'])
+    n, b = (d[_present_all(d, need) & _true(d['quantity'] > 0) & _true(d[['holding_before', 'holding_after']].max(axis=1) > 0)]
+            .assign(_side=lambda x: x['side'].fillna('-')) for d in (nse, bse))
+    if n.empty or b.empty:
+        return []
+    groups = {k: g for k, g in b.groupby(key, sort=False)}
+    pairs = []
+    for k, g in n.groupby(key, sort=False):
+        cand = groups.get(k)
+        if cand is None:
+            continue
+        hits = [(i, j) for i, nf, nt in zip(g.index, g['trade_date_from'], g['trade_date_to'])
+                for j, bf, bt, night in zip(cand.index, cand['trade_date_from'], cand['trade_date_to'],
+                                            ~cand['_bse_csv'] if '_bse_csv' in cand else [True] * len(cand))
+                if _dates_agree(nf, nt, bf, bt, bool(night))]
+        for i, j in hits:
+            if sum(x == i for x, _ in hits) > 1 or sum(y == j for _, y in hits) > 1:
+                continue
+            if not same_person and not float(g.at[i, 'holding_before']) > 0:
+                va, vb = g.at[i, 'value'], cand.at[j, 'value']
+                words = set(str(g.at[i, 'person_id']).split('-')) & set(str(cand.at[j, 'person_id']).split('-'))
+                if not any(len(w) > 2 for w in words) or (pd.notna(va) and pd.notna(vb) and abs(va - vb) > .01 * max(abs(va), abs(vb))):
+                    continue
+            pairs.append((i, j))
+    return pairs
+
+
+VAGUE_KINDS = ('other', 'missing')
+VAGUE_ROLES = ('other', 'missing')
+
+
 def _pledge_quantity_from_bse(df: pd.DataFrame) -> int:
     """NSE's nightly rows carry no quantity for a pledge (its mapper keeps one only for a buy or a sale),
     so they never pair with their BSE copy and the pledge is counted on both exchanges. An NSE pledge row
@@ -651,7 +697,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # the 01 Sep export alone) is only a last resort.
     resolved = [master.resolve(ex, sym, name=nm, day=d) for ex, sym, nm, d in
                 zip(df['exchange'], df['symbol'], df['company_raw'], df['trade_date_to'])]
-    writer_isin = _col(raw, 'canonical_isin')
+    writer_isin = [master.writer_isin(w, s, nm) for w, s, nm in zip(_col(raw, 'canonical_isin'), df['symbol'], df['company_raw'])]
     df['isin'] = [r[0] or (w if present(w) else None) for r, w in zip(resolved, writer_isin)]
     df['security_match'] = [r[1] if r[0] or not present(w) else 'writer_isin' for r, w in zip(resolved, writer_isin)]
     recs = {i: master.record(i) for i in df['isin'].dropna().unique()}
@@ -931,6 +977,42 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
         df.loc[b_idx, 'listed_on'] = 'bse,nse'
         refiled += more
+    # The same filing worded another way on the other exchange: another kind, then another spelling of the name.
+    reworded, respelled = [], []
+    for same_person, into in ((True, reworded), (False, respelled)):
+        left = df['is_primary'] & df['listed_on'].eq(df['exchange'])
+        got = _pair_other_wording(df[left & df['exchange'].eq('nse')], df[left & df['exchange'].eq('bse')], same_person)
+        if got:
+            n_idx, b_idx = (list(x) for x in zip(*got))
+            df.loc[b_idx, 'is_primary'] = False
+            df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+            df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
+            into += got
+    # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
+    spell = {}
+    for i, j in respelled:
+        spell.setdefault((df.at[j, 'isin'], df.at[j, 'person_id']), set()).add(i)
+    renamed = 0
+    for (isin, pid), rows in spell.items():
+        ids = {df.at[i, 'person_id'] for i in rows}
+        if len(ids) == 1:
+            i = next(iter(rows))
+            m = df['isin'].eq(isin) & df['person_id'].eq(pid)
+            df.loc[m, 'person_id'], df.loc[m, 'person_name'] = df.at[i, 'person_id'], df.at[i, 'person_name']
+            renamed += int(m.sum())
+    # What one exchange left vague ('Others', no category) the other often says; the counted row takes it.
+    kinds = roles = 0
+    for i, j in pairs + reworded + respelled:
+        if df.at[i, 'kind'] in VAGUE_KINDS and df.at[j, 'kind'] not in VAGUE_KINDS + ('holding_only', 'market') and pd.notna(df.at[j, 'kind']):
+            df.at[i, 'kind'] = df.at[j, 'kind']
+            kinds += 1
+        if df.at[i, 'person_role'] in VAGUE_ROLES and df.at[j, 'person_role'] not in VAGUE_ROLES and pd.notna(df.at[j, 'person_role']):
+            df.at[i, 'person_role'] = df.at[j, 'person_role']
+            if 'person_role_source' in df:
+                df.at[i, 'person_role_source'] = 'bse_copy'
+            roles += 1
+    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'rows_given_nse_spelling': renamed,
+                                  'kind_from_bse_copy': kinds, 'role_from_bse_copy': roles}
     bse_night = df['exchange'].eq('bse') & ~df['_bse_csv']
     t['nse_bse_copies'] = {'linked': len(pairs),
                            'linked_bse_nightly_on_span': int(bse_night.loc[[j for _, j in pairs]].sum()) if pairs else 0,
