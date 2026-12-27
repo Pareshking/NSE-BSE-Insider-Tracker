@@ -592,7 +592,8 @@ dry run; dry run is the default and writes nothing), or locally:
     A month must equal its two halves. **Checked against the PDFs of 1-10 Aug 2011: of 265 trades read from them 251 are in the table with the same quantity and holding after, all 251 on the same side**; several
     of the other 14 are plainly misread scans. So the reading of PDFs below was stopped on 27 Dec, part done; what it wrote is not to be used.
   - Known faults: the same trade is there again under another clause (4,215 of 15,926 rows in seven months; count once); 4% of rows have no side or quantity; some trade dates are typing errors (after the
-    day of publication, or years before), so a backtest goes by the day of publication; no value or price; no role, only the clause (13(4) and 13(4A) directors, officers and promoters, 13(6) the company's own notice of either);
+    day of publication, or years before), so a backtest goes by the day the exchange was told. **That day (`BroadcastDTtm`) is not the day it was public**: of 192 trades found in PDFs, a quarter appeared on BSE's site 3 to 7 days after it
+    (`docs/EARLY_TEST.md` waits 7 days); no value or price; no role, only the clause (13(4A) a promoter, 13(4) a director or officer, 13(6) the company's own notice of any of them);
     `Modified_date` changes with the window asked and is not to be relied on.
   - **`insider15/`** (`bse-old-insider15`): the 2015 rules from May 2015, to meet NSE's feed of 19 Nov 2015. BSE cannot give some days (5 and 8 Oct 2015: nothing, or a file cut inside its header that looks like a day
     without filings): such a month is read day by day and its rows name the days in `days_missing`. **`sast/`** (`bse-old-sast`): takeover-code disclosures by trade date, large holders and promoters;

@@ -17,7 +17,7 @@ class BSE:
                  'flag': '29(2)', 'NEWDT': '20 Feb 2012'} for d in (2, 9, 27) if a.day <= d <= b.day and a.month == 2]
 
     def _json(self, path, q, dataset, covers):
-        return [{'scrip_code': 500001.0, 'Quantity': str(d), 'Modified_date': q['Todt']} for d in (2, 9, 27) if int(q['fromDt'][-2:]) <= d <= int(q['Todt'][-2:])][:self.cap]
+        return [{'scrip_code': 500001.0, 'Quantity': str(d), 'Modified_date': q['Todt'], 'BroadcastDTtm': f'2012-02-{d:02d}T00:00:00'} for d in (2, 9, 27) if int(q['fromDt'][-2:]) <= d <= int(q['Todt'][-2:])][:self.cap]
 
 
 def test_every_sast_row_of_the_month_is_found():

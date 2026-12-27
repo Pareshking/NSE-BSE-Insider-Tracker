@@ -29,12 +29,15 @@ from collectors.bse.events import sast_window  # noqa: E402
 PREFIX = 'research/early/bse/'
 FIRST, LAST = date(2009, 1, 1), date(2025, 9, 30)      # the live tables begin in October 2025
 PACE = (1.5, 2.5)
+PAN = r'\b[A-Za-z]{5}\d{4}[A-Za-z]\b'
 CUT = 1024                          # bytes of BSE's insider file when it is cut inside its header
 
 
 def insider92(bse, a: date, b: date) -> list[dict]:
-    return bse._json('GetCorpAction_InsiderTrading_ng/w', {'SCRIP_CD': '', 'fromDt': ymd(a), 'Todt': ymd(b), 'FlagDur': '', 'FLD_TYPEFILTER': ''},
-                     'insider_1992', {'from': a.isoformat(), 'to': b.isoformat()})
+    """Only rows published in [a, b]: a few of April 2009 without a clause come with other windows' answers as well."""
+    got = bse._json('GetCorpAction_InsiderTrading_ng/w', {'SCRIP_CD': '', 'fromDt': ymd(a), 'Todt': ymd(b), 'FlagDur': '', 'FLD_TYPEFILTER': ''},
+                    'insider_1992', {'from': a.isoformat(), 'to': b.isoformat()})
+    return [r for r in got if a.isoformat() <= str(r['BroadcastDTtm'])[:10] <= b.isoformat()]
 
 
 def insider15(bse, a: date, b: date) -> list[dict]:
@@ -93,7 +96,8 @@ WHAT = {'insider92': lambda bse, a, b: in_halves(insider92, bse, a, b), 'insider
 def month_of(bse, what: str, first: date) -> pd.DataFrame:
     end = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     df = pd.DataFrame(WHAT[what](bse, first, end))
-    return df.astype('string') if len(df) else df
+    # a tax number typed into a free field is not kept
+    return df.astype('string').replace(PAN, 'XXXXXXXXXX', regex=True) if len(df) else df
 
 
 def main(argv=None) -> int:

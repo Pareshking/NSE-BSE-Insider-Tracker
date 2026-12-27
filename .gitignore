@@ -31,3 +31,4 @@ artifacts/raw_capture/
 .claude/
 !insiders_clean/investor_aliases.csv
 !insiders_clean/fund_managers.csv
+!insiders_clean/nifty500_2010_2012.csv
