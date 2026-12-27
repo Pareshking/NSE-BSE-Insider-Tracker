@@ -58,7 +58,7 @@ Added by the data checks (`docs/CLEAN_LAYER.md`, "Data checks").
 | `market_cap_at_trade` | both | Market cap on the trade's last day (insider: `trade_date_to`; deal: `date`), rupees, from NSE's daily mcap file (`marketcap/daily/nse`, issue size x close); the latest when no dated figure exists |
 | `market_cap_date` | both | The session whose market cap was used; blank when the latest was used |
 | `market_cap_basis` | both | `trade_date` (that session), `previous_session` (the last one before it, within 10 calendar days), `shares_x_close` (a company NSE does not list: shares in issue at the latest quarter end on or before the trade day, from the shareholding XBRL, times the BSE close of that day or of the last session before it within 10 days; the quarter's shares, so an issue since then is not in them), `latest` (no dated figure: trades after the layer's last day, or a BSE-only name with no close or no filed shares), `none` |
-| `pct_of_mcap` | both | `value` / `market_cap_at_trade` x 100 |
+| `pct_of_mcap` | both | Share of the company: shares over the company's shares where the share count is known, else `value` / `market_cap_at_trade` x 100 (27 Dec 2026: rupees at the deal's price over value at another day's price gave 2.78% for 3.23%) |
 | `is_primary`, `primary_id`, `listed_on` | insider_trades | A BSE row is a copy of an NSE row (is_primary false, `primary_id` = the NSE row's `trade_id`, both `listed_on` = `bse,nse`) only when person, ISIN, side, kind, shares and trade dates agree, one BSE row per NSE row; a BSE nightly row (one date filed) agrees when its date lies in the NSE row's span |
 | `is_primary`, `listed_on` | deals | Every leg is primary and `listed_on` is its own exchange: NSE and BSE legs are separate executions |
 | `same_size_on_other_exchange` | deals | True when the same client has a leg of the same ISIN, day, side and quantity on the other exchange (marked and counted, both kept) |
@@ -129,7 +129,8 @@ filings don't; promoters appear too (`is_promoter`).
 |---|---|
 | `symbol`, `company` / `target_company` | Target company as filed |
 | `acquirer_name`, `acquirer_id` | Acquirer or seller; `acquirer_id` is the cleaned-name key used for person/fund pages |
-| `is_promoter` | NSE's promoter flag (`promoterType` = Y) |
+| `is_promoter` | NSE's promoter flag (`promoterType` = Y), set to False for a holder that is a mutual fund by name: no fund is a promoter (ICICI Prudential in Maruti Suzuki, 27 Dec 2026) |
+| `promoter_as_filed` | The flag as filed, kept beside it |
 | `regulation` | `Reg29(1)` or `Reg29(2)` |
 | `action_type` | `Acquisition`, `Sale` or `Both` |
 | `mode`, `is_market` | Mode as filed (Open Market, Inter-se transfer, Preferential Allotment, Others, Public Issue); `is_market` only for Open Market |

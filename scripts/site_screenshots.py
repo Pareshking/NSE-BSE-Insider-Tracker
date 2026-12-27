@@ -54,7 +54,8 @@ async def main(base: str, out: Path) -> int:
     problems, timings = [], []
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        for label, (w, h) in WIDTHS.items():
+
+        async def width(label: str, w: int, h: int) -> None:   # the two widths side by side: half the wait (27 Dec 2026)
             page = await browser.new_page(viewport={'width': w, 'height': h})
             for path, name in PAGES:
                 await page.set_viewport_size({'width': w, 'height': h})
@@ -95,6 +96,7 @@ async def main(base: str, out: Path) -> int:
                 hit = next((m for m in ERROR_MARKERS if m in text), None)
                 if hit:
                     problems.append({'page': name, 'width': label, 'error': hit})
+        await asyncio.gather(*(width(label, w, h) for label, (w, h) in WIDTHS.items()))
         await browser.close()
     (out / 'problems.json').write_text(json.dumps(problems, indent=2))
     (out / 'timings.json').write_text(json.dumps(timings, indent=2))

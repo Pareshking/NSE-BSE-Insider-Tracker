@@ -21,29 +21,31 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 
 ## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)
 
-- Design only, on the canvas; the live site is unchanged. A fund manager, an investor and a data designer wrote briefs and vote on the pages (two of three decides). Every set of data keeps a page;
+- Design on the canvas, then **built on the site the same day** (below). A fund manager, an investor and a data designer wrote briefs and vote on the pages (two of three decides). Every set of data keeps a page;
   the test results stay on their own page and off the others until the owner says otherwise.
-- **Found on the live site while reading it; each to be confirmed against the filing, then fixed**:
-  - [ ] Today says "three quarters" of the insider selling is Raghav Productivity; the figures give 97% (255.00 of 261.82 Cr).
-  - [ ] Raghav's sale is 3.23% on Insiders and 2.78% on Deals: a deal's share of the company divides rupees at the deal price by value at today's price. Divide shares by shares.
-  - [ ] Onix Solar shows 28.86 Cr bought on Insiders and 15.18 net on Ideas; the first list should say the same side also sold.
-  - [ ] HSBC's renamed schemes read as about 19,000 Cr bought and the same sold ("Which schemes bought and sold").
-  - [ ] "SBI Focused Equity Fund" shows as new and gone in Hatsun because its name changed by a letter.
-  - [ ] Hatsun's founder is a director in one filing and a promoter in another, so "Promoters alone" reads 0.
-  - [ ] Vedanta Power: Power Finance Corporation's +56.38 points may be loan security, not a purchase. Stakes puts it first.
-  - [ ] Niraj Cement's one move of 21.44 points is listed more than once on Stakes.
-  - [ ] Healthcare Global: Risks says promoters pledged; the filings seen say "pledge invoked" for a designated person.
-  - [ ] Hubtown: 279.28 in a deal on 21 Dec, 159.47 on 24 Dec. Confirm the price.
-  - [ ] "No red flags" cannot be proven for a company with a BSE pledge filing we list but have not read (147 of them; Varmora Granito, 22 Dec, is one). Say "not read".
-  - [ ] Price now is missing on most Deals rows; the site has the prices.
-  - [ ] "First in 12 months" shows for companies whose prices and filings start only in September 2026 (Varmora Granito, Pranav Constructions, SS Retail). Say the history is short.
-  - [ ] Onix Solar: the owner's company and one large holder trade the same shares back and forth (Oct to Dec 2026). The buy should not read as a plain insider buy.
-  - [ ] Supreme Industries' results for the quarter to 30 Sep 2025 are dated 18 Nov 2026 and 5 Jan 2026 in "Every filing". Confirm the dates.
-  - [ ] Ideas shows Arihant Capital's buy without saying the price fell 27% in three days around it (79.06 to 57.57, 21 to 24 Dec). Cards should show a sharp recent fall.
+- **Found on the live site while reading it; checked on the real tables (run 52128908358), 27 Dec**. They show on the site after the merge, a Clean run and a rebuild of the fund tables:
+  - [x] Today says "three quarters" of the insider selling is Raghav Productivity; the figures give 97% (255.00 of 261.82 Cr). **Share worded by the figure ("nearly all" at 97%).**
+  - [x] Raghav's sale is 3.23% on Insiders and 2.78% on Deals: a deal's share of the company divides rupees at the deal price by value at today's price. Divide shares by shares. **Shares over shares.**
+  - [x] Onix Solar shows 28.86 Cr bought on Insiders and 15.18 net on Ideas; the first list should say the same side also sold. **A net seller over the 90 days before is marked and never a buy card.**
+  - [x] HSBC's renamed schemes read as about 19,000 Cr bought and the same sold ("Which schemes bought and sold"). Joined by holdings: 104 names of 1,381, 27 houses, 14 months. August's false buying fell from 8,93,069 to 24,217 Cr. **April and May 2026 still show about 2.2 and 2.05 lakh Cr: not explained.**
+  - [x] "SBI Focused Equity Fund" shows as new and gone in Hatsun because its name changed by a letter. **Same rule.**
+  - [x] Hatsun's founder is a director in one filing and a promoter in another, so "Promoters alone" reads 0. **Counted by the promoter group, not the role filed.**
+  - [x] Vedanta Power: Power Finance Corporation's +56.38 points may be loan security, not a purchase. Stakes puts it first. **Held back as a lender's or trustee's holding (security for a loan).**
+  - [x] Niraj Cement's one move of 21.44 points is listed more than once on Stakes. **Re-filings joined: 13 of 974 on NSE, 236 of 8,672 on BSE. The 18 Nov sale under two sellers cannot be proved and stays.**
+  - [x] Healthcare Global: Risks says promoters pledged; the filings seen say "pledge invoked" for a designated person. **No error: the pledge is as filed.**
+  - [x] Hubtown: 279.28 in a deal on 21 Dec, 159.47 on 24 Dec. Confirm the price. **No error: four lower circuits, 276.83, 221.47, 177.18, 159.47.**
+  - [x] "No red flags" cannot be proven for a company with a BSE pledge filing we list but have not read (147 of them; Varmora Granito, 22 Dec, is one). Say "not read". **Said as "not read".**
+  - [x] Price now is missing on most Deals rows; the site has the prices. **Filled from the site's prices.**
+  - [x] "First in 12 months" shows for companies whose prices and filings start only in September 2026 (Varmora Granito, Pranav Constructions, SS Retail). Say the history is short. **Says "since listing" when prices cover less than a year.**
+  - [x] Onix Solar: the owner's company and one large holder trade the same shares back and forth (Oct to Dec 2026). The buy should not read as a plain insider buy. **Round trips with one holder are named and are not a plain buy.**
+  - [x] Supreme Industries' results for the quarter to 30 Sep 2025 are dated 18 Nov 2026 and 5 Jan 2026 in "Every filing". Confirm the dates. **No error: the quarter was filed again on 5 Jan and 18 Nov 2026.**
+  - [x] Ideas shows Arihant Capital's buy without saying the price fell 27% in three days around it (79.06 to 57.57, 21 to 24 Dec). Cards should show a sharp recent fall. **A fall of 20% or more within a week is the first thing said.**
 - **Design redone and voted, 27 Dec**: 27 pages, phone first. Each company page has the price with owners' trades marked, sales and profit by quarter, owners, funds, holders over 1% and every filing.
   Votes: one company opens the home page, evidence behind one link, six words instead of six bars, full searchable lists kept, Arihant moved to "Be careful" (3 of 3).
-- **Not in the design yet, owner to decide (nothing is removed from the site)**: month-by-month money-flow bars, one fund house's full list and 12-month pattern, date-range and size/sector/industry filters, CSV download.
-- Next, once the owner agrees the design: build it on the real site.
+- **Built, 27 Dec** (owner: "yes, fix the errors first then build the design"): This week, My stocks, a plain company page, Evidence and its 14 pages (`streamlit_app/screens/plain/`, kit `ui/plain.py`). The items
+  the design lacked are in: flows by month, insiders' net by day, one fund house's whole list, foreign holdings by sector, all companies owners and funds both bought, filters by size, sector and date, CSV download.
+  Every older page stays, at its address or at "-full". My stocks lives in the reader's browser, never with us.
+- Open: the bars of April and May 2026 on Funds (above); results filed only with BSE; reading BSE's pledge PDFs; debt and cash are not collected.
 
 ## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
 

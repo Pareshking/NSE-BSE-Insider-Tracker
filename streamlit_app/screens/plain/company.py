@@ -131,7 +131,7 @@ def _funds(f, isin, sh) -> str:
         v = c.num(r['change']) or 0
         rows.append(p.row(p.esc(str(r['house']).replace(' Mutual Fund', '')), w.pct(r['pct']) if (r['shares'] or 0) > 0 else 'none now', '', f'{w.shares(r["shares"])} shares', 'No change' if not v else f'{"Bought" if v > 0 else "Sold"} {w.shares(v)}', v < 0))
     m = pd.Period(fm['month'], 'M')
-    out = p.h2('Funds that hold it', f'{m.end_time.day} {m.strftime('%B')}. {w.count(fm["holding"], "house")} hold{"s" if fm["holding"] == 1 else ""} it.') + p.more(rows, 4)
+    out = p.h2('Funds that hold it', f'{m.end_time.day} {m.strftime("%B")}. {w.count(fm["holding"], "house")} hold{"s" if fm["holding"] == 1 else ""} it.') + p.more(rows, 4)
     if len(trend) and trend['month'].nunique() > 2 and 'pct' in trend:
         t = trend.groupby('month')['pct'].sum()
         out += '<p class="cap">Share of the company the largest eight hold, by month</p>' + p.columns([(pd.Period(k, "M").strftime('%b %y'), v) for k, v in t.items()], 'Funds’ share by month', lambda v: f'{v:.1f}%', 120)
