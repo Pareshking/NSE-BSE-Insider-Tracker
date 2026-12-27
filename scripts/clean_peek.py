@@ -1540,6 +1540,11 @@ def main() -> int:
         return results_xbrl(r2, [syms[0].split(':', 1)[1]] + syms[1:])
     if syms == ['DEAL_DAYS']:    # TODO 18: bulk and block deals per day and exchange around 07-08 Oct 2026
         return deal_days(r2)
+    if syms and syms[0].startswith('MF_FUTURES:'):   # how a house files its stock futures, from raw (27 Dec 2026)
+        import mf_futures_peek
+        for x in syms:
+            mf_futures_peek.run(r2, x.split(':')[1].lower(), x.split(':')[2:])
+        return 0
     if syms and syms[0].startswith('MF_STOCK:'):   # one company's fund rows and raw scheme lines (19 Nov)
         parts = syms[0].split(':')
         return mf_stock(r2, parts[1], parts[2] if len(parts) > 2 else '')
