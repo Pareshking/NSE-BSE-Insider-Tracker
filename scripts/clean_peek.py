@@ -1413,6 +1413,9 @@ def promoter_pct(r2) -> int:
 def main() -> int:
     r2 = r2_client()
     syms = [x.strip().upper() for x in os.environ.get('SYMBOLS', '').split(',') if x.strip()]
+    if syms == ['ERRORS_27DEC']:   # the rows behind the site errors listed on 27 Dec (docs/TODO.md)
+        import errors_peek
+        return errors_peek.run(r2)
     if syms == ['PROMOTER_PCT']:   # promoter_group.pct_of_company after the re-read, and the run's counts (28 Nov, TODO 12)
         return promoter_pct(r2)
     if syms == ['MARKET_FLOWS']:   # is November's FPI equity figure real (19 Nov)
