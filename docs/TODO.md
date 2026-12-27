@@ -28,7 +28,8 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
   `research/early/` (`docs/CLEAN_LAYER.md`). **27 Dec: BSE has the insider trades of 2009-2015 as a table, not only as PDFs** (251 of 265 trades read from PDFs are in it, all on the same side), so the
   reading of scans is stopped and its scripts removed. Saved with BSE's SAST table (`scripts/bse_old_tables.py`); 5 and 8 Oct 2015 are missing at BSE. **Backtest run 27 Dec** (`docs/EARLY_TEST.md`, run 52043499798): 17.8% a year against
   8.1 for the Nifty 500, passes; Rs 500 Cr or more 13.3. But only level with random companies near their high (ahead of 68% and 37%), and 2014 made most of it. No signal changed.
-- Next: the backtest on the Evidence page, with random companies beside it and the fading lead; rights issues adjusted on the live site as in the history.
+- **Done 27 Dec**: both portfolio tests on the Evidence page, random strong shares beside them, year by year (`insiders_clean/backtests.py`).
+- Next: rights issues adjusted on the live site as in the history; Rs 500 Cr and up against random strong shares in 2020-26, which was never measured.
 - Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
   shareholding filings are read (their older XBRL needs its own reader).
 
@@ -65,8 +66,7 @@ Done: the Ideas section renamed and the owner/director split (`docs/SIGNALS.md`)
    corrected the same day and the test run again (51913940583): no verdict changed. The dry run put 52 companies under Worth
    reading; owner, 26 Dec: near-high and cluster buys only (`cards.BUY_KINDS`), the rest to research.
    **Portfolio from 2020** (owner, 26 Dec; `docs/PORTFOLIO_TEST.md`, run 51938523690): main board, 25 slots, six months: 39.1% a year against 13.3 for the
-   Nifty 500 and 29.8 for random companies near their high; 7.7 against 7.1 for the Smallcap 250 in 2026. Next: put it on Evidence with the
-   comparison and the fading, and adjust rights issues on the live site as the history does.
+   Nifty 500 and 29.8 for random companies near their high; 7.7 against 7.1 for the Smallcap 250 in 2026. On Evidence since 27 Dec. Next: adjust rights issues on the live site as the history does.
 4. Results go on the site (owner, 26 Dec: "if we are doing amazing work, it must be added on site"): every signal tested, the ones
    that failed too, by year, on Evidence; only what holds on the later years may rank a company on Ideas.
 5. The card does not yet say who sold: Hatsun's founder bought 2,49,000 of his 2,59,350 shares in one block from Malabar Select Fund.

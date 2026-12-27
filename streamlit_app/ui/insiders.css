@@ -371,6 +371,7 @@ header[data-testid="stHeader"] { background: var(--surface) !important; border-b
 .ev-t tbody tr { border-bottom: 1px solid var(--line); } .ev-t tbody tr:last-child { border-bottom: 0; }
 .ev-t td b { font-weight: 650; color: var(--ink); } .ev-t td i { font-style: normal; font-size: 11.5px; color: var(--ink-3); margin-left: 6px; }
 .ev-t td.up b { color: var(--buy); } .ev-t td.down b { color: var(--sell); }
+@media (max-width: 640px) { .ev-p tbody th { min-width: 104px; } .ev-p td, .ev-p thead th { padding-left: 4px; padding-right: 4px; } .ev-p td i { display: block; margin-left: 0; } }
 .ev-t td.few { opacity: .5; } .ev-t td.na { color: var(--ink-3); } .ev-t td.rd { text-align: left; }
 
 /* ---- Company dossier (21 Oct): quote line, for / against / risks, ownership by quarter ---- */

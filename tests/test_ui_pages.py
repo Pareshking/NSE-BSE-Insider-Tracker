@@ -796,3 +796,9 @@ def test_the_evidence_page_shows_every_signal_tested_over_ten_years(data_dir, mo
                   for p, n in (('all', 900), ('early', 500), ('late', 400), ('2019', 90))]).to_parquet(root / 'artifacts' / 'long_test.parquet')
     page = _page(monkeypatch, root, 'track_record')
     assert 'Held in both halves: Cluster' in page and '1 of 2 signals tested' in page and 'Foreign fund buys' in page and 'picked at random' in page
+
+
+def test_the_evidence_page_puts_the_insider_portfolio_beside_random_strong_shares(data_dir, monkeypatch):
+    page = _page(monkeypatch, data_dir, 'track_record')
+    assert 'Do insider picks beat simply buying strong shares?' in page and 'Random strong shares, no insider' in page
+    assert 'Behind the Nifty 500 in 2010, 2011 and 2013' in page and 'they beat only 37% in 2010-15' in page and '+17.8%' in page

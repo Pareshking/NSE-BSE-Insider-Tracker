@@ -1,6 +1,6 @@
 """Track record: how stocks moved after each kind of filing was made public.
 
-Two records, one measure (insiders_clean/panel.py): the ten-year test (docs/LONG_TEST.md, artifacts/long_test.parquet)
+Three parts: two finished portfolio tests (docs/EARLY_TEST.md, docs/PORTFOLIO_TEST.md), and two records on one measure (insiders_clean/panel.py): the ten-year test (docs/LONG_TEST.md, artifacts/long_test.parquet)
 and the nightly record of our own filings since Oct 2025 (insiders_clean/track.py): the first close after the filing was
 public, the average return after costs less that of shares that traded about as much. Every signal tested is shown,
 the failures too. This page only reads the results."""
@@ -12,6 +12,7 @@ from data import store
 from ui import charts, kit
 from ui.kit import esc
 
+from insiders_clean import backtests as bt
 from insiders_clean import basket, evidence, track
 from screens.ctx import load
 
@@ -77,6 +78,32 @@ def ten_years(long: pd.DataFrame) -> None:
                 f'{MIN_CASES} cases.' + (f' Companies picked at random, the check on the measure: {ctl["mean"].iloc[0]:+.1f}%.' if len(ctl) else ''))
 
 
+def portfolio() -> None:
+    """The picks held as a portfolio, beside random strong shares: is it the insiders, or only strength? (insiders_clean/backtests.py)"""
+    lost = [str(y) for y, (p, n) in bt.YEARS.items() if p < n]
+    st.html('<h2 class="dt-h2">Do insider picks beat simply buying strong shares?</h2><p class="qa-answer">'
+            'Not reliably: level in 2010 to 2015, ahead in 2020 to 2026</p><p class="qa-why">'
+            + esc('The two buys under Worth reading, held as a portfolio: 25 equal places, six months each, 0.25% cost each way. They beat the Nifty '
+                  '500 in both periods. The harder test is random shares also within 5% of their 52-week high, bought on the same days: the picks beat '
+                  f'{bt.AHEAD_OF_STRONG["2010-15"]:.0f}% of 200 such portfolios in 2010-15 and {bt.AHEAD_OF_STRONG["2020-26"]}% in 2020-26. From ₹500 Cr up, '
+                  f'as this site lists today, they beat only {bt.AHEAD_OF_STRONG_BIG_2010}% in 2010-15 ({bt.LINES[bt.BIG][0][0]}% a year against '
+                  f'{bt.STRONG_BIG_2010}%). So a buy here is a reason to study a strong share, not to buy it unread.') + '</p>')
+
+    def cell(v, fall=None):
+        return _pct_cell(v, f'fell {abs(fall):.0f}%' if fall is not None else '', 'percent a year' + (f'; worst fall {fall}%' if fall is not None else ''))
+    rows = ''.join(f'<tr><th>{esc(k)}</th>{cell(*a)}{cell(*b)}{cell(c)}</tr>' for k, (a, b, c) in bt.LINES.items())
+    st.html('<div class="ev-wrap"><table class="ev-t ev-p"><thead><tr><th>A year</th><th>2010-15</th><th>2020-26</th><th>Begun 2024</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div>')
+    kit.caption('"Fell": the worst fall on the way. A dot: not measured. The signals were chosen on 2016 to 2025, so 2020-26 flatters them; '
+                '2010-15 took no part in the choice. The random lines are the middle of 200 portfolios.')
+    heads = ''.join(f'<th>{y}</th>' for y in bt.YEARS)
+    lines = ''.join(f'<tr><th>{esc(name)}</th>' + ''.join(_pct_cell(v[i], '', f'{y}') for y, v in bt.YEARS.items()) + '</tr>'
+                    for i, name in enumerate((bt.PICKS, bt.NIFTY)))
+    st.html(f'<div class="ev-wrap"><table class="ev-t"><thead><tr><th>Year by year</th>{heads}</tr></thead><tbody>{lines}</tbody></table></div>')
+    kit.caption(f'Behind the Nifty 500 in {", ".join(lost[:-1])} and {lost[-1]}; 2014 alone made most of the 2010-15 gain. 2010 is from July, 2026 to 24 '
+                'December. 2016 to 2019 were not run as a portfolio. No dividends, no tax.')
+
+
 def _names(df: pd.DataFrame, securities: pd.DataFrame) -> pd.DataFrame:
     """Company name and NSE symbol from the securities list (its name column is display_name), keeping any
     the artifact already carries."""
@@ -94,6 +121,7 @@ def render():
     ctx = load()
     kit.head('Evidence', 'How stocks did after each kind of filing was made public, against shares that trade about as much, after costs.')
     ten_years(store.artifact('artifacts/long_test.parquet'))
+    portfolio()
     summ = store.artifact('artifacts/track_summary.parquet')
     if summ.empty or 'mean_peer' not in summ:      # absent, or written before the measure changed (26 Dec 2026)
         kit.note('Not measured yet.', 'The nightly precompute writes the track record after the first run with prices.')
