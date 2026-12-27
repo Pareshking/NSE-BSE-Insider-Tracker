@@ -25,11 +25,9 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 - **Done**: Rs 500 Cr as the floor for "Worth reading" (owner, 26 Dec: "yes, limit it to 500 Cr").
 - **Started**: history from 2010 (owner, 26 Dec: "Have a data from 2010 onwards so we can have proper Backtest"). Reading what the exchanges serve for 2010-2015 first: NSE's
   insider filings begin 19 Nov 2015; BSE keeps the disclosures under the 1992 rules on a page of their own. Prices, index closes, corporate actions and deals: being saved under
-  `research/early/` (`docs/CLEAN_LAYER.md`). Insider filings before
-  Nov 2015 are in neither insider feed, but BSE's announcements have them as PDFs, mostly scans: **the list is being collected and the PDFs are then read (about half give a trade
-  that agrees with itself; test passed 26 Dec); next, values against prices, then rules written, then the 2010 backtest** (`docs/CLEAN_LAYER.md`, "Insider filings of 2010 to 2015").
-  The list is whole but for a few filings outside BSE's category after Jul 2011. 27 Dec (owner: faster, "even for BSE"): the read is spread over up to 12 machines, and BSE's own SAST table
-  of 2010-2015 (large holders and promoters, no PDF) is being saved (`scripts/bse_old_sast.py`).
+  `research/early/` (`docs/CLEAN_LAYER.md`). **27 Dec: BSE has the insider trades of 2009-2015 as a table, not only as PDFs** (251 of 265 trades read from PDFs are in it, all on the same side), so the
+  reading of scans is stopped. Being saved with BSE's SAST table (`scripts/bse_old_tables.py`). Next: count each trade once, BSE codes to ISINs (delisted companies included), value from the day's price, rules written,
+  then the 2010 backtest. Then: remove the PDF list and reader scripts.
 - Next: the backtest on the Evidence page, with random companies beside it and the fading lead; rights issues adjusted on the live site as in the history.
 - Waiting for data: mutual fund portfolios (from Oct 2025) and quarterly FPI and fund holdings (from mid-2025) cannot be tested from 2020 until older
   shareholding filings are read (their older XBRL needs its own reader).
