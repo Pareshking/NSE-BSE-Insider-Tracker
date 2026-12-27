@@ -36,6 +36,14 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
   - [ ] Hubtown: 279.28 in a deal on 21 Dec, 159.47 on 24 Dec. Confirm the price.
   - [ ] "No red flags" cannot be proven for a company with a BSE pledge filing we list but have not read (147 of them; Varmora Granito, 22 Dec, is one). Say "not read".
   - [ ] Price now is missing on most Deals rows; the site has the prices.
+  - [ ] "First in 12 months" shows for companies whose prices and filings start only in September 2026 (Varmora Granito, Pranav Constructions, SS Retail). Say the history is short.
+  - [ ] Onix Solar: the owner's company and one large holder trade the same shares back and forth (Oct to Dec 2026). The buy should not read as a plain insider buy.
+  - [ ] Supreme Industries' results for the quarter to 30 Sep 2025 are dated 18 Nov 2026 and 5 Jan 2026 in "Every filing". Confirm the dates.
+  - [ ] Ideas shows Arihant Capital's buy without saying the price fell 27% in three days around it (79.06 to 57.57, 21 to 24 Dec). Cards should show a sharp recent fall.
+- **Design redone and voted, 27 Dec**: 27 pages, phone first. Each company page has the price with owners' trades marked, sales and profit by quarter, owners, funds, holders over 1% and every filing.
+  Votes: one company opens the home page, evidence behind one link, six words instead of six bars, full searchable lists kept, Arihant moved to "Be careful" (3 of 3).
+- **Not in the design yet, owner to decide (nothing is removed from the site)**: month-by-month money-flow bars, one fund house's full list and 12-month pattern, date-range and size/sector/industry filters, CSV download.
+- Next, once the owner agrees the design: build it on the real site.
 
 ## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
 
