@@ -581,6 +581,27 @@ dry run; dry run is the default and writes nothing), or locally:
 - **Long history for testing signals** (26 Dec 2026): research = `true` (`--research`, with from and to) writes one file per chunk
   to `research/nse/{category}/`, with its own `_progress.json`, and the raw answers to `raw_v2/nse/research_{dataset}/`. No nightly
   step or page reads it; the archive, the clean tables and the product window are untouched.
+- **2010 to 2015** (owner, 26 Dec 2026: "save the 2010 prices and deals once counted"): the same, under `research/early/nse/` (`prices`, `indices`, `actions`: Price
+  backfill, research = `save-nse-early`; `bulk_deals`, `block_deals`: this backfill). Apart, because the tests from 2016 read every file of `research/nse/`. What NSE has (26 Dec, three
+  days a year tried, run 51961497377): prices every year, but **no ISIN in the file until some time between Feb and Jul 2011** (stored blank, with exchange-traded funds in among the companies); index closes
+  from some time between Feb and Jul 2012; corporate actions every year; pledges from 2014 (Feb 2013 empty). It had no SAST Reg 29 filing, no shareholding pattern and no market cap file in the months tried.
+  BSE's price files are not at the address used from 2016. BSE's insider feed answers 2,814 rows for Feb 2016 and none for Feb 2010 or Feb 2012.
+- **BSE's own tables of old disclosures** (found 27 Dec 2026 on the owner's hint that BSE may hold the data in another form than PDF). `scripts/bse_old_tables.py`, one file a month under `research/early/bse/`:
+  - **`insider92/`** (Price backfill, research = `bse-old-insider92`): **every insider trade under the 1992 rules as a row**, from the service behind BSE's page "Insider Trading 1992"
+    (`GetCorpAction_InsiderTrading_ng/w`): company, name, buy or sale, quantity, holding after, mode, clause, trade dates and the day BSE published it. About 1,400 to 3,900 rows a month from mid-2009; next to nothing in Jan-Mar 2009.
+    A month must equal its two halves. **Checked against the PDFs of 1-10 Aug 2011: of 265 trades read from them 251 are in the table with the same quantity and holding after, all 251 on the same side**; several
+    of the other 14 are plainly misread scans. So the reading of PDFs below was stopped on 27 Dec, part done; what it wrote is not to be used.
+  - Known faults: the same trade is there again under another clause (4,215 of 15,926 rows in seven months; count once); 4% of rows have no side or quantity; some trade dates are typing errors (after the
+    day of publication, or years before), so a backtest goes by the day the exchange was told. **That day (`BroadcastDTtm`) is not the day it was public**: of 192 trades found in PDFs, a quarter appeared on BSE's site 3 to 7 days after it
+    (`docs/EARLY_TEST.md` waits 7 days); no value or price; no role, only the clause (13(4A) a promoter, 13(4) a director or officer, 13(6) the company's own notice of any of them);
+    `Modified_date` changes with the window asked and is not to be relied on.
+  - **`insider15/`** (`bse-old-insider15`): the 2015 rules from May 2015, to meet NSE's feed of 19 Nov 2015. BSE cannot give some days (5 and 8 Oct 2015: nothing, or a file cut inside its header that looks like a day
+    without filings): such a month is read day by day and its rows name the days in `days_missing`. **`sast/`** (`bse-old-sast`): takeover-code disclosures by trade date, large holders and promoters;
+    the same trade is often there more than once (2,578 of 8,783 rows in seven months).
+  - BSE's data service refuses requests that name an old browser (tried 27 Dec 2026: Chrome 139, 140 and 145 answer 403; 150 and 153 answer). Its plain files do not mind. `collectors/bse/client.py` names 153: when BSE starts to answer 403, look there first.
+- **Insider filings of 2010 to 2015 as PDFs: stopped 27 Dec 2026, replaced by the table above**; the scripts were removed the same day (they are in git history before that). What they wrote, `research/early/bse/insider_list/`
+  and `insider_read/`, is part done and not to be used; nothing reads it. NSE's insider feed holds none before 19 Nov 2015 (every quarter from 2010 asked, run 51963221222).
+  - **The forms carry PANs and home addresses: neither is ever stored, logged or shown.** The PDFs stay on BSE's site.
 - **What it writes**: rows go through `r2_writer.rows_to_parquet_bytes`
   (intraday round trips FLAGGED in `intraday_round_trip`, never dropped) and `archive.merge_partitioned`
   with first_seen = last_seen = the run date. `_state.json` gets `records`

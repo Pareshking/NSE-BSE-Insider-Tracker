@@ -69,16 +69,18 @@ def _whole_lines(text: bytes) -> tuple[bytes, list[str]]:
     return b'\n'.join(x for x in lines if x.count(b',') == n), [x.decode('latin1') for x in broken]
 
 
-def parse_old_bhav(body: bytes, exchange: str, day) -> pd.DataFrame:
+def parse_old_bhav(body: bytes, exchange: str, day, no_isin: bool = False) -> pd.DataFrame:
     """One day's file from before UDiFF, in the columns both layouts share. Raises ValueError on an unknown layout, a
     file dated another day or one with more than MAX_BROKEN_LINES broken lines; fewer are left out and named in
-    `.attrs['broken_lines']`."""
+    `.attrs['broken_lines']`. `no_isin`: NSE's files before mid-2011 have no ISIN column; it is left blank, never guessed."""
     exchange = exchange.upper()
     text, broken = _whole_lines(csv_bytes(body))
     raw = pd.read_csv(io.BytesIO(text), dtype=str, keep_default_na=False)
     raw.columns = [c.strip().lower() for c in raw.columns]
     df = raw.rename(columns=_OLD[exchange])
     need = ['isin', 'symbol', 'series', 'open', 'high', 'low', 'close', 'prev_close', 'volume', 'value']
+    if no_isin and 'isin' not in df.columns:
+        df['isin'] = ''
     missing = [c for c in need if c not in df.columns]
     if missing:
         raise ValueError(f'not a {exchange} price file from before UDiFF, missing columns: {missing}')

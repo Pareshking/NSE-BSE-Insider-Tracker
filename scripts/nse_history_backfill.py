@@ -361,15 +361,15 @@ class R2Sink:
         put_json(self.client, report_key(self.run_date, self.dataset), rep)
 
 
-RESEARCH_PREFIX = 'research/nse'
+RESEARCH_PREFIX, EARLY_PREFIX = 'research/nse', 'research/early/nse'     # before 2016 apart: the tests from 2016 read all of the first
 
 
 class ResearchSink:
     """--research: each chunk's canonical frame as its own file under research/, read by no nightly step."""
 
-    def __init__(self, client, dataset, run_date, redo=False):
+    def __init__(self, client, dataset, run_date, redo=False, early=False):
         self.client, self.run_date, self.redo = client, run_date, redo
-        self.prefix = f'{RESEARCH_PREFIX}/{DATASETS[dataset]["category"]}/'
+        self.prefix = f'{EARLY_PREFIX if early else RESEARCH_PREFIX}/{DATASETS[dataset]["category"]}/'
         self.progress = load_json(client, f'{self.prefix}_progress.json') or {'dataset': dataset, 'chunks': {}}
 
     def done(self) -> dict:
@@ -613,7 +613,9 @@ def main(argv=None, client=None, http=None):
             done = R2Sink(client, ds, run_date, redo=args.redo).done() if client is not None else {}
             sink = DrySink(done)
         elif args.research:
-            sink = ResearchSink(client, ds, run_date, redo=args.redo)
+            if start.year < 2016 <= end.year:
+                raise SystemExit(f'{ds}: --research takes days before 2016 or from 2016, not both in one run')
+            sink = ResearchSink(client, ds, run_date, redo=args.redo, early=end.year < 2016)
         elif args.local_out:
             sink = LocalSink(args.local_out, ds, run_date)
         else:

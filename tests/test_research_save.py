@@ -121,3 +121,26 @@ def test_this_years_actions_are_not_asked_again_within_the_week():
         assert str(e) == 'asked'
     else:
         raise AssertionError('an old file must be asked for again')
+
+
+def test_the_years_before_2016_are_kept_apart_and_a_file_without_isins_keeps_its_companies(monkeypatch):
+    body = (b'SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,\n'
+            b'AAA,EQ,10,12,9,11,11,10,100,1100,10-FEB-2010,\nBOND,N1,10,12,9,11,11,10,100,1100,10-FEB-2010,\n')
+    monkeypatch.setattr(rs, 'fetch', lambda s, url, sleep=None: body if 'cm10FEB2010' in url else None)
+    r2 = R2()
+    rs.save_months(r2, 'b', 'nse/prices', lambda d: rs.price_day(None, 'NSE', d), date(2010, 2, 1), date(2010, 2, 28))
+    assert list(r2.o) == ['research/early/nse/prices/2010-02.parquet']
+    got = pd.read_parquet(io.BytesIO(r2.o['research/early/nse/prices/2010-02.parquet']))
+    assert got[['symbol', 'isin']].values.tolist() == [['AAA', '']]
+    with pytest.raises(ValueError):                     # from 2012 a file without ISINs is not one we know
+        prices.parse_old_bhav(body, 'NSE', date(2010, 2, 10))
+    assert date(2012, 1, 7) in rs.month_days(date(2012, 1, 1), date(2012, 1, 31))['2012-01']        # a Saturday session
+    assert date(2016, 1, 9) not in rs.month_days(date(2016, 1, 1), date(2016, 1, 31))['2016-01']
+
+
+def test_an_index_file_dated_with_slashes_is_read_and_an_empty_day_is_an_error(monkeypatch):
+    f = b'Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value\nCNX 500,09/07/2014,1,2,1,2\n'
+    monkeypatch.setattr(rs, 'fetch', lambda s, url, sleep=None: f)
+    assert rs.index_day(None, date(2014, 7, 9))['close'].tolist() == [2]
+    with pytest.raises(ValueError):
+        rs.index_day(None, date(2014, 7, 10))

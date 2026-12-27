@@ -2,6 +2,7 @@
 
     python scripts/research_save.py --what nse      # NSE prices, index closes, corporate actions
     python scripts/research_save.py --what bse      # BSE prices
+    python scripts/research_save.py --what nse-early    # NSE, 2010-2015, under research/early/ so that no test from 2016 reads it
 
 Writes only under research/ (docs/CLEAN_LAYER.md, Backfill), one file per month, company shares only, prices as printed on
 the day. The exchange's own file is not kept: it stays at its address (owner, 26 Dec 2026: "keeping only the cleaned
@@ -35,12 +36,17 @@ UDIFF_FROM = date(2024, 7, 8)   # the old files end that week; the other layout 
 WEEKEND = [date(2016, 10, 30), date(2019, 10, 27), date(2020, 2, 1), date(2020, 11, 14), date(2023, 11, 12),
            date(2024, 1, 20), date(2024, 3, 2), date(2024, 5, 18)]
 SHARES = r'^IN[E9]\w{4}01\w{3}$'     # company shares: not funds, bonds, warrants or rights entitlements
+EARLY = (date(2010, 1, 1), date(2015, 12, 31))
+# Every Saturday of those years is asked (NSE held several sessions on one) and the one Sunday Muhurat session
+EARLY_SUNDAYS = [date(2013, 11, 3)]
+NO_ISIN_UNTIL = date(2011, 12, 31)   # NSE's file had no ISIN in Feb 2011 and had one in Jul 2011
+COMPANY_SERIES = ('EQ', 'BE', 'BZ', 'BL', 'SM', 'ST')   # where there is no ISIN: company shares and exchange-traded funds alike
 PRICE_COLS = ['date', 'exchange', 'isin', 'symbol', 'series', 'open', 'high', 'low', 'close', 'prev_close', 'volume', 'value']
 PAUSE = 0.5
 
 
 def key(kind: str, month: str) -> str:
-    return f'research/{kind}/{month}.parquet'
+    return f'research/{"early/" if month < f"{START:%Y-%m}" else ""}{kind}/{month}.parquet'
 
 
 def exists(client, bucket, k) -> bool:
@@ -88,11 +94,14 @@ def price_day(session, exchange: str, d: date, sleep=time.sleep) -> pd.DataFrame
         body = fetch(session, FILES[f'{exchange} {layout}'](d), sleep)
         if body is None:
             continue
-        df = prices.parse_udiff(body, exchange) if layout == 'UDiFF' else prices.parse_old_bhav(body, exchange, d)
+        df = prices.parse_udiff(body, exchange) if layout == 'UDiFF' else prices.parse_old_bhav(body, exchange, d, no_isin=d <= NO_ISIN_UNTIL)
         for x in df.attrs.get('broken_lines', []):
             print(f'  {exchange} {d}: broken line in the exchange\'s file, left out: {x[:200]}', flush=True)
-        df = df[df['isin'].str.match(SHARES)]
+        blank = d <= NO_ISIN_UNTIL and df['isin'].eq('').all()
+        df = df[df['series'].isin(COMPANY_SERIES)] if blank else df[df['isin'].str.match(SHARES)]
         df = df[df['date'] == pd.Timestamp(d)]
+        if df.empty:
+            raise ValueError('a file with no company share of that day')
         return df[PRICE_COLS].reset_index(drop=True)
     return None
 
@@ -102,14 +111,17 @@ def index_day(session, d: date, sleep=time.sleep) -> pd.DataFrame | None:
     if body is None:
         return None
     df = index_close.parse_index(body)
-    return df[df['date'] == pd.Timestamp(d)]
+    df = df[df['date'] == pd.Timestamp(d)]
+    if df.empty:
+        raise ValueError('a file with no index of that day')
+    return df
 
 
 def month_days(start: date, end: date) -> dict:
     out: dict = {}
     d = start
     while d <= end:
-        if d.weekday() < 5 or d in WEEKEND:
+        if d.weekday() < 5 or d in WEEKEND or (d < START and (d.weekday() == 5 or d in EARLY_SUNDAYS)):
             out.setdefault(f'{d:%Y-%m}', []).append(d)
         d += timedelta(days=1)
     return out
@@ -153,7 +165,7 @@ def save_actions(client, bucket, start, end, nse=None, log=print) -> int:
     """Every corporate action by ex-date, both NSE boards, a quarter a call."""
     nse, n = nse or NSEClient(), 0
     for y in range(start.year, end.year + 1):
-        k = f'research/nse/actions/{y}.parquet'
+        k = f'research/{"early/" if y < START.year else ""}nse/actions/{y}.parquet'
         if exists(client, bucket, k) and (y < date.today().year or fresh(client, bucket, k)):
             continue
         frames = []
@@ -174,10 +186,15 @@ def save_actions(client, bucket, start, end, nse=None, log=print) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--what', choices=('nse', 'bse'), required=True)
-    ap.add_argument('--from', dest='start', type=date.fromisoformat, default=START)
-    ap.add_argument('--to', dest='end', type=date.fromisoformat, default=END)
+    ap.add_argument('--what', choices=('nse', 'bse', 'nse-early'), required=True)
+    ap.add_argument('--from', dest='start', type=date.fromisoformat)
+    ap.add_argument('--to', dest='end', type=date.fromisoformat)
     a = ap.parse_args(argv)
+    early = a.what == 'nse-early'
+    lo, hi = EARLY if early else (START, END)
+    a.start, a.end, a.what = a.start or lo, a.end or hi, 'nse' if early else a.what
+    if not (lo <= a.start <= a.end <= (hi if early else date.max)):
+        ap.error(f'{lo} to {hi} only')
     import r2_writer
     client, bucket = r2_writer.r2_client(), r2_writer.BUCKET
     s = requests.Session()
@@ -185,7 +202,7 @@ def main(argv=None) -> int:
     bad = 0
     try:
         if a.what == 'nse':
-            save_actions(client, bucket, a.start, date.today())
+            save_actions(client, bucket, a.start, a.end if early else date.today())
             bad += len(save_months(client, bucket, 'nse/indices', lambda d: index_day(s, d), a.start, a.end)['failed_days'])
         ex = a.what.upper()
         bad += len(save_months(client, bucket, f'{a.what}/prices', lambda d: price_day(s, ex, d), a.start, a.end)['failed_days'])
