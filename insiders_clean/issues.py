@@ -377,6 +377,56 @@ def groups_of(facts: dict | None, prefix: str) -> list[dict]:
     return [v for _, v in sorted(found, key=lambda x: x[0])]
 
 
+BSE_NEAR = pd.Timedelta(days=45)   # the same stage of the same issue reaches the two exchanges within this
+
+
+def not_on_nse(bse: pd.DataFrame | None, nse: pd.DataFrame | None) -> tuple[pd.DataFrame | None, int]:
+    """(BSE's filings that NSE has not got, how many were left out). A company on both exchanges files the same form with
+    each: same issuer (ISIN characters 1-7), kind and stage within BSE_NEAR days is NSE's, whose row stays."""
+    if bse is None or bse.empty or nse is None or nse.empty:
+        return bse, 0
+    key = lambda f: f['isin'].astype(str).str[:7] + '|' + f['kind'].astype(str) + '|' + f['stage'].astype(str)   # noqa: E731
+    day = lambda f: pd.to_datetime(f['posted_on'], errors='coerce')   # noqa: E731
+    theirs: dict = {}
+    for k, d in zip(key(nse), day(nse)):
+        theirs.setdefault(k, []).append(d)
+    here = [any(pd.notna(d) and pd.notna(x) and abs(d - x) <= BSE_NEAR for x in theirs.get(k, [])) for k, d in zip(key(bse), day(bse))]
+    here = pd.Series(here, index=bse.index, dtype=bool)
+    return bse[~here].reset_index(drop=True), int(here.sum())
+
+
+LAKH = 1e5
+AMOUNT_FIELD = {'listing': 'amountRaised', 'in_principle': 'totalAmtRaised'}
+
+
+def rupees_typed_as_lakhs(filings: pd.DataFrame | None) -> tuple[pd.DataFrame | None, int]:
+    """(filings, how many corrected). The form turns lakhs into rupees; a company that types rupees gets an amount exactly
+    1,00,000 times too large (27 Dec 2026: 65 of 208 listing forms and 125 of 384 applications of BSE-only companies).
+    Read back only where the filing's own shares and price say so: shares x price (application: securities x minimum price) is
+    then within a fifth and five times of the amount after the division. `amountAsFiled` keeps the figure."""
+    if filings is None or filings.empty or 'xbrl_json' not in filings:
+        return filings, 0
+    f, n = filings.copy(), 0
+    for i in f.index[f['kind'].eq('preferential') & f['xbrl_json'].notna()]:
+        try:
+            raw, facts = json.loads(f.at[i, 'raw_json']), json.loads(f.at[i, 'xbrl_json'])
+        except (TypeError, ValueError):
+            continue
+        field = AMOUNT_FIELD.get(f.at[i, 'stage'])
+        amount, worth = _one_num(raw.get(field)), None
+        if f.at[i, 'stage'] == 'listing':
+            pair = _one_num(raw.get('totalNumOfSharesAllotted')), _one_num(raw.get('offerPricePerSecurity'))
+            worth = pair[0] * pair[1] if None not in pair else None
+        else:
+            each = [(_one_num(g.get('NumberOfSecurities')), _one_num(g.get('MinimumIssuePricePerUnit'))) for g in groups_of(facts, 'IssuedSecurity')]
+            worth = sum(a * b for a, b in each) if each and all(None not in e for e in each) else None
+        if amount and worth and .2 <= amount / LAKH / worth <= 5:
+            raw['amountAsFiled'], raw[field] = raw[field], repr(round(amount / LAKH, 2))
+            f.at[i, 'raw_json'] = json.dumps(raw, ensure_ascii=False, sort_keys=True, default=str)
+            n += 1
+    return f, n
+
+
 def xbrl_facts(filings: pd.DataFrame | None) -> dict:
     """(kind, stage, app_id) -> parsed XBRL facts, for filings parsed 'ok'."""
     if filings is None or filings.empty or 'xbrl_json' not in filings.columns:

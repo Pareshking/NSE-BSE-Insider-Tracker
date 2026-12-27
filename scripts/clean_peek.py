@@ -1503,6 +1503,9 @@ def main() -> int:
     if syms == ['COPIES']:   # rows filed twice that were not joined (28 Dec 2026)
         import copies_peek
         return copies_peek.run(r2)
+    if syms == ['DEPOSITORY']:   # insider and SAST rows against the depositories' own reports (28 Dec 2026)
+        import depository_peek
+        return depository_peek.run(r2)
     if syms == ['COPIES2']:
         import copies2_peek
         return copies2_peek.run(r2)

@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+from collectors.bse import issues
 from collectors.bse.client import HOME, BSEClient, Blocked, Failed, Missing
 from insiders_clean import archive, results
 
@@ -292,6 +293,12 @@ def main(argv=None) -> int:
     raw = RawStore(r2, collector='bse_results')
     clients = [BSEClient(raw=raw, pace=PACE, allow_in_page=False) for _ in range(WORKERS)]
     try:
+        pref: dict = {}
+        try:
+            issues.update(store, clients, today, _lanes, pref)
+        except (Blocked, Failed) as exc:   # the results still have their turn; a refusal stops them at their first call
+            pref['stopped'] = str(exc)
+        print(f'  bse preferential issues: {json.dumps(pref, default=str)}')
         stats = run(store, clients, today, args.max_files, args.minutes)
     finally:
         for c in clients:

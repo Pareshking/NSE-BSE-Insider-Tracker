@@ -215,6 +215,7 @@ def nse_lists(client, run_day: str, notes: list):
     return frames
 
 
+BSE_ISSUES = 'archive/bse_events/issues/all.parquet'
 ISSUE_ARCHIVE = 'archive/nse_events/issues/'   # collectors/nse_events/run_daily.py, stream `issues`
 
 
@@ -245,6 +246,11 @@ def issue_tables(client) -> tuple[dict, dict]:
     keys = sorted(k for k in list_keys(client, ISSUE_ARCHIVE) if k.endswith('.parquet'))
     parts = [f for f in (read_parquet(client, k) for k in keys) if f is not None and not f.empty]
     filings = pd.concat(parts, ignore_index=True) if parts else None
+    bse, on_both = issues.not_on_nse(read_parquet(client, BSE_ISSUES), filings)   # collectors/bse/issues.py, 27 Dec 2026
+    if bse is not None and not bse.empty:
+        filings = bse if filings is None else pd.concat([filings, bse], ignore_index=True)
+        report['bse_filings'] = {'added': len(bse), 'on_nse_too': on_both}
+    filings, report['amounts_typed_in_rupees'] = issues.rupees_typed_as_lakhs(filings)
     daily, splits = issue_prices(client, filings)
     facts = issues.xbrl_facts(filings)
     for kind, category in (('preferential', 'preferential_issue'), ('rights', 'rights_issue')):

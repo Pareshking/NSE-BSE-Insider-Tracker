@@ -60,6 +60,15 @@ def test_a_release_filed_without_a_mode_is_a_release(master, calendar, report, c
     assert report.data['tables']['insider_trades']['kind_from_transaction_type'] == 1
 
 
+def test_a_pledge_filed_under_others_or_off_market_is_a_pledge(master, calendar, report, code):
+    # IRB Infrastructure 30 Dec 2025: mode Others, type PLEDGE REVOKE, 60.39 cr shares; Groww 24 Dec: Off Market, PLEDGE
+    rows = [bse(code, 'Alpha Holdings Private Limited', 603_900, 25_442_307, '19/08/2026', mode='Others', tt='PLEDGE REVOKE', b=900_000, a=900_000),
+            bse(code, 'Asha Rao', 1_525, 251_625, '18/08/2026', mode='Off Market', tt='PLEDGE', b=9_000, a=9_000),
+            bse(code, 'Vikram Rao', 700, 105_000, '17/08/2026', mode='Off Market', tt='Acquisition', b=9_000, a=9_700)]
+    out = run(master, calendar, report, bse_rows=rows).set_index('person_name')['kind'].to_dict()
+    assert sorted(out.values()) == ['off_market', 'pledge_create', 'pledge_revoke']
+
+
 def test_thyrocare_release_blank_on_bse_is_the_copy_of_nse_2325(master, calendar, report, code):
     # NSE appId 2325 (17 Aug 2026): Docon Technologies, Pledge Release, shares not kept by NSE's mapper then. BSE's
     # nightly copy: no mode, no type, 7,94,69,696 shares valued Rs 4,916 Cr, holding 8,12,00,000 unchanged.
