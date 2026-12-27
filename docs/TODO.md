@@ -23,7 +23,8 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
 - [x] Trust deals under unrelated companies, rights entitlements as shares, one trade on two exchanges read as two, stale market caps (#386).
-- [x] Rights issues in prices, GICL's split and bonus, trust distributions, contradictory results and stake filings, repeated allotments.
+- [x] Rights issues in prices, GICL's split and bonus, trust distributions, contradictory results and stake filings, repeated allotments (#387).
+- [x] Older trust distributions read from their stored line at every rebuild.
 - [ ] Rebuild after each merge: Clean only, NSE events (all), R2 storage (its BSE step), Precompute; then the audit again, before and after.
 - [ ] Shareholding: 3,028 NSE filings listed and not read; catch-up started 27 Dec, 300 a round.
 - [ ] Rights issues only BSE names (no terms in its list): about ten small companies, still as printed.

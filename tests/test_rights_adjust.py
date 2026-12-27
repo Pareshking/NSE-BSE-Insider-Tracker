@@ -52,3 +52,10 @@ def test_a_trusts_distribution_is_its_total_not_total_plus_parts():
     from collectors.nse_events.parsers import parse_corporate_actions
     row = {'symbol': 'PGINVIT', 'exDate': '10-Nov-2025', 'subject': 'Distribution - Rs 3 Per Unit Consisting Of Interest Rs 2 Per Unit/ Dividend Rs 1 Per Unit'}
     assert parse_corporate_actions([row])[0]['dividend_per_share'].tolist() == [3.0]
+
+
+def test_dividend_amounts_as_nse_prints_them():
+    from collectors.nse_events.parsers import dividend_amount
+    assert dividend_amount('Interim Dividend - Rs 5 Per Share/ Special Dividend - Rs 15 Per Share') == 20
+    assert dividend_amount('Distribution - Rs 3.60 Per Unit') == 3.6
+    assert dividend_amount('Dividend') is None
