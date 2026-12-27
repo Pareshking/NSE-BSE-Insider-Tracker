@@ -240,6 +240,17 @@ def test_not_collected_names_houses_that_are_not_collected():
     assert 'Mahindra Manulife Mutual Fund' in names
 
 
+def test_houses_read_from_a_saved_list_of_their_own_files():
+    """WhiteOak and Bajaj refuse GitHub's runners on their pages; the addresses come from saved_lists.json (28 Dec 2026)."""
+    from collectors.mf_portfolios.houses import BY_KEY, NOT_COLLECTED
+    names = [n for n, _ in NOT_COLLECTED]
+    for key, site, n in (('whiteoak', 'whiteoakamc.com', 22), ('bajaj', 'bajajamc.com', 1)):
+        h = BY_KEY[key]
+        got = find.candidates(h.api('2026-11'), '2026-11', h)
+        assert len(got) == n and all(find.site_of(u) == site for u in got) and h.name not in names
+        assert find.candidates(h.api('2020-01'), '2020-01', h) == []
+
+
 def test_icici_files_list_gives_the_month_zip():
     """ICICI's files list as a GitHub runner got it (mf-probe, 19 Nov 2026), cut to three entries."""
     from collectors.mf_portfolios import apis2
