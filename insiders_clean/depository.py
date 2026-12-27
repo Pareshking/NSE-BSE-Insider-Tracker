@@ -9,6 +9,12 @@ held 56, and for December it held 9 rows while companies had announced about 60 
 `clean` gives every trade once, with identity, side and route in words. `as_sast` gives the trades the depositories
 flagged as a Reg 29(1) or 29(2) disclosure, in the SAST table's columns, less those a filing we hold already covers
 (`covered`), so one move is never counted twice.
+
+Two kinds of flagged trade change nobody's stake (28 Dec 2026). Shares that leave an account and come back within BACK days
+(`there_and_back`: 43.46% of Akzo Nobel India out and in three times in a week, a settlement account at work) are left out of
+the SAST rows and counted. A promoter's shares that go to another promoter of the same company (`within_group`: five holders
+of Network18 sold 51% on the day a sixth bought it) stay, with the mode the pages already read as a transfer, not a trade.
+Every one of these trades stays in the trades table.
 """
 from __future__ import annotations
 
@@ -26,6 +32,7 @@ COLUMNS = ['event_id', 'isin', 'isin_filed', 'symbol', 'nse_symbol', 'bse_code',
 SAME = ['isin_filed', 'holder_id', 'trade_date', 'type_filed', 'shares', 'shares_after']
 NEAR = pd.Timedelta(days=15)      # a filing by the same holder this close to the trade is about the same move
 SAME_SIZE = pd.Timedelta(days=10)
+BACK, GROUP_DAYS = pd.Timedelta(days=15), pd.Timedelta(days=7)
 SINCE_LAST = pd.Timedelta(days=120)   # trades added up into one disclosure go back at most this far
 # accounts no investor stands behind: the government's fund for unclaimed shares, a company's suspense or escrow account, a clearing pool
 NOT_AN_INVESTOR = re.compile(r'investor education|\biepf\b|suspense|escrow|unclaimed|clearing (?:corp|member)|pool a/?c|pool account', re.I)
@@ -113,6 +120,48 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, since: pd.Timestamp
     return df[COLUMNS].reset_index(drop=True), n
 
 
+def there_and_back(t: pd.DataFrame) -> pd.Series:
+    """True for both trades of a pair by one holder in one company: the same shares out and in (or in and out) within BACK days,
+    the holding after the second equal to the holding before the first. Each trade is in one pair at most."""
+    out = pd.Series(False, index=t.index)
+    x = t[t['shares_before'].notna() & t['shares_after'].notna()].sort_values(['trade_date', 'event_id'])
+    x = x[x.duplicated(['isin_filed', 'holder_id', 'shares'], keep=False)]
+    for _, g in x.groupby(['isin_filed', 'holder_id', 'shares'], sort=False):
+        if g['side'].nunique() < 2:
+            continue
+        open_ = []
+        for i, side, day, before, after in zip(g.index, g['side'], g['trade_date'], g['shares_before'], g['shares_after']):
+            k = next((n for n, o in enumerate(open_) if o[1] != side and day - o[2] <= BACK and o[3] == after), None)
+            if k is None:
+                open_.append((i, side, day, before))
+            else:
+                out[i] = out[open_.pop(k)[0]] = True
+    return out
+
+
+def within_group(t: pd.DataFrame) -> pd.Series:
+    """True for a promoter's trade answered by other promoters of the same company: the same number of shares the other way
+    within GROUP_DAYS, or all the promoters' buying of the day within 1% of all their selling."""
+    out = pd.Series(False, index=t.index)
+    p = t[t['is_promoter'].astype(bool) & t['route'].isin(['market', 'off_market']) & t['isin_filed'].notna()]
+    for _, g in p.groupby('isin_filed', sort=False):
+        if g['side'].nunique() < 2 or g['holder_id'].nunique() < 2:
+            continue
+        s, b = g[g['side'].eq('SELL')], g[g['side'].eq('BUY')]
+        free = set(b.index)
+        for i, day, who, q in zip(s.index, s['trade_date'], s['holder_id'], s['shares']):
+            near = b[b.index.isin(free) & b['shares'].eq(q) & b['holder_id'].ne(who) & ((b['trade_date'] - day).abs() <= GROUP_DAYS)]
+            if len(near):
+                k = (near['trade_date'] - day).abs().idxmin()
+                free.discard(k)
+                out[i] = out[k] = True
+        for _, d in g.groupby('trade_date'):
+            sold, bought = d.loc[d['side'].eq('SELL'), 'shares'].sum(), d.loc[d['side'].eq('BUY'), 'shares'].sum()
+            if min(sold, bought) > 0 and abs(sold - bought) <= .01 * max(sold, bought) and d['holder_id'].nunique() > 1:
+                out[d.index] = True
+    return out
+
+
 def disclosures(trades: pd.DataFrame) -> pd.DataFrame:
     """One row for each trade flagged Reg 29(1) or 29(2), with the shares the holder moved since its last flagged trade (at
     most SINCE_LAST back) added in: the flag falls on the day the 5% or the further 2% was reached, and that day's own trade
@@ -183,8 +232,13 @@ def as_sast(trades: pd.DataFrame, columns: list[str], *filings) -> tuple[pd.Data
     """(flagged trades no filing covers, in the SAST columns; counts)."""
     if trades is None or trades.empty:
         return pd.DataFrame(columns=columns), {'flagged': 0}
-    d = disclosures(trades[trades['isin'].notna()])
-    n = {'flagged': len(d)}
+    trades = trades[trades['isin'].notna()]
+    n = {'flagged': int(trades['regulation'].notna().sum())}
+    back = there_and_back(trades)
+    n['there_and_back'] = int((back & trades['regulation'].notna()).sum())
+    trades = trades[~back]
+    trades = trades.assign(in_group=within_group(trades))
+    d = disclosures(trades)
     if d.empty:
         return pd.DataFrame(columns=columns), n
     gov = d['holder_name'].astype(str).str.contains(NOT_AN_INVESTOR) | d['route'].eq('iepf')
@@ -193,7 +247,7 @@ def as_sast(trades: pd.DataFrame, columns: list[str], *filings) -> tuple[pd.Data
     held = covered(d, *filings)
     n['a_filing_covers'] = int(held.sum())
     d = d[~held].reset_index(drop=True)
-    n['added'] = len(d)
+    n['added'], n['within_the_group'] = len(d), int(d['in_group'].sum())
     buy = d['side'].eq('BUY')
     moved = d['moved'].abs()
     # the % from the shares and the stake after (or before): the filed % of a day's trade is cut to two decimals, so many small days add up to nothing
@@ -204,7 +258,7 @@ def as_sast(trades: pd.DataFrame, columns: list[str], *filings) -> tuple[pd.Data
         'event_id': d['event_id'], 'symbol': d['symbol'], 'company': d['company'], 'target_company': d['company'], 'transaction_date': d['trade_date'],
         'shares_traded': d['moved'], 'percent_equity_traded': pct.where(buy, -pct), 'acquirer_name': d['holder_name'], 'acquirer_id': d['holder_id'],
         'is_promoter': d['is_promoter'].astype(bool), 'regulation': d['regulation'], 'action_type': buy.map({True: 'Acquisition', False: 'Sale'}),
-        'mode': d['route'].map(MODE).fillna('Others'), 'is_market': d['route'].eq('market'), 'trade_date_from': d['first_day'],
+        'mode': d['route'].map(MODE).fillna('Others').mask(d['in_group'].astype(bool), 'Inter-se transfer'), 'is_market': d['route'].eq('market') & ~d['in_group'].astype(bool), 'trade_date_from': d['first_day'],
         'trade_date_to': d['trade_date'], 'shares_acquired': moved.where(buy), 'shares_sold': moved.where(~buy), 'shares_after': d['shares_after'],
         'pct_acquired': pct.where(buy), 'pct_sold': pct.where(~buy), 'post_stake_pct': d['pct_after'],
         'broadcast_ts': d['made_public'].map(lambda x: x.isoformat() if pd.notna(x) else None), 'broadcast_date': d['made_public'].dt.normalize(),

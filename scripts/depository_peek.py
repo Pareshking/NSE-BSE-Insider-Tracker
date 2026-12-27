@@ -51,6 +51,15 @@ def run(r2) -> int:
     gap = (x['moved_pct'] - x['filed_pct'])
     print('\ndepository shows much more than the filings (points of the company):'); print(x.assign(gap=gap)[gap > .5].sort_values('gap', ascending=False).head(45).round(2).reset_index(level=0, drop=True).to_string())
     print('\nfilings show much more than the depository:'); print(x.assign(gap=gap)[(gap < -.5)].sort_values('gap').head(45).round(2).reset_index(level=0, drop=True).to_string())
+    # why the filings show more: each filed row beside the depository's trades (people are numbered, never named)
+    worst = x.assign(gap=gap)[gap < -4].sort_values('gap').head(22).index
+    for iss, side in worst:
+        a, b = I[I['iss'].eq(iss) & I['side'].eq(side)].copy(), D[D['iss'].eq(iss) & D['side'].eq(side)]
+        ids = {v: k + 1 for k, v in enumerate(pd.unique(pd.concat([a['person_id'], b['holder_id']]).dropna()))}
+        a['who'], a['exchange'] = a['person_id'].map(ids), a['exchange'] if 'exchange' in a else ''
+        print(f'\n--- {name.get(iss)} {side}: filed rows'); cols = ['a', 'd', 'who', 'person_role', 'q', 'price', 'holding_before', 'holding_after', 'intimation_date', 'exchange', 'found']
+        print(a.sort_values('q', ascending=False).reindex(columns=cols).head(10).to_string(index=False))
+        print('depository:'); print(b.assign(who=b['holder_id'].map(ids)).sort_values('q', ascending=False)[['d', 'who', 'is_promoter', 'route', 'q', 'pct_before', 'pct_after']].head(8).to_string(index=False))
     # Reg 29 rows against the depository's flags
     for t, f in (('sast', S), ('bse_sast filings', B[B['source'].ne('depository')] if 'source' in B else B)):
         buy = f['action_type'].astype(str).str.lower().str.startswith('acq')

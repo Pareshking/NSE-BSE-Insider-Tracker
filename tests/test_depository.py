@@ -40,7 +40,7 @@ def test_the_disclosure_adds_up_the_trades_since_the_last_one():
     t, _ = trades(row(1, day='2026-12-07', qty=150000, before=1000000, pct=10.0), row(2, day='2026-12-08', qty=60000, before=850000, pct=8.5, reg='29(2)'),
                   row(3, day='2026-12-09', qty=5000, before=790000, pct=7.9))
     s, n = D.as_sast(t, [])
-    assert n == {'flagged': 1, 'not_an_investor': 0, 'a_filing_covers': 0, 'added': 1}
+    assert n == {'flagged': 1, 'not_an_investor': 0, 'a_filing_covers': 0, 'added': 1, 'there_and_back': 0, 'within_the_group': 0}
     r = s.iloc[0]
     assert r['shares_sold'] == 210000 and r['pct_sold'] == 2.1 and r['post_stake_pct'] == 7.9 and r['is_market'] and r['action_type'] == 'Sale'
     assert str(r['trade_date_from'])[:10] == '2026-12-07' and hold_back(s)[0]['held_back_reason'].isna().all()
@@ -116,3 +116,25 @@ def test_the_joined_table_can_be_saved_whatever_the_filings_dates_are():
         got.to_parquet(buf, index=False)
         back = pd.read_parquet(buf)
         assert back['source'].tolist() == ['filing', 'depository'] and [str(d)[:10] for d in back['transaction_date']] == ['2026-12-01', '2026-12-08']
+
+
+def test_shares_that_leave_and_come_back_are_no_change():
+    out = dict(day='2026-11-26', reg='29(2)', qty=400000, before=500000, pct=50.0)
+    back = dict(day='2026-11-28', reg='29(1)', qty=400000, before=100000, pct=10.0, kind='Acquisition of shares - market')
+    t, _ = trades(row(1, **out), row(2, **out | {'day': '2026-11-27'}), row(3, **back | {'day': '2026-11-27'}), row(4, **back))
+    s, n = D.as_sast(t, [])
+    assert len(t) == 4 and s.empty and n['there_and_back'] == 4
+    t, _ = trades(row(1, **out), row(4, **back | {'day': '2026-12-20'}))          # three weeks apart: a sale, and a purchase
+    assert len(D.as_sast(t, [])[0]) == 2
+    t, _ = trades(row(1, **out), row(4, **back | {'before': 150000}))             # the holding did not return to where it was
+    assert len(D.as_sast(t, [])[0]) == 2
+
+
+def test_shares_passed_between_promoters_are_a_transfer():
+    sell = dict(reg='29(2)', before=600000, pct=6.0, prom='Promoter')
+    buy = dict(who='RAO HOLDINGS LLP', reg='29(1)', before=100000, pct=1.0, kind='Acquisition of shares - market', prom='Promoter')
+    mode = lambda *r: D.as_sast(trades(*r)[0], [])[0].groupby('action_type')['mode'].first().to_dict()   # noqa: E731
+    assert set(mode(row(1, qty=300000, **sell), row(2, day='2026-12-12', qty=300000, **buy)).values()) == {'Inter-se transfer'}
+    assert set(mode(row(1, qty=300000, **sell), row(2, who='B RAO', qty=250000, **sell), row(3, qty=550000, **buy)).values()) == {'Inter-se transfer'}
+    assert set(mode(row(1, qty=300000, **sell), row(2, qty=900000, **buy)).values()) == {'Market'}
+    assert set(mode(row(1, qty=300000, **sell), row(2, qty=300000, **buy | {'prom': 'Non-Promoter'})).values()) == {'Market'}
