@@ -594,7 +594,8 @@ dry run; dry run is the default and writes nothing), or locally:
   - Known faults: the same trade is there again under another clause (4,215 of 15,926 rows in seven months; count once); 4% of rows have no side or quantity; some trade dates are typing errors (after the
     day of publication, or years before), so a backtest goes by the day of publication; no value or price; no role, only the clause (13(4) and 13(4A) directors, officers and promoters, 13(6) the company's own notice of either);
     `Modified_date` changes with the window asked and is not to be relied on.
-  - **`insider15/`** (`bse-old-insider15`): the 2015 rules from Apr 2015, to meet NSE's feed of 19 Nov 2015. **`sast/`** (`bse-old-sast`): takeover-code disclosures by trade date, large holders and promoters;
+  - **`insider15/`** (`bse-old-insider15`): the 2015 rules from May 2015, to meet NSE's feed of 19 Nov 2015. BSE cannot give some days (5 and 8 Oct 2015: nothing, or a file cut inside its header that looks like a day
+    without filings): such a month is read day by day and its rows name the days in `days_missing`. **`sast/`** (`bse-old-sast`): takeover-code disclosures by trade date, large holders and promoters;
     the same trade is often there more than once (2,578 of 8,783 rows in seven months).
   - BSE's data service refuses requests that name an old browser (tried 27 Dec 2026: Chrome 139, 140 and 145 answer 403; 150 and 153 answer). Its plain files do not mind. `collectors/bse/client.py` names 153: when BSE starts to answer 403, look there first.
 - **Insider filings of 2010 to 2015 as PDFs: stopped 27 Dec 2026, replaced by the table above** (owner, 26 Dec 2026: "find workaround and do it"). NSE's insider feed holds none before 19 Nov 2015 (every quarter from 2010 asked, run 51963221222); BSE's starts in
