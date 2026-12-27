@@ -221,7 +221,7 @@ def main(argv=None) -> int:
     client, bucket = r2_writer.r2_client(), r2_writer.BUCKET
     if a.what == 'nse-issues':
         try:
-            return save_issues(client, bucket, a.start, min(a.end, date(2025, 9, 30)))
+            return save_issues(client, bucket, date(2022, 12, 1), date(2025, 9, 30))      # nothing before Dec 2022 (asked from 2016, 27 Dec 2026)
         except Blocked as e:
             print(f'STOPPED: {e}')
             return 1

@@ -10,7 +10,7 @@ research = `others`; reads only). A rule changed after a result is written here 
 |---|---|---|
 | Bulk and block deals (NSE) | 2010 | `docs/LONG_TEST.md` and `docs/FRAMEWORKS.md` did 2016 on; **2010 to 2015 is new here** |
 | Stake filings by outsiders (SAST Reg 29, BSE) | 2010 (2016 to Sep 2025 saved for this) | Long |
-| Preferential issues, QIPs, rights (NSE's lists) | as far as NSE's list goes, saved for this | Long; who was allotted and the price at approval only from Apr 2025 |
+| Preferential issues, QIPs, rights (NSE's lists) | **Jun 2023** (NSE's lists asked from 2016: nothing before Dec 2022) | Six months, 2023-24 and 2025 on; who was allotted and the price at approval only from Apr 2025 |
 | Mutual fund month-end portfolios | Oct 2025, 13 months of changes | Short |
 | FPI and mutual fund holding, by quarter | Sep 2025, four changes | Short |
 | Promoter pledges | Sep 2025 | Short |
@@ -24,6 +24,8 @@ The ten-year test's (`docs/LONG_TEST.md`), unchanged: bought at the first close 
 
 - **Long signals: six months decides.** On 2016 to 2025 a signal **holds** when it beats peers in both 2016-21 and 2022 on, 30 cases or more in each, the 90% range above zero in both, and the
   same-past-move average too. On 2010 to 2015 it holds when the same is so of those years as a whole. A reason to stay out holds when the same is below zero.
+- **Placements, QIPs and rights** have three and a half years, so the same rule is put to 2023-24 and 2025 on instead (changed 27 Dec 2026 when NSE's lists turned out
+  to begin in 2023; no return had been seen). Passing it is weaker than ten years, and the page must say so.
 - **Short signals: three months decides**, whole months redrawn. **"Early sign"** when there are 30 cases or more, the average is 3 points or more ahead, the 90% range is above zero, and the
   same-past-move average is too; below zero for a reason to stay out. It is one market, about a year. Nothing short can "hold", and nothing short can put a company on "Worth reading".
 - About thirty lines are read, so one or two pass by luck.

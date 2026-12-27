@@ -83,6 +83,7 @@ def main(others: Store | None = None) -> dict | None:
     px = px[px['isin'].astype(str).str.match(rt.SHARES) | px['isin'].astype(str).str.startswith('?')]
     names = px.assign(line=lt.line_of(px['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
     sme = px[px['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
+    find = lt.symbol_lines(px)
     acts = pd.concat(st.many('research/early/nse/actions/'), ignore_index=True)
     say(f'actions {len(acts)}, with an ISIN {int(acts["isin"].notna().sum())}: {acts["purpose"].value_counts().head(8).to_dict()}')
     px, f = lt.adjusted(lt.one_series(px, None), oi.filed_actions(acts))
@@ -129,7 +130,7 @@ def main(others: Store | None = None) -> dict | None:
     close = pd.DataFrame(panel.exact, index=panel.sessions, columns=panel.lines)
     big = np.nan_to_num(cap) >= fw.MIN_CAP
     if others is not None:
-        return {'t': t, 'panel': panel, 'close': close, 'big': big, 'sme': sme, 'find': lt.symbol_lines(px), 'names': names, 'codes': codes(listed, panel), 'listed': listed}
+        return {'t': t, 'panel': panel, 'close': close, 'big': big, 'sme': sme, 'find': find, 'names': names, 'codes': codes(listed, panel), 'listed': listed}
 
     def events(**k):
         ev = track.events(oi.for_signals(t, price, worth, **k), None, close)
