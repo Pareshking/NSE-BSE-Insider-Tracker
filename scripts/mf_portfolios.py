@@ -221,7 +221,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
                 out.append({'house': house.key, 'month': month, 'found': False,
                             'why': f'page not read ({type(exc).__name__}: {exc})'[:300]})
                 continue
-        urls = find.candidates(links, month, house)
+        urls = [house.stand_in[month]] if month in house.stand_in else find.candidates(links, month, house)
         res = {'house': house.key, 'month': month, 'found': bool(urls), 'links_on_page': len(links), 'files': urls}
         if not urls and house.index:   # the second place to look: the index's links to the house's own files
             urls, idx_error = from_index(month)
@@ -479,7 +479,15 @@ def raw_records(r2, house) -> list[dict]:
     if not keys:
         return []
     with ThreadPoolExecutor(16) as pool:
-        return [json.loads(b) for b in pool.map(lambda k: get(r2, k), keys) if b]
+        return only_stand_in(house, [json.loads(b) for b in pool.map(lambda k: get(r2, k), keys) if b])
+
+
+def only_stand_in(house, recs: list[dict]) -> list[dict]:
+    """For a month read from a stand-in file (`House.stand_in`), that file's records alone: the short list's files stay in raw, and read
+    beside it a scheme in both would count twice."""
+    month = lambda r: (r.get('covers') or {}).get('month')  # noqa: E731
+    have = {month(r) for r in recs if r.get('http_status') == 200 and r['url'] == house.stand_in.get(month(r))}
+    return [r for r in recs if month(r) not in have or r['url'] == house.stand_in[month(r)]]
 
 
 def raw_rows(r2, house, months: set) -> dict:

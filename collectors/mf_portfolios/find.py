@@ -46,6 +46,8 @@ class House:
                                  # of the default run; read by hand with --house from a runner located in India
     index: str | None = None     # the house's name in Advisorkhoj's link index (INDEX), the second place to look when
                                  # the house's own page gives no file for a month: set only for a house checked there
+    stand_in: dict = field(default_factory=dict)   # month -> the one file to read in place of the month's list, where the list is short
+                                 # and another statement of the house for the same day holds every scheme
 
 
 def month_tokens(month: str) -> re.Pattern:

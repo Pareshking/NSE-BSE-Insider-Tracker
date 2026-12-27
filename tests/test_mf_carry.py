@@ -56,3 +56,19 @@ def test_not_carried_when_it_may_be_there_under_another_name():
     sc = _sc(BASE + [('2026-03', 'pursuant to regulation', A, 100.0)])
     h, _, done, left = mh.carry_missing(_h(sc), sc)
     assert not done and left[0]['scheme'] == 'mid' and h['carried'].sum() == 0
+
+
+def test_a_stand_in_file_is_read_alone():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
+    import mf_portfolios
+    from collectors.mf_portfolios.houses import HOUSES
+    house = next(h for h in HOUSES if h.key == 'oldbridge')
+    rec = lambda m, u, s=200: {'covers': {'month': m}, 'url': u, 'http_status': s}  # noqa: E731
+    short, whole = rec('2026-03', 'https://oldbridgemf.com/uploads/flexi.xlsx'), rec('2026-03', house.stand_in['2026-03'])
+    other = rec('2026-04', 'https://oldbridgemf.com/uploads/a.xlsx')
+    assert mf_portfolios.only_stand_in(house, [short, whole, other]) == [whole, other]
+    assert mf_portfolios.only_stand_in(house, [short, other]) == [short, other]   # not fetched yet: what is there is read
+    failed = dict(whole, http_status=404)
+    assert mf_portfolios.only_stand_in(house, [short, failed]) == [short, failed]
