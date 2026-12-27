@@ -275,7 +275,7 @@ def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
         return out
     left = pd.DataFrame({'isin': isins.to_numpy(), '_day': day.to_numpy(), '_i': np.arange(len(out))})[todo]
     left = left.sort_values('_day')
-    sh = pd.merge_asof(left, shares.rename(columns={'quarter_end': '_q'})[['isin', '_q', 'total_shares']].sort_values('_q'),
+    sh = pd.merge_asof(left, shares.rename(columns={'quarter_end': '_q'})[['isin', '_q', 'total_shares']].dropna().sort_values('_q'),
                        left_on='_day', right_on='_q', by='isin', direction='backward')
     px = pd.merge_asof(sh.sort_values('_day'), closes.rename(columns={'date': '_cdate'}).sort_values('_cdate'),
                        left_on='_day', right_on='_cdate', by='isin', direction='backward',

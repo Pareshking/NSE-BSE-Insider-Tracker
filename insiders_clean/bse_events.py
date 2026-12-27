@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import archive
+from . import archive, ownership
 from . import sast as sast_rules
 from .securities import SecurityMaster
 
@@ -149,6 +149,7 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, nse: pd.DataFrame |
         if len(again) == 3:
             last = df.sort_values(['submission_date', 'revised'], kind='stable').drop_duplicates(['bse_code', 'quarter_end'], keep='last')
             extra['same_quarter_again'], df = len(df) - len(last), last.sort_index()
+        df, extra['passing_jumps_held'] = ownership.hold_passing_jumps(df.reset_index(drop=True), 'bse_code')
         nse = None   # BSE-only companies: nothing to link
     if stream == 'sast':   # one disclosure filed again is one row, as on NSE's list (27 Dec 2026)
         from collectors.nse_events.parsers import drop_sast_refilings

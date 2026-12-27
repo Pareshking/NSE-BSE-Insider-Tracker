@@ -95,7 +95,7 @@ from r2_writer import BUCKET, SECURITY_MASTER_PATH, r2_client
 
 from collectors.nse_events import parsers
 from collectors.nse_events.client import Blocked, NSEClient
-from insiders_clean import archive, buybacks, issues, promoter_group, public_holders, raw_store, results, units
+from insiders_clean import archive, buybacks, issues, ownership, promoter_group, public_holders, raw_store, results, units
 from insiders_clean import sast as sast_rules
 from insiders_clean.raw_store import RawStore
 from insiders_clean.securities import SecurityMaster, bse_list_frame, nse_list_frame
@@ -1126,7 +1126,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
         if stream == ENCUMBRANCES:
             clean, entry['refiled_removed'] = parsers.drop_encumbrance_refilings(clean)
         if stream == 'shareholding':
-            clean = clean_shareholding(clean)
+            clean, entry['passing_jumps_held'] = ownership.hold_passing_jumps(clean_shareholding(clean), 'symbol')
             entry['coverage'] = shareholding_coverage(clean)
             report['pending_xbrl'] = entry['coverage']['pending_xbrl']
             report['pending_members'] = entry['coverage']['pending_members']

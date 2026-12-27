@@ -637,7 +637,7 @@ _Read from http://localhost:8765 on the test folder by `scripts/site_headings.py
 | `sast` | app, company, ctx, dashboard, evidence, evidence_more, filings_all, filings_rules, glossary, lwchart, moves, proto | 14 | `promoter_as_filed`, `shares_traded`, `holder_kind` |
 | `actions` | app, capital_raises, common, company, ctx, dashboard, evidence_more, filings_all, proto | 8 | `needs_price_gap` |
 | `meetings` | brief, capital_raises, common, company, ctx, dashboard, evidence_more, filings_all, moves, proto | 5 | – |
-| `shareholding` | app, company, ctx, evidence, evidence_more, facts, filings_read, foreign_investors, funds, ideas_page, more_pages, moves, proto | 29 | `promoter_encumbered_shares`, `xbrl_error`, `no_promoter_group`, `members_status`, `dr_shares`, `pct_base_shares`, `categories_status`, `categories_unmapped` |
+| `shareholding` | app, company, ctx, evidence, evidence_more, facts, filings_read, foreign_investors, funds, ideas_page, more_pages, moves, proto | 31 | `figures_doubt`, `promoter_holding_pct_filed`, `promoter_encumbered_shares`, `xbrl_error`, `no_promoter_group`, `members_status`, `dr_shares`, `pct_base_shares`, `categories_status`, `categories_unmapped` |
 | `preferential` | brief, capital_raises, company, ctx, evidence_more, facts, filings, filings_all, filings_read, moves, proto | – | not in the dictionary under this name |
 | `rights` | capital_raises, company, ctx, dashboard, evidence_more, filings, filings_all, filings_read, filings_rules, moves, proto | – | not in the dictionary under this name |
 | `tradability` | ctx, facts, ideas_page | – | not in the dictionary under this name |
