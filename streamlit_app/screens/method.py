@@ -22,7 +22,7 @@ SOURCES = [
     ('Shareholding patterns', 'The companies\' quarterly filings on NSE', 'After each quarter',
      'Quarter-end only; BSE-only companies are not read for holders over 1%'),
     ('Quarterly results', 'NSE integrated-filing XBRL', 'As filed', 'BSE-only companies are not read'),
-    ('Prices and market cap', 'NSE and BSE daily files, adjusted for splits, bonuses and filed demergers', 'Every night', ''),
+    ('Prices and market cap', 'NSE and BSE daily files, adjusted for splits, bonuses, filed demergers and rights issues', 'Every night', ''),
     ('Mutual fund and pension fund portfolios', 'Each fund house\'s own month-end portfolio disclosure', 'Monthly, from about the 11th',
      'Equity lines only'),
     ('Foreign investor flows', 'NSDL (daily and fortnightly, by reporting date) and NSE\'s provisional FII/DII figure', 'Every night',
@@ -62,7 +62,7 @@ def sections() -> list[tuple[str, str, str, str]]:
         ('size', 'How is a trade sized?',
          'As a share of the company\'s market value, as a change in the person\'s own holding, and against a day\'s trading in the stock.',
          'A rupee figure alone says little: ₹1 crore is a stake in one company and a rounding error in another. Prices are from the '
-         'exchanges\' own daily files, adjusted for splits and bonuses, so changes are not distorted by them.'),
+         'exchanges\' own daily files, adjusted for splits, bonuses and rights issues, so changes are not distorted by them.'),
         ('evidence', 'What does the evidence label mean?',
          'It says whether acting on the same kind of signal has paid off before, never what a stock will do next.',
          f'The result is the average return after costs against shares that traded about as much that day, bought at the first close after '

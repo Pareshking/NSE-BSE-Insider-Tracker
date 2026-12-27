@@ -14,7 +14,7 @@ which). A reset by the exchange on the ex-date of a filed demerger or scheme of 
 `action_base_price`); where the exchange did not reset it, a filed demerger whose ex-date close moved more than 5% is
 `demerger` at close / previous close (basis `action_close`, owner directive 20 Nov 2026). Split_bonus and demerger
 are applied (KIND_ADJUSTED). Other large resets (`other_large`:
-rights, unfiled demergers, relistings, series moves, special dividends) and small ones (`minor`, mostly cash
+rights without filed terms, unfiled demergers, relistings, series moves, special dividends) and small ones (`minor`, mostly cash
 dividends) are counted, never applied.
 
 Audit 22 Oct 2026: in the UDiFF files the base price is in fact NOT reset for bonuses and splits (HDFCAMC 1:1 bonus,
@@ -45,7 +45,11 @@ RATIO_TOL = 0.015      # a reset within 1.5% of a clean split/bonus ratio counts
 # base price (it reset none in the product window), or the exchange's own base price where it did. The factor takes
 # in that day's trading move as well as the demerger; the ex-date open (the special pre-open price discovery) would
 # leave it out, but the directive is the close.
-KIND_ADJUSTED = ('split_bonus', 'demerger')
+# Owner's clean-data order (27 Dec 2026): a rights issue below the market is adjusted too, by the arithmetic every price
+# vendor uses and never by the day's move: factor = (held x last close + new x issue price) / (held + new) / last close,
+# from the filed ratio and issue price (basis `rights_terms`), only where the day's own move agrees. SADHNANIQ
+# (18 Feb 2026) had read as a 70% fall. BSE's action list prints no terms, so a rights issue only BSE names stays as printed.
+KIND_ADJUSTED = ('split_bonus', 'demerger', 'rights')
 SCHEME_PURPOSES = ('demerger', 'scheme')   # filed purposes whose base-price reset is applied (collectors parsers)
 MOVE_TOL = 1.25        # a filed factor is applied on an unreset base price when close / previous close is within this of it
 BRIDGE_GAP_DAYS = 10   # an ISIN that replaces another (a split) prints within this many days of the old one's last print
@@ -112,9 +116,10 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     """Filed corporate actions (clean `actions` / `bse_actions`: isin, purpose, ex_date, ratio, face_value_from,
     face_value_to) -> one row per ISIN and ex-date: `expected` = the product of the factors of its bonuses
     (h/(h+n)) and splits (to/from face value), NaN when the date has no bonus or split, `split_bonus` (bool) and
-    `scheme` (a demerger or scheme of arrangement filed that day, SCHEME_PURPOSES). A date with only a dividend,
+    `scheme` (a demerger or scheme of arrangement filed that day, SCHEME_PURPOSES), `rights_new` and `rights_price` (new shares
+    per share held and the issue price of a rights issue whose terms are filed). A date with only a dividend,
     rights or buyback is kept: it says the reset that day is not a bonus or split."""
-    cols = ['isin', 'ex_date', 'expected', 'split_bonus', 'scheme', 'demerger']
+    cols = ['isin', 'ex_date', 'expected', 'split_bonus', 'scheme', 'demerger', 'rights_new', 'rights_price']
     if actions is None or actions.empty or not {'isin', 'purpose', 'ex_date'} <= set(actions.columns):
         return pd.DataFrame(columns=cols)
     a = actions.copy()
@@ -140,12 +145,16 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     a['_sb'] = purpose.isin(['bonus', 'split'])
     a['_sch'] = purpose.isin(SCHEME_PURPOSES)
     a['_dem'] = purpose.eq('demerger')
+    issue = pd.to_numeric(a['rights_issue_price'], errors='coerce') if 'rights_issue_price' in a else np.nan
+    keep = a['ratio'].map(_ratio_factor) if 'ratio' in a else pd.Series(np.nan, index=a.index)
+    a['_rp'] = pd.Series(issue, index=a.index).where(purpose.eq('rights') & keep.notna())
+    a['_rn'] = (1 / keep - 1).where(a['_rp'] > 0)
     # One filing seen twice (NSE and BSE, or two captures) counts once per purpose.
     a = a.drop_duplicates(['isin', 'ex_date', 'purpose', '_f'])
     g = a.groupby(['isin', 'ex_date'])
     out = pd.DataFrame({'expected': g['_f'].apply(lambda s: s.prod() if s.notna().any() else np.nan),
                         'split_bonus': g['_sb'].any(), 'scheme': g['_sch'].any(),
-                        'demerger': g['_dem'].any()}).reset_index()
+                        'demerger': g['_dem'].any(), 'rights_new': g['_rn'].max(), 'rights_price': g['_rp'].max()}).reset_index()
     out.loc[~out['split_bonus'], 'expected'] = np.nan
     return out[cols]
 
@@ -241,7 +250,8 @@ def _action_on_session(s: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
     """Per session row: the filed action whose ex-date falls after the previous print and on or before this one
     (an illiquid stock may not trade on the ex-date itself). Columns `expected`, `split_bonus`, `scheme`,
     `has_action`."""
-    out = pd.DataFrame({'expected': np.nan, 'split_bonus': False, 'scheme': False, 'demerger': False, 'has_action': False},
+    out = pd.DataFrame({'expected': np.nan, 'split_bonus': False, 'scheme': False, 'demerger': False, 'has_action': False,
+                        'rights_new': np.nan, 'rights_price': np.nan},
                        index=s.index)
     if exp.empty:
         return out
@@ -255,6 +265,9 @@ def _action_on_session(s: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
     rows = s.index[m['_i'].to_numpy()]
     out.loc[rows, 'expected'] = m['expected'].to_numpy()
     out.loc[rows, 'split_bonus'] = m['split_bonus'].to_numpy().astype(bool)
+    for c in ('rights_new', 'rights_price'):
+        if c in m:
+            out.loc[rows, c] = m[c].to_numpy(dtype=float)
     if 'scheme' in m:
         out.loc[rows, 'scheme'] = m['scheme'].fillna(False).to_numpy().astype(bool)
     if 'demerger' in m:
@@ -344,6 +357,14 @@ def implied_factors(prices: pd.DataFrame, max_gap_days: int = 10, actions: pd.Da
     closed = has & dem & ~sb & ~demerged & not_reset & np.isfinite(move) & (np.abs(move - 1) > STRUCTURAL)
     s.loc[closed, 'factor'] = move[closed]
     s.loc[closed, 'kind'], s.loc[closed, 'kind_basis'] = 'demerger', 'action_close'
+    # A rights issue whose terms are filed: the price after it is the average of the shares held and the new ones.
+    new, issue, last = act['rights_new'].to_numpy(dtype=float), act['rights_price'].to_numpy(dtype=float), s['last_close'].to_numpy(dtype=float)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        terms = (last + new * issue) / ((1 + new) * last)
+        fits = np.abs(np.log(move / terms)) <= np.log(MOVE_TOL)
+    righted = has & ~sb & ~demerged & ~closed & (terms < 1 - MINOR) & fits
+    s.loc[righted, 'factor'] = terms[righted]
+    s.loc[righted, 'kind'], s.loc[righted, 'kind_basis'] = 'rights', 'rights_terms'
     # A session whose base price differs from our previous close for most securities on the exchange means the
     # layer lacks the session before it (audit 19 Nov 2026: the Sunday sessions of 1 Feb 2026, Budget day, and of
     # 8 Nov 2026, Muhurat; 2 Feb and 9 Nov then showed 20% 'resets', the upper circuit of the missing day, and IIFL a
@@ -385,6 +406,7 @@ def coverage(factors: pd.DataFrame) -> dict:
     return {'sessions': int(len(factors)), 'with_factor': int(factors['factor'].notna().sum()),
             'split_bonus': int((factors['kind'] == 'split_bonus').sum()),
             'demerger': int((factors['kind'] == 'demerger').sum()),
+            'rights': int((factors['kind'] == 'rights').sum()),
             'other_large_not_adjusted': int((factors['kind'] == 'other_large').sum()), 'minor': int((factors['kind'] == 'minor').sum()),
             'unknown': int((factors['kind'] == 'unknown').sum()),
             'by_basis': ({str(k): int(v) for k, v in factors.loc[factors['kind_basis'] != '', 'kind_basis']

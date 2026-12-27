@@ -19,6 +19,17 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
+
+Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
+- [x] Trust deals under unrelated companies, rights entitlements as shares, one trade on two exchanges read as two, stale market caps (#386).
+- [x] Rights issues in prices, GICL's split and bonus, trust distributions, contradictory results and stake filings, repeated allotments.
+- [ ] Rebuild after each merge: Clean only, NSE events (all), R2 storage (its BSE step), Precompute; then the audit again, before and after.
+- [ ] Shareholding: 3,028 NSE filings listed and not read; catch-up started 27 Dec, 300 a round.
+- [ ] Rights issues only BSE names (no terms in its list): about ten small companies, still as printed.
+- [ ] Industry blank for 418 companies over 100 Cr, mostly NSE SMEs. Results filed only with BSE.
+- [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.
+
 ## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)
 
 - Design on the canvas, then **built on the site the same day** (below). A fund manager, an investor and a data designer wrote briefs and vote on the pages (two of three decides). Every set of data keeps a page;

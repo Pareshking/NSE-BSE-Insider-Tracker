@@ -23,6 +23,13 @@ one (Today, 19 Nov 2026):
 A mutual fund is never a company's promoter: ICICI Prudential Mutual Fund ticked "promoter" in its Maruti Suzuki filing of
 2 Dec 2026 (3.01% held). `is_promoter` is set to False on such a row and `promoter_as_filed` keeps what was filed.
 
+* The filing's own figures disagree: the shares moved, the shares held after and the stake after give a percentage more than twice, or
+  less than half, the percentage filed (28 Dec 2026: 87 of BSE's 5,315 sized rows, 7 of NSE's 541). Which one is mistyped is not
+  knowable from the row: reason 'figures_disagree'.
+
+A trade dated after its own filing (12 BSE rows: 22 Oct 2026 filed on 23 Jan 2026) takes the day it was filed, the latest it can have
+been; `trade_date_filed` keeps the date as typed.
+
 Nothing is deleted: the rows stay in the clean table with the two columns; the pages show a lender row as an
 encumbrance and keep held-back rows off Today, counted. Names are matched by the patterns below, never by
 similarity; a filing agent is a named law firm or a word only a law firm uses (advocates, solicitors).
@@ -68,7 +75,7 @@ WHOLE_STAKE_MIN_PCT = 70.0     # a promoter move this large ...
 ZERO_AFTER_PCT = 0.005         # ... to a stake after of 0% (to 2 decimals) ...
 OTHER_MODES = {'others', 'other'}   # ... filed with mode "Others"
 
-REASONS = ('lender_or_trustee', 'encumbrance_mode', 'filed_by_law_firm', 'promoter_whole_stake_out_mode_others')
+REASONS = ('lender_or_trustee', 'encumbrance_mode', 'filed_by_law_firm', 'promoter_whole_stake_out_mode_others', 'figures_disagree')
 
 
 def _text(df: pd.DataFrame, col: str) -> pd.Series:
@@ -77,6 +84,32 @@ def _text(df: pd.DataFrame, col: str) -> pd.Series:
 
 def _num(df: pd.DataFrame, col: str) -> pd.Series:
     return pd.to_numeric(df[col], errors='coerce') if col in df else pd.Series(float('nan'), index=df.index)
+
+
+def figures_disagree(df: pd.DataFrame) -> pd.Series:
+    """True where shares moved / shares after x stake after is over twice, or under half, the percentage filed (moves of 0.1% and more)."""
+    shares = _num(df, 'shares_acquired').where(lambda v: v > 0).fillna(_num(df, 'shares_sold'))
+    filed = _num(df, 'pct_acquired').where(lambda v: v > 0).fillna(_num(df, 'pct_sold'))
+    after, stake = _num(df, 'shares_after'), _num(df, 'post_stake_pct')
+    worked = shares / after.where(after > 0) * stake.where(stake >= .1)
+    return (pd.concat([filed, worked], axis=1).max(axis=1).ge(.1) & filed.gt(0) & worked.gt(0) & ~(filed / worked).between(.5, 2)).astype(bool)
+
+
+def date_after_filing(df: pd.DataFrame) -> int:
+    """In place: a trade dated after the day it was filed takes that day; the typed date goes to `trade_date_filed`."""
+    if not {'trade_date_to', 'broadcast_ts'} <= set(df.columns):
+        return 0
+    typed = pd.to_datetime(df['trade_date_to'], errors='coerce', format='mixed')
+    sent = pd.to_datetime(df['broadcast_ts'], errors='coerce', format='mixed').dt.normalize()
+    late = (typed.dt.normalize() > sent).fillna(False)
+    df['trade_date_filed'] = df['trade_date_to'].where(late)
+    if late.any():
+        for c in ('trade_date_from', 'trade_date_to', 'transaction_date'):
+            if c in df:
+                dated = pd.api.types.is_datetime64_any_dtype(df[c])
+                over = late & (pd.to_datetime(df[c], errors='coerce', format='mixed').dt.normalize() > sent)
+                df[c] = df[c].mask(over, sent if dated else sent.dt.strftime('%Y-%m-%d'))
+    return int(late.sum())
 
 
 def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -105,7 +138,8 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
                  & _num(df, 'post_stake_pct').abs().le(ZERO_AFTER_PCT))
     df['holder_kind'] = pd.Series('holder', index=df.index, dtype=object).mask(lender, 'lender').mask(agent, 'filing_agent')
     reason = pd.Series(None, index=df.index, dtype=object)
-    for mask, why in ((whole_out, REASONS[3]), (agent, REASONS[2]), (enc_mode, REASONS[1]), (lender, REASONS[0])):
+    for mask, why in ((figures_disagree(df), REASONS[4]), (whole_out, REASONS[3]), (agent, REASONS[2]), (enc_mode, REASONS[1]), (lender, REASONS[0])):
         reason = reason.mask(mask, why)   # applied last-to-first, so the first rule in REASONS wins
     df['held_back_reason'] = reason
+    date_after_filing(df)
     return df, {k: int(v) for k, v in reason.value_counts().items()}

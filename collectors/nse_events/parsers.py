@@ -270,7 +270,7 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
         ratio = re.search(r'(\d+)\s*:\s*(\d+)', subject)
         price = re.search(r'(?:premium|@|price)[^0-9]*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
         fv = re.search(r'fro?m\s+r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s+r[se]\.?\s*(\d+(?:\.\d+)?)', subject, re.IGNORECASE)
-        divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*sh', subject, re.IGNORECASE)]
+        divs = [float(x) for x in re.findall(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*(?:sh|unit)', subject, re.IGNORECASE)]
         out.append({
             'event_id': _id('ca', r.get('symbol'), r.get('series'), subject, r.get('exDate'), r.get('recDate')),
             'symbol': (r.get('symbol') or '').strip().upper() or None,
@@ -288,7 +288,8 @@ def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[p
             'rights_premium': float(price.group(1)) if price and purpose == 'rights' else None,
             'rights_issue_price': (float(price.group(1)) + (_num(r.get('faceVal')) or 0))
                                   if price and purpose == 'rights' and _num(r.get('faceVal')) is not None else None,
-            'dividend_per_share': sum(divs) if purpose == 'dividend' and divs else None,
+            # a trust's line opens with the total and then lists its parts (interest, dividend, repayment): the total alone
+            'dividend_per_share': (divs[0] if re.match(r'\s*distribution', subject, re.I) else sum(divs)) if purpose == 'dividend' and divs else None,
             'face_value_from': float(fv.group(1)) if fv and purpose == 'split' else None,
             'face_value_to': float(fv.group(2)) if fv and purpose == 'split' else None,
             # Buyback price and route are not in this feed; the price-gap

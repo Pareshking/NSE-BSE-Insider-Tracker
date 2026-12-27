@@ -15,7 +15,7 @@ Rules (docs/SIGNALS.md, "Track record"; the same measure as the ten-year test, d
 - One event per company per signal per 21 sessions, so a run of tranches is one decision, not twenty.
 - Costs: 0.5 points off every buy (round trip with slippage; many are small). None off a sale: a reader avoids it.
 - The average decides, with a 90% range from redrawing whole months; the median is shown.
-- Prices adjusted for splits, bonuses and filed demergers (adjust.KIND_ADJUSTED).
+- Prices adjusted for splits, bonuses, filed demergers and rights issues (adjust.KIND_ADJUSTED).
 - Before the filing was public: the stock's move from the last trade date to the day made public, and the lag in
   sessions (insider signals only).
 """

@@ -176,7 +176,11 @@ def add_identity(df: pd.DataFrame, master: SecurityMaster) -> pd.DataFrame:
     df = df.copy()
     own = df['isin'] if 'isin' in df.columns else pd.Series([None] * len(df), index=df.index)
     hits = [master.resolve('nse', s) for s in df['symbol']]
-    resolved = [i if how == 'symbol' else None for i, how in hits]
+    # a symbol on no list, filed without an ISIN: the company of exactly that name (UMIYA-MRO, "UMIYA BUILDCON LIMITED", listed as MRO-TEK)
+    names = df['company'] if 'company' in df.columns else [None] * len(df)
+    named = [master.resolve('nse', None, name=n)[0] if how == 'unmatched' and not (isinstance(o, str) and o.strip()) else None
+             for (_, how), n, o in zip(hits, names, own)]
+    resolved = [i if how == 'symbol' else n for (i, how), n in zip(hits, named)]
 
     def pick(o, r):
         o = o.strip() if isinstance(o, str) and o.strip() else None
@@ -567,6 +571,16 @@ def fetch_meetings(nse, start: date, today: date, raw=None, backfill_from: date 
 
 
 ACTION_INDEXES = ('equities', 'sme')   # NSE main board and SME board
+
+
+FILED_ACTIONS = ROOT / 'reference_data' / 'filed_actions.json'
+
+
+def filed_actions() -> pd.DataFrame:
+    """Corporate actions NSE's own list leaves out, read from the company's filing on NSE (each row names its document): in
+    the list's shape, so the parser reads them like any other. GICL's split and bonus of 15 Oct 2025, an SME name then,
+    had read as a 73% fall."""
+    return parsers.parse_corporate_actions(json.loads(FILED_ACTIONS.read_text()), keep_all=True)[0]
 
 
 def fetch_actions(nse, start: date, today: date, raw=None, backfill_from: date | None = None):
@@ -1003,6 +1017,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
                     new = parsers.parse_sast(nse.sast_reg29(start, today))
                 elif stream == 'actions':
                     new, entry['dropped_other_purposes'] = fetch_actions(nse, start, today, raw, backfill_from)
+                    new = pd.concat([filed_actions(), new], ignore_index=True).drop_duplicates('event_id', keep='last')
                 elif stream == ISSUES:
                     known = merge_into_archive(r2, stream, None, run_date)[0]
                     iraw = raw if raw is not None else RawStore(r2, BUCKET, collector='collectors.nse_events.run_daily')
