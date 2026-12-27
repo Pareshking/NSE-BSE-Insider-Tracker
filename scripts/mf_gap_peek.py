@@ -9,6 +9,28 @@ from __future__ import annotations
 import pandas as pd
 
 
+def beyond_the_market(r2, detail) -> None:
+    """What a portfolio can gain without a trade on an exchange, which SEBI's figure leaves out (28 Dec 2026): shares placed with
+    institutions (QIPs whose listing falls in the month) and any share the houses' net change is over a quarter of its whole month's volume."""
+    from clean_writer import read_parquet
+    q = read_parquet(r2, 'clean/current/qip.parquet')
+    when = pd.to_datetime(q['allotment_date'] if 'allotment_date' in q else q['listing_date'], errors='coerce')
+    q = q.assign(m=when.dt.strftime('%Y-%m'), cr=pd.to_numeric(q['amount_raised'], errors='coerce') / 1e7)
+    q = q.sort_values('cr').drop_duplicates(['isin', 'm'], keep='last')
+    for m, _prev, x, _blank in detail:
+        parts = [read_parquet(r2, f'prices/daily/{e}/{m}.parquet') for e in ('nse', 'bse')]
+        vol = pd.concat([p[['isin', 'volume']] for p in parts if p is not None and len(p)]).groupby('isin')['volume'].sum()
+        g = x.groupby('isin').agg(name=('name', 'first'), dsh=('dsh', 'sum'), cr=('cr_avg', 'sum'))
+        g['of_volume_%'] = 100 * g['dsh'] / vol.reindex(g.index)
+        qm = q[q['m'].eq(m)].set_index('isin')['cr']
+        g['qip_cr'] = qm.reindex(g.index)
+        placed = g['qip_cr'].notna()
+        big = g['of_volume_%'].abs().gt(25) | g['of_volume_%'].isna()
+        print(f'\n=== {m}: QIPs of the month {qm.sum():,.0f} Cr; funds\' net change in those shares {g.loc[placed, "cr"].sum():,.0f}; '
+              f'over a quarter of the volume, bought {g.loc[big & g["cr"].gt(0), "cr"].sum():,.0f}, sold {g.loc[big & g["cr"].lt(0), "cr"].sum():,.0f}')
+        print(g[(big | placed) & g['cr'].abs().gt(250)].sort_values('cr', key=abs, ascending=False).head(22).round(1).to_string(max_colwidth=34))
+
+
 def traded(r2, months: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(month, isin) -> average traded price, both exchanges; isin -> first and last day traded in the price files."""
     from clean_writer import read_parquet
@@ -89,6 +111,7 @@ def run(r2) -> int:
     val = H.pivot_table(index='amc', columns='month', values='value_lakh', aggfunc='sum') / 100
     n = made.get(mf_portfolios.CLEAN['scheme_coverage'])
     print('scheme count columns:', list(n.columns) if n is not None else None)
+    beyond_the_market(r2, detail)
     for m, prev, x, blank in detail:
         print(f'\n=== {m}: SEBI blank days {blank}')
         a = x.groupby(['why', 'isin']).agg(name=('name', 'first'), cr=('cr_avg', 'sum'), houses=('amc', 'nunique')).reset_index()
