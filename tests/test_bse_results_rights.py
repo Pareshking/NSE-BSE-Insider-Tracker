@@ -100,7 +100,7 @@ def test_run_reads_writes_and_does_not_ask_twice(monkeypatch):
     s, c = store(nse), Client()
     r = br.run(s, [c], date(2026, 12, 28), 100, log=lambda *_: None)
     t = s.cw.t[br.TABLE]
-    assert sorted(c.asked) == ['500120', '532978'] and r['files_ok'] == 6 and r['fetch_failed'] == 4 and r['pending'] == 4
+    assert sorted(set(c.asked)) == ['500120', '532978'] and r['files_ok'] == 6 and r['fetch_failed'] == 4 and r['pending'] == 4
     d = t[t['bse_code'].eq('500120') & t['xbrl_status'].eq('ok')]
     assert d['isin'].eq('INE591D01014').all() and d['symbol'].eq('500120').all() and d['listed_on'].eq('bse').all()
     assert d['quarter_revenue'].eq(93023000.0).all() and d['quarter_profit'].eq(-37044000.0).all()
@@ -213,7 +213,7 @@ def test_a_company_behind_on_its_quarter_is_asked_until_it_is_held(monkeypatch):
     s, c = store(), Client()
     s.put_json(br.STATE, {'listed': {'500120': '2026-12-28', '532978': '2026-12-28'}, 'ran': '2026-12-27'})
     br.run(s, [c], date(2026, 12, 28), 100, log=lambda *_: None)
-    assert sorted(c.asked) == ['500120', '532978']
+    assert sorted(set(c.asked)) == ['500120', '532978']
     again = Client()
     br.run(s, [again], date(2026, 12, 28), 100, log=lambda *_: None)
     assert '500120' in again.asked      # still nothing for September 2026
@@ -229,3 +229,16 @@ def test_an_empty_shareholding_list_is_asked_for_once_more():
     c = BSEClient(sleep=waits.append)
     c._payload = lambda *_: answers.pop(0)
     assert c.shareholding_filings(6) == [{'a': 1}] and waits == [20]
+
+
+def test_a_list_behind_on_its_quarter_is_asked_again_in_the_same_run():
+    s, c = store(), Client()
+    full, asked = c.results_list, []
+
+    def by_turns(code):      # an old copy first, then the whole list
+        asked.append(code)
+        rows = full(code)
+        return rows if asked.count(code) > 1 else []
+    c.results_list = by_turns
+    r = br.run(s, [c], date(2026, 9, 1), 100, log=lambda *_: None)
+    assert asked.count('532978') == 2 and r['filings_new'] > 0

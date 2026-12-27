@@ -7,6 +7,7 @@ Nothing is written.
 from __future__ import annotations
 
 import io
+import re
 import sys
 import traceback
 from pathlib import Path
@@ -491,6 +492,38 @@ class Audit:
             s = A.groupby('broadcast_date').size()
             self.out(f'       days {s.index.min()} to {s.index.max()}, {len(s)} days with any')
 
+    def t_every(self):
+        """Every table the site can read, known to a check above or not: when it was written, its rows, exact copies, columns with
+        nothing in them, numbers without end, its latest day, and share or rupee counts below zero."""
+        for key, size, when in self.read('LIST'):
+            try:
+                T = self.read(key)
+            except Exception as exc:  # noqa: BLE001
+                self.out(f'FAIL {key}: not readable ({type(exc).__name__})')
+                self.found.append((key, 'not readable', 1, 1))
+                continue
+            text = T.map(lambda x: str(x) if isinstance(x, (list, dict, np.ndarray)) else x) if len(T) < 300_000 else T
+            try:
+                copies = text.duplicated(keep='first')
+            except TypeError:
+                copies = pd.Series(False, index=T.index)
+            blank = [c for c in T.columns if T[c].isna().all()] if len(T) else []
+            last = {}
+            for c in [c for c in T.columns if c in ('date', 'day', 'month', 'trade_date', 'broadcast_date', 'period_end', 'quarter_end', 'ex_date', 'as_of', 'price_date')]:
+                v = pd.to_datetime(T[c].astype(str), errors='coerce', format='mixed', utc=True)
+                if v.notna().any():
+                    last[c] = f'{v.min():%Y-%m-%d}..{v.max():%Y-%m-%d}'
+            self.out(f'     {key}: {len(T):,} rows, {size / 1e6:.1f} MB, written {when:%d %b %H:%M}; {last}' + (f'; all blank: {blank}' if blank else ''))
+            if copies.any():
+                self.check(key, 'exact copies of a row', T, copies, [c for c in ('symbol', 'isin', 'date', 'month', 'period_end') if c in T])
+            nums = T.select_dtypes('number')
+            endless = np.isinf(nums.astype('float64')) if len(nums.columns) else pd.DataFrame(index=T.index)
+            for c in [c for c in endless.columns if endless[c].any()]:
+                self.check(key, f'{c}: a number without end', T, endless[c], [x for x in ('symbol', 'isin', c) if x in T])
+            for c in [c for c in nums.columns if re.search(r'^(shares|quantity|value|close|open|price|total_shares|market_cap|holding_before|holding_after|post_stake_pct|.*_holding_pct)$', c)]:
+                if (nums[c] < 0).any():
+                    self.check(key, f'{c}: below zero', T, nums[c] < 0, [x for x in ('symbol', 'isin', c) if x in T])
+
     def t_slim(self):
         C = self.read('artifacts/company_snapshot.parquet')
         self.out('       company_snapshot columns: ' + ', '.join(C.columns))
@@ -511,7 +544,11 @@ def run(r2, only=()) -> int:
 
     def read(path):
         if path not in kept:
-            if path == 'PRICES':
+            if path == 'LIST':
+                pages = r2.get_paginator('list_objects_v2')
+                kept[path] = [(o['Key'], o['Size'], o['LastModified']) for pre in ('clean/current/', 'artifacts/')
+                              for p in pages.paginate(Bucket=BUCKET, Prefix=pre) for o in p.get('Contents', []) if o['Key'].endswith('.parquet')]
+            elif path == 'PRICES':
                 from price_coverage import load_prefix
                 from insiders_clean import adjust
                 x = load_prefix(r2, BUCKET, 'prices/daily/')
