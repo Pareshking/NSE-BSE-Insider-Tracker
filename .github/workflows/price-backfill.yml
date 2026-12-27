@@ -21,7 +21,7 @@ on:
       research:
         description: 'Long history under research/ (scripts/research_save.py, scripts/research_test.py) instead of a backfill'
         type: choice
-        options: ['no', save-nse, save-nse-early, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, others-check, others, test, signal-only, frameworks, strength, splits, against, dry-run]
+        options: ['no', save-nse, save-nse-early, save-nse-issues, save-bse, bse-old-insider92, bse-old-insider15, bse-old-sast, early-check, early, others-check, others, test, signal-only, frameworks, strength, splits, against, dry-run]
         default: 'no'
       trial_years:
         description: 'Long-history trial instead of a backfill: years as FROM-TO (2016-2024). Saves nothing.'
@@ -61,6 +61,7 @@ jobs:
           case "$WHAT" in
             save-nse) python -u scripts/research_save.py --what nse ;;
             # 2010-2015, under research/early/
+            save-nse-issues) python -u scripts/research_save.py --what nse-issues ;;
             save-nse-early) python -u scripts/research_save.py --what nse-early ;;
             # BSE's own tables of old disclosures (no PDFs)
             bse-old-insider92|bse-old-insider15|bse-old-sast) python -u scripts/bse_old_tables.py --what "${WHAT#bse-old-}" --from "$FROM" --to "$TO" ;;

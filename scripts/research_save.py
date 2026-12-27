@@ -184,9 +184,31 @@ def save_actions(client, bucket, start, end, nse=None, log=print) -> int:
     return n
 
 
+def save_issues(client, bucket, start: date, end: date, nse=None, log=print) -> int:
+    """NSE's own lists of preferential issues, rights and QIPs, both stages, half a year at a time (no XBRL: a list row has the category, amount, offer
+    price and shares). One file a list; a list is written only when every window answered."""
+    from collectors.nse_events.client import NSEClient
+    from insiders_clean import issues
+    nse = nse or NSEClient()
+    for kind in issues.KINDS:
+        for stage in ('in_principle', 'listing'):
+            parts, a = [], start
+            while a <= end:
+                b = min(end, (a + timedelta(days=183)).replace(day=1) - timedelta(days=1))
+                j = nse.get(nse.further_issues_url(kind, stage, a, b))
+                rows = j.get('data', []) if isinstance(j, dict) else j
+                parts.append(issues.filing_rows(kind, stage, rows))
+                log(f'  {kind} {stage} {a} to {b}: {len(rows)} listed')
+                a = b + timedelta(days=1)
+            d = pd.concat([x for x in parts if len(x)], ignore_index=True).drop_duplicates('event_id') if any(map(len, parts)) else pd.DataFrame()
+            if len(d):
+                put(client, bucket, f'research/nse/issues/{kind}-{stage}.parquet', d)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--what', choices=('nse', 'bse', 'nse-early'), required=True)
+    ap.add_argument('--what', choices=('nse', 'bse', 'nse-early', 'nse-issues'), required=True)
     ap.add_argument('--from', dest='start', type=date.fromisoformat)
     ap.add_argument('--to', dest='end', type=date.fromisoformat)
     a = ap.parse_args(argv)
@@ -197,6 +219,12 @@ def main(argv=None) -> int:
         ap.error(f'{lo} to {hi} only')
     import r2_writer
     client, bucket = r2_writer.r2_client(), r2_writer.BUCKET
+    if a.what == 'nse-issues':
+        try:
+            return save_issues(client, bucket, a.start, min(a.end, date(2025, 9, 30)))
+        except Blocked as e:
+            print(f'STOPPED: {e}')
+            return 1
     s = requests.Session()
     s.headers.update({'User-Agent': UA, 'Accept': '*/*'})
     bad = 0

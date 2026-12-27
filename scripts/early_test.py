@@ -40,6 +40,8 @@ def months(st: Store, what: str, day: str | None = None) -> pd.DataFrame:
     """A table of scripts/bse_old_tables.py; `day`: keep a row only in the file of the month it was told (BSE adds strays of Apr 2009 to some)."""
     out = []
     for k in st.keys(f'research/early/bse/{what}/'):
+        if k[-15:-8] > f'{END:%Y-%m}':      # the takeover filings of 2016 on are beside these since 27 Dec 2026
+            continue
         d = st.read(k)
         out.append(d[pd.to_datetime(d[day], errors='coerce').dt.strftime('%Y-%m').eq(k[-15:-8])] if day else d)
     return pd.concat(out, ignore_index=True)
