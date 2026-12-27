@@ -82,7 +82,7 @@ def main() -> None:
     sme = px[px['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
     acts = pd.concat(st.many('research/early/nse/actions/'), ignore_index=True)
     say(f'actions {len(acts)}, with an ISIN {int(acts["isin"].notna().sum())}: {acts["purpose"].value_counts().head(8).to_dict()}')
-    px, f = lt.adjusted(lt.one_series(px, None), acts)
+    px, f = lt.adjusted(lt.one_series(px, None), oi.filed_actions(acts))
     say(f'adjusted: {f.loc[f["kind"].isin(["split_bonus", "demerger"]), ["kind", "kind_basis"]].value_counts().to_dict()}; '
         f'large resets left: {f.loc[f["kind"].eq("other_large"), "kind_basis"].value_counts().to_dict()}')
     moves = j = px.assign(j=px.groupby('isin')['adj'].pct_change())

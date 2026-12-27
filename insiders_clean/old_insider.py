@@ -138,3 +138,19 @@ def fill_isins(px: pd.DataFrame, listed: pd.DataFrame) -> tuple[pd.DataFrame, di
     out.loc[blank, 'isin'] = got.fillna(sym.map(lambda s: f'?{zlib.crc32(str(s).encode()):08X}01X')).to_numpy()
     u = pd.DataFrame({'s': sym, 'how': np.where(sym.isin(known.index), 'its own later ISIN', np.where(sym.isin(b.index), "BSE's list", 'none'))})
     return out, u.drop_duplicates()['how'].value_counts().to_dict()
+
+
+SPLIT = re.compile(r'(?:spl|sub-?\s*div).*?(\d+(?:\.\d+)?)\s*(?:/-)?\s*(?:per\s+share\s*)?to\s*(?:face\s+value\s*)?(?:(?:of\s*)?r[se]\.?\s*)?(\d+(?:\.\d+)?)', re.I | re.S)
+BONUS = re.compile(r'\bbon(?:us)?\b[^\d]{0,20}(\d+)\s*:\s*(\d+)', re.I)
+
+
+def filed_actions(acts: pd.DataFrame) -> pd.DataFrame:
+    """NSE's lines of 2010-2015 as splits and bonuses the adjuster reads: 'Fv Split Rs.10 To Rs.2', 'Bon 1:1/Fv Spl Rs.5tors.2', 'Face Value Split Rs 10 To Re 1'.
+    A line that says one is replaced by a row for each; every other line stays as it is."""
+    said = acts['subject'].astype('string').fillna('')
+    s, b = said.str.extract(SPLIT).astype(float), said.str.extract(BONUS)
+    s = s[(s[0] > s[1]) & s[1].gt(0)]
+    split = acts.loc[s.index].assign(purpose='split', face_value_from=s[0], face_value_to=s[1], ratio=None, subject=None)
+    b = b.dropna()
+    bonus = acts.loc[b.index].assign(purpose='bonus', ratio=b[0] + ':' + b[1], subject=None)
+    return pd.concat([acts.drop(index=s.index.union(b.index)), split, bonus], ignore_index=True)
