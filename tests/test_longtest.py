@@ -170,3 +170,11 @@ def test_a_bse_print_far_from_nse_on_both_sides_is_left_out_and_a_split_is_not()
     bse = pd.DataFrame([row('BSE', 'INE398B01018', 1, 21.7), row('BSE', 'INE001A01036', 1, 50.), row('BSE', 'INE398B01018', 3, 22.0)])
     p = lt.one_series(nse, bse).groupby('isin')['close'].apply(list)
     assert p['INE398B01'] == [34.4, 36.0, 22.0] and p['INE001A01'] == [100.0, 50.0, 51.0]
+
+
+def test_the_ten_year_company_lookup_answers_all_the_cleaning_step_asks():
+    import re
+    from pathlib import Path
+    here = Path(lt.__file__).parent
+    asked = {m for f in ('insider.py', 'deals.py') for m in re.findall(r'\bmaster\.(\w+)\(', (here / f).read_text())}
+    assert asked and all(hasattr(lt.LineMaster({}), m) for m in asked)      # 28 Dec 2026: writer_isin was missing, the test run failed

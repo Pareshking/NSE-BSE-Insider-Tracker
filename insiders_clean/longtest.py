@@ -166,6 +166,9 @@ class LineMaster:
     def resolve(self, exchange, symbol=None, isin=None, name=None, day=None):
         return (symbol, 'symbol') if symbol in self.names else (None, 'unmatched')
 
+    def writer_isin(self, isin, symbol=None, name=None):
+        return isin
+
     def record(self, isin):
         return {'isin': isin, 'display_name': self.names.get(isin), 'nse_symbol': isin, 'bse_code': None, 'market_cap': None}
 
