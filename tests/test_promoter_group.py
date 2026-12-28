@@ -81,8 +81,11 @@ def test_other_missing_promoter_figures_fail_with_their_reason():
     broken = itc.replace('contextRef="PublicShareholding_ContextI"', 'contextRef="Elsewhere"')
     with pytest.raises(ValueError, match='public shares do not make up the total'):
         parsers.parse_shp_xbrl(broken)
+    empty = '<xbrli:context id="ShareholdingOfPromoterAndPromoterGroup_ContextI"/>'
     with pytest.raises(ValueError, match='promoter context filed without a share count'):
-        parsers.parse_shp_xbrl(itc + '<xbrli:context id="ShareholdingOfPromoterAndPromoterGroup_ContextI"/>')
+        parsers.parse_shp_xbrl(broken + empty)
+    whole = parsers.parse_shp_xbrl(itc + empty)      # the public holds every share: an empty promoter table is none
+    assert whole['no_promoter_group'] and whole['promoter_shares'] == 0
     with pytest.raises(ValueError, match='total shares not found'):
         parsers.parse_shp_xbrl('<xbrl></xbrl>')
 

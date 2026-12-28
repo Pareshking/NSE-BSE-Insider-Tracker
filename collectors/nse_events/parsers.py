@@ -460,7 +460,9 @@ def parse_shp_xbrl(xml: str) -> dict:
     2026) files no promoter context at all; when public plus non-promoter
     non-public shares then make up the whole total, promoter shares are 0 as
     filed (`no_promoter_group`), and the pledge % stays blank (nothing to
-    pledge). Raises ValueError, with the reason, otherwise."""
+    pledge). The same when the promoter table is there with its share count
+    left empty (132 BSE filings, 28 Dec 2026): the other holders make up every
+    share, so none is left for a promoter. Raises ValueError, with the reason, otherwise."""
     total = _fact(xml, 'NumberOfShares', _TOTAL_CTX)
     if not total:
         raise ValueError('total shares not found')
@@ -468,10 +470,10 @@ def parse_shp_xbrl(xml: str) -> dict:
     public = _fact(xml, 'NumberOfShares', _PUBLIC_CTX)
     no_group = False
     if promoter is None:
-        if f'id="{_PROMOTER_CTX}"' in xml:
-            raise ValueError('promoter context filed without a share count')
         rest = (public or 0.0) + (_fact(xml, 'NumberOfShares', _NON_PROMOTER_NON_PUBLIC_CTX) or 0.0)
         if public is None or abs(rest - total) >= 1:
+            if f'id="{_PROMOTER_CTX}"' in xml:
+                raise ValueError('promoter context filed without a share count')
             raise ValueError('no promoter context and public shares do not make up the total')
         promoter, no_group = 0.0, True
     pledged = _fact(xml, 'NumberOfSharesEncumberedUnderPledged', _PROMOTER_CTX) or 0.0
