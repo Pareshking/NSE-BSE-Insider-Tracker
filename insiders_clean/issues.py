@@ -773,17 +773,31 @@ def current_isins(tables: dict, securities: pd.DataFrame | None) -> dict:
     """Each issue table re-keyed to its NSE symbol's ISIN in the run's own `securities` (today's NSE list), as
     shareholding is (collectors/nse_events/run_daily.add_identity): 265 preferential rows carried a retired or
     unknown ISIN, so the Rs 100 Cr universe cut dropped them from every page (audit 22 Oct). The filed ISIN stays
-    in `isin_filed` when it differs; a symbol not in the list keeps its row as filed. Returns the count per table."""
+    in `isin_filed` when it differs; a symbol not in the list keeps its row as filed. Returns the count per table.
+
+    A BSE-only company's rows carry its BSE code for a symbol, and a renamed company's its old symbol: for those the
+    filed ISIN is looked up instead, and its company's row with a market cap today gives the ISIN in use (28 Dec 2026:
+    nine private placements and two rights issues were left on a replaced ISIN)."""
     if securities is None or securities.empty or not {'nse_symbol', 'isin'} <= set(securities.columns):
         return {}
-    s = securities.dropna(subset=['nse_symbol', 'isin'])
-    by_symbol = dict(zip(s['nse_symbol'].astype(str).str.strip().str.upper(), s['isin']))
+    s = securities.dropna(subset=['isin'])
+    if 'market_cap' in s:
+        s = s.sort_values('market_cap', na_position='first', kind='stable')     # of two rows on one symbol, the one trading today wins
+    n = s.dropna(subset=['nse_symbol'])
+    by_symbol = dict(zip(n['nse_symbol'].astype(str).str.strip().str.upper(), n['isin']))
+    by_isin = {}
+    if {'market_cap', 'bse_code'} <= set(s.columns):
+        live = s[s['market_cap'].notna()]
+        own = s[~s['isin'].isin(live['isin'])].drop_duplicates('isin', keep='last').set_index('isin')
+        for col in ('bse_code', 'nse_symbol'):                                  # the NSE symbol last: it decides
+            x = live.dropna(subset=[col])
+            by_isin.update(own[col].map(dict(zip(x[col], x['isin']))).dropna().to_dict())
     counts = {}
     for name in ISSUE_TABLES:
         df = tables.get(name)
         if df is None or df.empty or 'symbol' not in df or 'isin' not in df:
             continue
-        cur = df['symbol'].astype(str).str.strip().str.upper().map(by_symbol)
+        cur = df['symbol'].astype(str).str.strip().str.upper().map(by_symbol).fillna(df['isin'].map(by_isin))
         change = cur.notna() & df['isin'].ne(cur)
         df = df.copy()
         df['isin_filed'] = df['isin'].where(change)
