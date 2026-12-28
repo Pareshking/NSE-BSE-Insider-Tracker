@@ -101,7 +101,7 @@ DATASETS = {
     'insider': {'category': 'insider_trading', 'from': None, 'to': date(2026, 5, 2),
                 'last': date(2026, 5, 2), 'chunk': 'quarter',
                 'date_fields': ('acqfromDt', 'acqtoDt', 'intimDt', 'broadcastDt')},
-    'insider-new': {'category': 'insider_trading', 'from': date(2026, 5, 3), 'to': None, 'last': None, 'chunk': 'quarter',
+    'insider-new': {'category': 'insider_trading', 'from': date(2026, 5, 3), 'to': None, 'last': None, 'chunk': 'month',
                     'date_fields': ('acqfromDt', 'acqtoDt', 'intimDt', 'broadcastDt')},
     'bulk': {'category': 'bulk_deals', 'from': None, 'to': None, 'last': None,
              'chunk': 'year', 'option': 'bulk_deals', 'date_fields': ('BD_DT_DATE',)},
@@ -119,15 +119,35 @@ class Failed(Exception):
     """A chunk still failed after the retries (network error or 5xx)."""
 
 
+def kept_files(client) -> dict:
+    """{appId: a call giving the file's bytes} for every filing an earlier run brought into raw_v2/ (28 Dec 2026: two months of filings
+    is over an hour of asking one at a time, and a run that ends early asked for them all again)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from clean_writer import get, get_blob, list_keys
+    keys = [k for k in list_keys(client, 'raw_v2/nse/insider_xbrl/fetches/') if k.endswith('.json')]
+    with ThreadPoolExecutor(16) as ex:
+        records = list(ex.map(lambda k: json.loads(get(client, k) or b'{}'), keys))
+    out = {}
+    for r in records:
+        app = str((r.get('covers') or {}).get('appId') or '')
+        if app and r.get('blob_key') and r.get('http_status') == 200 and not r.get('content_check'):
+            out[app] = lambda key=r['blob_key']: get_blob(client, key)
+    print(f'  kept from earlier runs: {len(out)} filing(s)')
+    return out
+
+
 # --- chunk planning -----------------------------------------------------------
 
 def plan_chunks(start: date, end: date, unit: str) -> list[tuple[date, date]]:
-    """Calendar quarters or years covering [start, end], clipped to it."""
+    """Calendar months, quarters or years covering [start, end], clipped to it."""
     out, cur = [], start
     while cur <= end:
         if unit == 'quarter':
             q_end_month = ((cur.month - 1) // 3 + 1) * 3
             nxt = date(cur.year + (q_end_month == 12), q_end_month % 12 + 1, 1)
+        elif unit == 'month':
+            nxt = date(cur.year + (cur.month == 12), cur.month % 12 + 1, 1)
         elif unit == 'year':
             nxt = date(cur.year + 1, 1, 1)
         else:
@@ -162,6 +182,7 @@ class NseHistory:
         self.warmed = False
         self.filings = None  # insider-new: NSE's list, asked once
         self.parsed = {}     # insider-new: {appId: {'rows': [...]}}, the nightly's cache
+        self.kept = {}       # insider-new: {appId: () -> the file's bytes}, asked for by an earlier run
 
     def _wait(self):
         if self.calls:
@@ -243,10 +264,16 @@ class NseHistory:
                 rows += [{**r, **new.revision_fields(f)} for r in held['rows']]
             else:
                 ask.append(f)
-        unread, no_file, nil = [], 0, 0
+        unread, no_file, nil, again = [], 0, 0, 0
         for f in ask:
             if not f.get('xmlFileName'):
                 no_file += 1
+                continue
+            app = str(f.get('appId') or '')
+            body = self.kept[app]() if app in self.kept else None
+            if body:
+                got = [new.to_row(rec, f) for rec in new.parse_disclosures(body.decode('utf-8', errors='replace'))]
+                again, nil, rows = again + 1, nil + (not got), rows + got
                 continue
             try:
                 resp = self._get(f['xmlFileName'], raw_tag=('insider_xbrl', {'appId': str(f.get('appId') or '')}))
@@ -262,7 +289,7 @@ class NseHistory:
             nil += not got
             rows += got
         print(f'  insider-new {a}..{b}: {len(wanted)} filings on NSE\'s list, {len(wanted) - len(ask)} already parsed by the '
-              f'nightly, {len(ask)} asked for: {no_file} without a file, {nil} with no trade in the file, {len(unread)} not read')
+              f'nightly, {again} read from the copy an earlier run kept, {len(ask) - again} asked for: {no_file} without a file, {nil} with no trade in the file, {len(unread)} not read')
         if unread:
             names = ', '.join(sorted({str(f.get('symbol')) for f in unread})[:20])
             raise Failed(f'{len(unread)} filing(s) not read ({names}); nothing stored for these days')
@@ -655,6 +682,7 @@ def main(argv=None, client=None, http=None):
         if new_system and client is not None:
             import nse_insider
             http.parsed = nse_insider.load_cache(client)
+            http.kept = kept_files(client)
 
     reports, code = [], 0
     for ds in datasets:

@@ -461,3 +461,13 @@ def test_the_new_systems_missed_filings_are_read_once_and_whole():
     broken.add('https://x/1.xml')
     with pytest.raises(bf.Failed):
         session().insider_new(date(2026, 5, 3), date(2026, 6, 30))
+    # a file an earlier run kept is read from the copy, not asked for again
+    from test_archive_and_writer import FakeR2
+
+    from insiders_clean.raw_store import RawStore
+    r2, http = FakeR2(), session()
+    RawStore(r2, bucket='b', collector='t').put('nse', 'insider_xbrl', xml.encode(), url='https://x/1.xml', status=200,
+                                              content_type='text/xml', covers={'appId': '1'})
+    http.kept = bf.kept_files(r2)
+    assert sorted(r['acqName'] for r in http.insider_new(date(2026, 5, 3), date(2026, 6, 30))) == ['P', 'held']
+    assert bf.plan_chunks(date(2026, 5, 3), date(2026, 6, 30), 'month') == [(date(2026, 5, 3), date(2026, 5, 31)), (date(2026, 6, 1), date(2026, 6, 30))]
