@@ -23,6 +23,7 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
 - [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
+- [x] 28 Dec, first real run of New and exits: 446 of November's 997 exits were houses already down to 30% before that month, listed again for a small sale with everything sold since the peak as the rupees. A cut is now told once, and rupees and % are the month's own sale. Share counts of an ISIN changed after the last month-end (Bosch) are found by company and class.
 - [x] 28 Dec: pension funds: HDFC (95,571 Cr of shares in November) and DSP (3,528 Cr) read for all 14 months; Max Life is no longer a pension manager. Left: Kotak and UTI (browser checks), Tata (its list does not load).
 - [x] 28 Dec: JioBlackRock Oct 2025 to Mar 2026, Abakkus Jan, SBI Pension Feb, ICICI Pension Jul 2026 read from the houses' own sites (9 of 9). `MF_FLOWS` after it: May 2026 56,060 Cr on the site against SEBI's 60,597 (it had read as a sale); June 62,750 against 50,643 and July 31,250 against 11,598 stay unexplained.
 - [x] 28 Dec: a renamed company's filings counted twice (Sanginita, now Agastya): 0 of 18,462 counted rows alike after the 13:57 UTC clean run.

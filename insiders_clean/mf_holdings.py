@@ -856,7 +856,7 @@ def share_factors(actions: pd.DataFrame | None, prev_month: str, cur_month: str)
 
 
 def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | None, months: list[str],
-                   renamed: pd.DataFrame | None = None) -> pd.DataFrame:
+                   renamed: pd.DataFrame | None = None, held=()) -> pd.DataFrame:
     """(month, isin, total_shares, total_shares_quarter, total_shares_factor): the company's shares in issue on the
     same basis as the houses' month-end counts. The latest shareholding filing at or before the month-end gives the
     count; a bonus or split with an ex-date after that quarter end and on or before the month-end multiplies it, as
@@ -867,7 +867,11 @@ def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | No
 
     `renamed` (isin_before, isin): a share whose ISIN changed. Filings are keyed to today's ISIN and the funds' earlier
     month-ends to the one before, so those months had no count (Kotak Bank before its split of January 2026):
-    the filings are read under the earlier ISIN too."""
+    the filings are read under the earlier ISIN too.
+
+    `held`: the ISINs the houses hold. One with no filing of its own by the month-end takes the filing of the same share under another ISIN
+    (the first nine characters: company and class), for an ISIN changed after the last month-end, which no house's file shows yet (Bosch,
+    split in December 2026: 14 of its rows had no % of the company)."""
     cols = ['month', 'isin', 'total_shares', 'total_shares_quarter', 'total_shares_factor']
     if shareholding is None or shareholding.empty or not {'isin', 'quarter_end', 'total_shares'} <= set(shareholding.columns):
         return pd.DataFrame(columns=cols)
@@ -889,10 +893,18 @@ def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | No
         last = sh[sh['_q'] <= end].drop_duplicates('isin', keep='last')
         if last.empty:
             continue
+        lack = pd.DataFrame({'isin': [i for i in set(held) - set(last['isin']) if isinstance(i, str) and i.startswith('INE')]}, dtype=object)
+        if len(lack):
+            line = last.assign(line=last['isin'].str[:9]).sort_values('_q').drop_duplicates('line', keep='last')
+            got = lack.assign(line=lack['isin'].str[:9]).merge(line[['line', '_q', '_t']], on='line')
+            last = pd.concat([last.assign(line=''), got], ignore_index=True)
+        else:
+            last = last.assign(line='')
         f = pd.Series(1.0, index=last.index)
         if len(e):
-            x = last.merge(e, on='isin', how='inner')
-            x = x[(x['ex_date'] > x['_q']) & (x['ex_date'] <= end)]
+            x = pd.concat([last.merge(e, on='isin', how='inner'), last[last['line'].ne('')].merge(
+                e.assign(line=e['isin'].str[:9]).drop_duplicates(['line', 'ex_date', 'expected']).drop(columns='isin'), on='line')], ignore_index=True)
+            x = x[(x['ex_date'] > x['_q']) & (x['ex_date'] <= end)].drop_duplicates(['isin', 'ex_date', 'expected'])
             if len(x):
                 fx = (1 / x.groupby('isin')['expected'].prod())
                 f = last['isin'].map(fx).fillna(1.0)
@@ -2100,7 +2112,7 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
     bridge `changes` uses), mergers and demergers (`swaps`), and a company is its issuer code, so an ISIN changed by a split is one company.
 
     A row that looks like either and is not is kept with the reason in `left_out`, so the page can count it: 'small' (under FIRST_MIN_CR),
-    'index' (index funds only), 'hedged' (a hedge put on or taken off), 'back' (held before, sold and bought again), 'given' (shares given
+    'index' (index funds only), 'hedged' (a hedge put on or taken off), 'low' (30% or less was left a month before already: told in the month it passed the line), 'back' (held before, sold and bought again), 'given' (shares given
     for others in a merger or demerger), 'scheme unread' (all of it in schemes AMFI listed earlier and we had not read), 'scheme gone'
     (schemes no longer in the house's file held what is missing), 'stopped' (the share no longer trades: merged or delisted), 'joined' (shares joined together, by
     their price). A house is compared only when this month and the one before are read, with FIRST_MIN_BEFORE before this one and a
@@ -2251,6 +2263,8 @@ def _month_moves(x: pd.DataFrame, m: str, pm: str, done: list, read: dict, seen:
             why = 'hedged'
         elif gross + gone > (EXIT_LEFT if kind == 'cut' else .01) * topg[key]:
             why = 'scheme gone'
+        if not why and kind == 'cut' and 0 < B.at[key, f'n{pm}'] <= EXIT_LEFT * top[key]:
+            why = 'low'
         if kind == 'cut' and net <= WHOLE and not hedge[key]:   # what is left is hedged: told by the filed shares, not as none
             net, hi = gross, topg[key]
         prev = B.at[key, f'n{pm}'] if (key[0], pm) not in gaps else r[f'g{pm}']
@@ -2290,7 +2304,7 @@ def _told(x: dict, m: str, pm: str, s: pd.DataFrame, price, totals, placed, offe
     keys = list(dict.fromkeys(q['key']))
     names = [label[(a, y)] for y in keys if (a, y) in label]
     p, tot = price.get(isin), totals.get((m, isin))
-    moved = x['now'] if into else x['before'] - x['now']
+    moved = x['now'] if into else max(x['prev'] - x['now'], 0.0)   # what was sold this month; the fall since the peak is in the share counts
     value = moved * p / 1e7 if p is not None and p > 0 else None
     end, start = month_end(m), pd.Timestamp(m + '-01')
     fresh = new_scheme = False

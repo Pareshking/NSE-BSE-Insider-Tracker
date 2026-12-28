@@ -85,7 +85,7 @@ def test_exits_and_cuts_are_measured_from_the_highest_holding():
     r = run(sc)
     x, y = one(r), one(r, 'uti')
     assert (x['kind'], x['shares_before'], x['shares_now'], x['cut_pct'], x['left_out']) == ('exit', Q, 0, 100, '')
-    assert (y['kind'], y['shares_before'], y['shares_prev'], y['shares_now'], y['peak_month'], y['value_cr']) == ('cut', 10 * Q, 4 * Q, 3 * Q, '2026-06', 70.0)   # in stages
+    assert (y['kind'], y['shares_before'], y['shares_prev'], y['shares_now'], y['peak_month'], y['value_cr']) == ('cut', 10 * Q, 4 * Q, 3 * Q, '2026-06', 10.0)   # in stages
     assert y['cut_pct'] == pytest.approx(70)
     assert set(r['amc']) == {'sbi', 'uti'}   # dsp a share short of 70%; axis and tata did nothing in November
     older = mh.entries_exits(house(sc), sc, traded=traded())
@@ -252,3 +252,12 @@ def test_the_audit_reads_it_again_from_the_holdings():
         a = s.Audit(lambda p, t=table: t if 'entries' in p else house(sc), out=lambda *_: None)
         a.run(['mf_entries_exits'])
         assert len(a.found) == 5 and sum(f[2] > 0 for f in a.found) == faults, a.found
+
+
+def test_a_cut_is_told_in_the_month_it_passes_the_line_and_not_again():
+    """November 2026: 446 of 997 rows were houses down to 30% months before, with everything sold since the peak as the month's rupees."""
+    sc = rows({('sbi', 'Small Cap Fund', A): [10 * Q, 10 * Q, 2 * Q, 2 * Q, 2 * Q, Q], ('uti', 'Value Fund', A): [10 * Q, 10 * Q, 2 * Q, 2 * Q, 2 * Q, 0]})
+    r = run(sc)
+    x, y = one(r), one(r, 'uti')
+    assert (x['kind'], x['left_out'], x['value_cr']) == ('cut', 'low', 10.0)
+    assert (y['kind'], y['left_out'], y['shares_before'], y['shares_prev'], y['value_cr']) == ('exit', '', 10 * Q, 2 * Q, 20.0)   # sold out now: told, with this month's part

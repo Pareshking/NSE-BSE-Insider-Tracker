@@ -15,13 +15,13 @@ from insiders_clean import plain_words as w
 from insiders_clean.mf_holdings import EXIT_LEFT, FIRST_MIN_BEFORE, FIRST_MIN_CR
 
 CUT = round((1 - EXIT_LEFT) * 100)
-NEEDS = {'month', 'amc', 'isin', 'side', 'kind', 'left_out', 'shares_before', 'shares_now', 'value_cr', 'pct_of_company', 'data_from'}
+NEEDS = {'month', 'amc', 'isin', 'side', 'kind', 'left_out', 'shares_before', 'shares_prev', 'shares_now', 'value_cr', 'pct_of_company', 'data_from'}
 OFFER = {'buyback': 'Company bought back shares', 'open offer': 'An open offer closed then', 'delisting offer': 'A delisting offer closed then'}
 OFFER_WHY = 'A holder can give shares to such an offer without selling on the exchange. The files do not say which it was.'
 # why a row that looks like a first buy or an exit is not listed, in the reader's words
 LEFT = {'in': {'index': 'Bought by index funds only', 'back': 'Held before, sold, and bought again', 'small': f'Under {w.cr(FIRST_MIN_CR)}', 'hedged': 'Bought and sold forward at once', 'given': 'Given for other shares in a merger or split-up',
                'scheme unread': 'In a fund whose older files we have not read'},
-        'out': {'index': 'Sold by index funds only', 'small': f'Under {w.cr(FIRST_MIN_CR)}', 'hedged': 'Sold forward, but still held', 'scheme gone': 'In a fund missing from the latest file', 'stopped': 'Share no longer trades: merged or delisted',
+        'out': {'index': 'Sold by index funds only', 'small': f'Under {w.cr(FIRST_MIN_CR)}', 'hedged': 'Sold forward, but still held', 'low': 'Already cut this far in an earlier month', 'scheme gone': 'In a fund missing from the latest file', 'stopped': 'Share no longer trades: merged or delisted',
                 'joined': 'Shares probably joined into fewer, not sold'}}
 
 
@@ -34,11 +34,11 @@ def _some(names: list[str], n: int = 3) -> str:
 
 def _line(r: dict, into: bool) -> str:
     """One house's part, said in full."""
-    q = [f'{w.shares(r["shares_now"])} shares' if into else f'{w.shares(r["shares_before"])} shares at most ({mon(r["peak_month"], "%b %Y")}), {w.shares(r["shares_now"]) if r["shares_now"] else "none"} now']
+    q = [f'{w.shares(r["shares_now"])} shares' if into else f'{w.shares(r["shares_before"])} shares at most ({mon(r["peak_month"], "%b %Y")}), {w.shares(r["shares_prev"])} a month before, {w.shares(r["shares_now"]) if r["shares_now"] else "none"} now']
     if not into and r['kind'] == 'cut':
         q[0] += f': {r["cut_pct"]:.0f}% cut'
     if num(r['value_cr']) is not None:
-        q.append(w.cr(r['value_cr']) if into else f'{w.cr(r["value_cr"])} at this month’s price')
+        q.append(w.cr(r['value_cr']) if into else f'{w.cr(r["value_cr"])} sold this month')
     if num(r['pct_of_company']) is not None:
         q.append(f'{w.pct(r["pct_of_company"])} of the company')
     t = esc(', '.join(q)) + '.'
@@ -112,7 +112,7 @@ def head(ctx) -> str:
 def _how(d: dict) -> str:
     since = mon(d['since'], '%B %Y')
     rules = [('First buy', f'The house holds the company now, and held none at any earlier month-end we have. Our files start in {since}, so it may have held it before that.'),
-             ('Sold all, or cut', f'Measured from the most the house held at any month-end since {since}. We list it when {100 - CUT}% or less is left and it sold in this month.'),
+             ('Sold all, or cut', f'Measured from the most the house held at any month-end since {since}. We list it when {100 - CUT}% or less is left, in the month it falls that far. The rupees and the share of the company are what it sold in this month alone.'),
              ('Whose choice', 'Only funds where a manager picks the shares. Index funds and pension funds are left out.'),
              ('Size', f'Holdings of {w.cr(FIRST_MIN_CR)} and up, in companies worth ₹100 Cr and up.'),
              ('Not a trade', 'Splits, bonuses and mergers are allowed for, so none of them reads as buying or selling. Shares a fund has sold forward at the same time are not counted.'),
@@ -142,8 +142,8 @@ def render():
             p.show(f'<p class="t" style="margin-top: 14px">{plural(n["new"] + n["listed"], "company has", "companies have")} a fund house that held none in any earlier month we have. In {plural(len({r["isin"] for r in d["rows"] if r["tag"] in ("exit", "cut")}), "company", "companies")} a house sold all it had, or {CUT}% or more of it.</p>'
                    + p.note('A picture at the month’s end, filed up to 10 days later. Why a fund bought or sold is not known.') + _how(d))
         with right:
-            p.listing('ne_' + d['month'], [('First buys', 'new', 'Most fund houses first, then the largest share of the company'), ('New listings', 'listed', 'Listed that month: mostly got in the offer, not bought on the exchange'), ('Sold all', 'exit', 'Most fund houses first. On the right, the share of the company given up'),
-                                           (f'Cut {CUT}% or more', 'cut', 'From the most the house held to what is left. On the right, the share of the company given up')],
+            p.listing('ne_' + d['month'], [('First buys', 'new', 'Most fund houses first, then the largest share of the company'), ('New listings', 'listed', 'Listed that month: mostly got in the offer, not bought on the exchange'), ('Sold all', 'exit', 'Most fund houses first. On the right, the share of the company sold this month'),
+                                           (f'Cut {CUT}% or more', 'cut', 'From the most the house held to what is left. On the right, the share of the company sold this month')],
                       frame(d['rows'], ['Company', 'Month', 'What', 'Fund houses', 'Funds', 'Shares at most before', 'Shares now', 'Value (Rs Cr)', '% of company', 'Note']), 'Company or fund house', c.meta(ctx), csv=f'new-and-exits-{d["month"]}',
                       head='<div class="lh" style="grid-template-columns: 1fr auto"><span>Fund house</span><span>Of the company</span></div>')
             p.show(p.lnk('/funds', 'Funds', 'Everything mutual funds bought and sold in the month'))
