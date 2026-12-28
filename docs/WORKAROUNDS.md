@@ -140,3 +140,13 @@ Lesson: read the regulator's list again before calling a house missing.
 ## The sceptic (28 Dec 2026)
 Five experts each audited one part of the data; a sixth was told to disprove them and the fixes already written. It found five faults in the fixes (large family transfers
 would have been dropped, preference bonuses read as splits, equal lots merged). A rule that mends many rows is tried first on rows it must leave alone.
+
+## Futures counted as shares, and shares no one could trade (29 Dec 2026)
+- **A fund file can put the company's own ISIN on a future.** The heading above the line tells it, not the ISIN and not the word. Quant's Reliance in September 2026 read 19,197,252 shares and is 9,744,252.
+  Checked against what companies file for the house at quarter-ends: Quant's median miss fell from 3.5% to 0.06%, Kotak's from 10.4% to 0.7%, on the rows that changed. SEBI's monthly total neither
+  confirms nor refutes it (average gap about Rs 7,100 Cr a month before, 7,400 after).
+- **The archive is put right from the files stored**: workflow "Mutual fund portfolios", months `2025-10..2026-11`, houses `kotak quant tata uti`, `reread`. Nothing is downloaded. UTI to October 2026 and Tata
+  from January to October 2026 have no stored file, so both stay net of futures in every month until fetched again (`refetch`).
+- **The first print in our price files says when a share could first be traded.** Before it, a change in a holding is no trade (HEG Graphite, September 2026: Rs 612 Cr read as bought, first traded 27 November).
+- **A price that doubled is not a consolidation.** 26 sales in six companies (Rs 766 Cr) were left out as "joined"; the companies' own share counts had not fallen.
+- **When the last house sells out there is no month-end price**, and a blank read as no change. The month before's is used and `price_basis` says so (118 stock-months).

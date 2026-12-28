@@ -231,3 +231,74 @@ def test_the_rule_a_file_is_made_under_is_not_the_scheme():
     rows = [('( Pursuant to Regulation 59A of Securities and Exchange Board of India (Mutual Funds) Regulations, 1996 )',),
             ('Motilal Oswal Midcap Fund',), ('Name of Instrument', 'ISIN', 'Quantity')]
     assert M._scheme(rows) == 'Motilal Oswal Midcap Fund'
+
+
+def _read(rows, name='x.xlsx'):
+    return m.parse_workbook_lines(_book({'S': rows}), name)
+
+
+def _top(scheme):
+    return [['Some Mutual Fund'], [scheme], ['Portfolio as on Sep 30,2026'], HDR]
+
+
+def test_a_future_filed_with_the_companys_isin_is_not_a_share():
+    # Quant put a futures code beside its futures until August 2026 and the company's own ISIN from September: Reliance read as 19,197,252 shares
+    # for 9,744,252. The heading tells them, and never the word: Himachal Futuristic and Quadrant Future Tek are companies.
+    rows = [*_top('quant Small Cap Fund'), ['EQUITY & EQUITY RELATED'], ['(a) Listed / awaiting listing on Stock Exchanges'],
+            ['Reliance Industries Limited', 'INE002A01018', '', 'Petroleum', 9744252, 134000.0, 0.09],
+            ['Himachal Futuristic Communications Limited', 'INE548A01028', '', 'Telecom', 1000, 1.5, 0.0],
+            ['Quadrant Future Tek Limited', 'INE0LRY01011', '', 'Rail', 2000, 9.0, 0.0],
+            ['DERIVATIVES'], ['(a) Index / Stock Futures'],
+            ['Reliance Industries Limited', 'INE002A01018', '', '', 9453000, 130000.0, 0.08],
+            ['Himachal Futuristic Communications Limited', 'INE548A01028', '', '', -400, -.6, 0.0]]
+    df, rep, ln, _ = _read(rows)
+    h = m.holdings(df, 'quant', '2026-09').set_index('isin')
+    assert h['shares'].to_dict() == {'INE002A01018': 9744252, 'INE548A01028': 1000, 'INE0LRY01011': 2000} and h.at['INE002A01018', 'value_lakh'] == 134000
+    assert m.scheme_holdings(df, 'quant', '2026-09')['shares'].sum() == h['shares'].sum() and int(ln['in_equity_tables'].sum()) == 3
+    assert rep['futures_filed_with_isin'] == {'long': 1, 'short': 1, 'long_lakh': 130000.0}      # counted, not lost
+    hg, r = m.hedges(_book({'S': rows}), 'x.xlsx')
+    assert r['futures_in_equity_rows'] == 2 and _by(hg) == {'INE002A01018': 0, 'INE548A01028': 400}      # only a short one is a hedge
+
+
+def _marked(mark_shorts):
+    short = [[f'Company {k} Ltd.^' if mark_shorts else f'Company {k} Ltd.', f'INE{100 + k}A01010', '', 'Banks', -100, -1.0, 0.0] for k in range(5)]
+    return [*_top('Arbitrage Fund'), ['EQUITY & EQUITY RELATED'], ['Shriram Finance Ltd.', 'INE721A01047', '', 'Finance', 557500, 4000.0, 0.1],
+            ['Shriram Finance Ltd.^', 'INE721A01047', '', 'Finance', 1072500, 7700.0, 0.1], *short]
+
+
+def test_a_mark_is_a_future_only_in_a_file_whose_short_ones_all_carry_it():
+    # Tata lists its futures among the shares, marked '^' (Shriram Finance, November 2025). Invesco, Franklin and DSP put '^' on ordinary shares.
+    held = lambda rows: m.holdings(_read(rows)[0], 'tata', '2025-11').set_index('isin')['shares'].to_dict()  # noqa: E731
+    assert held(_marked(True)) == {'INE721A01047': 557500}
+    assert held(_marked(False)) == {'INE721A01047': 1630000}                    # the mark says nothing there
+    assert held(_marked(True)[:-5]) == {'INE721A01047': 1630000}
+
+
+def test_an_archive_that_counted_futures_is_read_again(monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import mf_portfolios as mp
+    from clean_writer import put_parquet, read_parquet
+    from test_archive_and_writer import FakeR2
+
+    from collectors.mf_portfolios.find import House
+    df = _read(_marked(True))[0]
+    r2, key = FakeR2(), f'{mp.ARCHIVE}month=2025-11/x.parquet'
+    put_parquet(r2, key, m.holdings(df.drop(columns='future'), 'x', '2025-11').assign(kind='mf'))
+    assert len(read_parquet(r2, key)) == 6
+    monkeypatch.setattr(mp, 'raw_rows', lambda r2_, h, months: {'2025-11': df})
+    rep = {'from_raw': [], 'fetched': [], 'not_written': {}}
+    mp._backfill_months(r2, House('x', 'X Mutual Fund', 'https://x.example/'), ['2025-11'], None, False, rep)
+    assert rep['futures_taken_out'] == ['2025-11'] and read_parquet(r2, key)['shares'].tolist() == [557500]
+    put_parquet(r2, key, m.holdings(df, 'x', '2025-11').assign(kind='mf', shares=99.0))          # a file that is not the one archived is still refused
+    mp._backfill_months(r2, House('x', 'X Mutual Fund', 'https://x.example/'), ['2025-11'], None, False, rep)
+    assert '2025-11' in rep['not_written']
+
+
+def test_months_archived_net_are_compared_net():
+    # UTI until October 2026: archived with its short futures inside the count, its files not stored; November read again counts shares alone
+    i = 'INE001A01010'
+    sc = pd.DataFrame([{'amc': 'uti', 'month': mm, 'scheme_key': k, 'scheme': k, 'isin': i, 'name': i, 'shares': float(q), 'value_lakh': 1.0, 'passive': False}
+                       for mm, k, q in (('2026-10', 'arb', -5), ('2026-10', 'big', 100), ('2026-11', 'big', 100))])
+    assert m.net_only_houses(sc, {'uti': ['2026-10']}) == {'uti'} and m.net_only_houses(sc[sc['shares'].gt(0)], {'uti': ['2026-10']}) == set()

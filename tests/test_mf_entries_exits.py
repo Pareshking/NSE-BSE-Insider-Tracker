@@ -191,13 +191,35 @@ def test_a_long_short_fund_moved_to_its_own_file_has_not_sold():
 
 
 def test_shares_joined_together_and_offers():
-    sc = rows({('sbi', 'Small Cap Fund', A): [Q] * 5 + [Q / 10], ('uti', 'Value Fund', B): [Q] * 5 + [0]})
+    sc = rows({('sbi', 'Small Cap Fund', A): [Q] * 5 + [Q / 10], ('dsp', 'Mid Cap Fund', A): [2 * Q] * 5 + [Q / 5], ('uti', 'Value Fund', B): [Q] * 5 + [0]})
     sc.loc[sc['isin'].eq(A) & sc['month'].eq('2026-11'), 'value_lakh'] *= 10
     off = mh.offer_months(pd.DataFrame({'route': ['tender offer', 'open market'], 'isin': [B, A], 'offer_close': ['2026-11-17', '2026-11-17']}),
                           pd.DataFrame({'offer_type': ['takeover', 'other'], 'symbol': ['cco', 'cco'], 'offer_close': ['2026-10-29', None]}), {'CCO': [C]})
     assert off.to_dict('records') == [{'month': '2026-11', 'isin': B, 'offer': 'buyback'}, {'month': '2026-11', 'isin': C, 'offer': 'open offer'}]
     r = run(sc, offers=off)
-    assert one(r)['left_out'] == 'joined' and one(r, 'uti', B)['offer'] == 'buyback'
+    assert one(r)['left_out'] == one(r, 'dsp')['left_out'] == 'joined' and one(r, 'uti', B)['offer'] == 'buyback'
+
+
+def test_a_share_that_rose_was_sold_not_joined():
+    # MTAR, Sterlite Technologies and four more, June to November 2026: the price more than doubled, the company's share count stayed, Rs 766 Cr of selling was left out
+    sc = rows({('sbi', 'Small Cap Fund', A): [Q] * 5 + [Q / 5], ('dsp', 'Mid Cap Fund', A): [2 * Q] * 6})
+    sc.loc[sc['isin'].eq(A) & sc['month'].eq('2026-11'), 'value_lakh'] *= 5
+    assert one(run(sc))['left_out'] == ''                            # one house alone cut by the ratio; the other's count stayed
+    alone = sc[~(sc['amc'].eq('dsp') & sc['isin'].eq(A))]
+    assert one(run(alone))['left_out'] == ''                         # and one house alone never shows a consolidation
+    tot = lambda now: pd.DataFrame({'month': M, 'isin': A, 'house_kind': 'mf', 'total_shares': [100.0 * Q] * 5 + [now]})  # noqa: E731
+    assert one(run(sc, stock=tot(100.0 * Q)))['left_out'] == '' and one(run(sc, stock=tot(20.0 * Q)))['left_out'] == 'joined'
+
+
+def test_a_share_no_one_could_trade_is_neither_a_first_buy_nor_an_exit():
+    # HEG Graphite: handed out in September 2026, first traded on 27 November; HDFC listed it first in November, no more than it was given
+    sc = rows({('sbi', 'Small Cap Fund', A): [Q] * 6, ('sbi', 'Small Cap Fund', B): [0, 0, 0, 0, 0, Q], ('uti', 'Value Fund', A): [Q] * 6, ('uti', 'Value Fund', B): [0, 0, 0, Q, Q, Q]})
+    sw = {'2026-09': pd.DataFrame([{'month': '2026-09', 'old': A, 'new': B, 'ratio': 1.0, 'kind': 'demerger', 'houses': 2, 'agree': 2, 'basis': 'before'}])}
+    t = traded(**{B: ('2026-11-27', '2026-12-11')})
+    un = mh.not_yet_traded(house(sc), t, sw)
+    assert un['2026-09'] == un['2026-10'] == {B} and not un['2026-11']
+    r = run(sc, traded=t, swaps=sw, untraded=un)
+    assert one(r, isin=B)['left_out'] == 'given' and not len(r[r['amc'].eq('uti')])
 
 
 def test_a_month_whose_hedges_were_not_read_makes_no_peak():
@@ -261,3 +283,22 @@ def test_a_cut_is_told_in_the_month_it_passes_the_line_and_not_again():
     x, y = one(r), one(r, 'uti')
     assert (x['kind'], x['left_out'], x['value_cr']) == ('cut', 'low', 10.0)
     assert (y['kind'], y['left_out'], y['shares_before'], y['shares_prev'], y['value_cr']) == ('exit', '', 10 * Q, 2 * Q, 20.0)   # sold out now: told, with this month's part
+
+
+def test_the_audit_finds_moves_that_were_neither():
+    import site_data_audit as s
+    sc = rows({('sbi', 'Small Cap Fund', A): [Q, Q, 2 * Q, Q, Q, Q], ('sbi', 'Small Cap Fund', A[:9] + '029'): [0, 0, 0, 0, 0, Q], ('uti', 'Value Fund', B): [0, 0, 0, Q, Q, Q]})
+    h = house(sc).assign(carried=0.0)
+    ch = pd.concat([mh.changes(h[h['month'].eq(b)], h[h['month'].eq(a)]) for a, b in zip(M, M[1:])], ignore_index=True)
+    st = mh.stock_months(ch).assign(total_shares=100.0 * Q)
+    e = pd.DataFrame({'month': ['2026-11'], 'amc': 'sbi', 'isin': A, 'left_out': 'joined', 'shares_prev': 2.0, 'shares_now': 1.0, 'value_cr': 5.0})
+    holders = pd.DataFrame({'isin': [B, Z], 'quarter_end': '2026-09-30', 'type': 'mf', 'holder_name_filed': ['UTI FLEXI CAP FUND', 'SBI SMALL CAP FUND'], 'shares': [Q * .5, 50.0 * Q]})
+    px = pd.DataFrame({'isin': [A, B, Z], 'date': ['2026-05-04', '2026-11-27', '2026-05-04']})
+    t = {'mf_changes': ch, 'mf_holdings': h, 'mf_entries_exits': e, 'mf_stock_month': st, 'public_holders': holders, 'bse_public_holders': holders[:0], 'PRICES': px}
+    a = s.Audit(lambda p: t[p.rsplit('/', 1)[-1].removesuffix('.parquet')], out=lambda *_: None)
+    a.run(['mf_moves'])
+    assert [f[2] for f in a.found] == [1, 2, 1, 1, 1, 0], a.found
+    t['mf_changes'] = mh.changes(h[h['month'].eq('2026-09')], h[h['month'].eq('2026-08')], untraded={B})
+    a.found.clear()
+    a.run(['mf_moves'])
+    assert a.found[0][2] == 0

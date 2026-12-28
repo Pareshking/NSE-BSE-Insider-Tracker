@@ -72,3 +72,15 @@ def test_a_stand_in_file_is_read_alone():
     assert mf_portfolios.only_stand_in(house, [short, other]) == [short, other]   # not fetched yet: what is there is read
     failed = dict(whole, http_status=404)
     assert mf_portfolios.only_stand_in(house, [short, failed]) == [short, failed]
+
+
+def test_a_carried_month_takes_the_new_isin_and_the_split():
+    # MCX, January 2026, 1 to 5: a fund with no file that month was carried under the old ISIN at the old count beside the house's new one, so
+    # one house held one share under two ISINs: 4,857,472 + 9,250 x 5 = 4,903,722
+    old, new = 'INE745G01035', 'INE745G01043'
+    sc = _sc([('2025-12', 'big', old, 971494.0), ('2025-12', 'sif', old, 9250.0), ('2025-12', 'sif', B, 10.0), ('2026-01', 'big', new, 4857472.0),
+              ('2026-02', 'big', new, 4857472.0), ('2026-02', 'sif', new, 46250.0), ('2026-02', 'sif', B, 10.0)]).replace({'name': {old: 'MCX Ltd', new: 'MCX Ltd'}})
+    f = {'2026-01': pd.DataFrame({'isin': [old], 'factor': [5.0]}), '2026-02': pd.DataFrame(columns=['isin', 'factor'])}
+    h, _, done, _ = mh.carry_missing(_h(sc), sc, None, f)
+    jan = h[h['month'].eq('2026-01') & ~h['isin'].eq(B)]
+    assert done and jan['isin'].tolist() == [new] and jan['shares'].tolist() == [4903722.0]
