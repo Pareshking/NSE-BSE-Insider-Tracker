@@ -479,6 +479,7 @@ def ixbrl_facts(text: str) -> str:
     for kind, attrs, body in _IX_FACT.findall(text):
         a = {k: v1 or v2 for k, v1, v2 in _IX_ATTR.findall(attrs)}
         name, ctx = a.get('name', ''), a.get('contextRef', '')
+        name = name.replace('in-capmkt:', 'in-bse-shp:', 1)      # the 2025 taxonomy's name for the same facts
         if not name.startswith('in-bse-shp:') or not ctx:
             continue
         v = re.sub(r'<[^>]+>', '', body or '').strip()

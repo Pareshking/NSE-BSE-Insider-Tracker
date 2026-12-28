@@ -777,3 +777,12 @@ def test_a_long_short_fund_moved_to_its_own_file_is_not_sold():
     h = pd.DataFrame({'amc': 'e', 'month': '2026-03', 'isin': ['INE1', 'INE2', 'INE3'], 'shares': [150.0, 30.0, 9.0], 'active_shares': [150.0, 30.0, 9.0], 'value_lakh': [15.0, 3.0, .9]})
     left, _ = m.less_schemes(h, sc, gone)
     assert dict(zip(left['isin'], left['shares'])) == {'INE1': 50.0, 'INE3': 9.0} and h['shares'].sum() == 189
+
+
+def test_company_shares_of_a_month_before_the_isin_changed():
+    """Kotak Bank, 28 Dec 2026: funds hold INE237A01028 in November 2025, the filings are keyed to INE237A01036."""
+    sh = pd.DataFrame({'isin': ['NEW'] * 2, 'quarter_end': ['2025-09-30', '2026-03-31'], 'total_shares': [1988, 9946]})
+    ch = pd.DataFrame({'isin_before': ['OLD', None], 'isin': ['NEW', 'OTHER']})
+    t = m.company_shares(sh, None, ['2025-11', '2026-04'], ch)
+    assert t[(t['isin'] == 'OLD') & (t['month'] == '2025-11')]['total_shares'].tolist() == [1988]
+    assert t[(t['isin'] == 'NEW')]['total_shares'].tolist() == [1988, 9946]

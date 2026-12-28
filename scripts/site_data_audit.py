@@ -495,6 +495,161 @@ class Audit:
             s = A.groupby('broadcast_date').size()
             self.out(f'       days {s.index.min()} to {s.index.max()}, {len(s)} days with any')
 
+    # ---- the tables no check looked at until 28 Dec 2026 (CHECKLIST in Clean peek names any left) ----
+    def t_universe(self):
+        t, U, S = 'universe', self.read('clean/current/universe.parquet'), self.read('clean/current/securities.parquet')
+        c = ['isin', 'nse_symbol', 'bse_code', 'market_cap', 'in_universe', 'why']
+        self.check(t, 'ISIN twice', U, U['isin'].duplicated(keep=False), c)
+        self.check(t, 'in or out against the Rs 100 Cr line', U, U['in_universe'].astype(bool) != num(U['market_cap']).ge(100e7), c)
+        cap = U['isin'].map(num(S.drop_duplicates('isin').set_index('isin')['market_cap']))
+        self.check(t, 'market cap not the security list\'s', U.assign(listed=cap), far(U['market_cap'], cap, .001) | (cap.notna() & num(U['market_cap']).isna()), [*c, 'listed'])
+        live = U[U['nse_symbol'].notna() & num(U['market_cap']).notna()]
+        self.check(t, 'one NSE symbol on two live ISINs', live, live['nse_symbol'].duplicated(keep=False), c)
+
+    def t_bse_filed(self):
+        for t in ('bse_reg31', 'bse_results_filed'):
+            F = self.read(f'clean/current/{t}.parquet')
+            c = ['nse_symbol', 'bse_code', 'broadcast_at', 'headline']
+            self.check(t, 'the same filing twice', F, F['news_id'].duplicated(keep=False), c)
+            self.check(t, 'no time made public', F, day(F['broadcast_at']).isna(), c)
+            self.check(t, 'no company matched', F, F['isin'].isna(), c)
+            self.check(t, 'no link to the filing', F, F['file_url'].isna(), c)
+            self.check(t, 'made public in the future', F, day(F['broadcast_at']) > pd.Timestamp.now().normalize() + pd.Timedelta(days=1), c)
+            n = F.groupby(day(F['broadcast_at'])).size()
+            days = pd.bdate_range(n.index.min(), n.index.max())
+            q = pd.DataFrame({'day': days, 'filings': n.reindex(days, fill_value=0).to_numpy()})
+            run = q['filings'].eq(0).rolling(5).sum()
+            self.check(t, 'five weekdays together with none', q, run.ge(5), ['day'])
+
+    def t_daily_buybacks(self):
+        t, B = 'daily_buybacks', self.read('clean/current/daily_buybacks.parquet')
+        c = ['symbol', 'report_date', 'text']
+        self.check(t, 'no company matched', B, B['isin'].isna() if 'isin' in B else B['symbol'].isna(), c)
+        self.check(t, 'the same report twice', B, B.duplicated(['symbol', 'attachment'], keep=False) & B['attachment'].notna(), c)
+        self.check(t, 'no date', B, day(B['report_date']).isna(), c)
+
+    def t_lockins(self):
+        t, L = 'preferential_lockins', self.read('clean/current/preferential_lockins.parquet')
+        c = ['symbol', 'allotment_date', 'basis', 'months', 'who', 'shares', 'expires', 'period_filed']
+        self.check(t, 'alike rows', L, L.duplicated(['app_id', 'basis', 'months', 'who', 'shares', 'expires'], keep=False), c)
+        self.check(t, 'no company matched', L, L['isin'].isna(), c)
+        self.check(t, 'no shares', L, ~num(L['shares']).gt(0), c)
+        # it runs from the day trading was allowed, which can be a year after the allotment (ZTECH: May 2025, July 2026)
+        since = day(L['trading_approval_date']).fillna(day(L['allotment_date']))
+        self.check(t, 'ends before it begins', L, day(L['expires']) < since, c)
+        gone = (day(L['expires']) - since).dt.days / 30.44
+        self.check(t, 'end date does not follow from the months', L.assign(gone=gone), (gone - num(L['months'])).abs().gt(4), [*c, 'gone'])
+
+    def t_mf_schemes(self):
+        C, X = self.read('clean/current/mf_changes.parquet'), self.read('clean/current/mf_scheme_changes.parquet')
+        t = 'mf_scheme_changes'
+        key = ['amc', 'month', 'isin']
+        c = ['amc', 'month', 'scheme', 'isin', 'shares_start', 'shares_end', 'change', 'status']
+        self.check(t, 'one scheme and stock twice', X, X.duplicated(['amc', 'month', 'scheme_key', 'isin'], keep=False), c)
+        self.check(t, 'change is not end less start', X, (num(X['shares_end']) - num(X['shares_start']) - num(X['change'])).abs().gt(2), c)
+        self.check(t, 'below zero', X, num(X['shares_end']).lt(0) | num(X['shares_start']).lt(0), c)
+        s = X.groupby(key, observed=True)[['shares_end']].sum().rename(columns={'shares_end': 'by_scheme'}).reset_index()
+        m = C.merge(s, on=key, how='inner')
+        self.check(t, 'schemes do not add up to the house', m, far(m['shares'], m['by_scheme'], .001, 5), [*key, 'shares', 'by_scheme'])
+        t, M = 'mf_scheme_month', self.read('clean/current/mf_scheme_month.parquet')
+        c = ['amc', 'month', 'scheme', 'net_cr', 'bought_cr', 'sold_cr', 'holdings', 'scheme_seen']
+        self.check(t, 'one scheme twice', M, M.duplicated(['amc', 'month', 'scheme_key'] if 'scheme_key' in M else ['amc', 'month', 'scheme'], keep=False), c)
+        sold = num(M['sold_cr']).abs()
+        self.check(t, 'net is not bought less sold', M, (num(M['bought_cr']) - sold - num(M['net_cr'])).abs().gt(.5), c)
+        self.check(t, 'bought or sold over Rs 5,000 Cr in a month', M, num(M['bought_cr']).gt(5000) | sold.gt(5000), c)
+        self.check(t, 'moves that carry no price', M, num(M['unvalued']).gt(0), [*c[:3], 'unvalued'])
+        t, V = 'mf_scheme_moves', self.read('clean/current/mf_scheme_moves.parquet')
+        c = ['amc', 'month', 'scheme_key', 'isin', 'shares_start', 'shares_end', 'change_cr']
+        self.check(t, 'one move twice', V, V.duplicated(['amc', 'month', 'scheme_key', 'isin'], keep=False), c)
+        self.check(t, 'a rise that costs less than nothing', V, (num(V['shares_end']) - num(V['shares_start'])) * num(V['change_cr']) < 0, c)
+        y = X.drop_duplicates(['amc', 'month', 'scheme_key', 'isin']).set_index(['amc', 'month', 'scheme_key', 'isin'])['shares_end']
+        v = V.merge(y.rename('there').reset_index(), on=['amc', 'month', 'scheme_key', 'isin'], how='left')
+        self.check(t, 'not the figure of the full table', v, v['there'].isna() | far(v['shares_end'], v['there'], .0001, 1), [*c, 'there'])
+
+    def t_mf_stock(self):
+        t, K, C = 'mf_stock_month', self.read('clean/current/mf_stock_month.parquet'), self.read('clean/current/mf_changes.parquet')
+        c = ['month', 'house_kind', 'isin', 'all_houses_adding', 'all_houses_cutting', 'all_houses_holding', 'all_net', 'all_net_cr', 'price', 'total_shares']
+        self.check(t, 'one stock and month twice', K, K.duplicated(['month', 'house_kind', 'isin'], keep=False), c)
+        a = C.groupby(['month', 'house_kind', 'isin'], observed=True)['change'].sum().rename('by_house').reset_index()
+        k = K.merge(a, on=['month', 'house_kind', 'isin'], how='left')
+        self.check(t, 'houses do not add up to the stock', k, far(k['all_net'], k['by_house'], .001, 5), [*c[:3], 'all_net', 'by_house'])
+        self.check(t, 'value is not shares x price', K, far(num(K['all_net']) * num(K['price']) / 1e7, K['all_net_cr'], .01, .05), c)
+        self.check(t, 'no price', K, ~num(K['price']).gt(0), c)
+        self.check(t, 'no share count for the company', K, ~num(K['total_shares']).gt(0), c)
+        H = self.read('clean/current/mf_holdings.parquet')
+        held = H[H['kind'].eq('mf')].groupby(['month', 'isin'], observed=True)['shares_gross'].sum().rename('held').reset_index()
+        k = K[K['house_kind'].eq('mf')].merge(held, on=['month', 'isin'], how='inner')
+        self.check(t, 'funds hold over 60% of the company', k, num(k['held']) > num(k['total_shares']) * .6, [*c[:3], 'held', 'total_shares'])
+        p = K.sort_values('month').assign(before=lambda d: d.groupby(['isin', 'house_kind'], observed=True)['price'].shift())
+        self.check(t, 'price 60% or more from the month before', p, (num(p['price']) / num(p['before'])).gt(2.5) | (num(p['price']) / num(p['before'])).lt(.4), [*c[:3], 'before', 'price'])
+
+    def t_mf_reading(self):
+        t, V = 'mf_scheme_coverage', self.read('clean/current/mf_scheme_coverage.parquet')
+        c = ['amc', 'month', 'schemes_read', 'equity_schemes_read', 'active_equity_read', 'amfi_equity', 'amfi_matched', 'flag']
+        self.check(t, 'house and month twice', V, V.duplicated(['amc', 'month'], keep=False), c)
+        self.check(t, 'fewer schemes than AMFI lists', V, V['flag'].fillna('').ne(''), c)
+        v = V.sort_values('month').assign(before=lambda d: d.groupby('amc', observed=True)['active_equity_read'].shift())
+        self.check(t, 'a fifth fewer active schemes than the month before', v, num(v['active_equity_read']) < num(v['before']) * .8, [*c, 'before'])
+        have, months = set(zip(V['amc'], V['month'].astype(str))), sorted(V['month'].astype(str).unique())
+        hole = [(a, m) for a in V['amc'].unique() for i, m in enumerate(months) if (a, m) not in have and i and i < len(months) - 1]
+        hole = pd.DataFrame(hole, columns=['amc', 'month'])
+        self.check(t, 'house with a month not held', hole, pd.Series(True, index=hole.index), ['amc', 'month'])
+        t, G = 'mf_coverage', self.read('clean/current/mf_coverage.parquet')
+        self.check(t, 'funds seen under 85% of what companies file', G, num(G['weighted_ratio']).lt(.85), list(G.columns))
+        t, U = 'mf_unread', self.read('clean/current/mf_unread.parquet')
+        c = ['month', 'isin', 'filed', 'ours', 'seen', 'unread_pct', 'houses', 'flag', 'named', 'gap_houses']
+        self.check(t, 'company twice', U, U['isin'].duplicated(keep=False), c)
+        for f in sorted(x for x in U['flag'].dropna().unique() if x):
+            self.check(t, f'flag: {f}', U.sort_values('unread_pct', ascending=False), U.sort_values('unread_pct', ascending=False)['flag'].eq(f), c)
+
+    def t_past(self):
+        t, M = 'past_moves', self.read('artifacts/past_moves.parquet')
+        c = ['line', 'day', 'kind', 'side', 'value', 'pct', 'price', 'after_6M', 'after_12M']
+        self.check(t, 'one move twice', M, M.duplicated(['line', 'day', 'kind', 'who', 'side', 'value'], keep=False), c)
+        self.check(t, 'inside the live window or before 2016', M, day(M['day']).ge(START) | day(M['day']).lt('2016-01-01'), c)
+        self.check(t, 'over Rs 20,000 Cr', M, num(M['value']).gt(20000e7), c)
+        self.check(t, 'up 1,000% or more in six months', M, num(M['after_6M']).gt(1000), c)
+        t, P = 'past_prices', self.read('artifacts/past_prices.parquet')
+        P = P.assign(d=day(P['date'])).sort_values(['line', 'd'])
+        r = num(P['close']) / num(P['close']).groupby(P['line']).shift()
+        near = P['d'].sub(P.groupby('line')['d'].shift()).dt.days.le(45)
+        self.check(t, 'one line and month twice', P, P.assign(m=P['d'].dt.to_period('M')).duplicated(['line', 'm'], keep=False), ['line', 'date', 'close'])
+        self.check(t, 'no price', P, ~num(P['close']).gt(0), ['line', 'date', 'close'])
+        self.check(t, 'three times or a third of the month before', P.assign(times=r), near & (r.gt(3) | r.lt(1 / 3)), ['line', 'date', 'close', 'times'])
+        n = P.groupby(P['d'].dt.to_period('M')).size()
+        n = pd.DataFrame({'month': n.index.astype(str), 'lines': n.to_numpy()})
+        self.check(t, 'month with a tenth fewer companies than the one before', n, n['lines'] < n['lines'].shift() * .9, ['month', 'lines'])
+        t, Y = 'past_years', self.read('artifacts/past_years.parquet')
+        self.check(t, 'one line, year and kind twice', Y, Y.duplicated(['line', 'year', 'owner'], keep=False), list(Y.columns))
+        self.check(t, 'below zero, or over Rs 50,000 Cr', Y, num(Y['bought']).lt(0) | num(Y['sold']).lt(0) | num(Y['bought']).gt(5e11) | num(Y['sold']).gt(5e11), list(Y.columns))
+
+    def t_record(self):
+        for t in ('track_events', 'forward_outcomes'):
+            E = self.read(f'artifacts/{t}.parquet')
+            c = ['signal', 'isin', 'day', 'why', 'entry_date', 'entry_price', 'value']
+            self.check(t, 'one event twice', E, E.duplicated(['signal', 'isin', 'day'], keep=False), c)
+            self.check(t, 'bought on or before the day it became public', E, day(E['entry_date']) <= day(E['day']), c)
+            if 'why' in E:
+                self.check(t, 'no price though it could be bought', E, E['why'].eq('ok') & ~num(E['entry_price']).gt(0), c)
+            for r in [x for x in E if x.startswith('ret_')]:
+                self.check(t, f'{r}: over +300% or under -90%', E, num(E[r]).gt(300) | num(E[r]).lt(-90), [*c, r])
+        t, S = 'track_summary', self.read('artifacts/track_summary.parquet')
+        c = ['signal', 'horizon', 'cases', 'months', 'mean_peer', 'low', 'high']
+        self.check(t, 'one signal and horizon twice', S, S.duplicated(['signal', 'horizon'], keep=False), c)
+        self.check(t, 'average outside its own range', S, num(S['mean_peer']).lt(num(S['low']) - .01) | num(S['mean_peer']).gt(num(S['high']) + .01), c)
+        t, L = 'long_test', self.read('artifacts/long_test.parquet')
+        c = ['signal', 'part', 'horizon', 'cases', 'mean', 'low', 'high', 'verdict']
+        self.check(t, 'one line twice', L, L.duplicated(['signal', 'part', 'horizon'], keep=False), c)
+        self.check(t, 'average outside its own range', L, num(L['mean']).lt(num(L['low']) - .01) | num(L['mean']).gt(num(L['high']) + .01), c)
+        t, B, N = 'basket_positions', self.read('artifacts/basket_positions.parquet'), self.read('artifacts/basket_nav.parquet')
+        c = ['isin', 'signal', 'day', 'entry_date', 'entry_price', 'status', 'ret']
+        self.check(t, 'bought on or before the day it became public', B, day(B['entry_date']) <= day(B['day']), c)
+        self.check(t, 'open twice in one company', B, B['status'].eq('open') & B.duplicated(['isin', 'status'], keep=False), c)
+        self.check(t, 'over +300% or under -90%', B, num(B['ret']).gt(300) | num(B['ret']).lt(-90), c)
+        n = N.sort_values('date').assign(step=lambda d: num(d['basket']).pct_change() * 100, days=lambda d: day(d['date']).diff().dt.days)
+        self.check('basket_nav', 'moved 8% or more in a day', n, n['step'].abs().gt(8), ['date', 'basket', 'index', 'step'])
+        self.check('basket_nav', 'more than five days between two points', n, n['days'].gt(5), ['date', 'days'])
+
     def t_every(self):
         """Every table the site can read, known to a check above or not: when it was written, its rows, exact copies, columns with
         nothing in them, numbers without end, its latest day, and share or rupee counts below zero."""

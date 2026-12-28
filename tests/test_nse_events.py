@@ -468,3 +468,11 @@ def test_a_long_stake_window_is_asked_month_by_month():
     w = month_windows(date(2025, 10, 8), date(2026, 12, 28))
     assert w[0][0] == date(2025, 10, 8) and w[-1][1] == date(2026, 12, 28) and len(w) == 15
     assert all((b[0] - a[1]).days == 1 for a, b in zip(w, w[1:]))
+
+
+def test_shareholding_facts_under_the_other_prefix():
+    """BSE Ltd's own filings name the same contexts under in-capmkt (28 Dec 2026)."""
+    fact = lambda ctx, n: f'<in-capmkt:NumberOfShares contextRef="{ctx}_ContextI" unitRef="shares">{n}</in-capmkt:NumberOfShares>'  # noqa: E731
+    xml = fact('ShareholdingPattern', 100) + fact('PublicShareholding', 100) + fact('MutualFundsOrUTI', 100) + fact('InstitutionsDomestic', 100)
+    assert parsers.parse_shp_xbrl(xml)['total_shares'] == 100
+    assert parsers.parse_shp_categories(xml)['mf_shares'] == 100

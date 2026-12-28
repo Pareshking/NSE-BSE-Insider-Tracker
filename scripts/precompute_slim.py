@@ -138,6 +138,8 @@ def forward(client, bucket, ev, close, pan, nifty, summ, now):
     if len(ledger):
         ledger['day'] = pd.to_datetime(ledger['day'])
         ledger['isin'] = ledger['isin'].replace(now)      # a split since: the line goes on under the new ISIN
+        # written twice when the ISIN changed between two runs (Kapston, 8 and 10 Dec 2026): one event, as first recorded
+        ledger = ledger.sort_values('recorded_at', kind='stable').drop_duplicates(['signal', 'isin', 'day']).reset_index(drop=True)
         out = track.forward_returns(ledger, pan, nifty)
         print(f'forward: outcomes by reason {out["why"].value_counts().to_dict()}')
         put(client, bucket, FORWARD_KEY, out)
