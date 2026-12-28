@@ -61,6 +61,7 @@ def rows(bb: pd.DataFrame, prices: pd.DataFrame, meetings: pd.DataFrame | None =
         .fillna(pd.to_datetime(r['first_report'], errors='coerce'))
     offer = pd.to_numeric(r['offer_price'], errors='coerce') * split_since(r, prices, ['record_date', 'offer_open', 'first_report'])   # audit W9
     close = pd.to_numeric(r['latest_close'], errors='coerce')
+    r['price_now_basis'] = offer
     r['vs_market'] = ((offer / close - 1) * 100).where(offer.gt(0) & close.gt(0))
     # The premium an investor weighed when the buyback was announced (audit 22 Oct): the offer, on today's split
     # basis, against the adjusted close before the board meeting.

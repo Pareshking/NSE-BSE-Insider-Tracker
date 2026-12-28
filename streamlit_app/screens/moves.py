@@ -14,7 +14,7 @@ from ui.ds import Story
 from ui.kit import esc
 
 from insiders_clean import evidence, ideas, signals
-from screens.ctx import split_since, with_flags
+from screens.ctx import looking_from, split_since, with_flags
 
 PLEDGE_KINDS = {'Pledge created', 'Pledge rising', 'Pledge invoked', 'Pledge released'}
 INSIDER_SCOPE = 'On the exchange, own money: ESOPs, gifts, transfers inside the group and pledges are not counted'
@@ -411,10 +411,10 @@ def event_stories(ctx, ev: pd.DataFrame, kinds: set, summary=None) -> list[Story
 def upcoming(ctx, days: int = 60) -> list[tuple[str, list[str]]]:
     """Money events ahead, by day: board meetings on fund raising or a buyback, tender closes, lock-ins ending."""
     from screens import filings_all
-    _, up = filings_all._upcoming(ctx, ctx.ref, filings_all._names(ctx))
+    _, up = filings_all._upcoming(ctx, looking_from(ctx), filings_all._names(ctx))
     if up is None or up.empty:
         return []
-    day0 = pd.Timestamp(ctx.ref).normalize()
+    day0 = looking_from(ctx)
     up = up.assign(_d=pd.to_datetime(up['made_public'], errors='coerce').dt.normalize())
     up = up[(up['_d'] > day0 - pd.Timedelta(days=1)) & (up['_d'] <= day0 + pd.Timedelta(days=days))].sort_values('_d', kind='stable')
     out = []

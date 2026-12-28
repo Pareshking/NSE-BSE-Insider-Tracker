@@ -15,7 +15,7 @@ from data import store
 
 from insiders_clean import ideas
 from screens import moves, page_charts
-from screens.ctx import load, need_data
+from screens.ctx import load, looking_from, need_data
 from ui import charts, dates, kit, v4
 from ui.kit import esc
 
@@ -1091,8 +1091,8 @@ def calendar():
     ctx = load()
     if not need_data(ctx):
         return
-    ref = pd.Timestamp(ctx.ref).normalize()
-    _, up = filings_all._upcoming(ctx, ctx.ref, filings_all._names(ctx))
+    ref = looking_from(ctx)   # not the last filing's day: Friday was called "today" on a Monday
+    _, up = filings_all._upcoming(ctx, ref, filings_all._names(ctx))
     a = ctx.actions
     # a forward range (owner, 19 Nov 2026): from the data's date to the furthest date the filings name
     rg = dates.range_picker('calendar', *dates.bounds(up['made_public'] if up is not None and not up.empty else None,

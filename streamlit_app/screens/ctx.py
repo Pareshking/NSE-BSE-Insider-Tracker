@@ -38,6 +38,15 @@ class Ctx:
     encumbrances: pd.DataFrame | None = None   # SAST Reg 31 events: the lender on the pledge rows
 
 
+def looking_from(ctx: Ctx, now=None) -> pd.Timestamp:
+    """The day a page that looks ahead counts from: today in India, while the data is at most ten days behind it. `ctx.ref`
+    is the last day with a filing, so on a Monday morning it is still Friday, and the Calendar called Friday's events
+    "today" (28 Dec 2026). Older data (a test's fixture, a stopped collector) keeps its own last day."""
+    ref = pd.Timestamp(ctx.ref).normalize()
+    day = (pd.Timestamp.now(tz='Asia/Kolkata') if now is None else pd.Timestamp(now)).tz_localize(None).normalize()
+    return day if 0 <= (day - ref).days <= 10 else ref
+
+
 def _display_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Columns only the pages use: value in crores, exchange in capitals. On a shallow copy: the table's
     other columns stay shared with the store's cached one, not held twice (setting a column replaces it in
@@ -206,7 +215,8 @@ def issue_rows(records: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
         if c not in rows:
             rows[c] = None
     rows = with_prices(rows, prices)
-    rows['vs_market'] = _vs_market(_on_today(rows.get('offer_price'), rows, prices, ['allotment_date', 'listing_date', 'board_date', 'posted_on']), rows['latest_close'])
+    rows['price_now_basis'] = _on_today(rows.get('offer_price'), rows, prices, ['allotment_date', 'listing_date', 'board_date', 'posted_on'])
+    rows['vs_market'] = _vs_market(rows['price_now_basis'], rows['latest_close'])
     rows['ours_vs_filed'] = _vs_market(rows['icdr_min_ours'], rows['icdr_min_price'])
     return rows.sort_values('posted_on', ascending=False, na_position='last', kind='stable').reset_index(drop=True)
 
@@ -250,7 +260,8 @@ def rights_rows(records: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
     rows['nse_symbol'] = rows['symbol']
     rows['amount'] = _amount(rows)
     rows = with_prices(rows, prices)
-    rows['vs_market'] = _vs_market(_on_today(rows.get('offer_price'), rows, prices, ['record_date', 'allotment_date', 'posted_on']), rows['latest_close'])
+    rows['price_now_basis'] = _on_today(rows.get('offer_price'), rows, prices, ['record_date', 'allotment_date', 'posted_on'])
+    rows['vs_market'] = _vs_market(rows['price_now_basis'], rows['latest_close'])
     return rows.sort_values('posted_on', ascending=False, na_position='last', kind='stable').reset_index(drop=True)
 
 
@@ -263,7 +274,8 @@ def qip_rows(records: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
     rows['nse_symbol'] = rows['symbol']
     rows['amount'] = _amount(rows)
     rows = with_prices(rows, prices)
-    rows['vs_market'] = _vs_market(_on_today(rows['issue_price'], rows, prices, ['allotment_date', 'relevant_date', 'posted_on']), rows['latest_close'])
+    rows['price_now_basis'] = _on_today(rows['issue_price'], rows, prices, ['allotment_date', 'relevant_date', 'posted_on'])
+    rows['vs_market'] = _vs_market(rows['price_now_basis'], rows['latest_close'])
     return rows.sort_values('posted_on', ascending=False, na_position='last', kind='stable').reset_index(drop=True)
 
 

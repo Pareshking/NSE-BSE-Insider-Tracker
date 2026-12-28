@@ -5,6 +5,8 @@
     ROWS|clean/current/insider_trades.parquet|q=market_cap > 5 * market_cap_at_trade|symbol;market_cap
     ROWS|archive/mf_schemes/||xtab=amc;month;scheme_key
     BIG_NO_RESULT      every large NSE company without a September 2026 result: what BSE's archive holds of it
+    SAME_HOLDER        a holder that left a company's list and one that joined it, near in name; a share passed between two like-named clients
+                       in one day's large deals (institutions' names only)
 
 Logs are public: columns that can name a person are never printed.
 """
@@ -95,3 +97,39 @@ def caps(r2) -> None:
     far = out[(r.gt(1.15) | r.lt(1 / 1.15))].assign(r=r.round(2)).sort_values('market_cap', ascending=False)
     print(f'over 15% apart: {len(far)}')
     print(far.head(150).to_string())
+
+
+FIRM = re.compile(r'fund|capital|partner|ltd|limited|trust|bank|insurance|llp|company|corporation|inc\b', re.I)
+
+
+def same_holder(r2) -> None:
+    """Is one holder shown as left and joined, or one transfer as a buy and a sale? (28 Dec 2026, 3M India and Valiant)"""
+    from insiders_clean import public_holders
+    ch = public_holders.changes(read_parquet(r2, 'clean/current/public_holders.parquet'))
+    ch = ch[ch['change'].isin(['new', 'exited'])]
+    words = lambda k: set(str(k).split('-'))  # noqa: E731
+    pairs = []
+    for i, g in ch.groupby('isin'):
+        for n in g[g['change'].eq('new')].to_dict('records'):
+            for e in g[g['change'].eq('exited')].to_dict('records'):
+                a, b = words(n['holder_key']), words(e['holder_key'])
+                near, times = len(a & b) / len(a | b), (n['shares'] or 0) / e['prev_shares'] if e['prev_shares'] else 0
+                if near >= .4 or (.98 <= times <= 1.02):
+                    pairs.append((round(near, 2), round(times, 3), n['type'], e['type'], n['symbol'], n['holder_key'], e['holder_key']))
+    print(f'holders: {len(ch)} joined or left; {len(pairs)} pairs near in name or in shares')
+    for p in sorted(pairs, reverse=True):
+        people = p[2] not in ('mf', 'insurance', 'banks_fi', 'aif', 'other_dii', 'fpi')
+        print('HOLD', *p[:5], '(names not printed)' if people else f'{p[5]} <- {p[6]}')
+    d = read_parquet(r2, 'clean/current/deals.parquet')
+    d = d[~d['client_is_market_maker'].astype('boolean').fillna(False)]
+    n = 0
+    for (i, day), g in d.groupby(['isin', 'date']):
+        b, s = g[g['side'].eq('BUY')], g[g['side'].eq('SELL')]
+        for x in b.to_dict('records'):
+            for y in s.to_dict('records'):
+                a, c = str(x['client_name']).lower().split(), str(y['client_name']).lower().split()
+                if x['client_id'] != y['client_id'] and a[:1] == c[:1] and abs(x['quantity'] / y['quantity'] - 1) <= .02:
+                    n += 1
+                    firm = FIRM.search(x['client_name']) and FIRM.search(y['client_name'])
+                    print('DEAL', day, x['symbol'], round(x['value'] / 1e7, 1), f'{y["client_name"]} -> {x["client_name"]}' if firm else '(people)')
+    print(f'deals: {n} pairs')

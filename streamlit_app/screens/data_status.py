@@ -135,8 +135,9 @@ def render():
     kit.tiles([
         kit.Tile('Insider filings', f"{it.get('output_rows', 0):,}", f"{it.get('input_rows', 0):,} in, "
                  f"{sum(v['count'] for v in it.get('removed', {}).values()):,} removed"),
-        kit.Tile('Deal rows', f"{dl.get('output_rows', 0):,}", f"{dl.get('input_rows', 0):,} in, "
-                 f"{dl.get('market_maker_legs', 0):,} market-maker legs"),
+        kit.Tile('Deal rows', f"{dl.get('output_rows', 0):,}", f"{dl.get('input_rows', 0):,} in, {sum(v['count'] for v in dl.get('removed', {}).values()):,} removed, "
+                 f"{dl.get('rolled_up_rows', 0):,} added into another row of the same day; "
+                 f"{dl.get('market_maker_legs', 0):,} of those kept are market makers"),
         kit.Tile('Unmatched securities', f"{len(rep.get('unmatched_securities', [])):,}", 'kept, with their filed names'),
         kit.Tile('Calendar confirmed to', kit.day((rep.get('calendar') or {}).get('confirmed_through')),
                  'trading sessions for deadlines'),
