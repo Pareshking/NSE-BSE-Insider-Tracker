@@ -18,7 +18,7 @@ I, M, L, B, W, G, B2 = (C[k] for k in ('p-ink', 'p-mute', 'p-line', 'p-blue', 'p
 num = week.num
 
 MAIN = [('', 'This week'), ('my-stocks', 'My stocks'), ('evidence', 'Evidence')]
-GROUPS = [('Who is buying and selling', [('insiders', 'Insiders'), ('funds', 'Funds'), ('foreign-investors', 'Foreign'), ('deals', 'Big deals'), ('investors', 'Investors'), ('sectors', 'Sectors')]),
+GROUPS = [('Who is buying and selling', [('insiders', 'Insiders'), ('funds', 'Funds'), ('new-and-exits', 'New and exits'), ('foreign-investors', 'Foreign'), ('deals', 'Big deals'), ('investors', 'Investors'), ('sectors', 'Sectors')]),
           ('What can hurt', [('warnings', 'Warnings'), ('stakes', 'Stakes'), ('dates', 'Dates'), ('offers', 'Offers')]),
           ('Look it up', [('ideas', 'All ideas'), ('results', 'Results'), ('filings-all', 'Filings'), ('about', 'About the data')])]
 # Every page that is not in the menu belongs to one that is: its tab stays marked

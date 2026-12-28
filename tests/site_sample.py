@@ -62,6 +62,32 @@ def deal(n, buyer, btype, seller, stype, cr, day, price, feed='block'):
     return out
 
 
+def first_and_exits() -> pd.DataFrame:
+    """First buys and exits worked out by the clean layer's own function from invented month-ends, April to November 2026: every kind the page
+    lists and some it leaves out."""
+    from insiders_clean import mf_holdings as m
+    months = [str(x) for x in pd.period_range('2026-04', '2026-11', freq='M')]
+    P = {n: SHARES[n] / 100 for n in ISIN}   # 1% of the company
+    every = 'India Bank'
+    held = [('sbi', 'SBI Contra Fund', 'Kilo Steel', [0] * 7 + [.42]), ('axis', 'Axis Midcap Fund', 'Kilo Steel', [0] * 7 + [.3]), ('hdfc', 'HDFC Mid Cap Fund', 'Kilo Steel', [0] * 7 + [.3]), ('hdfc', 'HDFC Flexi Cap Fund', 'Kilo Steel', [0] * 7 + [.05]),
+            ('sbi', 'SBI Small Cap Fund', 'Charlie Homes', [0] * 7 + [2.4]), ('dsp', 'DSP Small Cap Fund', 'Charlie Homes', [0] * 7 + [1.1]), ('tata', 'Tata Small Cap Fund', 'Bravo Tiles', [0] * 7 + [1.6]), ('icici', 'ICICI Prudential Value Fund', 'Golf Projects', [0] * 7 + [.9]),
+            ('nippon', 'Nippon India Small Cap Fund', 'Echo Solar', [0] * 7 + [1.2]), ('axis', 'Axis Small Cap Fund', 'Echo Solar', [0] * 7 + [.8]), ('icici', 'ICICI Prudential Nifty 500 Index Fund', 'Kilo Steel', [0] * 7 + [.1]), ('sbi', 'SBI Contra Fund', 'Alpha Pipes', [.2, .2, 0, 0, 0, 0, 0, .3]),
+            ('nippon', 'Nippon India Small Cap Fund', 'Hotel Labs', [1.8, 1.8, 1.5, 1.5, 1, .8, .4, 0]), ('dsp', 'DSP Small Cap Fund', 'Hotel Labs', [.6] * 7 + [0]), ('hdfc', 'HDFC Mid Cap Fund', 'Juliet Autos', [.5, .5, .5, .4, .4, .3, .2, .12]), ('axis', 'Axis Midcap Fund', 'Delta Stores', [1.1] * 6 + [.9, 0]),
+            ('tata', 'Tata Small Cap Fund', 'Lima Power', [1.4, 1.4, 1.2, 1, .9, .6, .5, .3]), ('icici', 'ICICI Prudential Value Fund', 'Foxtrot Capital', [0] * 5 + [.7, .7, .7]), ('uti', 'UTI Value Fund', 'Alpha Pipes', [.3] * 7 + [0])]
+    houses = {a: s for a, s, *_ in held}
+    held += [(a, s, every, [.05] * 8) for a, s in houses.items()]
+    sc = pd.DataFrame([{'amc': a, 'month': mo, 'scheme': s, 'scheme_key': s.lower(), 'isin': ISIN[n], 'name': n, 'shares': round(q * P[n]), 'value_lakh': round(q * P[n]) * CLOSE[n] / 1e5}
+                       for a, s, n, qs in held for mo, q in zip(months, qs) if q and not (a == 'uti' and mo == '2026-11') and not (a == 'dsp' and mo < '2026-07')])
+    sc['passive'] = m.is_passive(sc['scheme'])
+    h = m.house_from_schemes(sc).assign(kind='mf')
+    h['value_lakh'] = h['shares'] * h['name'].map(CLOSE) / 1e5
+    trades = pd.DataFrame({'first': pd.Timestamp('2026-03-02'), 'last': REF}, index=list(ISIN.values()))
+    trades.loc[ISIN['Echo Solar'], 'first'] = pd.Timestamp('2026-11-12')
+    stock = pd.DataFrame([{'month': mo, 'isin': ISIN[n], 'house_kind': 'mf', 'total_shares': SHARES[n], 'placed_cr': 40. if n == 'Golf Projects' else 0.} for mo in months for n in ISIN])
+    offers = pd.DataFrame([{'month': '2026-11', 'isin': ISIN['Delta Stores'], 'offer': 'buyback'}])
+    return m.entries_exits(h, sc, stock=stock, traded=trades, offers=offers)
+
+
 def write(root: Path) -> Path:
     cur, art = root / 'clean' / 'current', root / 'artifacts'
     art.mkdir(parents=True, exist_ok=True)
@@ -123,6 +149,7 @@ def write(root: Path) -> Path:
     ch['house_kind'] = 'mf'
     out('mf_changes', ch)
     out('mf_stock_month', m.stock_months(ch))
+    out('mf_entries_exits', first_and_exits())
     out('mf_coverage', pd.DataFrame([{'month': '2026-09', 'houses': 8, 'companies': 10, 'median_ratio': .9, 'weighted_ratio': .92}]))
     days = pd.bdate_range('2026-01-01', REF)
     fl = []

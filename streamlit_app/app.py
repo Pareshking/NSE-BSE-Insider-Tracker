@@ -82,7 +82,7 @@ from insiders_clean.freshness import update_late  # noqa: E402
 from ui import kit, theme, v4
 from ui import plain  # noqa: E402
 from screens.plain import company as plain_company  # noqa: E402
-from screens.plain import evidence, evidence_more, hub, home, mine  # noqa: E402
+from screens.plain import evidence, evidence_more, fund_moves, hub, home, mine  # noqa: E402
 
 theme.inject()
 
@@ -107,6 +107,8 @@ PLAIN = [
     st.Page(plain_company.render, title='Company', icon=M('apartment'), url_path='company'),
     st.Page(evidence.insiders, title='Insiders', icon=M('person'), url_path='insiders'),
     st.Page(evidence.funds, title='Funds', icon=M('account_balance_wallet'), url_path='funds'),
+    # First buys and exits by fund house (owner, 28 Dec 2026)
+    st.Page(fund_moves.render, title='New and exits', icon=M('swap_vert'), url_path='new-and-exits'),
     st.Page(evidence.foreign, title='Foreign investors', icon=M('public'), url_path='foreign-investors'),
     st.Page(evidence.deals, title='Big deals', icon=M('swap_horiz'), url_path='deals'),
     st.Page(evidence_more.investors, title='Investors', icon=M('account_balance'), url_path='investors'),

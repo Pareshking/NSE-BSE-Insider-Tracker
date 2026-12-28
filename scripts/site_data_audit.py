@@ -583,6 +583,21 @@ class Audit:
         p = K.sort_values('month').assign(before=lambda d: d.groupby(['isin', 'house_kind'], observed=True)['price'].shift())
         self.check(t, 'price 60% or more from the month before', p, (num(p['price']) / num(p['before'])).gt(2.5) | (num(p['price']) / num(p['before'])).lt(.4), [*c[:3], 'before', 'price'])
 
+    def t_mf_entries_exits(self):
+        """Read again from the plain holdings, not from the function that made the table."""
+        t, E, H = 'mf_entries_exits', self.read('clean/current/mf_entries_exits.parquet'), self.read('clean/current/mf_holdings.parquet')
+        E = E[E['left_out'].eq('')].assign(co=lambda d: d['isin'].str[3:7])
+        c = ['month', 'amc', 'isin', 'name', 'kind', 'shares_before', 'shares_now', 'cut_pct', 'value_cr', 'pct_of_company']
+        self.check(t, 'one house and company twice in a month', E, E.duplicated(['month', 'amc', 'co', 'side'], keep=False), c)
+        h = H[num(H['active_gross']).gt(0.5)].assign(co=lambda d: d['isin'].str[3:7])
+        first = h.groupby(['amc', 'co'], observed=True)['month'].min().rename('first_held').reset_index()
+        now = h.groupby(['amc', 'co', 'month'], observed=True)['active_gross'].sum().rename('filed_now').reset_index()
+        e = E.merge(first, on=['amc', 'co'], how='left').merge(now, on=['amc', 'co', 'month'], how='left')
+        self.check(t, 'a first buy the house held before', e, e['side'].eq('in') & (e['first_held'].astype(str) < e['month'].astype(str)), [*c, 'first_held'])
+        self.check(t, 'sold all, yet in the house\'s file', e, e['kind'].eq('exit') & e['filed_now'].notna(), [*c, 'filed_now'])
+        self.check(t, 'over 10% of the company', E, num(E['pct_of_company']).gt(10), c)
+        self.check(t, 'no price or no share count', E, num(E['value_cr']).isna() | num(E['pct_of_company']).isna(), c)
+
     def t_mf_reading(self):
         t, V = 'mf_scheme_coverage', self.read('clean/current/mf_scheme_coverage.parquet')
         c = ['amc', 'month', 'schemes_read', 'equity_schemes_read', 'active_equity_read', 'amfi_equity', 'amfi_matched', 'flag']

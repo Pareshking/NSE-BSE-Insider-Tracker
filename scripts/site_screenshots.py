@@ -18,7 +18,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-PAGES = [('', 'this-week'), ('my-stocks', 'my-stocks'), ('evidence', 'evidence'), ('insiders', 'insiders'), ('funds', 'funds'), ('foreign-investors', 'foreign-investors'), ('deals', 'deals'),
+PAGES = [('', 'this-week'), ('my-stocks', 'my-stocks'), ('evidence', 'evidence'), ('insiders', 'insiders'), ('funds', 'funds'), ('new-and-exits', 'new-and-exits'), ('foreign-investors', 'foreign-investors'), ('deals', 'deals'),
          ('investors', 'investors'), ('sectors', 'sectors'), ('warnings', 'warnings'), ('stakes', 'stakes'), ('dates', 'dates'), ('offers', 'offers'), ('ideas', 'ideas'), ('results', 'results'),
          ('filings-all', 'filings'), ('about', 'about'),
          ('company?symbol=HCLTECH', 'company-hcltech'), ('company?symbol=SUPREMEIND', 'company-supreme'), ('company?symbol=PARAS', 'company-paras'), ('company?symbol=SAIL', 'company-sail'),
