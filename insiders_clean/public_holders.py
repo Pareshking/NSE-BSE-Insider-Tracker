@@ -111,7 +111,7 @@ def _same_words(a: str, b: str) -> bool:
 
 
 _HOUSE = {'magnum': 'sbi', 'isif': 'icici', 'life': 'lic', 'lici': 'lic', 'icic': 'icici', 'templeton': 'franklin'}
-_NOT_HOUSE = {'nps', 'mutual', 'trustee', 'the'}   # NPS Trust files for ten managers
+_NOT_HOUSE = {'mutual', 'trustee', 'the'}
 _LIC = re.compile(r'^(?:lici?-|l?ife-insurance-corporation)')
 
 
@@ -123,7 +123,8 @@ def _one_house(a: str, b: str, kind_a, kind_b, times: float) -> bool:
     if kind_a == 'insurance':
         return bool(_LIC.match(a) and _LIC.match(b)) and .5 <= times <= 2
     first = lambda k: _HOUSE.get(k.split('-')[0], k.split('-')[0])  # noqa: E731
-    return kind_a == 'mf' and first(a) == first(b) and first(a) not in _NOT_HOUSE and .8 <= times <= 1.25
+    # the NPS Trust is one holder too, named by whichever manager's scheme comes first (L&T, 3.6%, "new above 1%")
+    return (kind_a == 'mf' or first(a) == 'nps') and first(a) == first(b) and first(a) not in _NOT_HOUSE and .8 <= times <= 1.25
 
 
 def respelled(gone: pd.DataFrame, joined: pd.DataFrame) -> dict:

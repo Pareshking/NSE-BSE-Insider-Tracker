@@ -308,4 +308,4 @@ def test_a_holder_whose_name_was_written_another_way_is_not_one_gone_and_one_new
     c = ph.changes(pd.DataFrame(rows('2026-06-30', before) + rows('2026-09-30', after))).set_index('holder_name')
     assert list(c.loc[[a for a, _ in after[:3]], 'change']) == ['cut', 'same', 'added']
     assert c.loc[after[0][0], 'shares_change'] == -26
-    assert (c['change'] == 'new').sum() == 2 and (c['change'] == 'exited').sum() == 2      # Tier I and II, Value and Digital: two each
+    assert (c['change'] == 'new').sum() == 1 and (c['change'] == 'exited').sum() == 1      # Tata's Value and Digital funds stay two; the NPS Trust is one holder
