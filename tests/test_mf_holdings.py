@@ -562,3 +562,69 @@ def test_a_new_isin_in_one_house_does_not_empty_the_others():
     h = _hold([('a', '1', 'OLD', 'Mcx Ltd', 100, 0, 1.), ('b', '1', 'OLD', 'Mcx Ltd', 50, 0, 1.), ('a', '2', 'NEW', 'Mcx Ltd', 100, 0, 1.), ('b', '2', 'OLD', 'Mcx Ltd', 60, 0, 1.)])
     ch = m.changes(h[h['month'] == '2'], h[h['month'] == '1']).set_index(['amc', 'isin'])['change']
     assert ch.to_dict() == {('a', 'NEW'): 0, ('b', 'OLD'): 10}
+
+
+def test_a_future_named_beside_its_direction_is_matched_to_the_company():
+    """WhiteOak: 'Short | | Swiggy Limited | Retailing | -7700' (Nov 2026): all 365 futures were read as a company called "Short"."""
+    import json as j
+    base = {'scheme': 'A Fund', 'row_type': 'value', 'isin': None, 'section': 'Details of Stock Future / Index Future'}
+    ln = pd.DataFrame([{**base, 'name': 'Short', 'quantity': -7700.0, 'cells': j.dumps(['Short', None, 'Swiggy Limited', 'Retailing', '-7700', '-13.98'])},
+                       {**base, 'name': 'Short', 'quantity': -75.0, 'cells': j.dumps(['Short', None, 'Nifty Index', 'Index', '-75', '-19.1'])}])
+    f = m._sheet_futures(ln)
+    assert f[['future', 'futures_qty']].values.tolist() == [['Swiggy Limited', -7700.0]]
+    eq = pd.DataFrame({'scheme': ['A Fund'], 'isin': ['INE00H001014'], 'name': ['Swiggy Limited'], 'quantity': [7700.0]})
+    assert m._match(f, eq)['isin'].tolist() == ['INE00H001014']
+
+
+def _absl_sheet(pct_second=0.0004):
+    """Aditya Birla's sheet from April 2026: no quantity on a future, only its price and its share of net assets (1,00,000 lakh here)."""
+    head = ['Name of the Instrument', 'ISIN', 'Industry', 'Quantity', 'Market Value (Rs. in Lakhs)', '% to Net Assets']
+    return [['ADITYA BIRLA SUN LIFE EQUITY SAVINGS FUND'], head,
+            ['Angel One Limited', 'INE732I01013', 'Capital Markets', 1000000, 2000.0, 0.02],
+            ['Alkem Laboratories Limited', 'INE540L01014', 'Pharma', 2000, 100.0, 0.001],
+            ['(a) Hedging Position through Futures as on May 31, 2026:'],
+            ['Underlying', 'Long/Short', 'Futures price when purchased Rs.', 'Current price of the contract Rs.', 'Margin maintained in Rs. Lakhs', '% to Net Assets'],
+            ['ANGEL ONE LIMITED', 'Short', 345.2, 200.0, 39.5, 0.01], ['ANGEL ONE LIMITED', 'Short', 346.0, 200.0, 39.5, 0.015],
+            ['Alkem Laboratories Limited', 'Short', 5577.9, 5000.0, 13.8, pct_second],
+            ['Total'],
+            ['(b) Other than Hedging Position through Futures as on May 31, 2026:'],
+            ['Underlying', 'Long/Short', 'Futures price when purchased Rs.', 'Current price of the contract Rs.', 'Margin maintained in Rs. Lakhs', '% to Net Assets'],
+            ['Persistent Systems Limited', 'Short', 5134.0, 5190.7, 185.2, 0.0015]]
+
+
+def _workbook(sheets):
+    import io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for name, rows in sheets.items():
+        ws = wb.create_sheet(name)
+        for r in rows:
+            ws.append(r)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def test_futures_filed_as_a_share_of_net_assets_give_their_quantity():
+    other = [['ADITYA BIRLA SUN LIFE FOCUSED FUND']] + _absl_sheet()[1:4] + [['(a) Hedging Position through Futures as on May 31, 2026 is Nil']] + _absl_sheet()[10:]
+    hg, rep = m.hedges(_workbook({'ESF': _absl_sheet(), 'FOC': other}), 'a.xlsx')
+    assert hg[['future', 'futures_qty']].values.tolist() == [['ANGEL ONE LIMITED', -500000.0], ['ANGEL ONE LIMITED', -750000.0], ['Alkem Laboratories Limited', -800.0]]
+    assert set(hg['scheme']) == {'ADITYA BIRLA SUN LIFE EQUITY SAVINGS FUND'} and rep['from_disclosure'] == 3   # part (b) is no hedge
+    assert hg['hedged_shares'].tolist() == [500000.0, 500000.0, 800.0]   # two contracts on 10,00,000 shares hedge 10,00,000
+
+
+def test_a_quantity_that_is_not_a_whole_number_is_not_made_up():
+    hg, _ = m.hedges(_workbook({'ESF': _absl_sheet(0.00040013)}), 'a.xlsx')
+    assert 'Alkem Laboratories Limited' not in set(hg['future'])
+
+
+def test_futures_named_by_ticker_or_cut_short_are_matched():
+    eq = pd.DataFrame([('F', 'INE101A01026', 'Mahindra & Mahindra Limited', 700.0), ('F', 'INE299U01018', 'Crompton Greaves Consumer Electricals Limited', 50.0),
+                       ('F', 'INE018A01030', 'Larsen & Toubro Limited', 10.0),
+                       ('F', 'INE0J1Y01017', 'Life Insurance Corporation of India', 9.0)], columns=['scheme', 'isin', 'name', 'quantity'])
+    names = ['M&M_(27/01/2026)', 'LT_(27/01/2026)', 'CROMPT GREA CON ELEC LTD FUT 25-JAN-27', 'LIFE INSURANCE CORPORA FUT 29-DEC-26', 'LTNSEFEB2026FUT']
+    f = pd.DataFrame({'scheme': 'F', 'future': names, 'futures_qty': -5.0})
+    got = m._match(f, eq, {'M&M': 'INE101A01026', 'LT': 'INE018A01030'})['isin']
+    assert got.tolist() == ['INE101A01026', 'INE018A01030', 'INE299U01018', 'INE0J1Y01017', 'INE018A01030']
+    assert not m._shortened(m._words('Tata Motors Limited 27/01/2026'), m._words('Tata Motors Passenger Vehicles Limited'))
