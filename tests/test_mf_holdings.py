@@ -702,6 +702,16 @@ def test_the_name_inside_the_statement_s_title_is_the_scheme():
     assert s('Monthly portfolio statement of the scheme as on 30 Nov 2026') is None
 
 
+def test_a_word_in_the_description_does_not_make_a_fund_passive():
+    s = pd.Series(['HDFC Equity Savings Fund (An open ended scheme investing in equity, arbitrage and debt)',
+                   'JM Multi Asset Allocation Fund (An open-ended scheme investing in Equity, Debt, Gold ETFs and exchange traded commodity derivatives)',
+                   'Invesco India Equity Savings Fund \n(An open ended scheme investing in equity, arbitrage and debt)',
+                   'Capitalmind Arbitrage Fund\n(An open-ended scheme investing in arbitrage opportunities)',
+                   'BSLBBYW (An open ended exchange traded fund tracking Nifty Bank)', 'Helios Index Fund', '(An open ended index scheme replicating Nifty)'])
+    assert m.is_passive(s).tolist() == [False, False, False, True, True, True, True]
+    assert m.is_arbitrage(s).tolist() == [False, False, False, True, False, False, False]
+
+
 def test_a_file_saved_here_is_read_in_place_of_a_refused_download(tmp_path, monkeypatch):
     import scripts.mf_portfolios as mp
     (tmp_path / 'EDEL Notes 30Nov.xlsx').write_bytes(b'PK-kept')
