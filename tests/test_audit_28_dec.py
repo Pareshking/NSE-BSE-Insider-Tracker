@@ -137,3 +137,12 @@ def test_a_long_purchase_is_judged_by_its_whole_span():
     r = pd.DataFrame({'isin': 'I', 'date': pd.to_datetime(['2026-01-12', '2026-10-12']), 'low': [28.0, 105.0], 'high': [32.0, 130.0]})
     d = pd.DataFrame({'isin': 'I', 'trade_date_from': '2026-01-10', 'trade_date_to': '2026-10-13', 'price': [30.0, 5.0], 'price_check': 'span_too_long'})
     assert day_range.long_spans(d, r).tolist() == ['span_too_long', 'far_below']
+
+
+def test_one_filing_under_an_old_and_a_new_symbol_counts_once():
+    from insiders_clean.insider import renamed_twice
+    base = {'exchange': 'nse', 'isin': 'I', 'person_id': 'p', 'side': 'SELL', 'kind': 'off_market', 'value': 5.0, 'trade_date_from': '2026-06-29', 'trade_date_to': '2026-06-29', 'holding_after': 0.0}
+    d = pd.DataFrame([base | {'app_id': '1513', 'nse_symbol': 'OLD', 'quantity': 10.0}, base | {'app_id': '1513', 'nse_symbol': 'NEW', 'quantity': 10.0},
+                      base | {'app_id': '1513', 'nse_symbol': 'NEW', 'quantity': 10.0}, base | {'app_id': '1200', 'nse_symbol': 'NEW', 'quantity': 7.0},
+                      base | {'app_id': '9', 'nse_symbol': 'Z', 'quantity': 7.0, 'isin': 'J'}])
+    assert renamed_twice(d) == {0: 1}
