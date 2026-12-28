@@ -170,13 +170,28 @@ def _books(body: bytes, filename: str):
     yield filename, body
 
 
+def _to_last_filled(rows) -> list:
+    """The rows up to the last one that holds anything: HDFC Arbitrage's January 2026 sheet runs on for 10,48,270 rows, all but about 200 empty.
+    Empty rows between filled ones stay, so every row keeps its place."""
+    out, empty = [], []
+    for r in rows:
+        if any(c is not None for c in r):
+            if empty:
+                out += empty
+                empty = []
+            out.append(r)
+        else:
+            empty.append(empty[-1] if empty and len(empty[-1]) == len(r) else tuple(r))   # one shared empty row, not a million
+    return out
+
+
 def _sheets(name: str, data: bytes):
     """(sheet name, list of row tuples) for each sheet, whatever the format."""
     if data[:2] == b'PK':
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         for s in wb.sheetnames:
-            yield s, list(wb[s].iter_rows(values_only=True))
+            yield s, _to_last_filled(wb[s].iter_rows(values_only=True))
         return
     if data[:8] == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':   # the old .xls (OLE2) format
         frames = pd.read_excel(io.BytesIO(data), sheet_name=None, header=None, engine='xlrd')
