@@ -348,24 +348,38 @@ def fetch_xbrls(bse, todo: list, workers: int | None = None, client_factory=None
     return out
 
 
-def nse_gaps(nse: pd.DataFrame | None) -> frozenset:
-    """(ISIN, quarter) of the filings NSE's table holds with no promoter figure, its file read and refused or missing at NSE: Canara
-    Bank Dec 2025, Five-Star Mar 2026, Tube Investments Jun 2026 and nine more (28 Dec 2026). BSE's filing of that quarter is read."""
-    if nse is None or not {'isin', 'quarter_end', 'promoter_holding_pct', 'xbrl_status'} <= set(nse.columns):
-        return frozenset()
-    d = nse[nse['promoter_holding_pct'].isna() & nse['isin'].notna() & ~nse['xbrl_status'].astype('string').eq('pending').fillna(False)]
-    return frozenset(zip(d['isin'].astype(str), pd.to_datetime(d['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')))
+GAP_DAYS = 10   # a quarter NSE's table lacks is read from BSE once BSE's filing is this old: NSE's own is usually in by then
 
 
-def _in_gap(rows: pd.DataFrame, gaps: frozenset) -> pd.Series:
-    q = pd.to_datetime(rows['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')
-    return pd.Series([(str(i), d) in gaps for i, d in zip(rows['isin'], q)], index=rows.index, dtype=bool)
+def nse_gaps(nse: pd.DataFrame | None) -> dict:
+    """What NSE's shareholding table has no figures for, as {'unread': (ISIN, quarter) pairs whose file is missing or refused at NSE,
+    'held': every pair it lists}. NSE lists Canara Bank Dec 2025, Five-Star Mar 2026, Tube Investments Jun 2026 and nine more with no
+    file, and has no line at all for some quarters of companies it does list (Tanfac, Mafatlal, Sep 2026): BSE's filing is read
+    (28 Dec 2026)."""
+    if nse is None or not {'isin', 'quarter_end', 'xbrl_status'} <= set(nse.columns):
+        return {}
+    d = nse[nse['isin'].notna()]
+    return {'unread': set(_quarters(d[bse_events.no_file(d)])), 'held': set(_quarters(d))}
+
+
+def _quarters(d: pd.DataFrame) -> list:
+    return list(zip(d['isin'].astype(str), pd.to_datetime(d['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')))
+
+
+def _in_gap(rows: pd.DataFrame, gaps: dict) -> pd.Series:
+    if not gaps or 'isin' not in rows or rows.empty:
+        return pd.Series(False, index=rows.index)
+    q = pd.to_datetime(rows['quarter_end'], errors='coerce')
+    old = pd.to_datetime(rows['submission_date'], errors='coerce') < pd.Timestamp.now() - pd.Timedelta(days=GAP_DAYS)
+    late = (old & q.dt.is_quarter_end).fillna(False)
+    return pd.Series([k in gaps['unread'] or (bool(w) and k not in gaps['held']) for k, w in zip(_quarters(rows), late)],
+                     index=rows.index, dtype=bool)
 
 
 def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | None, stats: dict,
                       max_xbrl: int, members: list, run_date: str,
                       nse_isins: frozenset = frozenset(), workers: int | None = None,
-                      holders: list | None = None, gaps: frozenset = frozenset()) -> tuple[pd.DataFrame, bool]:
+                      holders: list | None = None, gaps: dict | None = None) -> tuple[pd.DataFrame, bool]:
     """(rows with their XBRL facts, refused). Facts already parsed are carried
     over; archive rows still `pending` are retried even when tonight's list no
     longer holds them (unless NSE's shareholding table has the company by
@@ -400,7 +414,7 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
         for c in ('xbrl_status', 'members_status', 'categories_status'):
             rows.at[i, c] = status
 
-    gap = _in_gap(rows, gaps) if gaps and 'isin' in rows else pd.Series(False, index=rows.index)
+    gap = _in_gap(rows, gaps)
     todo = []   # (row index, url, covers), in the order they are read
     for i, r in order.sort_values(['_q', '_s'], ascending=False, kind='stable').iterrows():
         eid = r['event_id']
@@ -633,7 +647,7 @@ def listed_from_raw(store) -> tuple[pd.DataFrame, dict]:
 
 def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats: dict, run_date: str,
                  members: list, nse_isins: frozenset = frozenset(), from_raw: bool = False,
-                 holders: list | None = None, gaps: frozenset = frozenset()) -> tuple[pd.DataFrame, bool]:
+                 holders: list | None = None, gaps: dict | None = None) -> tuple[pd.DataFrame, bool]:
     """BSE's filings list for the period `flag`, BSE-only companies kept (with
     a master; a dry run keeps all), their XBRL read. (rows, refused). A
     company is left to NSE's collector when its ISIN is in NSE's shareholding

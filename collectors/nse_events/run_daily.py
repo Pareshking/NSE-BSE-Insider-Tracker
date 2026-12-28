@@ -525,6 +525,23 @@ def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None,
                 col = part[c].astype('string') if c in part.columns else pd.Series(pd.NA, index=part.index, dtype='string')
                 col.loc[hit] = vals.astype('string')
             part[c] = col
+        # a filing kept in raw whose totals could not be read then (BSE Ltd's own four quarters, 28 Dec 2026): read again
+        again = hit & part['xbrl_status'].astype('string').str.startswith('failed').fillna(False) if 'xbrl_status' in part else hit & False
+        for i in part.index[again.astype(bool)]:
+            state, body = body_of(newest[str(rid[i])])
+            try:
+                facts = parsers.parse_shp_xbrl(body) if state == 'ok' else {}
+            except ValueError:
+                facts = {}
+            if facts:
+                for c, v in {**facts, 'xbrl_status': 'ok', 'xbrl_error': None}.items():
+                    if c in part.columns:
+                        part[c] = part[c].astype(object)
+                        part.at[i, c] = v
+                counts['totals_read_now'] = counts.get('totals_read_now', 0) + 1
+        for c in XBRL_COLS[2:-1]:
+            if c in part.columns and part[c].dtype == object:
+                part[c] = pd.to_numeric(part[c], errors='coerce')
         put_parquet(r2, key, part)
         filled |= set(rid[hit])
         rows_filled += int(hit.sum())

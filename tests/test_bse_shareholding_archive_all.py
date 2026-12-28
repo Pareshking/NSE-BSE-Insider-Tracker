@@ -149,9 +149,9 @@ def test_a_quarter_nse_has_no_figures_for_is_read_from_bse_and_shown_once(master
     v = v[v['bse_code'].astype(str).eq('542910')].sort_values('submission_date').iloc[-1]
     q = pd.Timestamp(v['quarter_end'])
     nse = pd.DataFrame({'isin': 'INE08RT01016', 'symbol': 'VALENCIA', 'quarter_end': [q, q - pd.DateOffset(months=3)],
-                        'promoter_holding_pct': [None, 60.0], 'xbrl_status': ['failed: ValueError', 'ok']})
-    assert events.nse_gaps(nse) == {('INE08RT01016', f'{q:%Y-%m-%d}')}
-    assert not events.nse_gaps(nse.assign(xbrl_status='pending'))      # tonight's filing, not read yet
+                        'promoter_holding_pct': [62.9, 60.0], 'xbrl_status': ['no_xbrl', 'ok']})
+    assert events.nse_gaps(nse)['unread'] == {('INE08RT01016', f'{q:%Y-%m-%d}')}
+    assert not events.nse_gaps(nse.assign(xbrl_status='pending'))['unread']      # tonight's filing, not read yet
     r2, bse = FakeR2(), SHP()
     put_nse_table(r2, nse)
     s = run(r2, bse, master, date(2026, 10, 12))['streams']['shareholding']
@@ -159,3 +159,10 @@ def test_a_quarter_nse_has_no_figures_for_is_read_from_bse_and_shown_once(master
     extra = pd.DataFrame({'isin': 'INE08RT01016', 'quarter_end': [q, q - pd.DateOffset(months=3)], 'promoter_holding_pct': [55.0, 61.0], 'on_nse': False})
     got = bse_events.with_bse(nse, extra).sort_values('quarter_end')
     assert got['promoter_holding_pct'].tolist() == [60.0, 55.0]
+
+
+def test_a_quarter_nse_has_no_line_for_is_a_gap_once_the_filing_is_old():
+    gaps = {'unread': set(), 'held': {('INE1', '2026-06-30')}}
+    rows = pd.DataFrame({'isin': 'INE1', 'quarter_end': ['2026-06-30', '2026-09-30', '2026-09-30', '2026-08-14'],
+                         'submission_date': ['2026-07-10', '2026-10-15', pd.Timestamp.now().isoformat(), '2026-08-20']})
+    assert events._in_gap(rows, gaps).tolist() == [False, True, False, False]
