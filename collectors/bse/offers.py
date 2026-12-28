@@ -159,4 +159,6 @@ def update_pledges(store, bse, today, stats: dict, limit: int = MAX_COMPANIES) -
         store.cw.put_parquet(store.r2, PLEDGES_KEY, arch)
     table = not_on_nse(arch, nse)
     stats['on_nse_too'] = len(arch) - len(table)
+    from insiders_clean.sast import pledge_percents
+    table, stats['percent_from_shares'] = pledge_percents(table, cur('shareholding'), cur('bse_shareholding'))
     store.cw.put_parquet(store.r2, PLEDGES_TABLE, table.assign(listed_on='bse'))

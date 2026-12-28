@@ -177,3 +177,45 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     df['held_back_reason'] = reason
     date_after_filing(df)
     return df, {k: int(v) for k, v in reason.value_counts().items()}
+
+
+PLEDGE_PAIRS = (('shares', 'pct_of_company'), ('encumbered_shares', 'encumbered_pct'), ('pre_event_holding', 'pre_event_holding_pct'),
+                ('post_event_holding', 'post_event_holding_pct'))
+
+
+def pledge_percents(enc: pd.DataFrame, *holdings: pd.DataFrame | None) -> tuple[pd.DataFrame, int]:
+    """Pledge filings whose % of the company contradicts the shares beside it (28 Dec 2026: Thyrocare, 2 Dec 2025, 9.7 crore shares pledged
+    after the event and "0.00%"; Jyoti CNC, 19 lakh shares "5.00%" of 22.7 crore). The company's shares in issue come from its shareholding
+    filings (`holdings`: isin, quarter_end, total_shares). A % that is over 2x off, and over half a point off, at every share count we hold
+    for the company (so a split or bonus in between changes nothing) is worked out from the shares and the count nearest the event;
+    `pct_from_shares` names the columns so changed. No share count held, or the result over 100%: left as filed."""
+    enc = enc.copy()
+    enc['pct_from_shares'] = None
+    held = [h[['isin', 'quarter_end', 'total_shares']] for h in holdings if h is not None and {'isin', 'quarter_end', 'total_shares'} <= set(h.columns)]
+    if enc.empty or 'isin' not in enc or not held:
+        return enc, 0
+    t = pd.concat(held, ignore_index=True)
+    t = t.assign(n=pd.to_numeric(t['total_shares'], errors='coerce'), d=pd.to_datetime(t['quarter_end'], errors='coerce')).dropna(subset=['isin', 'n', 'd'])
+    by = {i: g for i, g in t[t['n'].gt(0)].groupby('isin')}
+    when = pd.to_datetime(enc['event_from'], errors='coerce').fillna(pd.to_datetime(enc['broadcast_date'], errors='coerce'))
+    n_rows = 0
+    for i, isin in enc['isin'].items():
+        g = by.get(isin)
+        if g is None or pd.isna(when[i]):
+            continue
+        near = g['n'].iloc[int((g['d'] - when[i]).abs().to_numpy().argmin())]
+        done = []
+        for a, b in PLEDGE_PAIRS:
+            if a not in enc or b not in enc:
+                continue
+            q, p = pd.to_numeric(enc.at[i, a], errors='coerce'), pd.to_numeric(enc.at[i, b], errors='coerce')
+            if pd.isna(q) or pd.isna(p) or q <= 0 or q > near:
+                continue
+            w = q / g['n'] * 100
+            if ((w - p).abs().gt(0.5) & (w.gt(2 * p) | w.lt(p / 2))).all():
+                enc.at[i, b] = round(q / near * 100, 4)
+                done.append(b)
+        if done:
+            enc.at[i, 'pct_from_shares'] = ';'.join(done)
+            n_rows += 1
+    return enc, n_rows

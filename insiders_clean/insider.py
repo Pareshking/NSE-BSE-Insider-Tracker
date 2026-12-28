@@ -1077,6 +1077,23 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
         for c, p, e, d, v in zip(g['company'], g['person_name'], g['exchange'], g['trade_date_to'], g['value'])][:25]}
 
+    # A filing corrected by a later one whose only fault was its value: the copy check above ran on the values as filed, so once the first
+    # is repaired both say the same trade (NPST, 25 Jun 2026: 30,491 shares, filed 1 Jul with Rs 1,575 in the value box and again on 16 Sep
+    # with Rs 4.8 Cr, counted twice). The latest is kept, and a BSE copy of the one dropped points at it.
+    same = ['exchange', 'isin', 'person_id', 'side', 'kind', 'quantity', '_v', 'trade_date_from', 'trade_date_to', 'holding_before', 'holding_after']
+    k = df.assign(_v=df['value'].round(-1))[df['is_primary'].astype(bool) & df['side'].notna() & _present_all(df, ['isin', 'person_id', 'holding_before', 'holding_after'])
+                                            & _true(df['quantity'] > 0) & _true(df['value'] > 0)].sort_values('broadcast_ts', na_position='first')
+    was, twice = {}, []
+    for _, g in k.groupby(same, dropna=False, sort=False):
+        if len(g) > 1 and g['value_repair'].notna().any() and g['app_id'].nunique() == len(g):
+            twice += list(g.index[:-1])
+            was.update({i: g['trade_id'].iloc[-1] for i in g['trade_id'].iloc[:-1]})
+    if twice:
+        report.removed('insider_trades', 'repeat_filing', df.loc[twice, 'source_id'])
+        df['primary_id'] = df['primary_id'].map(lambda x: was.get(x, x))
+        df = df.drop(index=twice)
+    t['repeat_after_value_repair'] = len(twice)
+
     # Pledges netted per company and filing day (13 Nov 2026, from the raw exchange data): Embassy Developments' promoter
     # group released 9.79 cr shares and pledged 6.79 cr + 3.00 cr again on one filing, Rs 1,021.6 cr of rows whose pledged
     # total did not change. Every pledge row carries the day's net change in pledged shares for the company

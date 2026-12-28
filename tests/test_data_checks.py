@@ -347,3 +347,16 @@ def test_a_government_sale_valued_at_face_value_stays_without_its_rupees(real_ns
     assert signals.government_sales(pd.DataFrame([face])).empty   # no rupees, so no Ideas card
     own = _one(real_nse_rows, master, calendar, report, ranges, **{**gov, 'acqName': 'A Promoter'}, sellValue='1000000')
     assert own['flags'] == 'valued_at_face_value'                 # anyone else's is held back as before
+
+
+def test_a_filing_whose_value_was_corrected_later_is_one_trade(real_nse_rows, master, calendar, report):
+    """NPST, 25 Jun 2026: the price typed as the value on 1 July, the right value on 16 September; two buys were counted."""
+    row = dict(_base(real_nse_rows), acqfromDt='2026-08-20', acqtoDt='2026-08-20', intimDt='2026-08-21', beforeSharesNo='6942048', afterSharesNo='6943248',
+               buyQuantity='1200')
+    a = dict(row, buyValue='101', broadcastDt='24-Aug-2026 18:01:00', appId='1644')
+    b = dict(row, buyValue='121200', broadcastDt='01-Sep-2026 18:01:00', appId='3342')
+    out = clean_insider(canonical('nse', 'insider_trading', [a, b]), master, calendar, report, RUN_DATE, price_ranges=_ranges(ZEE_AUG)[0])
+    assert out['app_id'].tolist() == ['3342'] and out['value'].tolist() == [121200]
+    c = dict(b, buyValue='121200', beforeSharesNo='6943248', afterSharesNo='6944448')      # the next lot of the same size: its own trade
+    out = clean_insider(canonical('nse', 'insider_trading', [a, c]), master, calendar, report, RUN_DATE, price_ranges=_ranges(ZEE_AUG)[0])
+    assert len(out) == 2
