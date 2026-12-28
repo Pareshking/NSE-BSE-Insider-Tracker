@@ -370,7 +370,10 @@ def filed_ahead(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
     filed = m['total_shares'] * grown(m['isin'], m['_q'], m['_day'], steps)
     r = filed / m['_nse']
     like = pd.concat([(r / x - 1).abs().lt(0.01) for x in SPLIT_LIKE], axis=1).any(axis=1)
-    use = r.between(*FILED_AHEAD) & ~like
+    # over five times: only a count two filings give (Indiabulls, Dec 2025: 232 crore shares after its merger, 10 crore on NSE's file)
+    by = shares.groupby('isin')['total_shares'].agg(list)
+    twice = pd.Series([sum(abs(x / n - 1) <= .05 for x in by.get(i, [])) >= 2 for i, n in zip(m['isin'], m['total_shares'])], index=m.index, dtype=bool)
+    use = (r.between(*FILED_AHEAD) | r.gt(FILED_AHEAD[1]) & twice) & ~like
     rows = out.index[m.loc[use, '_i'].to_numpy()]
     out.loc[rows, 'shares_at_trade'] = filed[use].to_numpy()
     out.loc[rows, 'market_cap_at_trade'] = pd.to_numeric(out.loc[rows, 'market_cap_at_trade'], errors='coerce').to_numpy() * r[use].to_numpy()

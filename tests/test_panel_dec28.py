@@ -166,6 +166,9 @@ def test_the_companys_own_count_is_used_where_nses_is_behind():
     sh = pd.DataFrame({'isin': ['ASTER', 'SPLIT', 'LAG'], 'quarter_end': pd.Timestamp('2026-06-30'), 'total_shares': [8.35e8, 1e9, 5.3e8]})
     out = mc.filed_ahead(at, pd.Series(['ASTER', 'SPLIT', 'LAG']), pd.Series([pd.Timestamp('2026-08-19')] * 3), sh, None)
     assert out['market_cap_basis'].tolist() == ['filed_shares', 'trade_date', 'trade_date']
+    big = pd.DataFrame({'isin': 'IB', 'quarter_end': [pd.Timestamp('2026-06-30'), pd.Timestamp('2026-09-30')], 'total_shares': [1.15e10, 1.15e10]})
+    one = lambda s: mc.filed_ahead(at.head(1), pd.Series(['IB']), pd.Series([pd.Timestamp('2026-08-19')]), s, None)['shares_at_trade'].iloc[0]  # noqa: E731
+    assert one(big) == 1.15e10 and one(big.head(1)) == 5e8      # 23 times: believed when two filings say so
     assert out['shares_at_trade'].tolist() == [8.35e8, 5e8, 5e8] and round(out['market_cap_at_trade'].iloc[0]) == round(8.35e10)
 
 
