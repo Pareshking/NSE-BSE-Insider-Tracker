@@ -657,9 +657,9 @@ Two kinds of house, kept in the same tables and told apart by `kind` (holdings) 
 - `pension` (from 19 Nov 2026; keys `nps_...`): NPS pension fund managers (PFRDA; NPS Trust's list at
   `npstrust.org.in/scheme-portfolio`), the PFRDA form (a sheet or file per scheme: E, C, G in Tier I and II, central
   and state government, corporate CG, NPS Lite, APY, Vatsalya ...; Particulars, ISIN No., Quantity or No of Units,
-  Market Value **in rupees**, converted to lakh on reading). Collected: SBI, LIC, ICICI, Aditya Birla Sun Life, Axis.
-  Not collected (19 Nov 2026, reasons in `houses.py`): UTI and Max Life (expired site certificates), HDFC (Akamai
-  403 to scripted clients), Kotak (bot check), Tata (list never loads headless). PFRDA's rules keep NPS equity to large
+  Market Value **in rupees**, converted to lakh on reading). Collected: SBI, LIC, ICICI, Aditya Birla Sun Life, Axis;
+  HDFC and DSP from 28 Dec 2026 (every month from October 2025). Not collected (28 Dec 2026, reasons in `houses.py`): UTI and Kotak (browser checks), Tata (its list never loads).
+  Max Life is no longer on NPS Trust's list of ten. PFRDA's rules keep NPS equity to large
   listed companies and the schemes largely follow the index, so a pension fund "adding" is pension money flowing in,
   not a stock pick; NPS scheme names match none of the index-fund words, so all their shares count as active.
 

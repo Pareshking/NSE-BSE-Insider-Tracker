@@ -233,16 +233,19 @@ PENSION = [
           must=r'portfolio_abslpm', kind='pension', value_unit='rupee'),
     House('nps_axis', 'Axis Pension Fund', 'https://www.axispensionfund.com/public-disclosures/portfolio-details',
           api=apis.nps_axis, kind='pension', value_unit='rupee'),
+    # refuses a script that says it is a browser, serves one under its own name (28 Dec 2026); lists every month
+    House('nps_hdfc', 'HDFC Pension Fund', 'https://www.hdfcpension.com/public-disclosures/',
+          must=r'monthly-website-forms', own_name=True, kind='pension', value_unit='rupee'),
+    House('nps_dsp', 'DSP Pension Fund', 'https://www.dsppension.com/public-disclosures', render=True,
+          must=r'monthly_website_portfolio', kind='pension', value_unit='rupee'),
 ]
-# Not collected (19 Nov 2026), none worked around:
-#   UTI Retirement Solutions (utirsl.com) and Max Life Pension Fund (maxlifepensionfund.com): the sites' certificates
-#     have expired (a browser refuses them too: ERR_CERT_DATE_INVALID).
-#   HDFC Pension (hdfcpension.com/public-disclosures): the page lists 'Monthly Update: Oct 2026' workbooks, but the
-#     site's edge (Akamai) answers 403 Access Denied to any request that is not a full browser visit.
-#   Kotak Mahindra Pension Fund (kotakpensionfund.com/Kotak/Portfolio): the file list call is sent to a bot check
-#     (Radware, validate.perfdrive.com).
-#   Tata Pension (now tatapensionfund.com/public-disclosure-and-nav): the Portfolio tab's list never loads in a headless
-#     browser ('Loading documents...'; the list calls are encrypted) and its Download buttons carry no addresses.
+# Not collected (19 Nov 2026, read again 28 Dec 2026), none worked around:
+#   UTI Pension Fund (utipension.com): a browser check in front of the site (28 Dec 2026).
+#   Kotak Mahindra Pension Fund (kotakpensionfund.com/Kotak/Portfolio): 403, and the file list call is sent to a bot
+#     check (Radware, validate.perfdrive.com).
+#   Tata Pension (tatapensionfund.com/public-disclosure-and-nav): the Portfolio tab's list never loads in a browser we
+#     run ('Loading documents...'; the list calls are encrypted) and its Download buttons carry no addresses.
+#   Max Life Pension Fund is not on NPS Trust's list of ten pension funds any more (npstrust.org.in/pfs-under-nps, read 28 Dec 2026).
 
 # Mutual fund houses on AMFI's list (www.amfiindia.com/online-center/portfolio-disclosure, read 19 Nov 2026) that are
 # not collected, with the reason, for the Funds page's "is this complete?" line. Each was tried on 19 Nov 2026 from a

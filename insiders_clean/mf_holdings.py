@@ -76,6 +76,12 @@ _STATEMENT_OF = re.compile(r'^\W*(?:monthly |fortnightly |half[- ]yearly )?portf
                            r'(?:\bas (?:on|at|of)\b|\bfor (?:the )?(?:month|period|fortnight)\b|(?:\bfor )?\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? ?20\d\d\b)', re.I)
 
 
+# 'DETAILS OF PORTFOLIO FOR - SCHEME E- TIER I' (HDFC Pension). Its first line names the manager, so all its schemes read as one; and this
+# title is left over from another sheet in some months ('SCHEME NPS VATSALYA' on the Sanchay sheet, June to October 2026), while the tab is
+# right in every month. So the sheet's own name is the scheme (28 Dec 2026).
+_NPS_TITLE = re.compile(r'^\W*details of portfolio for\W*scheme\b', re.I)
+
+
 # A house's own number in front of the name: 'IB71-Groww Nifty Smallcap 250Mom Qlty100 Indx' (Groww), 'WCFL-THE WEALTH COMPANY FLEXI CAP FUND'.
 _CODED = re.compile(r'^((?:ib\d\d|wc[a-z]{2}))\s*-\s*(?=\S)', re.I)
 # A specialised investment fund (SEBI, 2025): a house's long-short product, in its fund file some months and in a file of its own in others.
@@ -97,6 +103,10 @@ def _scheme(rows: list) -> str | None:
                 tail = str(c).split(':', 1)[-1].strip()
                 if tail and _norm(tail) != t:
                     return tail
+            if 'fund manager name' in t:       # HDFC Pension's first line names the manager; the scheme is two lines below
+                continue
+            if _NPS_TITLE.match(re.sub(r'\s+', ' ', str(c))):
+                return None
             of = _STATEMENT_OF.match(re.sub(r'\s+', ' ', str(c)))
             if of and not _HOUSE_TITLE.search(_norm(of[1])) and _norm(of[1]) not in ('scheme', 'schemes'):
                 stated = stated or of[1].strip()
