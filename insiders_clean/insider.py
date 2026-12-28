@@ -771,12 +771,13 @@ def _counted(df: pd.DataFrame) -> pd.Series:
 
 
 MOVED = ('gift', 'inter_se', 'off_market', 'transmission')
+NEW_SHARES = ('preferential', 'rights', 'allotment', 'conversion', 'scheme', 'bonus')   # in the count only after the issue
 
 
 def _passed(df: pd.DataFrame) -> pd.Series:
-    """Existing shares passed from one holder to another, confirmed by the holdings: their number over the shares in issue is the share of the company
+    """Shares that changed hands (or came one option at a time), confirmed by the holdings: their number over the shares in issue is the share of the company
     whatever the price. An allotment is not: it is part of the count only after the issue (Integra Switchgear, 11 Dec 2026: 0.72%, not 50.6%)."""
-    return _counted(df) & df['kind'].isin((*MOVED, 'market'))
+    return _counted(df) & ~df['kind'].isin(NEW_SHARES)
 
 
 def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, report, run_date,
