@@ -684,3 +684,22 @@ def test_a_notice_is_not_the_workbook():
     links = [('Notice - Monthly Portfolio - April 2026', 'https://x/Notice_Monthly_Portfolio_9e40.pdf'), ('April', 'https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx')]
     assert find.candidates(links, '2026-04', h) == ['https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx']
     assert find.candidates(links[:1], '2026-04', h) == ['https://x/Notice_Monthly_Portfolio_9e40.pdf']      # a house that files PDFs keeps them
+
+
+def test_a_file_saved_here_is_read_in_place_of_a_refused_download(tmp_path, monkeypatch):
+    import scripts.mf_portfolios as mp
+    (tmp_path / 'EDEL Notes 30Nov.xlsx').write_bytes(b'PK-kept')
+    monkeypatch.setattr(mp, 'SAVED_FILES', tmp_path)
+    body, _, status = mp._download('https://www.edelweissmf.com/Files/EDEL%20Notes%2030Nov.xlsx')
+    assert (body, status) == (b'PK-kept', 200)
+
+
+def test_a_saved_list_keeps_the_page_s_own_words(monkeypatch):
+    import json
+    from collectors.mf_portfolios import apis2
+    monkeypatch.setattr(json, 'loads', lambda _: {'bandhan': {'2026-08': [['Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx']]},
+                                                 'bajaj': {'2026-08': ['https://y/b.xlsx']}})
+    assert apis2.saved_list('bandhan', '2026-08') == [('Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx')]
+    assert apis2.bandhan('2026-08') == [('Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx')]      # no browser opened
+    assert apis2.saved_list('bajaj', '2026-08') == [('Monthly portfolio August 2026', 'https://y/b.xlsx')]
+    assert apis2.saved_list('bandhan', '2026-07') == []

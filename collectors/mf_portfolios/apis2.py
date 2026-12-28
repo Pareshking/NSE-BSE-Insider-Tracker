@@ -216,10 +216,24 @@ EDELWEISS = 'https://www.edelweissmf.com/statutory/portfolio-of-schemes'   # ref
 # in turn; each file's address is the one its row starts downloading (the download itself is cancelled).
 BANDHAN = 'https://bandhanmutual.com/statutory-disclosures/scheme-portfolios/monthly-half-yearly'
 
+NO_SHARES = re.compile(r'fixed term|gilt|liquid|overnight|bond|debt|money|sdl|duration|floating|g-sec|gsec|banking (?:&|and) psu', re.I)
+
+
+def saved_list(key: str, month: str) -> list[tuple[str, str]]:
+    """The month's (text, address) pairs of saved_lists.json: taken from the house's own page earlier (scripts/mf_saved_lists.py)."""
+    from pathlib import Path
+    lists = json.loads((Path(__file__).parent / 'saved_lists.json').read_text())
+    y, m = _ym(month)
+    return [tuple(u) if isinstance(u, list) else (f'Monthly portfolio {calendar.month_name[m]} {y}', u)
+            for u in lists.get(key, {}).get(month, [])]
+
+
 def bandhan(month: str) -> list[tuple[str, str]]:
     from urllib.parse import parse_qs, urlparse
     y, m = _ym(month)
-    out = []
+    out = saved_list('bandhan', month)   # past months, read once scheme by scheme (28 Dec 2026)
+    if out:
+        return out
 
     def pick(page, i, label):
         """Open dropdown i and click option `label` (None: list its options and close it); None when not offered."""
@@ -237,11 +251,15 @@ def bandhan(month: str) -> list[tuple[str, str]]:
             return names if label is None else None
         k = names.index(label)
         opts.nth(k).scroll_into_view_if_needed(timeout=15000)   # the list scrolls; a click lands only on what shows
-        opts.nth(k).click(timeout=15000)
+        # the page asks its server on every pick and shows the last pick's rows until the answer is in: 2 to 40 seconds
+        # (28 Dec 2026: a fixed wait of 2.5 s left Feb-Sep 2026 "no schemes listed")
+        with page.expect_response(lambda r: 'cms-call' in r.url and r.request.method == 'POST', timeout=60000):
+            opts.nth(k).click(timeout=15000)
+        page.wait_for_timeout(700)
         return names
 
-    def rows_text(page):
-        return page.locator('div.flex-1 > div.text-base').all_inner_texts()
+    def shown(page, i):
+        return page.locator('button[type=button].w-full').nth(i).inner_text().strip()
 
     with _browser() as b:
         ctx = b.new_context(user_agent=UA, accept_downloads=True)
@@ -255,33 +273,34 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                 page.wait_for_timeout(4000)
                 with contextlib.suppress(Exception):   # the push-notification prompt covers the dropdowns
                     page.get_by_text('May be later').click(timeout=3000)
-                bad = next((label for i, label in ((0, str(y)), (1, calendar.month_name[m]))
-                            if pick(page, i, label) is None or page.wait_for_timeout(2500)), None)
+                try:   # a year or month already shown on arrival is not picked: no answer would follow
+                    bad = next((label for i, label in ((0, str(y)), (1, calendar.month_name[m]))
+                                if shown(page, i) != label and pick(page, i, label) is None), None)
+                except Exception:  # noqa: BLE001 - no lists, or no answer in a minute: load the page again
+                    bad = calendar.month_name[m]
+                    continue
                 schemes = [] if bad else (pick(page, 2, None) or [])
                 if bad is None and schemes:
                     break
             else:   # a list that stays empty is the page, not the month: load it again (14 Dec 2026, Jan 2026)
                 raise ValueError(f'{bad} not offered on the page' if bad else 'no schemes listed for the month')
-            before, todo = rows_text(page), list(schemes)
-            for attempt in range(4):   # a pick whose rows never load is tried again on a later pass
+            on, todo = schemes[0], list(schemes)   # the scheme shown on arrival
+            for attempt in range(4):   # a pick that gets no answer is tried again on a later pass
                 missing = []
                 for s in todo:
-                    first = attempt == 0 and s == schemes[0]   # the scheme shown on arrival
-                    if not first and pick(page, 2, s) is None:
+                    try:
+                        if on != s and pick(page, 2, s) is None:
+                            missing.append(s)
+                            continue
+                        on = s
+                    except Exception:  # noqa: BLE001 - no answer: what the page shows now is not known
+                        on = None
                         missing.append(s)
                         continue
-                    now = before
-                    for _ in range(40):   # its rows load after the pick
-                        page.wait_for_timeout(500)
-                        now = rows_text(page)
-                        if first or now != before:
-                            break
-                    if not first and now == before:
-                        missing.append(s)
-                        continue
-                    before = now
                     rows = page.locator('div.flex-1 > div.text-base')
                     try:
+                        if not rows.count():
+                            missing.append(s)
                         for k in range(rows.count()):
                             text = rows.nth(k).inner_text().strip()
                             with page.expect_download(timeout=20000) as dl:
@@ -298,6 +317,9 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                 import sys
                 print(f'bandhan {month}: {len(missing)} of {len(schemes)} schemes showed no file after 4 passes: {missing}',
                       file=sys.stderr)
+                short = [s for s in missing if not NO_SHARES.search(s)]
+                if short:   # a month without its equity schemes would read as Bandhan having sold them
+                    raise ValueError(f'{len(short)} schemes that can hold shares gave no file: {", ".join(short)}'[:250])
         finally:
             ctx.close()
     return list(dict.fromkeys(out))   # a scheme tried again adds its rows again

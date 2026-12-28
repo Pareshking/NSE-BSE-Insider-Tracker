@@ -32,3 +32,6 @@ artifacts/raw_capture/
 !insiders_clean/investor_aliases.csv
 !insiders_clean/fund_managers.csv
 !insiders_clean/nifty500_2010_2012.csv
+
+# Fund files a runner is refused: on a branch for one run only (docs/WORKAROUNDS.md), never in main
+collectors/mf_portfolios/saved_files/
