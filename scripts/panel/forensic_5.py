@@ -44,12 +44,11 @@ def run(read, keys):
         g['px'] = g.iss.map(PX); g['pe_a'] = g.mcap / g.p; g['pe_b'] = g.px / g.e; g['r'] = g.pe_a / g.pe_b; ca = act[act.purpose.isin(['split','bonus']) & (act.ex > '2025-10-01')]; g = g[g.px.notna()]; g['split'] = g.iss.isin(set(ca.iss))
         print('P/E two ways, no split', (~g.split).sum(), 'within 10%', (g.r[~g.split].between(.9, 1.11)).sum(), '25%', g.r[~g.split].between(.75, 1.33).sum())
         show('P/E by market cap / profit against price / EPS off by a third', g.sort_values('mcap', ascending=False), ((g.r < .7) | (g.r > 1.45)).where(~g.split, False).reindex(g.sort_values('mcap', ascending=False).index), ['symbol','cons','mcap','p','e','px','pe_a','pe_b','r','b'], ~g.split, 60)
-    tryit(b4)
 
     def c1():
         k = ['iss','cons','pe']; first = R.ys.isna() | ((R.pe - R.ys).dt.days < 100); R['Y'] = R.yrev.where(~first, R.rev); R['YP'] = R.ypat.where(~first, R.pat); R['fy'] = (R.pe - pd.Timedelta(days=89)).dt.year.where((R.pe.dt.month > 3), R.pe.dt.year - 1)
         L = R[~R.old & R.rev.notna()]; O = R[R.old & R.rev.notna()]
-        ix = L.drop_duplicates(k, keep='last').set_index(k)
+        ix = L.drop_duplicates(k, keep='last').set_index(k).sort_index()
         def score(r):   # does the row follow from its neighbours' own totals
             ok = bad = 0
             for d, late in ((-1, True), (1, False)):
