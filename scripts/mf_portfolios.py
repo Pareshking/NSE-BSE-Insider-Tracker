@@ -86,6 +86,7 @@ CLEAN = {'holdings': 'clean/current/mf_holdings.parquet', 'changes': 'clean/curr
          'unread': 'clean/current/mf_unread.parquet'}
 ADD_UP_TOLERANCE = 0.5   # shares: scheme rows summed per ISIN must equal the archived house row to within this
 IST = timezone(timedelta(hours=5, minutes=30))
+SYMBOLS: dict = {}   # ticker -> ISIN, from the securities table (`main`): some houses name a future by its ticker
 PUBLISH_DAY = 10   # SEBI: a month-end portfolio is on the house's site by the 10th of the next month
 
 
@@ -260,7 +261,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
                     continue
             rep['url'] = u
             try:   # each scheme's stock futures (mf_holdings.hedges); a failure costs the hedges, never the rows
-                hg, hrep = mf_holdings.hedges(body, _name(u), house.value_unit)
+                hg, hrep = mf_holdings.hedges(body, _name(u), house.value_unit, symbols=SYMBOLS)
                 hedge_frames.append(hg)
                 rep['hedges'] = hrep
             except Exception as exc:  # noqa: BLE001
@@ -773,8 +774,9 @@ def _backfill_hedges_house(r2, h, todo: list[str]) -> dict:
                 missing += 1
                 continue
             try:
-                frames.append(mf_holdings.hedges(body, _name(u), h.value_unit)[0])
-            except Exception:  # noqa: BLE001 - a file that is not a workbook has no futures to read
+                frames.append(mf_holdings.hedges(body, _name(u), h.value_unit, symbols=SYMBOLS)[0])
+            except Exception as exc:  # noqa: BLE001 - a file that is not a workbook has no futures to read; named all the same
+                r.setdefault('files_not_read', []).append(f'{m} {_name(u)[:80]}: {type(exc).__name__}')
                 continue
         if missing:
             r['not_written'][m] = f'{missing} raw file(s) missing'
@@ -947,6 +949,14 @@ def rebuild(r2) -> dict:
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 
+def tickers(securities: pd.DataFrame | None) -> dict:
+    """NSE ticker -> ISIN, from the securities table; {} when it cannot be read (futures are then matched by name alone)."""
+    if securities is None or securities.empty or not {'nse_symbol', 'isin'} <= set(securities.columns):
+        return {}
+    s = securities.dropna(subset=['nse_symbol', 'isin'])
+    return dict(zip(s['nse_symbol'].astype(str).str.upper(), s['isin']))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--month', action='append', default=[], help='YYYY-MM, repeatable')
@@ -979,6 +989,8 @@ def main(argv=None) -> int:
     if not a.dry_run:
         from r2_writer import r2_client
         r2 = r2_client()
+        from clean_writer import read_parquet
+        SYMBOLS.update(tickers(read_parquet(r2, 'clean/current/securities.parquet')))
     # One browser for the whole run, started on this thread and shared with the list readers that drive a page (apis2):
     # Playwright's sync API allows one started instance per thread and answers only on that thread, so every house
     # that uses it runs here (run_houses) while the plain-HTTP houses are read side by side in a pool.

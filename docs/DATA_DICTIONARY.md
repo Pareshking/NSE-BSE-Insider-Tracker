@@ -692,7 +692,9 @@ misspellings such as Sundaram's 'Divis Labarotories'). How each house files them
 | SBI, Nippon | the same, with a `Short` / `Long` cell giving the sign (Nippon's quantity is unsigned) | yes |
 | HDFC, Mirae | the derivative disclosure table ('Hedging positions through futures'): HDFC's Long / (Short) column, Mirae's Quantity column signed by Long / Short | yes |
 | UTI, Tata | equity lines carrying the underlying ISIN and a negative quantity (Tata marks them `^`): already netted in the equity rows (Tata Arbitrage November: ITC 5,584,075 held, 5,584,075 short, 0) | nothing to do (`futures_in_equity_rows`) |
-| Franklin, ABSL, HSBC | disclosure table with prices and margin, no quantity | not netted: no quantity is made up |
+| ABSL from April 2026 | disclosure table on each scheme's sheet: price and % to Net Assets, no quantity | quantity = % x net assets / price (net assets from the scheme's own equity lines, which must agree to 1 in 10,000); a line that is not a whole number of shares is left out |
+| ABSL to March 2026 | future lines named by NSE ticker (`M&M_(27/01/2026)`) | matched by ticker through the securities table |
+| Franklin, HSBC | disclosure table with prices and margin, no quantity | not netted unless the table also gives % to Net Assets (read as ABSL's): no quantity is made up |
 
 Index futures, options, currency and commodity futures, swaps and the disclosure's price or margin lines are not stock
 futures (`NOT_STOCK_FUTURE`). `archive/mf_hedges/month=YYYY-MM/{house}.parquet`: `amc`, `month`, `scheme`, `scheme_key`,

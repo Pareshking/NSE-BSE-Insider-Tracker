@@ -75,6 +75,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
   exchange led Stakes (now a list of their own); the Dashboard read each result one at a time (26 s, now 8).
 - **Funds' months against SEBI's own figure** (`scripts/clean_peek.py` MF_FLOWS, MF_GAP, MF_REBUILD; ways round in `docs/WORKAROUNDS.md`). No FII/DII double count: our figure is month-end holdings compared, not trades.
   - [x] TVS Holdings' Sep 2026 action read as 47 shares for one (73,202 Cr of false selling); MCX's new ISIN; hedges of HDFC (Jan) and Aditya Birla (from Apr): arbitrage schemes are wholly hedged.
+  - [x] Aditya Birla's stock futures worked out from its filed price and share of net assets (from Apr 2026) and matched by ticker (to Mar); WhiteOak's named beside 'Short'; two contracts on one stock capped together (28 Dec).
   - [x] Compared on SEBI's basis: shares as filed, bought or sold in the market. SEBI's page still has no figure for 24 Jul and 6 Nov 2026; the page names such days.
   - [x] A scheme with no file for a month (Invesco Midcap, March) is carried, not sold and bought back. Old Bridge's March from its half-yearly statement.
   - [x] April and May's 2.2 lakh Cr in "Which schemes": Motilal's 66 schemes read under one wrong name; the reader is fixed, its months are read again after the merge.

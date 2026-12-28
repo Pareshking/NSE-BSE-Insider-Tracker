@@ -1304,8 +1304,27 @@ def name_key(name) -> str:
     return re.sub(r'[^a-z0-9]+', '', s)
 
 
-def _match(futures: pd.DataFrame, equity: pd.DataFrame) -> pd.DataFrame:
-    """ISIN and the scheme's shares for each future, by `name_key` against the same scheme's equity lines."""
+_CONTRACT = re.compile(rf'nse(?:{_MONTHS})\d{{4}}fut\b|_?\(?\b\d{{1,2}}[-./ ]?(?:\d{{1,2}}|(?:{_MONTHS})[a-z]*)[-./ ]?\d{{2,4}}\b\)?|\bfut(?:ure)?s?\b|\$+', re.I)
+
+
+def _words(name) -> list[str]:
+    return re.findall(r'[a-z0-9]+', _CONTRACT.sub(' ', str(name or '')).lower().replace('&', ' and '))
+
+
+def _shortened(a: list[str], b: list[str]) -> bool:
+    """Is `a` the name `b` with its words cut short, word for word ('CROMPT GREA CON ELEC LTD' for Crompton Greaves Consumer Electricals
+    Limited, 'M&M')? Every word of `a` starts the word of `b` in its place; `b` may only go on where the last word of `a` is itself cut
+    ('LIFE INSURANCE CORPORA'), so 'Tata Motors' is not read as Tata Motors Passenger Vehicles."""
+    end = {'ltd', 'limited'}
+    a, b = [w for w in a if w not in end], [w for w in b if w not in end]
+    if len(a) < 2 or len(a) > len(b) or not all(y.startswith(x) for x, y in zip(a, b)):
+        return False
+    return len(a) == len(b) or len(a[-1]) < len(b[len(a) - 1])
+
+
+def _match(futures: pd.DataFrame, equity: pd.DataFrame, symbols: dict | None = None) -> pd.DataFrame:
+    """ISIN and the scheme's shares for each future, by `name_key` against the same scheme's equity lines; then by the exchange's ticker
+    (`symbols`: ticker -> ISIN; Aditya Birla files 'M&M_(27/01/2026)'), then by a name cut short (`_shortened`)."""
     eq = equity.assign(_k=equity['name'].map(name_key))
     by = eq.groupby(['scheme', '_k']).agg(isin=('isin', 'first'), scheme_shares=('quantity', 'sum')).reset_index()
     f = futures.assign(_k=futures['future'].map(name_key)).merge(by, on=['scheme', '_k'], how='left')
@@ -1314,6 +1333,18 @@ def _match(futures: pd.DataFrame, equity: pd.DataFrame) -> pd.DataFrame:
         hit = by[(by['scheme'] == f.at[i, 'scheme']) & by['_k'].map(lambda k: _close_key(f.at[i, '_k'], k))]
         if len(hit) == 1:
             f.at[i, 'isin'], f.at[i, 'scheme_shares'] = hit['isin'].iat[0], hit['scheme_shares'].iat[0]
+    lines = {s: g for s, g in equity.groupby('scheme')}
+    for i in f.index[f['isin'].isna()]:
+        g = lines.get(f.at[i, 'scheme'])
+        if g is None:
+            continue
+        ticker = re.sub(r'\s+(?:ltd|limited)\W*$', '', _CONTRACT.sub(' ', str(f.at[i, 'future'])).strip(' ._'), flags=re.I).strip().upper()
+        hit = g[g['isin'].eq((symbols or {}).get(ticker))]
+        if hit.empty:
+            w = _words(f.at[i, 'future'])
+            hit = g[g['name'].map(lambda n: _shortened(w, _words(n)))]
+        if hit['isin'].nunique() == 1:
+            f.at[i, 'isin'], f.at[i, 'scheme_shares'] = hit['isin'].iat[0], hit['quantity'].sum()
     return f.drop(columns='_k')
 
 
@@ -1352,24 +1383,30 @@ def _sheet_futures(ln: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({'scheme': fut['scheme'], 'future': nm[fut.index], 'futures_qty': q})
 
 
-def _disclosure_futures(sheets: list) -> pd.DataFrame:
+def _disclosure_futures(sheets: list, value_unit: str = 'lakh') -> pd.DataFrame:
     """Way 2: the derivative disclosure's hedging futures table ('Underlying' and 'Long / (Short)' columns), part A only
     (hedging positions); the table ends at a blank row or a total. The quantity is a 'Quantity' column when the table
     has one (Mirae: its sign from Long / Short), else the Long / (Short) column itself when it holds a number (HDFC).
-    A table with neither (ABSL, Franklin, ICICI, Nippon: prices and margin only) gives nothing: no quantity is made up."""
+    With neither, but with the contract's price and its share of net assets (ABSL from April 2026), the quantity follows from the filed
+    figures: share of net assets x net assets / price (`_net_assets`). It comes out in whole shares and equals the shares held, company
+    by company, in the arbitrage scheme (176 of 176 in May 2026, 203 of 203 in November); a line that is not a whole number is left out.
+    A table with prices and margin only gives nothing: no quantity is made up."""
     out = []
     for sheet, rows in sheets:
-        start = None
+        start, na = None, None
         for i, r in enumerate(rows):
             n = [_norm(c) for c in r]
+            if any('hedging position' in x and 'futures' in x for x in n):
+                start = None if any('other than hedging' in x for x in n) else i   # part A only
+                continue
             if start is None:
-                if any('hedging position' in x and 'futures' in x for x in n):
-                    start = i
                 continue
             if any('underlying' in x for x in n) and any('long' in x and 'short' in x for x in n):
                 ci = next(j for j, x in enumerate(n) if 'underlying' in x)
                 cs = next(j for j, x in enumerate(n) if 'long' in x and 'short' in x)
                 cq = next((j for j, x in enumerate(n) if _is_qty(x) or x.startswith('quantity')), None)
+                cp = next((j for j, x in enumerate(n) if 'current price' in x), None)
+                cw = next((j for j, x in enumerate(n) if x.startswith('%') and ('net asset' in x or 'nav' in x)), None)
                 for r2 in rows[i + 1:]:
                     name = r2[ci] if ci < len(r2) else None
                     if not _norm(name) or TOTAL.match(_norm(name)):
@@ -1381,13 +1418,32 @@ def _disclosure_futures(sheets: list) -> pd.DataFrame:
                             q = abs(q) if side.group(1).lower() == 'long' else -abs(q)
                     else:
                         q = pd.to_numeric(r2[cs] if cs < len(r2) else None, errors='coerce')
+                        if pd.isna(q) and side is not None and cp is not None and cw is not None:
+                            na = _net_assets(sheet, rows, 1e5 / VALUE_UNIT[value_unit]) if na is None else na
+                            px, w = (pd.to_numeric(r2[c] if c < len(r2) else None, errors='coerce') for c in (cp, cw))
+                            if na and pd.notna(px) and pd.notna(w) and px > 0:
+                                q = abs(w) * na / px
+                                q = float('nan') if abs(q - round(q)) > max(0.05, 1e-5 * q) or not round(q) else round(q)
+                                q = q if side.group(1).lower() == 'long' else -q
                     if pd.notna(q) and not NOT_STOCK_FUTURE.search(str(name)):
                         out.append({'future': str(name).strip(), 'futures_qty': float(q), 'sheet': sheet})
                 break
     return pd.DataFrame(out, columns=['future', 'futures_qty', 'sheet'])
 
 
-def hedges(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.DataFrame, dict]:
+def _net_assets(sheet: str, rows: list, unit: float = 1e5) -> float:
+    """A scheme's net assets in the unit of its filed shares of net assets: each large equity line's value over its own share, in rupees
+    (`unit`: rupees in one unit of the filed value). 0.0 when the lines do not agree to one part in 10,000, or there are none."""
+    e = pd.DataFrame(parse_rows(sheet, rows)[0])
+    if e.empty:
+        return 0.0
+    v, w = pd.to_numeric(e['value_lakh'], errors='coerce'), pd.to_numeric(e['pct_aum'], errors='coerce')
+    ok = is_equity(e['isin']) & v.gt(0) & w.gt(0)
+    x = (v / w)[ok & v.ge(0.05 * v[ok].max())] if ok.any() else v[:0]
+    return float(x.median() * unit) if len(x) and (x / x.median() - 1).abs().max() < 1e-4 else 0.0
+
+
+def hedges(body: bytes, filename: str, value_unit: str = 'lakh', symbols: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """Each scheme's stock futures in one file, matched to its equity lines (`HEDGE_COLS`), and a count. `hedged_shares`
     is what is taken off the scheme's shares in that company: a short future up to the shares held, else 0."""
     rows, _, lines, _ = _parse(body, filename, value_unit, lines=True)
@@ -1408,8 +1464,13 @@ def hedges(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.Dat
     if f.empty and len(equity):
         schemes = equity['scheme'].unique()
         sheets = [(s, r) for name, data in _books(body, filename) for s, r in _sheets(name, data)]
-        d = _disclosure_futures(sheets)
-        if len(d) and len(schemes) == 1:
+        d = _disclosure_futures(sheets, value_unit)
+        own = equity.groupby('sheet')['scheme'].agg(lambda s: s.iat[0] if s.nunique() == 1 else None)
+        d['scheme'] = d['sheet'].map(own)   # the table stands on the scheme's own sheet (ABSL)
+        if len(d) and d['scheme'].notna().all():
+            f, source = d[['scheme', 'future', 'futures_qty']], 'derivative disclosure'
+            report['from_disclosure'] = int(len(f))
+        elif len(d) and len(schemes) == 1:
             f = d.assign(scheme=schemes[0])[['scheme', 'future', 'futures_qty']]
             source = 'derivative disclosure'
             report['from_disclosure'] = int(len(f))
@@ -1417,10 +1478,12 @@ def hedges(body: bytes, filename: str, value_unit: str = 'lakh') -> tuple[pd.Dat
             report['disclosure_not_read'] = f'{len(d)} futures in a workbook of {len(schemes)} schemes: scheme not named'
     if f.empty:
         return pd.DataFrame(columns=HEDGE_COLS), report
-    m = _match(f, equity if len(equity) else pd.DataFrame(columns=['scheme', 'isin', 'name', 'quantity']))
+    m = _match(f, equity if len(equity) else pd.DataFrame(columns=['scheme', 'isin', 'name', 'quantity']), symbols)
     m['scheme_shares'] = m['scheme_shares'].fillna(0.0)
     short = m['futures_qty'].lt(0) & m['isin'].notna()
-    m['hedged_shares'] = (-m['futures_qty']).clip(upper=m['scheme_shares']).where(short, 0.0)
+    sold = (-m['futures_qty']).where(short, 0.0)   # capped over a company's contracts together: two months' futures on 100 shares hedge 100
+    upto = sold.groupby([m['scheme'], m['isin']]).cumsum().fillna(0.0)
+    m['hedged_shares'] = (upto.clip(upper=m['scheme_shares']) - (upto - sold).clip(upper=m['scheme_shares'])).where(short, 0.0)
     m['name'] = m['future']
     m['source'] = source
     report.update(futures_lines=int(len(m)) if source == 'portfolio sheet' else 0, matched=int(m['isin'].notna().sum()),
