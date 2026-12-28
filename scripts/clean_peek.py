@@ -1602,6 +1602,9 @@ def main() -> int:
             for text, url in got:
                 print(f'LIST|{month}|{text}|{url}')
         return 0
+    if syms == ['MF_TWICE']:   # one file posted at two addresses for a house-month: is it counted twice? (28 Dec 2026)
+        import mf_futures_peek
+        return mf_futures_peek.twice(r2)
     if syms and syms[0].startswith(('MF_FUTURES:', 'MF_FILES:')):   # how a house files its stock futures, from raw (27 Dec 2026)
         import mf_futures_peek
         for x in syms:

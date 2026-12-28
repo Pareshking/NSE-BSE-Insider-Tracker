@@ -191,6 +191,7 @@ def _download(url: str, timeout: int = 180) -> tuple[bytes, str | None, int]:
 
 def collect_house(house, months: list[str], browser=None) -> list[dict]:
     """One result per month: {'house', 'month', 'found', 'files', 'rows' (DataFrame) or 'why'}."""
+    from insiders_clean.raw_store import sha256_hex
     from raw_capture import capture
     out = []
     links = []
@@ -247,6 +248,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
             out.append(res)
             continue
         frames, reports, lines, skipped, hedge_frames = [], [], [], [], []
+        read: dict = {}   # each file's bytes once: a house can post one file at two addresses (Bandhan, September 2026)
         for u in urls:
             try:
                 body, ctype, status = find.fetch_rendered(u, browser) if house.browser_fetch else _download(u)
@@ -257,6 +259,11 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
                     covers={'month': month})
             if status != 200:
                 reports.append({'url': u, 'error': f'HTTP {status}'})
+                continue
+            first = read.setdefault(sha256_hex(body), u)
+            if first != u:
+                reports.append({'url': u, 'same_file_as': first})
+                res['same_file_twice'] = res.get('same_file_twice', 0) + 1
                 continue
             try:
                 df, rep, ln, sk = file_lines(body, u, house.value_unit)
@@ -533,8 +540,11 @@ def raw_rows(r2, house, months: set) -> dict:
             by.setdefault(m, {})[r['url']] = r          # the latest fetch of each address
     out = {}
     for m, urls in by.items():
-        frames = []
+        frames, read = [], set()
         for u, r in urls.items():
+            if r.get('sha256') and r['sha256'] in read:   # the same file at a second address: counted once
+                continue
+            read.add(r.get('sha256'))
             try:
                 df, _ = mf_holdings.parse_workbook(get_blob(r2, r['blob_key']), u.split('?')[0].rsplit('/', 1)[-1],
                                                    house.value_unit)
@@ -776,8 +786,11 @@ def _backfill_hedges_house(r2, h, todo: list[str]) -> dict:
         if m not in by:
             r['not_written'][m] = 'no raw file stored'
             continue
-        frames, missing = [], 0
+        frames, missing, read = [], 0, set()
         for u, rec in by[m].items():
+            if rec['blob_key'] in read:   # the same file at a second address (raw blobs are named by their bytes)
+                continue
+            read.add(rec['blob_key'])
             body = get_blob(r2, rec['blob_key'])
             if body is None:
                 missing += 1

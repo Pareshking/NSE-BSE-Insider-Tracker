@@ -78,3 +78,42 @@ def files(r2, amc: str, months: list[str]) -> int:
                     n += 1
                     print(f'    sheet {sh}: {mh.parse_rows(sh, rs)[1] or "read"}: ' + ' // '.join(' | '.join(str(c)[:70] for c in x if c is not None and str(c).strip()) for x in rs[:8])[:600])
     return 0
+
+
+def twice(r2) -> int:
+    """MF_TWICE: house-months whose raw store holds one file at two or more addresses, and the archived scheme rows that repeat a holding
+    (same scheme, company and shares), which is what counting such a file twice, or a scheme from two files, would leave."""
+    from collections import defaultdict
+    from concurrent.futures import ThreadPoolExecutor
+
+    from clean_writer import get, list_keys, read_parquet
+    keys = [k for k in list_keys(r2, 'raw_v2/amc/') if '/portfolio_month/fetches/' in k and k.endswith('.json')]
+    with ThreadPoolExecutor(32) as pool:
+        recs = [(k.split('/')[2], json.loads(b)) for k, b in zip(keys, pool.map(lambda k: get(r2, k), keys)) if b]
+    by = defaultdict(set)
+    for amc, r in recs:
+        if r.get('http_status') == 200:
+            by[(amc, (r.get('covers') or {}).get('month'), r['sha256'])].add(r['url'])
+    same = {k: v for k, v in by.items() if len(v) > 1}
+    print(f'{len(keys)} fetches; files stored under two or more addresses: {len(same)}')
+    for (amc, m, _), urls in sorted(same.items(), key=lambda x: (x[0][0], str(x[0][1]))):
+        print(f'  {amc} {m} {len(urls)} addresses: {sorted(urls)[0].rsplit("/", 1)[-1][:90]}')
+    import mf_portfolios as mp
+    pre = mp.SCHEME_ARCHIVE
+    print('archived scheme rows: house-month, holdings repeated under one scheme or under two scheme names with the same shares')
+    for k in sorted(list_keys(r2, pre)):
+        if not k.endswith('.parquet'):
+            continue
+        d = read_parquet(r2, k)
+        q = next((c for c in ('quantity', 'qty', 'shares') if c in d), None)
+        if q is None:
+            print('  no share column in', k, list(d.columns))
+            continue
+        d = d[d[q].abs() > 0]
+        name = 'scheme' if 'scheme' in d else 'scheme_key'
+        # two schemes with the same book: at least five holdings, all the same shares
+        sig = d.sort_values('isin').groupby(name).apply(lambda g: (len(g), tuple(zip(g['isin'], g[q]))), include_groups=False)
+        rep = [list(v.index) for _, v in sig.groupby(sig) if len(v) > 1 and v.iloc[0][0] >= 5]
+        if rep:
+            print('  ', k[len(pre):], '; '.join(' = '.join(x)[:160] for x in rep))
+    return 0
