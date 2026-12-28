@@ -236,9 +236,9 @@ def _funds(_ctx, ref_key: str) -> dict:
     months = [(mon(x), float(pd.to_numeric(es.loc[es['month'].eq(x), 'active_net_cr'], errors='coerce').sum())) for x in ms][-12:]
     by = val.groupby('amc')['net_cr'].sum().sort_values(key=abs, ascending=False)
     sec, _ = dash.mf_by_sector(es, {i: v[1] for i, v in c.meta(ctx).items() if v[1]}, m, 10)
-    size = fl.bucket_rollup(sw, {i: v[0] for i, v in c.meta(ctx).items()})
+    size = fl.bucket_rollup(sw, {i: v[0] for i, v in c.meta(ctx).items() if v[0]})
     return {'month': m, 'rows': rows, 'total': total, 'net': net, 'reasons': said, 'months': months, 'houses': by, 'sector': [(r['sector'], r['net_cr']) for r in sec.to_dict('records')],
-            'size': [(r['bucket'], r['net_cr']) for r in size.to_dict('records')] if len(size) and 'net_cr' in size and 'bucket' in size else []}
+            'size': [('Size not known' if r['bucket'] == 'No size' else r['bucket'], r['net_cr']) for r in size.to_dict('records')] if len(size) and 'net_cr' in size and 'bucket' in size else []}
 
 
 def funds_head(ctx) -> str:
@@ -637,7 +637,7 @@ def warnings():
                    + p.note(f'{plural(d["unread"], "company has", "companies have")} a pledge filing on BSE that nobody has read yet, so a company missing here is not proven clean.' if d['unread'] else '')
                    + (p.h2('Who lends against owners’ shares?', 'Pledge filings of 30 days, by lender.') + p.grid(d['lenders'], one=True) if d['lenders'] else ''))
         with right:
-            p.listing('war', [('Pledged', 'pledge', 'Share of the owners’ holding that is pledged, of 100%'), ('Owners sold', 'sold', 'Share of the company owners sold on the market in 90 days'), ('Changed lately', 'new', 'Pledges made or released in 30 days'), ('Two or more', 'two', 'Two or more warnings at once'), ('Not read', 'unread', 'Pledge filings on BSE we have not read')],
+            p.listing('war', [('Pledged', 'pledge', 'Share of the owners’ holding that is pledged, of 100%, as last filed for a quarter end. A sale or release since does not show.'), ('Owners sold', 'sold', 'Share of the company owners sold on the market in 90 days'), ('Changed lately', 'new', 'Pledges made or released in 30 days'), ('Two or more', 'two', 'Two or more warnings at once'), ('Not read', 'unread', 'Pledge filings on BSE we have not read')],
                       frame(d['rows'], ['Company', 'Symbol', 'Warnings', 'Pledged, % of owners’ shares', 'Owners hold, %', 'Owners sold, % of company in 90 days', 'Pledge change, % of company in 30 days']), 'A stock you own', c.meta(ctx), first=10, csv='warnings')
             p.show(p.full('risks', 'Every warning, the full page') + p.full('stakes-full', 'Every pledge filing'))
 

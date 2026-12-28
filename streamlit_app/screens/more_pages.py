@@ -15,7 +15,7 @@ from data import store
 from ui import ds, kit
 from ui.kit import esc
 
-from insiders_clean import ideas, signals
+from insiders_clean import ideas, plain_words, signals
 from insiders_clean.results import REFILED_DAYS
 from screens import moves, pages
 from screens.ctx import load, need_data, with_flags
@@ -220,6 +220,9 @@ def lenders(ctx, days: int) -> pd.DataFrame:
         return e
     e['lender'] = e['lender'].fillna('not named').astype(str).str.strip().replace('', 'not named')
     e['_t'] = (e['event_type'] if 'event_type' in e else pd.Series('', index=e.index)).astype(str).str.lower()
+    # One lender written several ways ('Jio Credit Limited', 'JIO CREDIT LTD') is one line, under the name filed most.
+    said = e['lender'].map(plain_words.lender)
+    e['lender'] = e['lender'].groupby(said.str.lower().str.replace(r'[^a-z0-9]+', '', regex=True)).transform(lambda x: x.mode().iloc[0])
     # The company key: the real table may carry the symbol only (site preview 12 Nov: no `isin` column).
     e['_co'] = e['isin'] if 'isin' in e else e['symbol'] if 'symbol' in e else e.index.astype(str)
     if 'symbol' not in e:
@@ -257,22 +260,28 @@ def red_flags_section(ctx, days: int) -> None:
                                     ds.Col('iv', 'Invoked', True), ds.Col('n', 'For example', phone=False)]))
 
 
+NO_SECTOR = 'Sector not known'
+
+
 # ---- Sectors -------------------------------------------------------------------------------------------------------
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=8)
-def by_sector(_ctx, ref_key: str, days: int) -> pd.DataFrame:
+def by_sector(_ctx, ref_key: str, days: int, every: bool = False) -> pd.DataFrame:
+    """Insiders' and large deals' money by sector. `every`: every market trade, as the Insiders page adds them up; else those past the
+    Ideas bar. A share with no sector is its own line, not dropped (28 Dec 2026: the week's sectors came to Rs 134 Cr of the Rs 201 Cr bought)."""
+    from screens import dashboard
     ctx, ref = _ctx, _ctx.ref
-    sec = ctx.securities
-    if sec is None or sec.empty or 'sector' not in sec:
+    smap = dashboard.sector_map(store.industry_table(), ctx.securities)[0]   # NSE's own sectors, as on every other page
+    if not smap:
         return pd.DataFrame()
-    smap = dict(zip(sec['isin'], sec['sector']))
+    of = lambda isin: isin.map(smap).fillna(NO_SECTOR)   # noqa: E731
     parts = []
     for side, col in (('BUY', 'bought'), ('SELL', 'sold')):
         d = ideas.decisions(ctx.eligible, ref, side, ctx.shareholding, days)
         if not d.empty:
             pg = d['promoter_group'].astype(bool)
-            d = d[ideas._qualifies(d)] if side == 'BUY' else d[(pg & ideas._qualifies(d)) | (~pg & (d['value'] >= ideas.BIG_VALUE))]
-            parts.append(d.assign(sector=d['isin'].map(smap), side=col)[['sector', 'isin', 'company', 'side', 'value']])
+            d = d if every else d[ideas._qualifies(d)] if side == 'BUY' else d[(pg & ideas._qualifies(d)) | (~pg & (d['value'] >= ideas.BIG_VALUE))]
+            parts.append(d.assign(sector=of(d['isin']), side=col)[['sector', 'isin', 'company', 'side', 'value']])
     ins = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=['sector', 'isin', 'company', 'side', 'value'])
     dl = ctx.deals
     fund = pd.Series(dtype=float)
@@ -280,7 +289,7 @@ def by_sector(_ctx, ref_key: str, days: int) -> pd.DataFrame:
         when = pd.to_datetime(dl['date'], errors='coerce')
         x = dl[dl['is_primary'].astype('boolean').fillna(False) & ~dl['client_is_market_maker'].astype('boolean').fillna(False)
                & ~dl['client_is_promoter'].astype('boolean').fillna(False) & (when <= ref) & (when > ref - pd.Timedelta(days=days))]
-        fund = pd.to_numeric(x['signed_value'], errors='coerce').groupby(x['isin'].map(smap)).sum()
+        fund = pd.to_numeric(x['signed_value'], errors='coerce').groupby(of(x['isin'])).sum()
     if ins.empty and fund.empty:
         return pd.DataFrame()
     g = ins.pivot_table(index='sector', columns='side', values='value', aggfunc='sum', fill_value=0.0) if not ins.empty else pd.DataFrame()

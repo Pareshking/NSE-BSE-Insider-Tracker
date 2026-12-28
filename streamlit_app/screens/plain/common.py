@@ -74,6 +74,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
     lk = d['lock']
     if not lk.empty:
         x = lk.assign(_d=pd.to_datetime(lk['expires']).dt.normalize(), _s=pd.to_numeric(lk['shares'], errors='coerce'))
+        x = x[x['_d'].ge(ref)]   # from today: after a weekend the last filing day is behind
         for (i, day), g in x.groupby(['isin', '_d']):
             tot, s = num((d['hold'].get(i) or {}).get('total_shares')), g['_s'].sum(min_count=1)
             v = pd.to_numeric(g['at_market'], errors='coerce').sum(min_count=1) if 'at_market' in g else None

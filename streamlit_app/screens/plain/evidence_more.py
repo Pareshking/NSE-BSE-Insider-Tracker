@@ -97,13 +97,14 @@ def _sectors(_ctx, ref_key: str) -> dict:
     from screens import results as r
     out, rows = {'net': [], 'growth': [], 'months': '', 'top': None}, []
     for days, tag in ((7, 'ins'), (30, 'ins30')):
-        x = more_pages.by_sector(_ctx, ref_key, days)
+        x = more_pages.by_sector(_ctx, ref_key, days, every=True)
         if x.empty:
             continue
         x = x[(x['bought'] > 0) | (x['sold'] > 0) | (x['funds'] != 0)]
         if days == 7:
             out['net'] = [(esc(a), v / CR) for a, v in zip(x['sector'], x['net']) if v]
-            out['top'] = x['sector'].iloc[0] if len(x) and x['net'].iloc[0] > 0 else None
+            known = x[x['sector'].ne(more_pages.NO_SECTOR)]
+            out['top'] = known['sector'].iloc[0] if len(known) and known['net'].iloc[0] > 0 else None
         for q in x.to_dict('records'):
             if q['bought'] or q['sold']:
                 rows.append({'tag': tag, 'name': esc(q['sector']), 'right': ('+' if q['net'] > 0 else '–' if q['net'] < 0 else '') + w.rupees(abs(q['net'])), 'a': f'Bought {w.rupees(q["bought"]) if q["bought"] else "none"}, sold {w.rupees(q["sold"]) if q["sold"] else "none"}',
@@ -113,7 +114,7 @@ def _sectors(_ctx, ref_key: str) -> dict:
                 rows.append({'tag': 'fund', 'name': esc(q['sector']), 'right': ('+' if q['funds'] > 0 else '–') + w.rupees(abs(q['funds'])), 'a': 'Named buyers and sellers in large deals', 'Sector': q['sector'], 'Days': days, 'Large deals net (Rs)': q['funds']})
     x, months, _ = _latest(_ctx)
     if len(x):
-        for lv, tag in (('macro', 'gr'), ('industry', 'gi')):
+        for lv, tag in (('sector', 'gr'), ('industry', 'gi')):
             for q in r.rollup(x, lv).to_dict('records') if lv in x else []:
                 if tag == 'gr':
                     out['growth'].append((q['group'], q['rev_median'], q['profit_median']))
