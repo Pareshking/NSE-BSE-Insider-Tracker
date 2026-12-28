@@ -6,18 +6,20 @@ Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_
 
 Row counts were taken on 28 December, evening.
 
-59 tables: 41 checked with nothing left to mend, 15 with a fault mended and checked again, 0 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
+59 tables: 32 checked with nothing left to mend, 9 with a fault mended and checked again, 16 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
+
+A panel of five experts and a sceptic went over the same tables later that day and found faults in 16 tables marked done here. The first check had looked at each table alone; most of these faults show only when two tables are set side by side.
 
 ## What insiders, big holders and large investors did
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `insider_trades` | Insider filings (promoters, directors, staff) | NSE, BSE | 29,765 | 1,805 | 2025-10-08 | 2026-12-28 | Fault mended and checked | NSE filings of 3 May to 9 June 2026 were never fetched; filings over 90 days late were dropped; a renamed company's filings counted twice (Sanginita, now Agastya) |
-| `deals` | Bulk and block deals | NSE, BSE | 36,794 | 3,115 | 2025-10-08 | 2026-12-28 | Fault mended and checked | BSE deals began only on 31 Aug 2026; now from Oct 2025 |
+| `insider_trades` | Insider filings (promoters, directors, staff) | NSE, BSE | 29,765 | 1,805 | 2025-10-08 | 2026-12-28 | Fault mended, rebuilt table still to be checked | NSE filings of 3 May to 9 June 2026 were never fetched; filings over 90 days late were dropped; a renamed company's filings counted twice (Sanginita, now Agastya). Panel, 28 Dec: the panel found 88 copies counted, share of the company wrong after splits, family moves typed as market sales |
+| `deals` | Bulk and block deals | NSE, BSE | 36,794 | 3,115 | 2025-10-08 | 2026-12-28 | Fault mended, rebuilt table still to be checked | BSE deals began only on 31 Aug 2026; now from Oct 2025. Panel, 28 Dec: 19 equal lines lost; share of the company ten times too high in small companies |
 | `sast` | Stake filings of 5%+ holders | NSE | 5,495 | 1,132 | 2021-03-31 | 2026-12-22 | Fault mended and checked | Held only from Sept 2026; now from Oct 2025. The same trade filed twice is one row |
 | `bse_sast` | Stake filings, BSE, and crossings the depositories report | BSE, NSDL and CDSL | 12,506 | 2,395 | 2025-01-16 | 2026-12-24 | Checked | BSE keys few in by hand from Dec 2026; the depositories' reports cover the rest |
 | `depository_trades` | Every trade by promoters and 5%+ holders | NSDL and CDSL, through BSE | 106,092 | 1,867 | 2025-10-08 | 2026-12-25 | Fault mended and checked | Keyed by the trade since 28 Dec: BSE's own row numbers are given out afresh and had overwritten 4,700 trades (read again, 1,06,092). Thin 12 to 16 Oct 2026 at the source |
-| `encumbrances` | Promoter pledges | NSE | 981 | 207 | 2023-06-03 | 2026-12-02 | Checked | NSE's list says nothing after 2 Dec 2026; BSE's covers it |
+| `encumbrances` | Promoter pledges | NSE | 981 | 207 | 2023-06-03 | 2026-12-02 | Fault mended, rebuilt table still to be checked | NSE's list says nothing after 2 Dec 2026; BSE's covers it. Panel, 28 Dec: pledges changed since the quarter were not shown |
 | `bse_encumbrances` | Promoter pledges only on BSE | BSE | 1,015 | 136 | 2025-10-08 | 2026-12-26 | Checked |  |
 | `bse_reg31` | Pledge filings as listed | BSE | 2,018 | 268 | 2025-10-08 | 2026-12-26 | Checked | 3 of 2,018 match no company |
 
@@ -29,20 +31,20 @@ Row counts were taken on 28 December, evening.
 | `bse_shareholding` | Shareholding, companies NSE does not list | BSE | 17,438 | 3,616 | 2025-07-01 | 2026-12-28 | Checked | 26 small filings give no total; older filings of small companies still being read (1,285 left) |
 | `promoter_group` | Each promoter's holding | NSE | 296,516 | 2,422 | 2025-09-16 | 2026-12-28 | Checked |  |
 | `bse_promoter_group` | Each promoter's holding | BSE | 169,890 | 3,526 | 2025-07-01 | 2026-12-28 | Checked |  |
-| `public_holders` | Public holders over 1% | NSE | 60,684 | 2,354 | 2025-09-16 | 2026-12-28 | Checked |  |
+| `public_holders` | Public holders over 1% | NSE | 60,684 | 2,354 | 2025-09-16 | 2026-12-28 | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: a split read as a holder selling |
 | `bse_public_holders` | Public holders over 1% | BSE | 106,191 | 3,457 | 2025-07-01 | 2026-12-28 | Checked |  |
 
 ## Funds
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `mf_holdings` | What each fund house holds, month by month | The houses' own files | 250,419 | 1,525 | 2025-10-01 | 2026-11-01 | Fault mended and checked | JioBlackRock Oct 2025 to Mar 2026, Abakkus Jan, SBI Pension Feb and ICICI Pension Jul 2026 added. Houses not read yet are listed below |
-| `mf_changes` | What each house bought and sold | Worked out from holdings | 237,616 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended and checked | A fund short a future took shares off its house's other funds; shares carried into a month with no file (Edelweiss, May 2026) read as sold and bought back |
-| `mf_stock_month` | All houses together, by share and month | Worked out | 19,477 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended and checked | "% of the company" was blank for months before an ISIN change (Kotak Bank) |
-| `mf_entries_exits` | First buys, full exits and cuts of 70% or more, by fund house | Worked out | 5,569 |  | 2025-11-01 | 2026-11-01 | Fault mended and checked | Old cuts were told again every month with the whole fall in rupees (7,177 rows to 5,569). 23 rows match the houses' own files (PPFAS, Quant, DSP). 69 rows have no share of the company yet, nearly all new listings |
-| `mf_scheme_changes` | The same, fund by fund | Worked out | 1,140,599 | 1,521 | 2025-11-01 | 2026-11-01 | Checked | Adds up to the houses |
-| `mf_scheme_month` | Each fund's month | Worked out | 16,619 |  | 2025-11-01 | 2026-11-01 | Checked | Large months checked against the files (HDFC Flexi Cap, Feb 2026) |
-| `mf_scheme_moves` | The site's copy of the moves | Worked out | 214,240 | 1,255 | 2025-12-01 | 2026-11-01 | Checked |  |
+| `mf_holdings` | What each fund house holds, month by month | The houses' own files | 250,419 | 1,525 | 2025-10-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | JioBlackRock Oct 2025 to Mar 2026, Abakkus Jan, SBI Pension Feb and ICICI Pension Jul 2026 added. Houses not read yet are listed below. Panel, 28 Dec: futures signs read wrong in some houses |
+| `mf_changes` | What each house bought and sold | Worked out from holdings | 237,616 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | A fund short a future took shares off its house's other funds; shares carried into a month with no file (Edelweiss, May 2026) read as sold and bought back. Panel, 28 Dec: the same |
+| `mf_stock_month` | All houses together, by share and month | Worked out | 19,477 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | "% of the company" was blank for months before an ISIN change (Kotak Bank). Panel, 28 Dec: the same |
+| `mf_entries_exits` | First buys, full exits and cuts of 70% or more, by fund house | Worked out | 5,569 |  | 2025-11-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | Old cuts were told again every month with the whole fall in rupees (7,177 rows to 5,569). 23 rows match the houses' own files (PPFAS, Quant, DSP). 69 rows have no share of the company yet, nearly all new listings. Panel, 28 Dec: the same |
+| `mf_scheme_changes` | The same, fund by fund | Worked out | 1,140,599 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | Adds up to the houses. Panel, 28 Dec: the same |
+| `mf_scheme_month` | Each fund's month | Worked out | 16,619 |  | 2025-11-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | Large months checked against the files (HDFC Flexi Cap, Feb 2026). Panel, 28 Dec: the same |
+| `mf_scheme_moves` | The site's copy of the moves | Worked out | 214,240 | 1,255 | 2025-12-01 | 2026-11-01 | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: the same |
 | `mf_scheme_coverage` | Funds read against AMFI's list | AMFI | 705 |  | 2025-10-01 | 2026-11-01 | Checked |  |
 | `mf_coverage` | Funds seen against what companies file | Shareholding | 4 |  | 2025-12-01 | 2026-09-01 | Checked |  |
 | `mf_unread` | Shares held by houses we do not read | Shareholding | 1,966 | 1,966 | 2025-12-01 | 2026-09-01 | Checked | 39 companies mostly unread, nearly all long delisted funds in old registers |
@@ -51,12 +53,12 @@ Row counts were taken on 28 December, evening.
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `results` | Quarterly results | NSE | 31,725 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended and checked | A filing sent again with no figures hid the first one's (L&T, March 2025) |
+| `results` | Quarterly results | NSE | 31,725 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended, rebuilt table still to be checked | A filing sent again with no figures hid the first one's (L&T, March 2025). Panel, 28 Dec: 30 later filings carried another quarter's figure |
 | `bse_results` | Quarterly results filed with BSE only | BSE | 8,442 | 808 | 2025-04-01 | 2026-12-28 | Checked |  |
 | `bse_results_filed` | Results filings as listed | BSE | 23,611 | 4,759 | 2025-10-08 | 2026-12-26 | Checked | 1,423 of 23,611 are companies on no list we hold (not on the site) |
 | `meetings` | Board meetings | NSE | 15,569 | 2,474 | 2025-07-01 | 2027-02-12 | Checked |  |
 | `bse_meetings` | Board meetings | BSE | 29,943 | 4,908 | 2025-07-01 | 2027-02-12 | Checked |  |
-| `actions` | Dividends, splits, bonuses, rights | NSE | 2,365 | 1,568 | 2025-10-08 | 2026-12-24 | Fault mended and checked | Sical's rights ratio typed wrong at both exchanges (11:5 for 2:9) |
+| `actions` | Dividends, splits, bonuses, rights | NSE | 2,365 | 1,568 | 2025-10-08 | 2026-12-24 | Fault mended, rebuilt table still to be checked | Sical's rights ratio typed wrong at both exchanges (11:5 for 2:9). Panel, 28 Dec: second dividend on one line lost |
 | `bse_actions` | Dividends, splits, bonuses, rights | BSE | 2,694 | 1,840 | 2025-10-09 | 2026-12-24 | Fault mended and checked | Rights issues without terms: 55 filled from a public list, used on prices only where the exchange own move agrees; 8 partly paid issues and one withdrawn left out |
 | `announcement_reads` | Announcements read by the model | NSE, BSE | 4,045 | 1,604 | 2026-09-01 | 2026-10-21 | Stopped | Reader parked since 21 Oct 2026 |
 | `announcement_reads_history` | The same, earlier | NSE, BSE | 10,590 | 464 | 2026-01-01 | 2026-08-21 | Stopped | Reader parked |
@@ -82,15 +84,15 @@ Row counts were taken on 28 December, evening.
 | `market_flows` | Foreign, domestic and fund money by day | NSE, NSDL, SEBI | 8,069 |  | 2025-10-08 | 2026-12-28 | Partly | SEBI blank 24 Jul, 6 Nov, 1, 4 and 18 Dec; NSE gives domestic flows for the current day only |
 | `fpi_sector_flows` | Foreign money by sector, fortnightly | NSDL | 725 |  |  |  | Checked |  |
 | `price_history` | Daily prices, 13 months | NSE, BSE | 821,155 | 3,312 | 2025-11-24 | 2026-12-28 | Checked |  |
-| `prices_summary_slim` | Latest price and returns | NSE, BSE | 11,911 | 11,911 | 2025-01-01 | 2026-12-28 | Checked |  |
+| `prices_summary_slim` | Latest price and returns | NSE, BSE | 11,911 | 11,911 | 2025-01-01 | 2026-12-28 | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: price paid not on the chart's basis after some splits |
 | `tradability` | Shares under watch | NSE | 3,671 | 3,671 | 2026-10-05 | 2026-12-28 | Checked |  |
 
 ## Companies
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `securities` | Every company and its codes | NSE, BSE | 5,824 | 5,824 |  |  | Checked |  |
-| `universe` | Companies of Rs 100 Cr and more | Worked out | 5,824 | 5,824 |  |  | Checked |  |
+| `securities` | Every company and its codes | NSE, BSE | 5,824 | 5,824 |  |  | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: two sizes for one company |
+| `universe` | Companies of Rs 100 Cr and more | Worked out | 5,824 | 5,824 |  |  | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: the same |
 | `industry` | Four-level industry | NSE, BSE | 5,812 | 5,812 |  |  | Fault mended and checked | NSE's four levels for every company it lists; one spelling a level |
 | `company_snapshot` | One line a company | Worked out | 3,312 | 3,312 | 2026-10-09 | 2026-12-28 | Checked |  |
 
