@@ -73,6 +73,11 @@ def test_a_blank_mutual_fund_day_is_left_out_and_named():
     d = D.flow_days(f, 'sebi', 'mf', ('equity',))
     assert list(d['date']) == [pd.Timestamp('2026-11-04')] and d['net_cr'].iloc[0] == 55.0
     assert D.blank_days(f, 'sebi', 'mf', 'equity') == [pd.Timestamp('2026-11-05')]
+    # a day the exchange was open and the source does not list at all (23 Nov 2026) is named; one past its last day is not due yet
+    traded = D.trading_days({'X': (pd.to_datetime(['2026-11-04', '2026-11-05', '2026-11-06']).to_numpy(), []), 'Y': (pd.to_datetime(['2026-11-05']).to_numpy(), [])})
+    late = pd.concat([f, pd.DataFrame([{'date': '2026-11-09', 'source': 'sebi', 'segment': 'equity', 'category': 'mf', 'net_cr': 1.0}])], ignore_index=True)
+    assert D.blank_days(late, 'sebi', 'mf', 'equity', traded) == [pd.Timestamp('2026-11-05'), pd.Timestamp('2026-11-06')]
+    assert D.blank_days(f, 'sebi', 'mf', 'equity', traded) == [pd.Timestamp('2026-11-05')] and D.trading_days(None) == set()
     assert D.blank_days(flows(), 'sebi', 'mf', 'equity') == [] and D.blank_days(None, 'sebi', 'mf', 'equity') == []
 
 
