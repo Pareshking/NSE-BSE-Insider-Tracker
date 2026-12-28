@@ -218,9 +218,11 @@ def clean_shareholding(arch: pd.DataFrame) -> pd.DataFrame:
     for c in CATEGORY_COLS:
         if c not in df.columns:
             df[c] = None
-    for c in CATEGORY_VALUES + ('promoter_shares', 'total_shares'):
+    for c in CATEGORY_VALUES + XBRL_COLS[2:-1]:   # the archive's years hold some of these as text, some as numbers
         if c in df.columns:
             df[c] = pd.to_numeric(df[c], errors='coerce')
+    if 'no_promoter_group' in df.columns:
+        df['no_promoter_group'] = df['no_promoter_group'].astype('string').str.lower().map({'true': True, 'false': False, '1': True, '0': False, '1.0': True, '0.0': False}).astype('boolean')
     for c in CATEGORY_COLS[:3]:
         df[c] = df[c].astype('string')
     return df
@@ -540,7 +542,7 @@ def reparse_shareholding_raw(r2, workers: int = 16, holders: list | None = None,
                         part.at[i, c] = v
                 counts['totals_read_now'] = counts.get('totals_read_now', 0) + 1
         for c in XBRL_COLS[2:-1]:
-            if c in part.columns and part[c].dtype == object:
+            if c in part.columns:
                 part[c] = pd.to_numeric(part[c], errors='coerce')
         put_parquet(r2, key, part)
         filled |= set(rid[hit])
