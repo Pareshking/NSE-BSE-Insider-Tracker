@@ -1511,7 +1511,12 @@ def main() -> int:
             return rows_peek.caps(r2)
         if syms == ['SAME_HOLDER']:
             return rows_peek.same_holder(r2)
-        return rows_peek.big_no_result(r2) if syms == ['BIG_NO_RESULT'] else rows_peek.rows(r2, os.environ['SYMBOLS'])
+        if syms == ['BIG_NO_RESULT']:
+            return rows_peek.big_no_result(r2)
+        for one in re.split(r',(?=ROWS\|)', os.environ['SYMBOLS']):   # several questions in one run
+            print('>>', one)
+            rows_peek.rows(r2, one)
+        return None
     if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
         import mf_gap_peek
         return mf_gap_peek.run(r2)
