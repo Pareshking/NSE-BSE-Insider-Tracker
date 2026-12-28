@@ -43,7 +43,7 @@ ISIN = re.compile(r'^IN[A-Z0-9]{9}[0-9]$')
 # Index funds, ETFs and funds of funds buy by rule, not by choice (a new total-market index fund buys 500 stocks in
 # its first month): their shares are kept apart so "funds adding" means a fund manager's decision.
 PASSIVE = re.compile(r'\betf\b|exchange traded|index fund|\bindex\b|\bnifty\b|\bsensex\b|\bbse \d|\bbse (?:total|sensex|midcap|smallcap|'
-                     r'bharat|india|psu|healthcare|it|power|capital|select)|\bidx\b|fund of funds?|\bfof\b|arbitrage', re.I)
+                     r'bharat|india|psu|healthcare|it|power|capital|select)|\bidx\b|\bindx\b|fund of funds?|\bfof\b|arbitrage', re.I)
 HEADER_SCAN = 40      # rows from the top of a sheet searched for the header row
 BLOCK = re.compile(r'^scheme\s*:\s*', re.I)   # 'SCHEME: UTI - Large Cap Fund', a scheme's title row
 SCHEME_SCAN = 12      # rows from the top searched for the scheme name
@@ -76,6 +76,12 @@ _STATEMENT_OF = re.compile(r'^\W*(?:monthly |fortnightly |half[- ]yearly )?portf
                            r'(?:\bas (?:on|at|of)\b|\bfor (?:the )?(?:month|period|fortnight)\b|(?:\bfor )?\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? ?20\d\d\b)', re.I)
 
 
+# A house's own number in front of the name: 'IB71-Groww Nifty Smallcap 250Mom Qlty100 Indx' (Groww), 'WCFL-THE WEALTH COMPANY FLEXI CAP FUND'.
+_CODED = re.compile(r'^((?:ib\d\d|wc[a-z]{2}))\s*-\s*(?=\S)', re.I)
+# A specialised investment fund (SEBI, 2025): a house's long-short product, in its fund file some months and in a file of its own in others.
+SIF = re.compile(r'\blong[ -]short\b|\bsif\b', re.I)
+
+
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
@@ -97,7 +103,7 @@ def _scheme(rows: list) -> str | None:
             if re.search(r'\bindex$', t) and re.search(r'nifty|sensex|\bbse\b', t) and 'benchmark' not in t:   # 'Groww Nifty India Railways PSU Index'
                 index = index or str(c).strip()
             # a scheme whose title has none of those words: 'LIC MF Unit Linked Insurance Scheme', 'HDFC ELSS TaxSaver' (sheet codes until 28 Dec 2026)
-            if re.search(r'\belss\b|insurance scheme\b|\binfrastructure$', t) and 'portfolio' not in t and 10 < len(t) < 200:
+            if (_CODED.match(t) or SIF.search(t) or re.search(r'\belss\b|insurance scheme\b|\binfrastructure$', t)) and 'portfolio' not in t and 10 < len(t) < 200:
                 index = index or str(c).strip()
             if t.endswith(' mutual fund'):
                 house = house or t.split()[0]
@@ -141,8 +147,23 @@ def _header(rows: list) -> tuple[int, dict] | None:
             elif ('name of' in x or 'instrument' in x or 'issuer' in x or x in ('company', 'security', 'particulars')) \
                     and 'name' not in col:   # 'Particulars': the PFRDA form's name column
                 col['name'] = j
-        return k, col
+        return k, _where_filed(rows[k + 1:], col)
     return None
+
+
+def _where_filed(rows: list, col: dict) -> dict:
+    """The columns the lines are in: a sheet whose lines all sit a column or two to one side of the header (Groww's Smallcap 250 index
+    fund, November 2026: 251 lines, none read, so its Rs 137 Cr showed as sold out). Moved only when no ISIN stands under the header."""
+    at: dict = {}
+    for r in rows:
+        for j, c in enumerate(r):
+            if isinstance(c, str) and ISIN.match(c.strip().upper()):
+                at[j] = at.get(j, 0) + 1
+                break
+    if not at or col['isin'] in at:
+        return col
+    by = max(at, key=at.get) - col['isin']
+    return {k: j + by for k, j in col.items()} if min(col.values()) + by >= 0 else col
 
 
 def parse_rows(sheet: str, rows: list) -> tuple[list[dict], str | None]:
@@ -910,6 +931,11 @@ def scheme_key(name, house_name: str | None = None) -> str:
     (Direct, Regular, Growth, IDCW ...), 'fund', descriptions ('An open ended ...') and former names taken off.
     'SBI Large Cap Fund - Direct Plan - Growth' and 'SBI LARGE CAP FUND (An open-ended equity scheme ...)' -> 'largecap'.
     Index funds and ETFs keep the words that make them passive (`PASSIVE` still reads them)."""
+    code = _CODED.match(str(name or '').strip())
+    if code:                                    # Groww rewords its names, not its numbers; the Wealth Company files a name with and without
+        if code[1].lower().startswith('ib'):
+            return code[1].lower()
+        name = str(name).strip()[code.end():]
     t = str(name or '').lower().replace('&', ' and ').replace('–', '-').replace('’', "'")
     t = _FORMERLY.sub(' ', t)
     t = _DESCRIPTION.sub(' ', t)
@@ -1128,6 +1154,46 @@ def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame 
     nums = [c for c in both.columns if c not in key and pd.api.types.is_numeric_dtype(both[c])]
     both = both.groupby(key, as_index=False, sort=False).agg({**{c: 'sum' for c in nums}, **{c: 'first' for c in both.columns if c not in key + nums}})
     return pd.concat([h[~hit], both[h.columns]], ignore_index=True), pd.concat([sc, add[sc.columns]], ignore_index=True), done, left
+
+
+def gone_sifs(sc: pd.DataFrame | None) -> set:
+    """(house, month, scheme_key) of every specialised investment fund in a house's file that month and not in its next one. The house has
+    moved it to a file of its own; it has not sold it (Edelweiss' Altiva, April 2026: Rs 1,187 Cr read as sold)."""
+    if sc is None or sc.empty:
+        return set()
+    out = set()
+    for amc, g in sc.groupby('amc', sort=False):
+        months = sorted(g['month'].unique())
+        keys = {m: set(x['scheme_key']) for m, x in g.groupby('month')}
+        sif = set(g.loc[g['scheme'].astype(str).str.contains(SIF), 'scheme_key'])
+        out |= {(amc, a, k) for a, b in zip(months, months[1:]) for k in sif & keys[a] - keys[b]}
+    return out
+
+
+def less_schemes(h: pd.DataFrame, sc: pd.DataFrame, gone: set) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One month's house rows and scheme rows without the schemes in `gone`, for the comparison with the next month only."""
+    if sc is None or sc.empty or not gone:
+        return h, sc
+    hit = pd.Series([k in gone for k in zip(sc['amc'], sc['month'], sc['scheme_key'])], index=sc.index)
+    if not hit.any():
+        return h, sc
+    off, active = sc[hit], ~sc.loc[hit, 'passive'].astype(bool)
+    cols = {'shares': off['shares'], 'active_shares': off['shares'].where(active, 0.0), 'value_lakh': off['value_lakh'],
+            'schemes': pd.Series(1, index=off.index), 'active_schemes': active.astype(int)}
+    if 'shares_gross' in off:
+        cols.update(shares_gross=off['shares_gross'], active_gross=off['shares_gross'].where(active, 0.0))
+    for c in ('hedged', 'hedged_arb', 'carried'):
+        if c in off:
+            cols[c] = off[c]
+    cols = {c: v for c, v in cols.items() if c in h}
+    key = ['amc', 'month', 'isin']
+    t = pd.DataFrame(cols).assign(**{k: off[k] for k in key}).groupby(key).sum()
+    less = t.reindex(pd.MultiIndex.from_frame(h[key])).fillna(0)
+    out = h.copy()
+    for c in cols:
+        left = pd.to_numeric(out[c], errors='coerce') - less[c].to_numpy()
+        out[c] = left.where(left.abs() > 1e-6, 0.0)
+    return out[~(less['shares'].to_numpy() > 0) | out['shares'].gt(0) | (out['shares_gross'].gt(0) if 'shares_gross' in out else False)], sc[~hit]
 
 
 def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None) -> pd.DataFrame:

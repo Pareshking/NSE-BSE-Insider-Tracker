@@ -745,3 +745,35 @@ def test_a_saved_list_keeps_the_page_s_own_words(monkeypatch):
     assert apis2.bandhan('2026-08') == [('Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx')]      # no browser opened
     assert apis2.saved_list('bajaj', '2026-08') == [('Monthly portfolio August 2026', 'https://y/b.xlsx')]
     assert apis2.saved_list('bandhan', '2026-07') == []
+
+
+def test_a_sheet_whose_lines_sit_beside_its_header_is_read():
+    """Groww's Smallcap 250 index fund, November 2026: header in columns C to H, every line one to the left; none of 251 was read."""
+    head = [('NS', 'IB20-Groww Nifty Smallcap 250 Index Fund', None, None, None, None), (None, None, 'ISIN', 'Name of Instrument', 'Quantity', 'Market Value (In Rs. lakh)')]
+    lines = [(None, 'INE073K01018', 'Sona BLW', 27438, 252.1, None), (None, 'INE048G01026', 'Navin Fluorine', 2246, 233.4, None)]
+    got, why = m.parse_rows('IB20', head + lines)
+    assert why is None and [(r['isin'], r['name'], r['quantity'], r['value_lakh']) for r in got] == [
+        ('INE073K01018', 'Sona BLW', 27438, 252.1), ('INE048G01026', 'Navin Fluorine', 2246, 233.4)]
+    right = [(None, None, 'INE073K01018', 'Sona BLW', 5, 1.0), (None, 'INE048G01026', 'x', 2, 3, None)]   # a line under the header: nothing is moved
+    assert [r['quantity'] for r in m.parse_rows('IB20', head + right)[0]] == [5]
+
+
+def test_a_house_code_names_the_scheme_through_a_rewording():
+    key = m.scheme_key
+    assert key('IB71-Groww Nifty Smallcap 250Mom Qlty100 Indx') == key('IB71- Groww nifty smallcap 250 momentum quality 100 index fund') == 'ib71'
+    assert key('WCFL-THE WEALTH COMPANY FLEXI CAP FUND') == key('THE WEALTH COMPANY FLEXI CAP FUND')
+    assert m._scheme([('IB71-Groww Nifty Smallcap 250Mom Qlty100 Indx',), ('Portfolio as on 31-OCT-2026',)]).startswith('IB71')
+    assert m._scheme([('Sapphire Equity Long-Short SIF',), (None,)]) == 'Sapphire Equity Long-Short SIF'
+    assert bool(m.is_passive(pd.Series(['IB71-Groww Nifty Smallcap 250Mom Qlty100 Indx'])).iloc[0])
+
+
+def test_a_long_short_fund_moved_to_its_own_file_is_not_sold():
+    """Edelweiss' Altiva left the house's file in April 2026 and read as Rs 1,187 Cr sold."""
+    s = lambda mo, k, n, i, q: {'amc': 'e', 'month': mo, 'scheme_key': k, 'scheme': n, 'isin': i, 'name': i, 'shares': q, 'value_lakh': q / 10, 'passive': False}  # noqa: E731
+    sc = pd.DataFrame([s('2026-03', 'altiva', 'ALTIVA HYBRID LONG-SHORT FUND', 'INE1', 100.0), s('2026-03', 'flexi', 'E Flexi Cap Fund', 'INE1', 50.0),
+                       s('2026-03', 'altiva', 'ALTIVA HYBRID LONG-SHORT FUND', 'INE2', 30.0), s('2026-03', 'mid', 'E Mid Cap Fund', 'INE3', 9.0), s('2026-04', 'flexi', 'E Flexi Cap Fund', 'INE1', 60.0)])
+    gone = m.gone_sifs(sc)
+    assert gone == {('e', '2026-03', 'altiva')}      # the Mid Cap fund is no long-short fund: its going stands
+    h = pd.DataFrame({'amc': 'e', 'month': '2026-03', 'isin': ['INE1', 'INE2', 'INE3'], 'shares': [150.0, 30.0, 9.0], 'active_shares': [150.0, 30.0, 9.0], 'value_lakh': [15.0, 3.0, .9]})
+    left, _ = m.less_schemes(h, sc, gone)
+    assert dict(zip(left['isin'], left['shares'])) == {'INE1': 50.0, 'INE3': 9.0} and h['shares'].sum() == 189

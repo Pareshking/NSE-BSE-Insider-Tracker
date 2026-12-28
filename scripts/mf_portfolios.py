@@ -815,11 +815,13 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
     out = {'checks': {}}
     sc, renamed = mf_holdings.join_renamed(sc, factors)
     out['renamed'] = len(renamed)
+    moved = mf_holdings.gone_sifs(sc)
     parts = []
     months = sorted(sc['month'].unique()) if len(sc) else []
     for prev, cur in zip(months, months[1:]):
         g = {a for a, m in gaps if m in (prev, cur)}
-        x = mf_holdings.scheme_changes(mf_holdings.as_filed(sc[sc['month'] == cur], g), mf_holdings.as_filed(sc[sc['month'] == prev], g), factors.get(cur),
+        was = sc[(sc['month'] == prev) & ~pd.Series([k in moved for k in zip(sc['amc'], sc['month'], sc['scheme_key'])], index=sc.index)]
+        x = mf_holdings.scheme_changes(mf_holdings.as_filed(sc[sc['month'] == cur], g), mf_holdings.as_filed(was, g), factors.get(cur),
                                        (swaps or {}).get(cur))
         if len(x):
             parts.append(x)
@@ -893,10 +895,13 @@ def rebuild(r2) -> dict:
     lists = _concat(r2, SCHEME_LIST_ARCHIVE)
     h, sc, carried, not_carried = mf_holdings.carry_missing(h, sc, lists, factors, swaps)
     put_parquet(r2, CLEAN['holdings'], h)
+    joined = mf_holdings.join_renamed(sc, factors)[0] if len(sc) else sc
+    moved = mf_holdings.gone_sifs(joined)      # long-short funds a house moved to a file of their own: not sold
     for prev, cur in zip(months, months[1:]):
         f = factors[cur]
         g = {a for a, m in gaps if m in (prev, cur)}
-        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(h[h['month'] == prev], g), factors=f, swaps=swaps[cur]))
+        before = mf_holdings.less_schemes(h[h['month'] == prev], joined, {x for x in moved if x[1] == prev})[0]
+        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(before, g), factors=f, swaps=swaps[cur]))
     chg = pd.concat(ch, ignore_index=True) if ch else pd.DataFrame()
     sh = read_parquet(r2, 'clean/current/shareholding.parquet')
     stock = pd.DataFrame()
@@ -955,7 +960,7 @@ def rebuild(r2) -> dict:
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'carried': carried, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
+            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 
