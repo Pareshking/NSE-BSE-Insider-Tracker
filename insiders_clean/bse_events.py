@@ -217,6 +217,10 @@ def with_bse(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
     extra = bse[~bse['on_nse'].astype('boolean').fillna(False)]
     if nse.empty:
         return extra.reset_index(drop=True)
+    if {'isin', 'quarter_end', 'promoter_holding_pct'} <= set(nse.columns) & set(extra.columns):   # one row a company's quarter: the one with figures
+        k = lambda d: pd.MultiIndex.from_arrays([d['isin'].astype(str), pd.to_datetime(d['quarter_end'], errors='coerce')])  # noqa: E731
+        extra = extra[~k(extra).isin(k(nse[nse['promoter_holding_pct'].notna()]))]
+        nse = nse[nse['promoter_holding_pct'].notna() | ~k(nse).isin(k(extra[extra['promoter_holding_pct'].notna()]))]
     # Columns empty in one part are left out of the concat (pandas deprecates letting them set the
     # result's dtypes); the reindex brings them back, empty where that part had nothing.
     cols = list(dict.fromkeys([*nse.columns, *extra.columns]))

@@ -66,6 +66,13 @@ def one_series(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.DataFrame:
     p['sme'] = p['series'].astype(str).str.strip().str.upper().isin(SME_SERIES) if 'series' in p else False
     p = p[p['close'] > 0].assign(_r=np.where(p['src'].ne('NSE'), 2, np.where(main, 0, 1))[p['close'] > 0], value=lambda d: d['value'].fillna(0))
     p = p.sort_values(['isin', 'date', '_r', 'value'], ascending=[True, True, True, False]).drop_duplicates(['isin', 'date'])
+    # A thinly traded share's BSE print between two NSE sessions that agree with each other and not with it (Mro-Tek, 5 Feb 2021: 21.70
+    # on BSE, 36 and 34 on NSE around it) is another market's price, not a fall and a rise.
+    on = p['src'].eq('NSE')
+    last = p['close'].where(on).groupby(p['isin']).ffill()
+    after = p['close'].where(on).groupby(p['isin']).bfill()
+    apart = lambda a, b: (a / b - 1).abs()  # noqa: E731
+    p = p[on | last.isna() | after.isna() | ~(apart(after, last).le(0.2) & apart(p['close'], last).gt(0.25) & apart(p['close'], after).gt(0.25))]
     return p.drop(columns='_r').assign(exchange='NSE', series='EQ').reset_index(drop=True)
 
 
