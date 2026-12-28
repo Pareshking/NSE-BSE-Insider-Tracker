@@ -771,8 +771,9 @@ an exchange.
 
 | Source (`source`) | Where | Levels |
 |---|---|---|
-| `nse` | `www.nseindia.in/api/quote-equity?symbol=SYM`, key `industryInfo` (one call per symbol of `securities` with an INE ISIN). **Not answering**: HTTP 403 from the dev container and from GitHub's runners on both `www.nseindia.com` and `www.nseindia.in` (19 Nov 2026, the workflow's probe job; still so on 21 Nov); the collector keeps asking and stops NSE for the night on a refusal | `macro`, `sector`, `industry`, `basicIndustry` |
+| `nse` | (28 Dec 2026) The address NSE's quote page asks now, `www.nseindia.in/api/NextApi/apiClient/GetQuoteApi`: `functionName=getMetaData&symbol=SYM` for the share's series, then `functionName=getSymbolData&marketType=N&series=SM&symbol=SYM` (a wrong series is a 404), block `equityResponse[0].secInfo`. The old `/api/quote-equity` answers 403. GitHub's runners are refused at both (probe of 28 Dec), a cloud session is answered: `scripts/nse_industry_list.py` reads the companies with no full industry into `reference_data/nse_industry.csv` (one row each, `read_on`), and the build lays them into `archive/industry/nse.parquet`, where a later answer wins | `macro`, `sector`, `industryInfo`, `basicIndustry` |
 | `bse` | `api.bseindia.com/BseIndiaAPI/api/ComHeadernew/w?quotetype=EQ&scripcode=CODE&seriesid=` (the quote page header), for BSE's active equity scrips (`ListofScripData/w`, 4,849 with an INE ISIN), those NSE cannot cover first, then the rest (so every company has BSE's words while NSE refuses). Plain requests answer from GitHub's runners. Fetched 19 Nov 2026 (`tests/fixtures/industry/`) | `Sector`, `IndustryNew`, `IGroup`, `ISubGroup`: the same scheme and words as NSE's (ABB: Industrials / Capital Goods / Electrical Equipment / Heavy Electrical Equipment on both) |
+| `paresh` | (28 Dec 2026, owner's decision) `reference_data/paresh_industry.csv`, copied from the owner's Paresh repository (2,438 companies, read there from Screener's company pages 24 Nov to 24 Dec 2026), placed by NSE symbol; only where neither exchange has classified the company yet, and replaced by NSE's answer once there is one (2 of 87 checked against NSE differed) | All four, in NSE's words |
 | `nse_index` | (28 Dec 2026) The member lists of NSE's index company, `www.niftyindices.com/IndexConstituent/ind_niftysmelist.csv` (532 SME companies) and `ind_niftytotalmarket_list.csv`: the sector in NSE's words; the macro sector follows from it; industry and basic industry empty. Before the VR export, whose industry stays in `vr_industry`. Kept in `archive/industry/nse_index.parquet`, raw in `raw_v2/nse/index_members/` |
 | `vr_master` | The Value Research export (`reference_data/security_master_20260901.csv`), placed by NSE symbol or BSE code as in `securities`; only where neither exchange classifies the ISIN | Its own two levels, in `sector` and `industry`; `macro` and `basic_industry` empty. Its words are not the exchanges' ("Financial", not "Financial Services") |
 
@@ -784,8 +785,8 @@ empty for all 5,141 active scrips on 19 Nov 2026, so it gives the list of scrips
 | `isin` | The company's ISIN (INE...; fund units and partly paid lines are left out). One row each |
 | `nse_symbol`, `bse_code` | From `securities` where it knows the ISIN, else from the answer (or the VR export) |
 | `macro`, `sector`, `industry`, `basic_industry` | The four levels as the source printed them; a level left blank is empty, never filled from another level or source |
-| `source` | `nse` (wins when both exchanges classify the ISIN), `bse`, or `vr_master` |
-| `as_of` | The day the answer was fetched (UTC date); for `vr_master` the export's date (2026-09-01) |
+| `source` | `nse` (wins when both exchanges classify the ISIN), `bse`, `paresh`, `nse_index` or `vr_master` |
+| `as_of` | The day the answer was fetched (UTC date); for `paresh` the day that list was read, for `vr_master` the export's date (2026-09-01) |
 
 A company no source classifies has no row; `clean/reports/industry/{date}.json` counts them
 (`securities_without_class`). Site: `store.industry_of(isin)` and `store.with_industry(df)` (joins the four levels

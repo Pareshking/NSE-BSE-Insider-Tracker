@@ -1,0 +1,201 @@
+nse_symbol,isin,macro,sector,industry,basic_industry,read_on
+AATMAJ,INE0OB201016,Healthcare,Healthcare,Healthcare Services,Hospital,2026-12-28
+ACTIVEINFR,INE0KLO01025,Consumer Discretionary,Realty,Realty,Residential Commercial Projects,2026-12-28
+AGARWALFT,INE0MLA01012,Industrials,Capital Goods,Industrial Products,Glass - Industrial,2026-12-28
+AGARWALTUF,INE0P8X01016,Industrials,Capital Goods,Industrial Products,Glass - Industrial,2026-12-28
+AGNI,INE0LF301013,Industrials,Construction,Construction,Civil Construction,2026-12-28
+AGUL,INE0O6N01012,Industrials,Capital Goods,Industrial Products,Aluminium Copper & Zinc Products,2026-12-28
+AILIMITED,INE0CAJ01017,Industrials,Construction,Construction,Civil Construction,2026-12-28
+ALLETEC,INE0M2X01012,Information Technology,Information Technology,IT - Software,Computers - Software & Consulting,2026-12-28
+AMBANIORGO,INE00C501018,Commodities,Chemicals,Chemicals & Petrochemicals,Specialty Chemicals,2026-12-28
+AMEYA,INE0KT901015,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+AMIABLE,INE0MTP01013,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+ANLON,INE0LR101013,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+APRAMEYA,INE0LQG01010,Healthcare,Healthcare,Healthcare Equipment & Supplies,Medical Equipment & Supplies,2026-12-28
+APS,INE0P0001010,Industrials,Capital Goods,Electrical Equipment,Other Electrical Equipment,2026-12-28
+ARABIAN,INE08NJ01024,Energy,Oil Gas & Consumable Fuels,Petroleum Products,Lubricants,2026-12-28
+ARIHANTACA,INE0NCC01015,Consumer Discretionary,Consumer Services,Other Consumer Services,Education,2026-12-28
+ARISTO,INE082101010,Commodities,Chemicals,Fertilizers & Agrochemicals,Pesticides & Agrochemicals,2026-12-28
+ARVINDPORT,INE0P4T01013,Services,Services,Transport Services,Shipping,2026-12-28
+ASCOM,INE08KD01015,Financial Services,Financial Services,Finance,Non Banking Financial Company (NBFC),2026-12-28
+ASHALOG,INE0LAA01017,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+ATMASTCO,INE05DH01017,Industrials,Construction,Construction,Civil Construction,2026-12-28
+AUROIMPEX,INE0NUL01018,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+AUSL,INE01YQ01013,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+BASILIC,INE0OCC01013,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Media & Entertainment,2026-12-28
+BAWEJA,INE0JFJ01011,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Film Production Distribution & Exhibition,2026-12-28
+BEWLTD,INE0HQI01014,Industrials,Capital Goods,Industrial Manufacturing,Industrial Products,2026-12-28
+BIRDYS,INE0PC901019,Consumer Discretionary,Consumer Services,Leisure Services,Restaurants,2026-12-28
+BIRET,INE0FDU25010,Consumer Discretionary,Realty,Realty,Real Estate Investment Trusts (REITs),2026-12-28
+BMETRICS,INE0I3Y01014,Services,Services,Commercial Services & Supplies,Trading & Distributors,2026-12-28
+CADSYS,INE090Y01013,Services,Services,Commercial Services & Supplies,Business Process Outsourcing (BPO)/ Knowledge Process Outsourcing (KPO),2026-12-28
+CELLECOR,INE0OMO01025,Consumer Discretionary,Consumer Durables,Consumer Durables,Consumer Electronics,2026-12-28
+CELLPOINT,INE0O0001013,Consumer Discretionary,Consumer Services,Retailing,Speciality Retail,2026-12-28
+CHANDAN,INE0B2N01016,Healthcare,Healthcare,Healthcare Services,Healthcare Service Provider,2026-12-28
+CLSL,INE00NH01017,Commodities,Chemicals,Fertilizers & Agrochemicals,Pesticides & Agrochemicals,2026-12-28
+CMNL,INE06PV01010,Commodities,Metals & Mining,Ferrous Metals,Sponge Iron,2026-12-28
+CMRSL,INE075Z01011,Consumer Discretionary,Media Entertainment & Publication,Media,Advertising & Media Agencies,2026-12-28
+CONNPLEX,INE0EAS01014,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Film Production Distribution & Exhibition,2026-12-28
+COOLCAPS,INE0HS001028,Industrials,Capital Goods,Industrial Products,Packaging,2026-12-28
+CRAYONS,INE0OFK01019,Consumer Discretionary,Media Entertainment & Publication,Media,Advertising & Media Agencies,2026-12-28
+DCCL,INE04Q901010,Financial Services,Financial Services,Finance,Non Banking Financial Company (NBFC),2026-12-28
+DENEERS,INE0JWV01011,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+DENTALKART,INE0N5801013,Healthcare,Healthcare,Healthcare Equipment & Supplies,Medical Equipment & Supplies,2026-12-28
+DHANSA,INE0M3I01029,Commodities,Chemicals,Fertilizers & Agrochemicals,Pesticides & Agrochemicals,2026-12-28
+DHTL,INE0OGG01015,Consumer Discretionary,Consumer Services,Other Consumer Services,E-Learning,2026-12-28
+DIVINEHIRA,INE0NA501011,Consumer Discretionary,Consumer Durables,Consumer Durables,Gems Jewellery And Watches,2026-12-28
+DKEGL,INE0GN101014,Industrials,Capital Goods,Industrial Products,Packaging,2026-12-28
+DRONE,INE0P7201019,Consumer Discretionary,Consumer Services,Other Consumer Services,Education,2026-12-28
+DTL,INE0JRD01019,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+DUCOL,INE0LZO01015,Commodities,Chemicals,Chemicals & Petrochemicals,Dyes And Pigments,2026-12-28
+DUGLOBAL,INE0HPK01020,Consumer Discretionary,Consumer Services,Leisure Services,Tour Travel Related Services,2026-12-28
+DURLAX,INE0OUW01013,Consumer Discretionary,Consumer Durables,Consumer Durables,Furniture Home Furnishing,2026-12-28
+DYNAMIC,INE0DZ701010,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+EFACTOR,INE0KFF01017,Consumer Discretionary,Consumer Services,Other Consumer Services,Other Consumer Services,2026-12-28
+EMBASSY,INE041025011,Consumer Discretionary,Realty,Realty,Real Estate Investment Trusts (REITs),2026-12-28
+FIDEL,INE0LQQ01019,Information Technology,Information Technology,IT - Software,Computers - Software & Consulting,2026-12-28
+FINBUD,INE0EDU01014,Financial Services,Financial Services,Financial Technology (Fintech),Financial Technology (Fintech),2026-12-28
+FOCE,INE0I7D01019,Consumer Discretionary,Consumer Durables,Consumer Durables,Gems Jewellery And Watches,2026-12-28
+GML,INE09A801015,Healthcare,Healthcare,Healthcare Equipment & Supplies,Medical Equipment & Supplies,2026-12-28
+GOLDKART,INE06MH01016,Consumer Discretionary,Consumer Durables,Consumer Durables,Gems Jewellery And Watches,2026-12-28
+GRCL,INE0LVM01018,Industrials,Capital Goods,Industrial Products,Rubber,2026-12-28
+GREENCHEF,INE0O7P01015,Consumer Discretionary,Consumer Durables,Consumer Durables,Household Appliances,2026-12-28
+GSTL,INE00WS01056,Information Technology,Information Technology,IT - Services,IT Enabled Services,2026-12-28
+HOLMARC,INE0LXA01019,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+HOMESFY,INE0N7F01017,Consumer Discretionary,Realty,Realty,Real Estate related services,2026-12-28
+IBLFL,INE0O7401018,Financial Services,Financial Services,Finance,Non Banking Financial Company (NBFC),2026-12-28
+INFLUX,INE0MYZ01012,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+INFOLLION,INE0NNZ01013,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+INM,INE0OPC01015,Consumer Discretionary,Consumer Durables,Consumer Durables,Furniture Home Furnishing,2026-12-28
+INSPIRE,INE0NDX01019,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Media & Entertainment,2026-12-28
+IPHL,INE0DHF01018,Commodities,Chemicals,Chemicals & Petrochemicals,Specialty Chemicals,2026-12-28
+IPSL,INE02EE01019,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+ISHAN,INE0LCW01025,Industrials,Capital Goods,Industrial Manufacturing,Industrial Products,2026-12-28
+ITTL,INE070Y01023,Consumer Discretionary,Automobile and Auto Components,Auto Components,Tyres & Rubber Products,2026-12-28
+JAINAM,INE02KC01010,Commodities,Metals & Mining,Ferrous Metals,Ferro & Silica Manganese,2026-12-28
+JFLLIFE,INE0LA901015,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+JIWANRAM,INE0N5H01017,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+K2INFRA,INE0DEZ01013,Industrials,Construction,Construction,Civil Construction,2026-12-28
+KANDARP,INE0MOT01016,Services,Services,Commercial Services & Supplies,Business Process Outsourcing (BPO)/ Knowledge Process Outsourcing (KPO),2026-12-28
+KARNIKA,INE0MGA01012,Consumer Discretionary,Textiles,Textiles & Apparels,Garments & Apparels,2026-12-28
+KCK,INE0J1E01027,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Other Agricultural Products,2026-12-28
+KDL,INE0O4R01018,Telecommunication,Telecommunication,Telecom - Services,Telecom - Infrastructure,2026-12-28
+KHFM,INE00UG01014,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+KONTOR,INE0KZ301010,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+KORE,INE0J6801010,Consumer Discretionary,Consumer Services,Retailing,Diversified Retail,2026-12-28
+KRISHCA,INE0NR701018,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+LLOYDS,INE0DTQ01028,Consumer Discretionary,Consumer Services,Leisure Services,Wellness,2026-12-28
+LRRPL,INE0H4B01011,Industrials,Capital Goods,Industrial Products,Rubber,2026-12-28
+MADHAVBAUG,INE0JR301013,Healthcare,Healthcare,Healthcare Equipment & Supplies,Medical Equipment & Supplies,2026-12-28
+MADHUSUDAN,INE0P6701019,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Food Products,Other Food Products,2026-12-28
+MAGSON,INE0O1S01012,Consumer Discretionary,Consumer Services,Retailing,Diversified Retail,2026-12-28
+MAKS,INE0CDK01019,Industrials,Capital Goods,Industrial Products,Compressors Pumps & Diesel Engines,2026-12-28
+MAL,INE00C401011,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+MARINETRAN,INE0P1P01017,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+MASTER,INE0OJM01017,Industrials,Capital Goods,Industrial Products,Plastic Products - Industrial,2026-12-28
+MAXPOSURE,INE0ECC01022,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Media & Entertainment,2026-12-28
+MCON,INE0O4M01019,Commodities,Construction Materials,Other Construction Materials,Other Construction Materials,2026-12-28
+MEGAFLEX,INE0G1D01014,Industrials,Capital Goods,Industrial Products,Packaging,2026-12-28
+MONOPHARMA,INE0OIP01012,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+MOS,INE0N7S01028,Financial Services,Financial Services,Financial Technology (Fintech),Financial Technology (Fintech),2026-12-28
+MOXSH,INE0N6D01014,Consumer Discretionary,Consumer Services,Other Consumer Services,Education,2026-12-28
+NAMOEWASTE,INE08NZ01012,Utilities,Utilities,Other Utilities,Waste Management,2026-12-28
+NEELAM,INE0N1401016,Consumer Discretionary,Textiles,Textiles & Apparels,Other Textile Products,2026-12-28
+NIDAN,INE0J6L01013,Healthcare,Healthcare,Healthcare Services,Healthcare Service Provider,2026-12-28
+NIKITA,INE0FLF01015,Commodities,Forest Materials,Paper Forest & Jute Products,Paper & Paper Products,2026-12-28
+NIRMAN,INE0OK701014,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Other Agricultural Products,2026-12-28
+ONDOOR,INE00ER01015,Consumer Discretionary,Consumer Services,Retailing,Diversified Retail,2026-12-28
+ORIANA,INE0OUT01027,Industrials,Capital Goods,Electrical Equipment,Other Electrical Equipment,2026-12-28
+PARAGON,INE0N4G01012,Commodities,Chemicals,Chemicals & Petrochemicals,Dyes And Pigments,2026-12-28
+PARTYCRUS,INE06ZX01015,Consumer Discretionary,Consumer Services,Other Consumer Services,Other Consumer Services,2026-12-28
+PENTAGON,INE0ORS01017,Industrials,Capital Goods,Industrial Products,Rubber,2026-12-28
+PHANTOMFX,INE0MLZ01019,Consumer Discretionary,Media Entertainment & Publication,Entertainment,Media & Entertainment,2026-12-28
+PHOGLOBAL,INE0FPO01018,Services,Services,Commercial Services & Supplies,Trading & Distributors,2026-12-28
+PRAMARA,INE0O7A01017,Consumer Discretionary,Media Entertainment & Publication,Media,Advertising & Media Agencies,2026-12-28
+PRECISION,INE0HKW01018,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+PREMIUM,INE0M1F01011,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+PRIMECAB,INE0CQA01020,Industrials,Capital Goods,Industrial Products,Cables - Electricals,2026-12-28
+PRITIKA,INE0MJQ01020,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+PRLIND,INE0CFG01012,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+PROPEQUITY,INE0KN801013,Consumer Discretionary,Realty,Realty,Real Estate related services,2026-12-28
+PROV,INE0ONE01016,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Food Products,Other Food Products,2026-12-28
+PURPLEUTED,INE0P5R01014,Consumer Discretionary,Textiles,Textiles & Apparels,Garments & Apparels,2026-12-28
+QFIL,INE0O1M01015,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+QUADPRO,INE0GOJ01027,Information Technology,Information Technology,IT - Services,IT Enabled Services,2026-12-28
+QUICKTOUCH,INE0K4D01020,Services,Services,Commercial Services & Supplies,Trading & Distributors,2026-12-28
+QVCEL,INE0KZF01015,Commodities,Metals & Mining,Ferrous Metals,Ferro & Silica Manganese,2026-12-28
+RAPPID,INE0MVO01012,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+RBMINFRA,INE0NA301016,Energy,Oil Gas & Consumable Fuels,Oil,Oil Equipment & Services,2026-12-28
+RCDL,INE0BZQ01011,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Edible Oil,2026-12-28
+REMUS,INE0O5T01011,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+REXPIPES,INE00D001018,Industrials,Capital Goods,Industrial Products,Plastic Products - Industrial,2026-12-28
+RICHA,INE0J1P01015,Information Technology,Information Technology,IT - Hardware,Computers Hardware & Equipments,2026-12-28
+RILINFRA,INE02OY01016,Industrials,Construction,Construction,Civil Construction,2026-12-28
+RITEZONE,INE0MRA01019,Commodities,Chemicals,Chemicals & Petrochemicals,Specialty Chemicals,2026-12-28
+ROYALARC,INE0EO401019,Industrials,Capital Goods,Industrial Products,Electrodes & Refractories,2026-12-28
+SABAR,INE0DZ101013,Industrials,Capital Goods,Industrial Products,Packaging,2026-12-28
+SADHAV,INE0K5H01010,Services,Services,Transport Services,Shipping,2026-12-28
+SAHAJSOLAR,INE0P4701011,Industrials,Capital Goods,Electrical Equipment,Other Electrical Equipment,2026-12-28
+SAHANA,INE0LEX01011,Information Technology,Information Technology,IT - Services,IT Enabled Services,2026-12-28
+SAJHOTELS,INE00MT01022,Consumer Discretionary,Consumer Services,Leisure Services,Hotels & Resorts,2026-12-28
+SANGANI,INE0OVI01010,Healthcare,Healthcare,Healthcare Services,Hospital,2026-12-28
+SAROJA,INE0PCL01011,Commodities,Chemicals,Chemicals & Petrochemicals,Specialty Chemicals,2026-12-28
+SATECH,INE0BSN01013,Information Technology,Information Technology,IT - Software,Computers - Software & Consulting,2026-12-28
+SATKARTAR,INE0NB801022,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+SEL,INE0O3O01017,Industrials,Capital Goods,Electrical Equipment,Other Electrical Equipment,2026-12-28
+SELLOWRAP,INE0IJF01013,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+SERVICE,INE0P1Q01015,Services,Services,Commercial Services & Supplies,Diversified Commercial Services,2026-12-28
+SHEETAL,INE04VX01019,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Other Agricultural Products,2026-12-28
+SHIGAN,INE03KJ01013,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+SHKSIL,INE0NON01025,Commodities,Metals & Mining,Ferrous Metals,Sponge Iron,2026-12-28
+SHREEDHAR,INE0K3301012,Consumer Discretionary,Textiles,Textiles & Apparels,Other Textile Products,2026-12-28
+SHREEOSFM,INE02S501018,Services,Services,Transport Services,Road Transport,2026-12-28
+SHRIAHIMSA,INE0DM401012,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Food Products,Other Food Products,2026-12-28
+SHRITECH,INE0OMF01015,Industrials,Capital Goods,Industrial Products,Plastic Products - Industrial,2026-12-28
+SHUBHLAXMI,INE01Z401013,Consumer Discretionary,Consumer Durables,Consumer Durables,Gems Jewellery And Watches,2026-12-28
+SIDDHIKA,INE0A1E01018,Consumer Discretionary,Consumer Durables,Consumer Durables,Paints,2026-12-28
+SINGLON,INE01ZJ01015,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+SJLOGISTIC,INE0F3301020,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+SKP,INE0KZA01016,Industrials,Capital Goods,Industrial Products,Abrasives & Bearings,2026-12-28
+SOCL,INE0CTB01014,Energy,Oil Gas & Consumable Fuels,Petroleum Products,Lubricants,2026-12-28
+SONUINFRA,INE0JZA01018,Industrials,Construction,Construction,Civil Construction,2026-12-28
+SOTAC,INE0O2D01012,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+SPRL,INE0JW501011,Industrials,Capital Goods,Industrial Products,Electrodes & Refractories,2026-12-28
+SRIVASAVI,INE0NPI01014,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+SSFL,INE0ON201012,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Food Products,Other Food Products,2026-12-28
+SWASTIK,INE0DGC01025,Industrials,Capital Goods,Industrial Products,Iron & Steel Products,2026-12-28
+SYLVANPLY,INE01IH01015,Consumer Discretionary,Consumer Durables,Consumer Durables,Plywood Boards/ Laminates,2026-12-28
+SYNOPTICS,INE0BTR01012,Information Technology,Information Technology,IT - Services,IT Enabled Services,2026-12-28
+SYSTANGO,INE0O7R01011,Information Technology,Information Technology,IT - Software,Computers - Software & Consulting,2026-12-28
+TAPIFRUIT,INE0M7001010,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Food Products,Packaged Foods,2026-12-28
+TBI,INE0N2D01013,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Other Agricultural Products,2026-12-28
+TECHERA,INE0JQS01019,Industrials,Capital Goods,Aerospace & Defense,Aerospace & Defense,2026-12-28
+TGL,INE0K6601012,Industrials,Construction,Construction,Civil Construction,2026-12-28
+TIMESCAN,INE0IJY01014,Services,Services,Transport Services,Logistics Solution Provider,2026-12-28
+TRANSTEEL,INE0NVI01020,Consumer Discretionary,Consumer Durables,Consumer Durables,Furniture Home Furnishing,2026-12-28
+TRIDHYA,INE0LWY01029,Information Technology,Information Technology,IT - Software,Software Products,2026-12-28
+TUNWAL,INE0OXV01027,Consumer Discretionary,Automobile and Auto Components,Automobiles,2/3 Wheelers,2026-12-28
+UCL,INE00NI01015,Commodities,Chemicals,Chemicals & Petrochemicals,Dyes And Pigments,2026-12-28
+UMA,INE067901012,Industrials,Capital Goods,Industrial Products,Packaging,2026-12-28
+UNILEX,INE0B2801011,Commodities,Chemicals,Chemicals & Petrochemicals,Dyes And Pigments,2026-12-28
+URBAN,INE0O0201019,Utilities,Utilities,Other Utilities,Waste Management,2026-12-28
+USASEEDS,INE0CBM01019,Fast Moving Consumer Goods,Fast Moving Consumer Goods,Agricultural Food & other Products,Other Agricultural Products,2026-12-28
+USHAFIN,INE0LS001014,Financial Services,Financial Services,Finance,Non Banking Financial Company (NBFC),2026-12-28
+UTSSAV,INE06IJ01010,Consumer Discretionary,Consumer Durables,Consumer Durables,Gems Jewellery And Watches,2026-12-28
+UWCSL,INE00F301010,Consumer Discretionary,Automobile and Auto Components,Auto Components,Auto Components & Equipments,2026-12-28
+VEEKAYEM,INE0KTW01013,Consumer Discretionary,Textiles,Textiles & Apparels,Garments & Apparels,2026-12-28
+VERTEXPLUS,INE0NLB01018,Information Technology,Information Technology,IT - Services,IT Enabled Services,2026-12-28
+VIAZ,INE0MO401019,Consumer Discretionary,Automobile and Auto Components,Auto Components,Tyres & Rubber Products,2026-12-28
+VICTORYEV,INE0F8901022,Consumer Discretionary,Automobile and Auto Components,Automobiles,2/3 Wheelers,2026-12-28
+VILAS,INE0AZY01017,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+VILINBIO,INE0L4V01013,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+VINSYS,INE0OSJ01014,Consumer Discretionary,Consumer Services,Other Consumer Services,Education,2026-12-28
+VINYAS,INE0OLS01010,Industrials,Capital Goods,Industrial Manufacturing,Industrial Products,2026-12-28
+VISDEM,INE0OWX01025,Consumer Discretionary,Consumer Durables,Consumer Durables,Consumer Electronics,2026-12-28
+VIVO,INE0IA701014,Telecommunication,Telecommunication,Telecom - Services,Other Telecom Services,2026-12-28
+VMARCIND,INE0GXK01018,Industrials,Capital Goods,Industrial Products,Cables - Electricals,2026-12-28
+WALPAR,INE0G2G01015,Healthcare,Healthcare,Pharmaceuticals & Biotechnology,Pharmaceuticals,2026-12-28
+WOL3D,INE0OO201011,Industrials,Capital Goods,Industrial Products,Other Industrial Products,2026-12-28
+YCCL,INE08S201019,Commodities,Chemicals,Chemicals & Petrochemicals,Dyes And Pigments,2026-12-28
+YUDIZ,INE09FA01019,Information Technology,Information Technology,IT - Software,Computers - Software & Consulting,2026-12-28
+ZTECH,INE0ISZ01012,Utilities,Utilities,Other Utilities,Waste Management,2026-12-28

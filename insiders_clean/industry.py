@@ -2,15 +2,21 @@
 
 Both exchanges publish the same four-level scheme (macro-economic sector > sector > industry > basic industry):
 
-* NSE: `/api/quote-equity?symbol=SYM`, key `industryInfo` with `macro`, `sector`, `industry`, `basicIndustry`.
-  One call per symbol. NSE refused this code's container (Akamai 403, 19 Nov 2026), so it is read from GitHub's
-  runners like every other NSE collector.
+* NSE: the address its quote page uses since the page was rebuilt, `/api/NextApi/apiClient/GetQuoteApi` with
+  `functionName=getMetaData&symbol=SYM` (its series) and `functionName=getSymbolData&marketType=N&series=EQ&symbol=SYM`:
+  `equityResponse[0].secInfo` has `macro`, `sector`, `industryInfo` and `basicIndustry` (28 Dec 2026; a wrong series is a
+  404). The old `/api/quote-equity` (`industryInfo` as a block) answers 403 everywhere and is read from raw only. What the
+  runners were refused was read in a cloud session and is in reference_data/nse_industry.csv (`saved_rows`).
 * BSE: `ComHeadernew/w?quotetype=EQ&scripcode=CODE&seriesid=`, the header of BSE's quote page, with `Sector`,
   `IndustryNew`, `IGroup`, `ISubGroup` (ABB, 500002: Industrials / Capital Goods / Electrical Equipment / Heavy
   Electrical Equipment, the same four names as NSE's). One call per scrip, fetched 19 Nov 2026 (fixtures in
   tests/fixtures/industry/). BSE's scrip master (`ListofScripData/w`, and its CSV `LitsOfScripCSVDownload/w`)
   gives the list of active scrips with ISIN, but its industry fields came back empty for all 5,141 scrips on
   19 Nov 2026 (`INDUSTRY` null; the CSV's last five columns blank), so it is read for the list only.
+* `paresh` (28 Dec 2026, the owner's decision): reference_data/paresh_industry.csv, copied from the owner's Paresh repository
+  (data/reference/nse_classification.csv, 2,438 companies, all four levels in NSE's words, read there from Screener's company pages
+  between 24 Nov and 24 Dec 2026). Only for a company neither exchange has classified yet; of 87 checked against NSE's own answers
+  on 28 Dec, 2 differed, so NSE's answer replaces it as soon as there is one.
 * `nse_index` (28 Dec 2026): the member lists of NSE's own index company (niftyindices.com, `ind_niftysmelist.csv` with 532 SME
   companies, `ind_niftytotalmarket_list.csv`), one level, the sector, in NSE's words. For companies that trade on NSE only,
   which its quote page would class but refuses to our runners. The macro sector follows from the sector (each sector of the
@@ -58,6 +64,13 @@ def parse_nse(payload, symbol: str) -> dict:
     """One quote-equity answer -> an archive row (without fetched_at)."""
     row = {'nse_symbol': str(symbol).strip().upper(), 'isin': None, **{k: None for k in LEVELS}, 'status': 'error'}
     if not isinstance(payload, dict):
+        return row
+    if 'equityResponse' in payload:        # the quote page's address since 2026
+        one = (payload['equityResponse'] or [None])[0]
+        meta, sec = ((one or {}).get(k) if isinstance((one or {}).get(k), dict) else {} for k in ('metaData', 'secInfo'))
+        row.update(isin=_v(meta.get('isinCode')), macro=_v(sec.get('macro')), sector=_v(sec.get('sector')), industry=_v(sec.get('industryInfo')),
+                   basic_industry=_v(sec.get('basicIndustry')))
+        row['status'] = 'not_found' if not one else OK if any(row[k] for k in LEVELS) else 'no_industry'
         return row
     info = payload.get('info') if isinstance(payload.get('info'), dict) else {}
     meta = payload.get('metadata') if isinstance(payload.get('metadata'), dict) else {}
@@ -126,7 +139,8 @@ def parse_raw(exchange: str, record: dict, body: bytes | None) -> dict | None:
     except ValueError:
         payload = None   # an HTML page where JSON was due: the fetch recorded it as `error` too
     if exchange == 'nse':
-        if '/api/quote-equity' not in str(record.get('url') or ''):
+        url = str(record.get('url') or '')
+        if '/api/quote-equity' not in url and 'functionName=getSymbolData' not in url:
             return None
         key = _v(covers.get('symbol')) or _v(_key_from_url(record.get('url'), 'symbol'))
         row = parse_nse(payload, key) if key else None
@@ -174,6 +188,25 @@ def merge(old: pd.DataFrame | None, new: pd.DataFrame | None, key: str, columns)
     return df.sort_values('fetched_at', kind='stable').drop_duplicates(key, keep='last').reset_index(drop=True)
 
 
+def saved_rows(path) -> pd.DataFrame | None:
+    """reference_data/nse_industry.csv (NSE's answers read in a cloud session, `read_on` a day each) as archive rows."""
+    from pathlib import Path
+    if not Path(path).exists():
+        return None
+    d = pd.read_csv(path, dtype=str)
+    return d.assign(status=OK, fetched_at=pd.to_datetime(d['read_on'])).reindex(columns=NSE_ARCHIVE_COLUMNS)
+
+
+def paresh_rows(path) -> pd.DataFrame | None:
+    """reference_data/paresh_industry.csv -> nse_symbol, the four levels, checked (the day that list was read)."""
+    from pathlib import Path
+    if not Path(path).exists():
+        return None
+    d = pd.read_csv(path, dtype=str).rename(columns={'Symbol': 'nse_symbol', 'Macro': 'macro', 'Sector': 'sector', 'Industry': 'industry',
+                                                     'Basic_Industry': 'basic_industry', 'Checked': 'checked'})
+    return d[['nse_symbol', *LEVELS, 'checked']].dropna(subset=['nse_symbol', 'basic_industry']).reset_index(drop=True)
+
+
 def _letters(x) -> str:
     return ''.join(c for c in str(x).lower() if c.isalpha())
 
@@ -194,9 +227,9 @@ def _as_of(ts) -> pd.Timestamp:
 
 
 def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.DataFrame | None = None,
-          vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
-    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else NSE's index lists' sector,
-    else the VR export's.
+          vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None, paresh: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else the Paresh list's (four
+    levels, by symbol), else NSE's index lists' sector, else the VR export's.
     `securities` (clean/current/securities.parquet) supplies the other exchange's identifier and places a VR row
     by symbol or code (as insiders_clean/securities.py does). Returns (table, counts)."""
     sec = securities if securities is not None else pd.DataFrame(columns=['isin', 'nse_symbol', 'bse_code'])
@@ -207,7 +240,7 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
     isin_by_nse = {s: i for i, s in nse_of.items() if s}
     isin_by_bse = {c: i for i, c in bse_of.items() if c}
     out: dict[str, dict] = {}
-    counts = {'nse': 0, 'bse': 0, 'nse_index': 0, 'vr_master': 0}
+    counts = {'nse': 0, 'bse': 0, 'paresh': 0, 'nse_index': 0, 'vr_master': 0}
 
     def add(isin, src, levels, as_of, nse_symbol=None, bse_code=None):
         out[isin] = {'isin': isin, 'nse_symbol': nse_of.get(isin) or nse_symbol,
@@ -225,6 +258,10 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
                 counts[src] -= 1   # two symbols of one ISIN: the later answer stands
             add(isin, src, {k: _v(r.get(k)) for k in LEVELS}, _as_of(r['fetched_at']),
                 **({key: str(r[key])}))
+    for r in (paresh.to_dict('records') if paresh is not None else []):
+        isin = _company_isin(isin_by_nse.get(str(r['nse_symbol']).strip().upper()))
+        if isin and isin not in out:
+            add(isin, 'paresh', {k: _v(r.get(k)) for k in LEVELS}, _as_of(r['checked']))
     if index is not None and not index.empty:
         macro_of, word = {}, {}     # the scheme's own spelling ("Oil, Gas & Consumable Fuels"; the lists leave commas out) and macro sector
         for sector, macro in {(v['sector'], v['macro']) for v in out.values() if v['source'] in ('nse', 'bse') and v['sector']}:

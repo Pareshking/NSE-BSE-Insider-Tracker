@@ -12,8 +12,9 @@ raw_v2/bse/comheadernew/ and raw_v2/bse/scrip_list/), then parsed.
 call), and archive/industry/{nse,bse}.parquet to see what is due. Due = never fetched, then the oldest answers past
 their age (an `ok` after 30 days, anything else after 7), at most `--limit` per exchange and within `--minutes`.
 BSE is asked first for scrips NSE cannot cover (no NSE symbol for the ISIN, or NSE gave no classification), then for
-the rest: NSE refused its quote API from GitHub's runners on 19 Nov 2026 (HTTP 403 on www.nseindia.com and
-www.nseindia.in), so until it answers BSE's classification stands for every company. NSE wins whenever it has one. NSE and BSE run side by side, each at its own client's pace (NSE 3-5 s a call, BSE 4-6 s); a refusal
+the rest: NSE refuses its quote API from GitHub's runners (HTTP 403 on www.nseindia.com and www.nseindia.in, 19 Nov and 28 Dec
+2026), so BSE's classification stands for a company BSE lists; the rest are in reference_data/nse_industry.csv, read in a cloud session
+(scripts/nse_industry_list.py). NSE wins whenever it has one. NSE and BSE run side by side, each at its own client's pace (NSE 3-5 s a call, BSE 4-6 s); a refusal
 (401/403/429) stops that exchange for the run. New answers go to DIR/{nse,bse}.parquet, rewritten every 25 answers.
 
 Saved as it goes (19 and 20 Nov 2026 two full runs lost every answer: the raw flush and the artifact upload ran only
@@ -41,6 +42,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -55,6 +57,7 @@ from raw_capture import capture  # noqa: E402
 # The quote API sits behind NSE's quote page: the session first visits the home page and that page for its cookies,
 # and each call names the page as its Referer, as NSE's own page does. The host is a setting (NSE_QUOTE_HOST) because
 # the probe on 19 Nov 2026 found the client's www.nseindia.in refused (403) for this API from GitHub's runners.
+NSE_QUOTE = '/api/NextApi/apiClient/GetQuoteApi'      # what NSE's quote page calls; /api/quote-equity answers 403 since Nov 2026
 NSE_HOSTS = ('https://www.nseindia.com', NSE_BASE)
 NSE_HOST = os.environ.get('NSE_QUOTE_HOST', '').strip().rstrip('/') or NSE_HOSTS[0]
 BSE_HEADER = 'ComHeadernew/w'
@@ -66,6 +69,8 @@ INDEX_URL = 'https://www.niftyindices.com/IndexConstituent/'
 INDEX_LISTS = ('ind_niftysmelist.csv', 'ind_niftytotalmarket_list.csv')
 CLEAN_KEY = 'clean/current/industry.parquet'
 SECURITIES_KEY = 'clean/current/securities.parquet'
+PARESH = ROOT / 'reference_data' / 'paresh_industry.csv'   # the owner's other repository's list, for what neither exchange has given
+SAVED_NSE = ROOT / 'reference_data' / 'nse_industry.csv'   # NSE's answers read in a cloud session (insiders_clean.industry.saved_rows)
 VR_PATH = ROOT / 'reference_data' / 'security_master_20260901.csv'
 IST = timezone(timedelta(hours=5, minutes=30))
 CHECKPOINT = 25          # the local folder (the run's artifact) is rewritten every this many answers
@@ -139,7 +144,10 @@ def fetch_nse(symbols, report: dict, deadline: float, out: Path | None = None, n
         current['symbol'] = sym
         try:
             nse.s.headers['Referer'] = f'{host}/get-quotes/equity?symbol={sym}'
-            j = nse.get(f'{host}/api/quote-equity?symbol={sym}', timeout=30)
+            at, q = f'{host}{NSE_QUOTE}', quote(sym, safe='')
+            meta = nse.get(f'{at}?functionName=getMetaData&symbol={q}', timeout=30)
+            series = [x for k in ('activeSeries', 'tempSuspendedSeries') for x in (meta.get(k) or [])] if isinstance(meta, dict) else []
+            j = nse.get(f'{at}?functionName=getSymbolData&marketType=N&series={quote(series[0])}&symbol={q}', timeout=30) if series else {}
         except NSEBlocked as exc:
             rep['stopped'] = f'refused ({exc}) after {n} symbols'
             break
@@ -564,9 +572,10 @@ def build(r2, src: Path | None, day, report: dict, dry_run: bool = False) -> dic
         local[k] = pd.read_parquet(f) if f is not None and f.exists() else None
         report[f'{k}_new_answers'] = 0 if local[k] is None else int(len(local[k]))
     arch, staged, raw = on_file(r2, report)
-    merged = known_answers(arch, staged, raw, local)
+    saved = {'nse': I.saved_rows(SAVED_NSE)}
+    merged = known_answers(arch, staged, raw, saved, local)
     for k, _, _ in EXCHANGES:
-        added = sum(0 if d.get(k) is None else int(len(d[k])) for d in (staged, raw, local))
+        added = sum(0 if d.get(k) is None else int(len(d[k])) for d in (staged, raw, saved, local))
         report[f'{k}_archive'] = {'rows_before': 0 if arch[k] is None else int(len(arch[k])),
                                   'rows': int(len(merged[k])),
                                   'status': merged[k]['status'].value_counts().to_dict() if len(merged[k]) else {}}
@@ -574,7 +583,7 @@ def build(r2, src: Path | None, day, report: dict, dry_run: bool = False) -> dic
             put_parquet(r2, ARCHIVE[k], merged[k])
     sec = read_parquet(r2, SECURITIES_KEY)
     vr = pd.read_csv(VR_PATH, dtype=str, keep_default_na=False) if VR_PATH.exists() else None
-    table, counts = I.build(merged['nse'], merged['bse'], sec, vr, read_parquet(r2, INDEX_KEY))
+    table, counts = I.build(merged['nse'], merged['bse'], sec, vr, read_parquet(r2, INDEX_KEY), I.paresh_rows(PARESH))
     report['clean'] = counts
     if src is not None and (src / 'fetch_report.json').exists():
         report['fetch'] = json.loads((src / 'fetch_report.json').read_text())
@@ -592,39 +601,6 @@ def build(r2, src: Path | None, day, report: dict, dry_run: bool = False) -> dic
     return report
 
 
-NSE_NEXT = 'https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi'
-
-
-def probe_nse_package(symbols, report: dict):
-    """The `nse` package's HTTP/2 session (as scripts/update_calendar.py uses on the runners): the old quote API and
-    NSE's newer quote API (NextApi getSymbolData / getMetaData), each answer printed and captured."""
-    import tempfile
-    rep = report.setdefault('nse_package', {})
-    try:
-        from nse import NSE
-        n = NSE(tempfile.mkdtemp(), server=True)
-    except Exception as exc:  # noqa: BLE001
-        rep['error'] = f'{type(exc).__name__}: {exc}'
-        return
-    for sym in symbols[:2]:
-        for name, url, params in (
-                ('quote_equity', f'{NSE_HOSTS[0]}/api/quote-equity', {'symbol': sym}),
-                ('next_symbol_data', NSE_NEXT, {'functionName': 'getSymbolData', 'marketType': 'N', 'series': 'EQ',
-                                                'symbol': sym}),
-                ('next_meta_data', NSE_NEXT, {'functionName': 'getMetaData', 'symbol': sym})):
-            time.sleep(3)
-            try:
-                r = n._session.get(url, params=params, timeout=30)
-            except Exception as exc:  # noqa: BLE001
-                rep[f'{sym} {name}'] = f'{type(exc).__name__}: {exc}'
-                continue
-            rep[f'{sym} {name}'] = f'HTTP {r.status_code}, {len(r.content)} bytes'
-            if r.status_code == 200:
-                capture('nse', name, r.content, url=url, params=params, status=r.status_code,
-                        content_type=r.headers.get('content-type'), covers={'symbol': sym})
-            print(f'--- {name} {sym} HTTP {r.status_code}\n{r.text[:6000]}')
-
-
 def probe(out: Path, symbols, codes, report: dict) -> dict:
     """No R2: fetch the given symbols and codes, print each answer and its parsed row, keep raw captures."""
     out.mkdir(parents=True, exist_ok=True)
@@ -633,8 +609,6 @@ def probe(out: Path, symbols, codes, report: dict) -> dict:
         df = fetch_nse(symbols, report, deadline, out / f'nse_{n}.parquet', NSEClient(), echo=True, host=host,
                        key=f'nse_{n}')
         print(host); print(df.to_string())
-    if symbols:
-        probe_nse_package(symbols, report)
     if codes:
         client = BSEClient(raw=RawCapture())
         try:

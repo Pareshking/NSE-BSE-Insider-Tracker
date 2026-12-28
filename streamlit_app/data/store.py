@@ -280,7 +280,7 @@ INDUSTRY_LEVELS = ('macro', 'sector', 'industry', 'basic_industry')
 def industry_of(isin, table: pd.DataFrame | None = None) -> dict | None:
     """One company's classification: {macro, sector, industry, basic_industry, source, as_of}, or None when no
     list classifies it. `source` says whose words they are: 'nse', 'bse' (the same four-level scheme),
-    'nse_index' (NSE's index lists: macro and sector, with the export's industry in `vr_industry`) or
+    'paresh' (the owner's other repository's list: four levels), 'nse_index' (NSE's index lists: macro and sector, with the export's industry in `vr_industry`) or
     'vr_master' (the Value Research export: its own two levels in `sector` and `industry`, macro and basic
     industry empty). A level the source left blank is None, never a guess."""
     t = industry_table() if table is None else table
