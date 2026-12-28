@@ -56,7 +56,7 @@ funds.render()
     assert 'Where did houses open a new position?' in html
     assert 'This month so far: what did funds buy and sell in bulk and block deals?' in html
     assert 'How is each house positioning?' in html
-    assert 'Is this complete?' in html and 'Navi Mutual Fund (its downloads page' in html
+    assert 'Is this complete?' in html and 'Union Mutual Fund (its site refuses' in html
     assert '2 fund houses compared' in html
     assert "Stocks held mostly by houses we don't read:</b> 1 of the 2 companies" in html
     assert 'Navi Small Cap Fund 3.10%' in html and '10%' in html
@@ -313,7 +313,7 @@ def test_missing_houses_names_the_ones_not_collected():
     fl = _fl()
     from collectors.mf_portfolios.houses import NOT_COLLECTED
     names = [n for n, _ in NOT_COLLECTED]
-    assert 'Navi Mutual Fund' in names and 'Kotak Mahindra Mutual Fund' not in names
+    assert 'Union Mutual Fund' in names and not {'Navi Mutual Fund', 'Kotak Mahindra Mutual Fund'} & set(names)
     mh = fl.missing_houses({'sbi'}, [('sbi', 'SBI'), ('hdfc', 'HDFC')], NOT_COLLECTED)
     assert mh['in'] == ['SBI'] and mh['absent'][0][0] == 'HDFC'
 

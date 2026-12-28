@@ -106,6 +106,9 @@ HOUSES = [
     # the Altiva file is one fund's (a specialised investment fund); May 2026 has only that in the index, so that month is not read
     House('edelweiss', 'Edelweiss Mutual Fund', apis2.EDELWEISS, must=r'edel_portfolio', exclude=r'altiva', api=_edelweiss),
     House('kotak', 'Kotak Mahindra Mutual Fund', KOTAK, must=r'consolidated.?sebi.?portfolio', api=_kotak),
+    # its page answers a challenge; the files are on its open server, one workbook of every scheme a month (under one scheme's name),
+    # with the second of upload in the name: the owner copies the month's link from the page (28 Dec 2026)
+    House('navi', 'Navi Mutual Fund', 'https://navi.com/mutual-fund/downloads/portfolio', api=_saved('navi'), base_exclude=False),
     House('bajaj', 'Bajaj Finserv Mutual Fund', 'https://www.bajajamc.com/downloads', mode='all', api=_saved('bajaj'), base_exclude=False),
     House('barodabnp', 'Baroda BNP Paribas Mutual Fund', 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme',
           must=r'monthly', api=apis2.barodabnp),   # the date is in the text beside each link (Nov 2026 file name: no year)
@@ -236,8 +239,6 @@ PENSION = [
 # cloud machine; none is worked around (no CAPTCHA or bot check is solved). .github/workflows/mf-probe.yml asks the
 # blocked ones again from a GitHub runner.
 NOT_COLLECTED = [
-    ('Navi Mutual Fund', 'its downloads page answers a Cloudflare challenge ("Just a moment..."), to a plain request '
-                         'and to a browser visit from a GitHub runner (probe 44663322178)'),
     ('Union Mutual Fund', 'its site refuses connections from outside India (a GitHub runner too); a collector waits '
                           'for a runner in India (needs_india_runner, not yet verified)'),
     ('ASK Mutual Fund', 'a liquid fund only so far: no equity'),
