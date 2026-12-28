@@ -98,8 +98,14 @@ def load_actions(st: Store) -> pd.DataFrame:
     if not more:
         return nse
     s = st.read('clean/current/securities.parquet', ['isin', 'bse_code']).dropna()
+    code = {}
+    if st.keys('research/early/bse/scrips.parquet'):       # delisted and suspended companies too
+        g = st.read('research/early/bse/scrips.parquet')
+        code = dict(zip(g['SCRIP_CD'].astype(str).str.replace(r'\.0$', '', regex=True), g['ISIN_NUMBER'].str.strip()))
+    code.update(zip(s['bse_code'].astype(str).str.replace(r'\.0$', '', regex=True), s['isin']))
     b = pd.concat(more, ignore_index=True)
-    b['isin'] = b['bse_code'].astype(str).map(dict(zip(s['bse_code'].astype(str).str.replace(r'\.0$', '', regex=True), s['isin'])))
+    b['isin'] = b['bse_code'].astype(str).map(code)
+    b = b[b['isin'].astype(str).str.match(SHARES)]
     return with_bse_actions(nse, b)
 
 

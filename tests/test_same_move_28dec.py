@@ -36,3 +36,15 @@ def test_nothing_moved_is_held_back():
     d, n = hold_back(pd.DataFrame([_stake(), _stake(shares_acquired=0.0, pct_acquired=0.0), _stake(shares_acquired=None, pct_acquired=None),
                                    _stake(shares_acquired=None)]))
     assert d['held_back_reason'].fillna('').tolist() == ['', 'no_shares_moved', 'no_shares_moved', '']
+
+
+def test_a_stake_filed_again_under_another_action_is_one_move():
+    """Gallantt, sold on 30 Dec 2025: 'Both', a transfer within the family, on 2 January; 'Sale', 'Others', on 5 January."""
+    row = {'symbol': 'GALLANTT', 'acquirer_id': 'p', 'trade_date_from': '2025-12-30', 'trade_date_to': '2025-12-30', 'shares_traded': -4685000.0,
+           'percent_equity_traded': -1.94, 'post_stake_pct': .12, 'shares_after': 300000.0}
+    d = pd.DataFrame([{**row, 'action_type': 'Both', 'mode': 'Inter-se transfer', 'broadcast_ts': '02-Jan-2026 10:43'},
+                      {**row, 'action_type': 'Sale', 'mode': 'Others', 'broadcast_ts': '05-Jan-2026 10:30'},
+                      {**row, 'action_type': 'Sale', 'mode': 'Others', 'broadcast_ts': '05-Jan-2026 10:31', 'shares_after': 0.0, 'post_stake_pct': 0.0}])
+    out, n = drop_sast_refilings(d)
+    assert n == 1 and out['broadcast_ts'].tolist() == ['05-Jan-2026 10:30', '05-Jan-2026 10:31']
+    assert out['mode'].tolist() == ['Inter-se transfer', 'Others']

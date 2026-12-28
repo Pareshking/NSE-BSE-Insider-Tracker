@@ -133,7 +133,17 @@ def drop_sast_refilings(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     # filed again with the percentage rounded another way (Kronox 29 Sep 2026: 85,66,400 shares as 23.08% then 23.09%; Century
     # Ply, Electcast, Raj TV): the same shares on the same days, leaving the same stake, is the same move (28 Dec 2026)
     sized = pd.to_numeric(order['shares_traded'], errors='coerce').abs() > 0
-    keep &= ~(sized & order['post_stake_pct'].notna() & order.duplicated([c for c in cols if c not in ('percent_equity_traded', 'trade_date_from')], keep='last'))
+    keep &= ~(sized & order['post_stake_pct'].notna() & order.duplicated([c for c in cols if c not in ('percent_equity_traded', 'trade_date_from', 'action_type')], keep='last'))
+    # 'Both' in one copy and 'Sale' in the next (Gallantt, 2 and 5 Jan 2026), or 7.00% and 7.01%: the shares moved carry the side, and
+    # the shares held after say it is the same move (28 Dec 2026)
+    if 'shares_after' in order:
+        k = ['symbol', 'acquirer_id', 'trade_date_to', 'shares_traded', 'shares_after']
+        keep &= ~(sized & order['shares_after'].notna() & order.duplicated(k, keep='last'))
+        if 'mode' in order:     # the later copy says only 'Others' where the first said a transfer within the family: the fuller word stays
+            said = order['mode'].astype('string').str.contains('inter', case=False).fillna(False).astype(bool)
+            other = order['mode'].astype('string').str.strip().str.lower().isin(['others', 'other']).fillna(False).astype(bool)
+            inter = order['mode'].where(said).groupby([order[c] for c in k], dropna=False).transform('first')
+            order['mode'] = order['mode'].mask(sized & other & inter.notna(), inter)
     # the same disclosure under a longer or shorter spelling of one name ("Gulshan V Chopra" and "Gulshan Chopra", Niraj Cement,
     # 20 Nov 2026: one move of 21.44 points listed twice): every word of one name is in the other, all else equal
     rest = [c for c in cols if c != 'acquirer_id']
