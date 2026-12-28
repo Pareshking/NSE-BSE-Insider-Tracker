@@ -104,7 +104,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
   - [x] A scheme with no file for a month (Invesco Midcap, March) is carried, not sold and bought back. Old Bridge's March from its half-yearly statement.
   - [x] April and May's 2.2 lakh Cr in "Which schemes": Motilal's 66 schemes read under one wrong name; the reader is fixed, its months are read again after the merge.
   - [x] 28 Dec, June and July 2026: the QIP filings name the funds and their shares, so placements come off by name (4,462 Cr in June, 11,952 in July; Adani Enterprises 7,020). About 7,600 Cr a month is left with no filing that names it; the page says so, and names SEBI's days that are too small to be whole (`docs/WORKAROUNDS.md`).
-  - [ ] November 2026: ours is about 19,560 Cr below SEBI's. Not looked into yet.
+  - [ ] November 2026: ours is about 19,560 Cr below SEBI's. Looked at 28 Dec: ICICI's own files show about 20,000 Cr sold (not a reading fault), Navi is not read, 6 November is blank at SEBI. Index funds and ETFs bought 1,055 Cr against 8,000 to 28,000 in other months: ETF units given back for shares would leave no trade, but over 13 months the gap follows ETF flows only loosely (0.56), so not proved.
   - [ ] Invesco's site refuses us since 27 Dec (403): its December 2026 file may not come in January.
 - Open: debt and cash are not collected.
 
