@@ -131,6 +131,8 @@ def person(name, n: int = 44) -> str:
 
 def lender(name) -> str:
     """Who holds the pledge: 'CTL Trusteeship Limited Lender - Poonawalla Fincorp Limited' is 'CTL Trusteeship Ltd for Poonawalla Fincorp Ltd'."""
+    if str(name or '').strip().lower() == 'not named':
+        return 'Lender not named in the filing'
     if re.search(r'(?i)\b(are|is|was|were|have|has) (been )?pledged\b', str(name or '')):
         return 'Lender not named clearly in the filing'
     a, sep, b = re.sub(r'\s*[-,(]*\s*\blenders?\b\s*[-:)]+\s*', '\0', ' '.join(str(name or '').split()), count=1, flags=re.I).partition('\0')
