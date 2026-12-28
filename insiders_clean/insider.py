@@ -496,6 +496,24 @@ PLEDGE_KINDS = ('pledge_create', 'pledge_revoke', 'pledge_invoke')
 MOVE_KINDS = ('market', 'off_market', 'inter_se', 'other', 'missing')
 
 
+def renamed_twice(df: pd.DataFrame) -> dict:
+    """{row: the row that stays} for one NSE filing listed under a company's old and new symbol (Sanginita, now Agastya Energy: five sales of
+    June 2026 counted twice after NSE's history was fetched again on 28 Dec 2026). Same filing number, company, person and figures; the
+    symbol most of the company's rows carry stays, and lots alike inside one symbol stay apart."""
+    key = ['app_id', 'isin', 'person_id', 'side', 'kind', 'quantity', 'value', 'trade_date_from', 'trade_date_to', 'holding_after']
+    if not {*key, 'nse_symbol', 'exchange'} <= set(df.columns):
+        return {}
+    d = df[df['exchange'].eq('nse') & _present_all(df, ['app_id', 'isin', 'person_id', 'nse_symbol'])]
+    d = d[d.groupby('isin')['nse_symbol'].transform('nunique').gt(1)]
+    if d.empty:
+        return {}
+    d = d.assign(_lot=d.groupby([*key, 'nse_symbol'], dropna=False).cumcount(), _rows=d.groupby(['isin', 'nse_symbol'])['app_id'].transform('size'))
+    out = {}
+    for _, g in d.sort_values(['_rows', 'nse_symbol']).groupby([*key, '_lot'], dropna=False, sort=False):
+        out.update({i: g.index[-1] for i in g.index[:-1]})
+    return out
+
+
 def _pair_same_move(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
     """The last copies (28 Dec 2026, three left): one person, one company, one side, one day and one odd number of shares
     (not a multiple of 50) on each exchange, the price within 10%, the kind or the holdings typed differently (TICL,
@@ -1159,6 +1177,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         df['primary_id'] = df['primary_id'].map(lambda x: was.get(x, x))
         df = df.drop(index=twice)
     t['repeat_after_value_repair'] = len(twice)
+    if gone := renamed_twice(df):
+        report.removed('insider_trades', 'same_filing_under_old_symbol', df.loc[list(gone), 'source_id'])
+        ids = {df.at[a, 'trade_id']: df.at[b, 'trade_id'] for a, b in gone.items()}
+        df['primary_id'] = df['primary_id'].map(lambda x: ids.get(x, x))
+        df = df.drop(index=list(gone))
+    t['same_filing_under_old_symbol'] = len(gone)
 
     # Pledges netted per company and filing day (13 Nov 2026, from the raw exchange data): Embassy Developments' promoter
     # group released 9.79 cr shares and pledged 6.79 cr + 3.00 cr again on one filing, Rs 1,021.6 cr of rows whose pledged
