@@ -43,7 +43,7 @@ ISIN = re.compile(r'^IN[A-Z0-9]{9}[0-9]$')
 # Index funds, ETFs and funds of funds buy by rule, not by choice (a new total-market index fund buys 500 stocks in
 # its first month): their shares are kept apart so "funds adding" means a fund manager's decision.
 PASSIVE = re.compile(r'\betf\b|exchange traded|index fund|\bindex\b|\bnifty\b|\bsensex\b|\bbse \d|\bbse (?:total|sensex|midcap|smallcap|'
-                     r'bharat|india|psu|healthcare|it|power|capital|select)|fund of funds?|\bfof\b|arbitrage', re.I)
+                     r'bharat|india|psu|healthcare|it|power|capital|select)|\bidx\b|fund of funds?|\bfof\b|arbitrage', re.I)
 HEADER_SCAN = 40      # rows from the top of a sheet searched for the header row
 BLOCK = re.compile(r'^scheme\s*:\s*', re.I)   # 'SCHEME: UTI - Large Cap Fund', a scheme's title row
 SCHEME_SCAN = 12      # rows from the top searched for the scheme name
@@ -69,10 +69,17 @@ _HOUSE_TITLE = re.compile(r' mutual fund\W*(?:\([^()]*\)\W*)?$')
 _RULE_TITLE = re.compile(r'^\W*(?:pursuant to|as per|in terms of|under)\b.*\bregulations?\b')
 
 
+# The scheme's name inside the statement's own title: 'PORTFOLIO STATEMENT OF EDELWEISS BSE TOP 10 BANK ETF AS ON NOVEMBER 30, 2026',
+# 'MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 INDEX FUND FOR OCTOBER 2026'. Until 28 Dec 2026 those houses' schemes went by
+# the sheet's code (EEBTBE, ZNFTY), so index funds and ETFs read as a manager's choice.
+_STATEMENT_OF = re.compile(r'^\W*(?:monthly |fortnightly |half[- ]yearly )?portfolio (?:statement )?of (?:the )?(.{6,}?)\s*'
+                           r'(?:\bas (?:on|at|of)\b|\bfor (?:the )?(?:month|period|fortnight)\b|(?:\bfor )?\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,? ?20\d\d\b)', re.I)
+
+
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
-    first, long_first = None, None
+    first, long_first, stated, index = None, None, None, None
     for r in rows[:SCHEME_SCAN]:
         cells = [c for c in r if _norm(c)]
         for i, c in enumerate(cells):
@@ -84,6 +91,11 @@ def _scheme(rows: list) -> str | None:
                 tail = str(c).split(':', 1)[-1].strip()
                 if tail and _norm(tail) != t:
                     return tail
+            of = _STATEMENT_OF.match(re.sub(r'\s+', ' ', str(c)))
+            if of and not _HOUSE_TITLE.search(_norm(of[1])) and _norm(of[1]) not in ('scheme', 'schemes'):
+                stated = stated or of[1].strip()
+            if re.search(r'\bindex$', t) and re.search(r'nifty|sensex|\bbse\b', t) and 'benchmark' not in t:   # 'Groww Nifty India Railways PSU Index'
+                index = index or str(c).strip()
             if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
                     'mutual fund',) and not _HOUSE_TITLE.search(t) and not _RULE_TITLE.search(t) and 'portfolio' not in t \
                     and 'investment manager' not in t:
@@ -91,7 +103,12 @@ def _scheme(rows: list) -> str | None:
                     first = first or str(c).strip()
                 else:
                     long_first = long_first or str(c).strip()
-    return first or long_first
+    if stated and (first is None or re.match(r'\W*an? open', first, re.I)):   # a description under the title is not the name
+        return stated
+    if not (first or long_first or index):   # one cell of several lines: 'HSBC Mutual Fund\nHSBC Nifty 50 Index Fund\n...(An open-ended ...' (June 2026 on)
+        lined = [[x] for r in rows[:SCHEME_SCAN] for c in r if isinstance(c, str) and '\n' in c.strip() for x in c.splitlines()]
+        return _scheme(lined) if lined else None
+    return first or long_first or index
 
 
 def _is_qty(x: str) -> bool:
@@ -420,7 +437,7 @@ def holdings(rows: pd.DataFrame, amc: str, month: str) -> pd.DataFrame:
     if eq.empty:
         return pd.DataFrame(columns=['amc', 'month', 'isin', 'name', 'shares', 'active_shares', 'value_lakh', 'schemes',
                                      'active_schemes'])
-    passive = eq['scheme'].astype(str).str.contains(PASSIVE)
+    passive = is_passive(eq['scheme'])
     eq = eq.assign(_active=eq['quantity'].where(~passive, 0.0), _act_scheme=eq['scheme'].where(~passive))
     g = eq.groupby('isin', sort=False)
     out = g.agg(name=('name', 'first'), shares=('quantity', 'sum'), active_shares=('_active', 'sum'),
@@ -850,6 +867,29 @@ _FORMERLY = re.compile(r'\((?:\s*(?:formerly|erstwhile|earlier)[^)]*)\)|\b(?:for
 _AS_ON = re.compile(r'\b(?:portfolio|statement|monthly|half yearly)?\s*(?:as (?:on|at)|for the month)\b.*$')
 
 
+# What SEBI's one-line description says of an index fund, ETF, fund of funds or arbitrage fund itself, not of what a hybrid may hold.
+PASSIVE_DESCRIPTION = re.compile(r'\bopen[ -]?ended\s+(?:[\w-]+\s+){0,3}(?:index|exchange traded|etf|fund of funds?)\b|replicating|\btracking\b'
+                                 r'|investing in arbitrage opportunit', re.I)
+
+
+def _named(schemes: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Each scheme's name without its description and former names, and the text whole; both in lower case, on one line."""
+    t = schemes.astype(str).str.replace(r'\s+', ' ', regex=True).str.lower()
+    return t.str.replace(_FORMERLY, ' ', regex=True).str.replace(_DESCRIPTION, ' ', regex=True), t
+
+
+def is_passive(schemes: pd.Series) -> pd.Series:
+    """Index funds, ETFs, funds of funds and arbitrage funds, by name; by description only where it names that kind. Until 28 Dec 2026 a word
+    anywhere counted: 'HDFC Equity Savings Fund (An open ended scheme investing in equity, arbitrage and debt)' read as passive."""
+    name, whole = _named(schemes)
+    return name.str.contains(PASSIVE) | whole.str.contains(PASSIVE_DESCRIPTION)
+
+
+def is_arbitrage(schemes: pd.Series) -> pd.Series:
+    name, whole = _named(schemes)
+    return name.str.contains(ARBITRAGE) | whole.str.contains(r'open[ -]?ended scheme investing in arbitrage opportunit')
+
+
 def _brand(house_name: str | None) -> str:
     """'SBI Mutual Fund' -> 'sbi', 'quant Mutual Fund' -> 'quant', 'Aditya Birla Sun Life Pension Fund' -> 'aditya birla
     sun life': the words every scheme name of the house starts with."""
@@ -891,7 +931,7 @@ def scheme_holdings(rows: pd.DataFrame, amc: str, month: str, house_name: str | 
     if eq is None or eq.empty:
         return pd.DataFrame(columns=SCHEME_COLS)
     eq = eq.assign(scheme_key=eq['scheme'].map(lambda s: scheme_key(s, house_name)),
-                   _p=eq['scheme'].astype(str).str.contains(PASSIVE))
+                   _p=is_passive(eq['scheme']))
     out = eq.groupby(['scheme_key', 'isin'], sort=False).agg(
         scheme=('scheme', 'first'), name=('name', 'first'), shares=('quantity', 'sum'), value_lakh=('value_lakh', 'sum'),
         passive=('_p', 'max')).reset_index()
@@ -909,7 +949,7 @@ def scheme_list(rows: pd.DataFrame, amc: str, month: str, house_name: str | None
         return pd.DataFrame(columns=cols)
     r = rows.assign(scheme_key=rows['scheme'].map(lambda s: scheme_key(s, house_name)),
                     _eq=is_equity(rows['isin']) & rows['quantity'].notna(),
-                    _p=rows['scheme'].astype(str).str.contains(PASSIVE))
+                    _p=is_passive(rows['scheme']))
     out = r.groupby('scheme_key', sort=False).agg(scheme=('scheme', 'first'), lines=('isin', 'size'),
                                                   equity_lines=('_eq', 'sum'), passive=('_p', 'max')).reset_index()
     out.insert(0, 'month', month)
@@ -1554,7 +1594,7 @@ def hedge_rows(hg: pd.DataFrame, amc: str, month: str, house_name: str | None = 
     if hg is None or hg.empty:
         return pd.DataFrame(columns=HEDGE_ARCHIVE_COLS)
     out = hg.assign(amc=amc, month=month, scheme_key=hg['scheme'].map(lambda s: scheme_key(s, house_name)),
-                    passive=hg['scheme'].astype(str).str.contains(PASSIVE))
+                    passive=is_passive(hg['scheme']))
     return out[HEDGE_ARCHIVE_COLS].reset_index(drop=True)
 
 
@@ -1585,7 +1625,7 @@ def arbitrage_hedges(h: pd.DataFrame, sc: pd.DataFrame | None) -> pd.DataFrame:
         return pd.DataFrame(columns=HEDGE_ARCHIVE_COLS)
     have = set(zip(sc['amc'], sc['month']))
     part = {a for a, m in set(zip(h['amc'], h['month'])) if (a, m) not in have}
-    x = sc[sc['scheme'].astype(str).str.contains(ARBITRAGE) & sc['shares'].gt(0) & ~sc['amc'].isin(part)]
+    x = sc[is_arbitrage(sc['scheme']) & sc['shares'].gt(0) & ~sc['amc'].isin(part)]
     return x.assign(futures_qty=-x['shares'], scheme_shares=x['shares'], hedged_shares=x['shares'], passive=x['passive'].astype(bool),
                     source='arbitrage scheme')[HEDGE_ARCHIVE_COLS]
 

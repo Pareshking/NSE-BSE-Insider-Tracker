@@ -174,8 +174,17 @@ def run_houses(houses, work, workers: int | None = None) -> list:
     return [(h, out[h.key]) for h in houses]
 
 
+SAVED_FILES = Path(find.__file__).parent / 'saved_files'
+
+
 def _download(url: str, timeout: int = 180) -> tuple[bytes, str | None, int]:
+    """The file's bytes, type and HTTP status. A house whose file server refuses this machine (Edelweiss, 28 Dec 2026): the file as it was
+    downloaded from the same address in a cloud session, when it is in saved_files (scripts/mf_saved_lists.py; never in main)."""
     import requests
+    from urllib.parse import unquote
+    kept = SAVED_FILES / unquote(url.split('?')[0].rsplit('/', 1)[-1])
+    if kept.is_file():
+        return kept.read_bytes(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 200
     r = requests.get(url, headers={'User-Agent': find.UA}, timeout=timeout)
     return r.content, r.headers.get('Content-Type'), r.status_code
 

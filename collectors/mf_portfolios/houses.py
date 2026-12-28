@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
-from pathlib import Path
 
 from collectors.mf_portfolios import apis, apis2
 from collectors.mf_portfolios.find import UA, House
@@ -40,6 +39,9 @@ def _wealthco(month: str) -> list[tuple[str, str]]:
     25 a page (`?page=2` and on, back to its launch, not in date order); the visible links are buttons without addresses."""
     import re
     import requests
+    kept = apis2.saved_list('wealthco', month)     # the site did not answer GitHub on 28 Dec 2026; months to Aug 2026 were read elsewhere
+    if kept:
+        return kept
     page = 'https://www.wealthcompanyamc.in/literature-forms/portfolio-documents/monthly/'
     out, n = [], 1
     while True:
@@ -78,10 +80,7 @@ def _saved(key: str):
     """The month's file addresses from saved_lists.json, for a house whose page refuses GitHub's runners while its files' own server
     may not (28 Dec 2026). The list is taken from the house's page on a machine the page answers: scripts/mf_saved_lists.py."""
     def listed(month: str) -> list[tuple[str, str]]:
-        import json
-        lists = json.loads((Path(__file__).parent / 'saved_lists.json').read_text())
-        label = f'{calendar.month_name[int(month[5:])]} {month[:4]}'
-        return [(f'Monthly portfolio {label}', u) for u in lists.get(key, {}).get(month, [])]
+        return apis2.saved_list(key, month)
     return listed
 
 

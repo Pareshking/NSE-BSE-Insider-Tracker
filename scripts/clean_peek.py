@@ -1589,6 +1589,17 @@ def main() -> int:
         for x in syms:
             mf_listing_peek.run(x.split(':')[1].lower(), x.split(':')[2])
         return 0
+    if syms and syms[0].startswith('FUND_LIST:'):   # FUND_LIST:bandhan:2026-08 : the month's file addresses from the house's page (28 Dec 2026)
+        from collectors.mf_portfolios import apis2
+        for month in syms[0].split(':')[2:]:
+            try:
+                got = apis2.bandhan(month, shares_only=True)
+            except Exception as exc:  # noqa: BLE001
+                got = getattr(exc, 'got', [])
+                print(f'{month}: {type(exc).__name__}: {exc}')
+            for text, url in got:
+                print(f'LIST|{month}|{text}|{url}')
+        return 0
     if syms and syms[0].startswith(('MF_FUTURES:', 'MF_FILES:')):   # how a house files its stock futures, from raw (27 Dec 2026)
         import mf_futures_peek
         for x in syms:

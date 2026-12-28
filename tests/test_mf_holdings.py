@@ -659,11 +659,11 @@ def test_wealth_company_reads_every_page_of_its_list(monkeypatch):
     import requests
     from collectors.mf_portfolios import find, houses
     row = '{"name":"%s","download_category":null,"attachment":{"id":2,"url":"/uploads/%s.xlsx"}}'
-    pages = {1: row % ('Monthly - The Wealth Company Liquid Fund - Nov 30, 2026', 'a'), 2: row % ('Monthly The Wealth Company Flexicap Fund - December 31, 2025', 'b')}
+    pages = {1: row % ('Monthly - The Wealth Company Liquid Fund - Nov 30, 2026', 'a'), 2: row % ('Monthly The Wealth Company Flexicap Fund - December 31, 2026', 'b')}
     monkeypatch.setattr(requests, 'get', lambda url, params=None, **k: types.SimpleNamespace(
         text=pages[(params or {}).get('page', 1)] + '"pageCount":2,', raise_for_status=lambda: None))
-    links = houses._wealthco('2025-12')
-    assert find.candidates(links, '2025-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']
+    links = houses._wealthco('2026-12')      # a month with no saved list
+    assert find.candidates(links, '2026-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']
 
 
 def test_edelweiss_files_come_from_the_link_index(monkeypatch):
@@ -684,3 +684,48 @@ def test_a_notice_is_not_the_workbook():
     links = [('Notice - Monthly Portfolio - April 2026', 'https://x/Notice_Monthly_Portfolio_9e40.pdf'), ('April', 'https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx')]
     assert find.candidates(links, '2026-04', h) == ['https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx']
     assert find.candidates(links[:1], '2026-04', h) == ['https://x/Notice_Monthly_Portfolio_9e40.pdf']      # a house that files PDFs keeps them
+
+
+def test_the_name_inside_the_statement_s_title_is_the_scheme():
+    s = lambda *rows: m._scheme([[r] for r in rows])   # noqa: E731
+    bal = '(An open ended dynamic asset allocation fund investing in debt and equity instruments only)'
+    assert s('PORTFOLIO STATEMENT OF EDELWEISS BALANCED ADVANTAGE FUND AS ON NOVEMBER 30, 2026', bal) == 'EDELWEISS BALANCED ADVANTAGE FUND'
+    z = s('ZERODHA CASE MUTUAL FUND (FORMERLY KNOWN AS ZERODHA MUTUAL FUND)', 'MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 INDEX FUND FOR OCTOBER 2026')
+    assert z == 'ZERODHA CASE NIFTY 50 INDEX FUND' and m.PASSIVE.search(z)
+    etf = s('PORTFOLIO STATEMENT OF EDELWEISS BSE TOP 10 BANK ETF AS ON NOVEMBER 30, 2026', '(An open-ended exchange traded scheme replicating the index)')
+    assert m.PASSIVE.search(etf)
+    assert s('ITI MUTUAL FUND', 'Portfolio Statement of ITI Mutual Fund as on November 30, 2026', 'ITI Small Cap Fund') == 'ITI Small Cap Fund'
+    assert s('MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 ETF OCTOBER 2026') == 'ZERODHA CASE NIFTY 50 ETF'
+    assert s('IB31-Groww Nifty India Railways PSU Index', 'Portfolio as on 30-NOV-2026') == 'IB31-Groww Nifty India Railways PSU Index'
+    assert s('HSBC Mutual Fund\nHSBC Nifty 50 Index Fund\nHSBC Nifty 50 Index Fund(An open-ended scheme; portfolio of the investment manager)') == 'HSBC Nifty 50 Index Fund'
+    assert s('Benchmark: Nifty 50 Index', 'Groww Value Fund') == 'Groww Value Fund'
+    assert s('Monthly portfolio statement of the scheme as on 30 Nov 2026') is None
+
+
+def test_a_word_in_the_description_does_not_make_a_fund_passive():
+    s = pd.Series(['HDFC Equity Savings Fund (An open ended scheme investing in equity, arbitrage and debt)',
+                   'JM Multi Asset Allocation Fund (An open-ended scheme investing in Equity, Debt, Gold ETFs and exchange traded commodity derivatives)',
+                   'Invesco India Equity Savings Fund \n(An open ended scheme investing in equity, arbitrage and debt)',
+                   'Capitalmind Arbitrage Fund\n(An open-ended scheme investing in arbitrage opportunities)',
+                   'BSLBBYW (An open ended exchange traded fund tracking Nifty Bank)', 'Helios Index Fund', '(An open ended index scheme replicating Nifty)'])
+    assert m.is_passive(s).tolist() == [False, False, False, True, True, True, True]
+    assert m.is_arbitrage(s).tolist() == [False, False, False, True, False, False, False]
+
+
+def test_a_file_saved_here_is_read_in_place_of_a_refused_download(tmp_path, monkeypatch):
+    import scripts.mf_portfolios as mp
+    (tmp_path / 'EDEL Notes 30Nov.xlsx').write_bytes(b'PK-kept')
+    monkeypatch.setattr(mp, 'SAVED_FILES', tmp_path)
+    body, _, status = mp._download('https://www.edelweissmf.com/Files/EDEL%20Notes%2030Nov.xlsx')
+    assert (body, status) == (b'PK-kept', 200)
+
+
+def test_a_saved_list_keeps_the_page_s_own_words(monkeypatch):
+    import json
+    from collectors.mf_portfolios import apis2
+    monkeypatch.setattr(json, 'loads', lambda _: {'bandhan': {'2026-08': [['Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx']]},
+                                                 'bajaj': {'2026-08': ['https://y/b.xlsx']}})
+    assert apis2.saved_list('bandhan', '2026-08') == [('Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx')]
+    assert apis2.bandhan('2026-08') == [('Bandhan Flexi Cap Fund 31 August 2026', 'https://x/a.xlsx')]      # no browser opened
+    assert apis2.saved_list('bajaj', '2026-08') == [('Monthly portfolio August 2026', 'https://y/b.xlsx')]
+    assert apis2.saved_list('bandhan', '2026-07') == []
