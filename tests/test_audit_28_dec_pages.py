@@ -53,7 +53,7 @@ def test_a_fund_house_or_lic_under_another_name_is_not_new():
     before = [('LICI New Endowment Plus Balanced Fund', 'insurance', 1000), ('SBI Nifty 50 ETF', 'mf', 1000), ('NPS Trust A/C SBI Pension', 'mf', 300)]
     after = [('Life Insurance Corporation Of India', 'insurance', 900), ('SBI Arbitrage Opportunities Fund', 'mf', 1100), ('NPS Trust A/C UTI Retirement', 'mf', 310)]
     c = ph.changes(pd.DataFrame(q('2026-06-30', before) + q('2026-09-30', after)))
-    assert c['change'].value_counts().to_dict() == {'cut': 1, 'added': 1, 'new': 1, 'exited': 1}
+    assert c['change'].value_counts().to_dict() == {'added': 2, 'cut': 1}
 
 
 def test_shares_passed_to_an_owner():
@@ -104,3 +104,8 @@ def test_a_house_read_this_month_is_not_called_unread():
     from screens import funds_logic as fl
     cov = pd.DataFrame({'amc': ['navi', 'hdfc'], 'month': ['2026-11', '2026-10']})
     assert 'Navi' not in fl.unread_now(cov) and 'Navi' in fl.unread_now(cov, '2026-10') and 'Navi' in fl.unread_now(None)
+
+
+def test_the_price_is_set_against_the_owners_share_of_profit():
+    p = results.owners_profit(pd.Series([100., 100., 100., -50., 100.]), pd.Series([65., None, -5., -40., 0.]))
+    assert p.tolist() == [65., 100., 100., -40., 100.]

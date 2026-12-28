@@ -516,6 +516,17 @@ def same_result_twice(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def owners_profit(profit: pd.Series, owners: pd.Series | None) -> pd.Series:
+    """The profit that belongs to the company's own shareholders, for a price set against it: Vedanta's profit holds the 37% of Hindustan Zinc that
+    others own, its market value does not (28 Dec 2026). The owners' share where filed with the profit's sign and between a fifth and one and a
+    half times of it, else the profit."""
+    p = pd.to_numeric(profit, errors='coerce')
+    if owners is None:
+        return p
+    o = pd.to_numeric(owners, errors='coerce')
+    return o.where((o / p.where(p.ne(0))).between(.2, 1.5), p)
+
+
 NIL_QUARTER_YTD = 100e7   # Rs 100 Cr of revenue in the year to date: a nil quarter beside it is an empty column
 
 

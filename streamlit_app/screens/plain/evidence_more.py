@@ -366,9 +366,12 @@ def _results(_ctx, ref_key: str) -> dict:
         if q['tag'] == 'buy' and (num(q['% of company']) or 0) >= .5:
             busy[q['isin']] = f'Funds bought {w.pct(q["% of company"])}' + (' too' if q['isin'] in busy else '')
     whole, ends = facts.year_profits(ctx.results)
+    from insiders_clean.results import owners_profit
+    ok = ok.assign(_own=owners_profit(ok['profit'], ok.get('quarter_profit_owners')))
+    both = both.assign(_own=ok['_own'].reindex(both.index))
     rows = []
     def row(q, tag):
-        year = whole.get((q['isin'], bool(q['_cons'])), (num(q['profit']) or 0) * 4) if q.get('_end') == ends.get((q['isin'], bool(q['_cons']))) else (num(q['profit']) or 0) * 4
+        year = whole.get((q['isin'], bool(q['_cons'])), (num(q['_own']) or 0) * 4) if q.get('_end') == ends.get((q['isin'], bool(q['_cons']))) else (num(q['_own']) or 0) * 4
         yrs = num(q['market_cap']) / year if num(q['market_cap']) and year > 0 and num(q['profit']) is not None else None
         mg = num(q['margin'])
         return {'tag': tag, 'isin': q['isin'], 'sym': q['symbol'], 'name': c.name(ctx, q['isin'], q.get('company')), 'right': f'{yrs:.0f} years' if yrs else 'at a loss' if num(q['profit']) is not None and q['profit'] <= 0 else '', 'mid': p.pair(q['rev_yoy_'], q['profit_yoy']),

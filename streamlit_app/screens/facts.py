@@ -15,6 +15,7 @@ from screens.ctx import issue_rows, lock_in_calendar, with_flags
 from insiders_clean import cards, ideas, signals, week
 from insiders_clean import plain_words as w
 from insiders_clean.bse_events import unread_pledges
+from insiders_clean.results import owners_profit
 
 YEAR = 365
 BUY_ROLE = {'director': 'director', 'kmp': 'senior officer'}
@@ -89,7 +90,7 @@ def year_profits(results) -> tuple[dict, dict]:
         if c_ in r:
             r = r[~r[c_].astype('boolean').fillna(False).astype(bool)]
     x = pd.DataFrame({'isin': r['isin'], 'cons': r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated'), 'end': pd.to_datetime(r['period_end'], errors='coerce'),
-                      'p': pd.to_numeric(r['quarter_profit'], errors='coerce'), 'rev': pd.to_numeric(r['quarter_revenue'], errors='coerce') if 'quarter_revenue' in r else float('nan'), 'at': pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')}).dropna(subset=['isin', 'end'])
+                      'p': owners_profit(r['quarter_profit'], r.get('quarter_profit_owners')), 'rev': pd.to_numeric(r['quarter_revenue'], errors='coerce') if 'quarter_revenue' in r else float('nan'), 'at': pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')}).dropna(subset=['isin', 'end'])
     x = x.sort_values(['end', 'at']).drop_duplicates(['isin', 'cons', 'end'], keep='last').groupby(['isin', 'cons']).tail(4)
     x['odd'] = x['p'].abs().gt(x['rev']) & x['rev'].gt(0)
     g = x.groupby(['isin', 'cons']).agg(odd=('odd', 'sum'), p=('p', 'sum'), n=('p', 'count'), a=('end', 'min'), b=('end', 'max'))
@@ -250,6 +251,7 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
         one_off = [abs(a) > b for a, b in zip(g['profit'].tail(4), g['revenue'].tail(4)) if week.num(a) is not None and week.num(b)]
         if any(one_off) and not all(one_off):   # a business sold or written back (Raymond, June 2025): no year of profit to price
             pr = []
+        pr = [float(v) for v in g['owners_profit'] if week.num(v) is not None] if pr else pr   # the price buys the owners' share of the profit
         f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full and pr else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
     bf = get(store.table('bse_results_filed'), 'bse_results_filed')
     if len(bf) and 'broadcast_date' in bf:

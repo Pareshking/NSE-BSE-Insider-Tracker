@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from insiders_clean.results import owners_profit
 from insiders_clean.signals import in_promoter_group
 
 DECISION_ROLES = ('promoter', 'promoter_group', 'director', 'kmp')   # insiders_clean/signals.py
@@ -276,7 +277,7 @@ def growth(results: pd.DataFrame | None, isin, quarters: int = 8) -> tuple[pd.Da
     company files it, else standalone), oldest first, with year-on-year change against the same quarter a year before
     (when we hold it) and net margin. A revised filing replaces the one it supersedes; a filing whose quarter and year
     to date disagree is left out (neither is used, insiders_clean/results.py)."""
-    cols = ['period_end', 'revenue', 'profit', 'margin', 'rev_yoy', 'profit_yoy', 'derived']
+    cols = ['period_end', 'revenue', 'profit', 'margin', 'rev_yoy', 'profit_yoy', 'derived', 'owners_profit']
     if results is None or results.empty or not isin or 'isin' not in results:
         return pd.DataFrame(columns=cols), ''
     r = results[results['isin'] == isin].copy()
@@ -286,6 +287,7 @@ def growth(results: pd.DataFrame | None, isin, quarters: int = 8) -> tuple[pd.Da
         r = r[~r['ytd_disagrees'].astype('boolean').fillna(False).astype(bool)]
     r['revenue'] = pd.to_numeric(r.get('quarter_revenue'), errors='coerce')
     r['profit'] = pd.to_numeric(r.get('quarter_profit'), errors='coerce')
+    r['owners_profit'] = owners_profit(r['profit'], r.get('quarter_profit_owners'))
     r = r.dropna(subset=['revenue'])
     if r.empty:
         return pd.DataFrame(columns=cols), ''
@@ -315,7 +317,7 @@ def growth(results: pd.DataFrame | None, isin, quarters: int = 8) -> tuple[pd.Da
         p0 = a['profit'] if a is not None else None
         profit_yoy = ((x['profit'] / p0 - 1) * 100 if p0 is not None and p0 == p0 and p0 > 0 and x['profit'] == x['profit']
                       else None)
-        out.append({'period_end': pe, 'revenue': float(x['revenue']), 'profit': _num(x['profit']),
+        out.append({'period_end': pe, 'revenue': float(x['revenue']), 'profit': _num(x['profit']), 'owners_profit': _num(x['owners_profit']),
                     'margin': (float(x['profit']) / float(x['revenue']) * 100) if _num(x['profit']) is not None and x['revenue'] > 0 else None,
                     'rev_yoy': rev_yoy, 'profit_yoy': profit_yoy,
                     'derived': bool(x.get('quarter_derived')) if x.get('quarter_derived') == x.get('quarter_derived') else False})
