@@ -69,6 +69,7 @@ INDEX_URL = 'https://www.niftyindices.com/IndexConstituent/'
 INDEX_LISTS = ('ind_niftysmelist.csv', 'ind_niftytotalmarket_list.csv')
 CLEAN_KEY = 'clean/current/industry.parquet'
 SECURITIES_KEY = 'clean/current/securities.parquet'
+PARESH = ROOT / 'reference_data' / 'paresh_industry.csv'   # the owner's other repository's list, for what neither exchange has given
 SAVED_NSE = ROOT / 'reference_data' / 'nse_industry.csv'   # NSE's answers read in a cloud session (insiders_clean.industry.saved_rows)
 VR_PATH = ROOT / 'reference_data' / 'security_master_20260901.csv'
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -582,7 +583,7 @@ def build(r2, src: Path | None, day, report: dict, dry_run: bool = False) -> dic
             put_parquet(r2, ARCHIVE[k], merged[k])
     sec = read_parquet(r2, SECURITIES_KEY)
     vr = pd.read_csv(VR_PATH, dtype=str, keep_default_na=False) if VR_PATH.exists() else None
-    table, counts = I.build(merged['nse'], merged['bse'], sec, vr, read_parquet(r2, INDEX_KEY))
+    table, counts = I.build(merged['nse'], merged['bse'], sec, vr, read_parquet(r2, INDEX_KEY), I.paresh_rows(PARESH))
     report['clean'] = counts
     if src is not None and (src / 'fetch_report.json').exists():
         report['fetch'] = json.loads((src / 'fetch_report.json').read_text())

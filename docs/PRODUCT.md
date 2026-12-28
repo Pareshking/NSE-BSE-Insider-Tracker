@@ -167,6 +167,8 @@ reader can't get by scrolling the exchange pages:
   future also"): Advisorkhoj's Form Download Centre is read for the address of a house's own file when the house's page
   no longer lists the month, and only a link to the house's own site is taken; the bytes come from the house
   (`collectors/mf_portfolios/find.py`, INDEX). No number is ever taken from the index.
+  One exception (owner, 28 Dec 2026: "Use that one and finish the task"): the four industry levels in the owner's Paresh repository, read
+  there from Screener, fill companies neither exchange has classified yet, marked `paresh`; NSE's own answer replaces them.
   Aggregates with no stock (PMS monthly reports, AIF statistics, P-notes) are not collected: nothing per stock to act on.
 - ~~**Sources: NSE and BSE only.**~~ (07 Oct 2026, widened 19 Nov above) Screener.in is not scraped: its
   robots.txt disallows the paginated URLs and its terms forbid copying or

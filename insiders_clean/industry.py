@@ -13,6 +13,10 @@ Both exchanges publish the same four-level scheme (macro-economic sector > secto
   tests/fixtures/industry/). BSE's scrip master (`ListofScripData/w`, and its CSV `LitsOfScripCSVDownload/w`)
   gives the list of active scrips with ISIN, but its industry fields came back empty for all 5,141 scrips on
   19 Nov 2026 (`INDUSTRY` null; the CSV's last five columns blank), so it is read for the list only.
+* `paresh` (28 Dec 2026, the owner's decision): reference_data/paresh_industry.csv, copied from the owner's Paresh repository
+  (data/reference/nse_classification.csv, 2,438 companies, all four levels in NSE's words, read there from Screener's company pages
+  between 24 Nov and 24 Dec 2026). Only for a company neither exchange has classified yet; of 87 checked against NSE's own answers
+  on 28 Dec, 2 differed, so NSE's answer replaces it as soon as there is one.
 * `nse_index` (28 Dec 2026): the member lists of NSE's own index company (niftyindices.com, `ind_niftysmelist.csv` with 532 SME
   companies, `ind_niftytotalmarket_list.csv`), one level, the sector, in NSE's words. For companies that trade on NSE only,
   which its quote page would class but refuses to our runners. The macro sector follows from the sector (each sector of the
@@ -193,6 +197,16 @@ def saved_rows(path) -> pd.DataFrame | None:
     return d.assign(status=OK, fetched_at=pd.to_datetime(d['read_on'])).reindex(columns=NSE_ARCHIVE_COLUMNS)
 
 
+def paresh_rows(path) -> pd.DataFrame | None:
+    """reference_data/paresh_industry.csv -> nse_symbol, the four levels, checked (the day that list was read)."""
+    from pathlib import Path
+    if not Path(path).exists():
+        return None
+    d = pd.read_csv(path, dtype=str).rename(columns={'Symbol': 'nse_symbol', 'Macro': 'macro', 'Sector': 'sector', 'Industry': 'industry',
+                                                     'Basic_Industry': 'basic_industry', 'Checked': 'checked'})
+    return d[['nse_symbol', *LEVELS, 'checked']].dropna(subset=['nse_symbol', 'basic_industry']).reset_index(drop=True)
+
+
 def _letters(x) -> str:
     return ''.join(c for c in str(x).lower() if c.isalpha())
 
@@ -213,9 +227,9 @@ def _as_of(ts) -> pd.Timestamp:
 
 
 def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.DataFrame | None = None,
-          vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
-    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else NSE's index lists' sector,
-    else the VR export's.
+          vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None, paresh: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else the Paresh list's (four
+    levels, by symbol), else NSE's index lists' sector, else the VR export's.
     `securities` (clean/current/securities.parquet) supplies the other exchange's identifier and places a VR row
     by symbol or code (as insiders_clean/securities.py does). Returns (table, counts)."""
     sec = securities if securities is not None else pd.DataFrame(columns=['isin', 'nse_symbol', 'bse_code'])
@@ -226,7 +240,7 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
     isin_by_nse = {s: i for i, s in nse_of.items() if s}
     isin_by_bse = {c: i for i, c in bse_of.items() if c}
     out: dict[str, dict] = {}
-    counts = {'nse': 0, 'bse': 0, 'nse_index': 0, 'vr_master': 0}
+    counts = {'nse': 0, 'bse': 0, 'paresh': 0, 'nse_index': 0, 'vr_master': 0}
 
     def add(isin, src, levels, as_of, nse_symbol=None, bse_code=None):
         out[isin] = {'isin': isin, 'nse_symbol': nse_of.get(isin) or nse_symbol,
@@ -244,6 +258,10 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
                 counts[src] -= 1   # two symbols of one ISIN: the later answer stands
             add(isin, src, {k: _v(r.get(k)) for k in LEVELS}, _as_of(r['fetched_at']),
                 **({key: str(r[key])}))
+    for r in (paresh.to_dict('records') if paresh is not None else []):
+        isin = _company_isin(isin_by_nse.get(str(r['nse_symbol']).strip().upper()))
+        if isin and isin not in out:
+            add(isin, 'paresh', {k: _v(r.get(k)) for k in LEVELS}, _as_of(r['checked']))
     if index is not None and not index.empty:
         macro_of, word = {}, {}     # the scheme's own spelling ("Oil, Gas & Consumable Fuels"; the lists leave commas out) and macro sector
         for sector, macro in {(v['sector'], v['macro']) for v in out.values() if v['source'] in ('nse', 'bse') and v['sector']}:

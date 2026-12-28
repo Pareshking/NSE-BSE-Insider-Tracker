@@ -29,7 +29,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Shareholding: the 3,028 NSE filings listed and not read are read; none pending (12,406 of 12,440; the other 34 have no data file at NSE or a damaged one) (28 Dec, run 52206191414).
 - [x] Rights issues only BSE names: terms from the companies' listing filings on BSE (`collectors/bse/rights.py`).
 - [x] 28 Dec: NSE's own sector for its SME companies from the index company's member lists (532 companies).
-- [ ] Industry and basic industry of the 727 NSE-only companies: read from NSE's new quote address in a cloud session (28 Dec, `reference_data/nse_industry.csv`); to be checked on the site after the next Industry build. New listings: `scripts/nse_industry_list.py` once a month.
+- [ ] Industry and basic industry of the 727 NSE-only companies: read from NSE's new quote address in a cloud session (28 Dec, `reference_data/nse_industry.csv`); until each is read, the owner's Paresh list fills it (`paresh_industry.csv`, 386 of the 727); to be checked on the site after the next Industry build. New listings: `scripts/nse_industry_list.py` once a month.
 - [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results).
 - [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [x] Depository trade reports (promoters and 5%+ holders, every trade): collected, and the crossings no filing covers join the SAST table.

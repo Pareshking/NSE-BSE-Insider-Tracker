@@ -113,7 +113,7 @@ def test_build_nse_wins_then_bse_then_vr_master():
     assert pd.isna(v['macro']) and pd.isna(v['basic_industry']) and v['as_of'] == pd.Timestamp('2026-09-01')
     assert r.loc['INE117A01022', 'as_of'] == pd.Timestamp(NOW.date())
     assert 'INF789F1AOK7' not in r.index and len(t) == 4
-    assert counts == {'nse': 1, 'bse': 2, 'nse_index': 0, 'vr_master': 1, 'rows': 4, 'securities_without_class': 0}
+    assert counts == {'nse': 1, 'bse': 2, 'paresh': 0, 'nse_index': 0, 'vr_master': 1, 'rows': 4, 'securities_without_class': 0}
 
 
 def test_bse_due_skips_what_nse_covers():
@@ -321,6 +321,7 @@ def test_resume_skips_what_an_earlier_run_answered_and_build_merges_the_checkpoi
 def test_with_no_archive_or_checkpoint_the_answers_in_raw_are_read(tmp_path, monkeypatch):
     import industry as script
     from insiders_clean.raw_store import RawStore
+    monkeypatch.setattr(script, 'SAVED_NSE', tmp_path / 'none.csv')
     r2 = _r2(tmp_path, monkeypatch)
     store = RawStore(r2, bucket='b', collector='industry')
     for n, code in enumerate(['500002', '500014', '999999', '500002']):
@@ -472,3 +473,17 @@ def test_the_list_read_in_a_cloud_session_fills_the_archive_and_a_later_answer_w
     assert old['status'].tolist() == ['ok'] and I.saved_rows(tmp_path / 'none.csv') is None
     new = old.assign(basic_industry='B2', fetched_at=pd.Timestamp('2027-02-01'))
     assert I.merge(old, new, 'nse_symbol', I.NSE_ARCHIVE_COLUMNS)['basic_industry'].tolist() == ['B2']
+
+
+def test_the_paresh_list_fills_only_what_neither_exchange_gave(tmp_path):
+    """28 Dec 2026, the owner's decision: before the index lists' one level, never over an exchange's own answer."""
+    f = tmp_path / 'p.csv'
+    f.write_text('Symbol,Macro,Sector,Industry,Basic_Industry,Checked\nAAA,M,S,I,B,2026-11-24\nBBB,M,S,I,B,2026-11-24\nNOTLISTED,M,S,I,B,2026-11-24\n')
+    sec = pd.DataFrame({'isin': ['INE000A01001', 'INE000B01001'], 'nse_symbol': ['AAA', 'BBB'], 'bse_code': [None, None]})
+    nse = pd.DataFrame([{'nse_symbol': 'AAA', 'isin': 'INE000A01001', 'macro': 'M2', 'sector': 'S2', 'industry': 'I2', 'basic_industry': 'B2',
+                         'status': 'ok', 'fetched_at': pd.Timestamp('2026-12-28')}])
+    index = pd.DataFrame([{'isin': 'INE000B01001', 'nse_symbol': 'BBB', 'sector': 'S', 'list': 'x', 'fetched_at': pd.Timestamp('2026-12-28')}])
+    t, counts = I.build(nse, None, sec, None, index, I.paresh_rows(f))
+    t = t.set_index('nse_symbol')
+    assert t['basic_industry'].to_dict() == {'AAA': 'B2', 'BBB': 'B'} and t['source'].to_dict() == {'AAA': 'nse', 'BBB': 'paresh'}
+    assert counts['paresh'] == 1 and str(t.loc['BBB', 'as_of'].date()) == '2026-11-24' and I.paresh_rows(tmp_path / 'none.csv') is None
