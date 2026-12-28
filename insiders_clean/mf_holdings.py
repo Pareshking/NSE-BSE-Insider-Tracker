@@ -1188,6 +1188,7 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
     price = p['value_lakh'] / p[gross]
     months, names = sorted(h['month'].unique()), h.drop_duplicates('isin').set_index('isin')['name']
     rows, done, first_list = [], [], sc.groupby(['amc', 'month', 'isin'])[gross].sum().to_dict()
+    filed = set(zip(sc['amc'], sc['month']))
     for m, table in swaps.items():
         i = months.index(m) if m in months else 0
         for s in table[table['kind'].eq('demerger')].itertuples() if i and len(table) else []:
@@ -1206,7 +1207,7 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
                         k = f.drop_duplicates('isin').set_index('isin')['factor'].get(s.new, 1.0)
                         x = x.assign(**{c: x[c] * k for c in qty})
                     at = price.get((step, s.new))
-                    if at is None:
+                    if at is None or (amc, step) not in filed:   # no file of the house that month: a lone carried line would read as all else sold (Edelweiss, May 2026)
                         continue
                     rows.append(x.assign(month=step, carried=x[gross], value_lakh=x[gross] * at))
                     done.append({'amc': amc, 'month': step, 'isin': s.new, 'from': s.old, 'until': first, 'cr': round(float(x[gross].sum() * at) / 100)})

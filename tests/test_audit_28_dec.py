@@ -146,3 +146,13 @@ def test_one_filing_under_an_old_and_a_new_symbol_counts_once():
                       base | {'app_id': '1513', 'nse_symbol': 'NEW', 'quantity': 10.0}, base | {'app_id': '1200', 'nse_symbol': 'NEW', 'quantity': 7.0},
                       base | {'app_id': '9', 'nse_symbol': 'Z', 'quantity': 7.0, 'isin': 'J'}])
     assert renamed_twice(d) == {0: 1}
+
+
+def test_nothing_is_carried_into_a_month_the_house_has_no_file_for():
+    """28 Dec 2026: four demerged shares carried into Edelweiss' missing May read as Rs 66,902 Cr sold, and bought back in June."""
+    rows = [(a, m, OLD, 100.0) for a in ('x', 'y') for m in ('2026-03', '2026-04', '2026-05', '2026-06') if (a, m) != ('x', '2026-05')]
+    rows += [('y', m, NEW, 100.0) for m in ('2026-04', '2026-05', '2026-06')] + [('x', '2026-06', NEW, 100.0)]
+    sw = {'2026-04': pd.DataFrame([{'month': '2026-04', 'old': OLD, 'new': NEW, 'ratio': 1.0, 'kind': 'demerger', 'houses': 6, 'agree': 6}])}
+    sc = _sc(rows)
+    h, s, done = mh.carry_demerged(_h(sc), sc, {}, sw)
+    assert [(d['amc'], d['month']) for d in done] == [('x', '2026-04')] and not (h['amc'].eq('x') & h['month'].eq('2026-05')).any()

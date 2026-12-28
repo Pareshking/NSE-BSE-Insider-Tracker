@@ -594,6 +594,12 @@ class Audit:
         hole = [(a, m) for a in V['amc'].unique() for i, m in enumerate(months) if (a, m) not in have and i and i < len(months) - 1]
         hole = pd.DataFrame(hole, columns=['amc', 'month'])
         self.check(t, 'house with a month not held', hole, pd.Series(True, index=hole.index), ['amc', 'month'])
+        # a house that all but vanishes for one month and comes back: a lone line in a month with no file reads as everything sold and bought again
+        H = self.read('clean/current/mf_holdings.parquet')
+        h = H.groupby(['amc', 'month'], observed=True)['value_lakh'].sum().rename('held').reset_index().sort_values('month')
+        g = h.groupby('amc', observed=True)['held']
+        self.check('mf_holdings', 'a house under a third of the month before and of the month after', h.assign(before=g.shift(), after=g.shift(-1)),
+                   (h['held'] < g.shift() / 3) & (h['held'] < g.shift(-1) / 3), ['amc', 'month', 'before', 'held', 'after'])
         t, G = 'mf_coverage', self.read('clean/current/mf_coverage.parquet')
         self.check(t, 'funds seen under 85% of what companies file', G, num(G['weighted_ratio']).lt(.85), list(G.columns))
         t, U = 'mf_unread', self.read('clean/current/mf_unread.parquet')
