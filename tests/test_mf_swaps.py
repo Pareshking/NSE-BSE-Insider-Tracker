@@ -77,6 +77,14 @@ def test_a_new_issue_is_one_no_house_held_and_that_had_not_traded():
     assert M.new_issues(st, h, first).tolist() == [False, True, False]
 
 
+def test_shares_given_in_a_placement_are_the_funds_own_as_filed():
+    st = pd.DataFrame({'month': ['2026-07', '2026-07', '2026-08'], 'isin': [OLD, OLD, OLD], 'house_kind': ['mf', 'pension', 'mf'], 'price': [2000.0, 2000.0, 2100.0]})
+    a = pd.DataFrame({'isin': OLD, 'isin_filed': [CHILD, OLD, OLD], 'allotment_date': '2026-07-07', 'shares': [5e6, 1e6, 9e6], 'category': ['Mutual fund', 'Mutual fund', 'Insurance Company']})
+    assert M.placed_with_funds(st, a.assign(isin_filed=OLD)).tolist() == [1200.0, 0.0, 0.0]
+    assert M.placed_with_funds(st, a).tolist() == [1200.0, 0.0, 0.0]            # filed under an ISIN since changed: counted once
+    assert M.placed_with_funds(st, None).tolist() == [0.0, 0.0, 0.0]
+
+
 def test_the_filed_net_keeps_hedged_shares_in():
     prev = _h('2026-06', [('h0', OLD, 100)])
     cur = _h('2026-07', [('h0', OLD, 300)]).assign(shares=150.0, active_shares=150.0)

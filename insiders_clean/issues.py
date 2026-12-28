@@ -701,6 +701,7 @@ QIP_DATES = ('board_date', 'shareholder_approval_date', 'bid_open_date', 'bid_cl
              'allotment_date', 'listing_date', 'trading_approval_date')
 QIP_ALLOTTEE_COLUMNS = ['app_id', 'isin', 'symbol', 'company', 'posted_on', 'allotment_date', 'allottee', 'allottee_id',
                         'category', 'shares', 'pct_of_issue']
+LISTED_WITHIN = pd.Timedelta(30, unit='D')
 AMOUNT_TOLERANCE = 2.0   # a filed amount more than 2x away from shares x price is not shown
 
 
@@ -746,6 +747,14 @@ def clean_qip(filings: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame,
     df.loc[typed, 'floor_price'] = None
     df['issue_vs_floor'] = _pct_vs(df['issue_price'], df['floor_price'])
     df = link_stages(df)
+    # Shares are listed within days of being allotted. A date over LISTED_WITHIN before the company asked for the listing is typed wrong
+    # (28 Dec 2026: Cemindia's says 30 July, before its bids closed on 19 October; Sterlite Technologies' has last year's year): the day it
+    # asked stands in, and the date as filed is kept beside it.
+    asked, on = (pd.to_datetime(df[c], errors='coerce') for c in ('submitted_on', 'allotment_date'))
+    wrong = df['stage'].eq('listing') & ((asked - on) > LISTED_WITHIN)
+    df['allotment_date_filed'] = df['allotment_date'].where(wrong, None)
+    df['allotment_date'] = df['allotment_date'].mask(wrong, df['submitted_on'])
+    report['allotment_date_typed_wrong'] = int(wrong.sum())
     old = pd.to_datetime(df['posted_on'], errors='coerce') < pd.Timestamp(PRODUCT_START)   # counted, kept
     facts = xbrl_facts(f)
     allot = []

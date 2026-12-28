@@ -181,6 +181,17 @@ def test_sebi_note_compares_on_sebis_basis():
     assert 'sold in the market' in old and 'counted the same way' not in old and 'no figure' not in old
 
 
+def test_placements_and_thin_days_are_named_beside_sebis_figure():
+    """28 Dec 2026: 11,952 Cr of July's fund buying was given in placements, and SEBI shows 84 Cr for 31 July."""
+    import pandas as pd
+    from screens.plain.evidence import sebi_note, thin_days
+    f = pd.DataFrame({'date': pd.to_datetime(['2026-07-29', '2026-07-30', '2026-07-31', '2026-08-02', '2026-08-03']), 'buy_cr': [14301., 14905, 84, 90, 8597], 'sell_cr': [14080., 15677, 109, 90, 10014]})
+    thin = thin_days(f, '2026-07')
+    assert [str(d)[:10] for d in thin] == ['2026-07-31'] and thin_days(f, '2026-08') == []      # a Sunday session is short by nature
+    s = sebi_note(pd.Period('2026-07', 'M'), 11598.0, (19298.0, 9878.0, 11952.0), [], thin)
+    assert '11,952' in s and 'almost nothing for 31 Jul' in s and 'the files do not mark those' not in s
+
+
 def test_pages_that_look_ahead_count_from_today_not_the_last_filing():
     """28 Dec 2026, a Monday: the last filing was Friday's, and the Calendar called Friday's events "today"."""
     from types import SimpleNamespace
