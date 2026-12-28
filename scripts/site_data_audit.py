@@ -40,18 +40,41 @@ def far(a, b, tol, least=0.0):
     return ((a - b).abs() > np.maximum(tol * np.maximum(a.abs(), b.abs()), least)) & a.notna() & b.notna()
 
 
+def rights_against_shares(actions: pd.DataFrame, shares: pd.DataFrame) -> pd.DataFrame:
+    """Rights issues with a filed ratio: new shares per share held as filed (`offered`) and as the company's own share counts say (`added`: the
+    last count before the ex-date against the first one 25 or more days after). `off`: over a quarter apart; other issues of the quarter,
+    a partly taken-up issue and an unfiled later quarter are ordinary reasons, so each is read by hand."""
+    r = actions[actions['purpose'].eq('rights') & actions['ratio'].notna()].copy()
+    r['ex_date'] = pd.to_datetime(r['ex_date'], errors='coerce')
+    r = r.dropna(subset=['isin', 'ex_date']).drop_duplicates(['isin', 'ex_date', 'ratio'])
+    q = shares[num(shares['total_shares']).gt(0)].assign(q=pd.to_datetime(shares['quarter_end'], errors='coerce'), n=num(shares['total_shares']),
+                                                         co=shares['isin'].astype(str).str[:9]).sort_values('q')
+    by = dict(tuple(q.groupby('co')))
+    out = []
+    for x in r.itertuples():
+        new, held = (float(v) for v in str(x.ratio).split(':'))
+        g = by.get(str(x.isin)[:9])
+        b = g[g['q'] < x.ex_date].tail(1) if g is not None else q.iloc[0:0]
+        a = g[g['q'] >= x.ex_date + pd.Timedelta(days=25)].head(1) if g is not None else q.iloc[0:0]
+        ok = len(a) and len(b)
+        out.append({'offered': round(new / held, 4), 'added': round(a['n'].iloc[0] / b['n'].iloc[0] - 1, 4) if ok else np.nan,
+                    'before_on': b['q'].iloc[0].date() if ok else None, 'after_on': a['q'].iloc[0].date() if ok else None})
+    r = pd.concat([r.reset_index(drop=True), pd.DataFrame(out, columns=['offered', 'added', 'before_on', 'after_on'])], axis=1)
+    return r.assign(off=(r['added'] / r['offered'] - 1).abs().gt(.25))
+
+
 class Audit:
     def __init__(self, read, out=print):
         self.read, self.out, self.found = read, out, []
         self.missing = []
 
-    def check(self, table, what, df, bad, cols=(), tested=None):
+    def check(self, table, what, df, bad, cols=(), tested=None, show=SHOW):
         bad = pd.Series(bad, index=df.index).fillna(False).astype(bool)
         n, of = int(bad.sum()), int(len(df) if tested is None else pd.Series(tested, index=df.index).fillna(False).sum())
         self.found.append((table, what, n, of))
         self.out(f'{"FAIL" if n else "ok  "} {table}: {what}: {n} of {of}')
         if n and len(cols):
-            x = df.loc[bad, [c for c in dict.fromkeys(cols) if c in df]].head(SHOW)
+            x = df.loc[bad, [c for c in dict.fromkeys(cols) if c in df]].head(show)
             self.out('       ' + x.to_string(index=False, max_colwidth=34).replace('\n', '\n       '))
 
     def run(self, only=()):
@@ -354,6 +377,11 @@ class Audit:
                 self.check(n, 'dividend over 30% of the latest price', A.assign(close=m), num(A['dividend_per_share']) > m * .3, c + ['close'])
             self.check(n, 'purpose missing or other', A, A['purpose'].isna() | A['purpose'].isin(['other', '']), c)
         a, b = self.read('clean/current/actions.parquet'), self.read('clean/current/bse_actions.parquet')
+        # a ratio the exchange typed wrong moves the past prices (Sical, 28 Dec 2026: 11:5 on both lists, 2:9 in the company's own notice)
+        f = rights_against_shares(pd.concat([a, b], ignore_index=True), pd.concat(
+            [self.read('clean/current/shareholding.parquet'), self.read('clean/current/bse_shareholding.parquet')], ignore_index=True))
+        self.check('actions', 'rights ratio does not match the shares added', f, f['off'],
+                   ['symbol', 'ex_date', 'ratio', 'rights_issue_price', 'offered', 'added', 'before_on', 'after_on'], show=60)
         k = ['bonus', 'split']
         n1, b1 = a[a['purpose'].isin(k)], b[b['purpose'].isin(k)]
         nse = set(self.read('clean/current/securities.parquet').loc[lambda d: d['nse_symbol'].notna(), 'isin'])
