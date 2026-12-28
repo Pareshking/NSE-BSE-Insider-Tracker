@@ -12,8 +12,9 @@ raw_v2/bse/comheadernew/ and raw_v2/bse/scrip_list/), then parsed.
 call), and archive/industry/{nse,bse}.parquet to see what is due. Due = never fetched, then the oldest answers past
 their age (an `ok` after 30 days, anything else after 7), at most `--limit` per exchange and within `--minutes`.
 BSE is asked first for scrips NSE cannot cover (no NSE symbol for the ISIN, or NSE gave no classification), then for
-the rest: NSE refused its quote API from GitHub's runners on 19 Nov 2026 (HTTP 403 on www.nseindia.com and
-www.nseindia.in), so until it answers BSE's classification stands for every company. NSE wins whenever it has one. NSE and BSE run side by side, each at its own client's pace (NSE 3-5 s a call, BSE 4-6 s); a refusal
+the rest: NSE refuses its quote API from GitHub's runners (HTTP 403 on www.nseindia.com and www.nseindia.in, 19 Nov and 28 Dec
+2026), so BSE's classification stands for a company BSE lists; the rest are in reference_data/nse_industry.csv, read in a cloud session
+(scripts/nse_industry_list.py). NSE wins whenever it has one. NSE and BSE run side by side, each at its own client's pace (NSE 3-5 s a call, BSE 4-6 s); a refusal
 (401/403/429) stops that exchange for the run. New answers go to DIR/{nse,bse}.parquet, rewritten every 25 answers.
 
 Saved as it goes (19 and 20 Nov 2026 two full runs lost every answer: the raw flush and the artifact upload ran only

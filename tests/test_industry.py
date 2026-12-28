@@ -1,7 +1,7 @@
 """Industry classification (insiders_clean/industry.py, scripts/industry.py, the store helpers).
 
 BSE fixtures are real answers fetched on 19 Nov 2026 (tests/fixtures/industry/, ComHeadernew and a selection of
-rows from ListofScripData). NSE refused its quote API both to the dev container and to GitHub's runners (HTTP 403,
+rows from ListofScripData). NSE refused its old quote API both to the dev container and to GitHub's runners (HTTP 403,
 19 Nov 2026, the workflow's probe job), so no real NSE answer exists yet: the NSE tests use answers built in code with
 only the keys the parser reads (`info.isin`, `industryInfo.{macro,sector,industry,basicIndustry}`). Replace them with a
 saved answer once NSE answers.
