@@ -360,3 +360,14 @@ def test_a_filing_whose_value_was_corrected_later_is_one_trade(real_nse_rows, ma
     c = dict(b, buyValue='121200', beforeSharesNo='6943248', afterSharesNo='6944448')      # the next lot of the same size: its own trade
     out = clean_insider(canonical('nse', 'insider_trading', [a, c]), master, calendar, report, RUN_DATE, price_ranges=_ranges(ZEE_AUG)[0])
     assert len(out) == 2
+
+
+def test_a_trade_before_a_new_isin_is_checked_against_the_old_ones_prints():
+    r = pd.DataFrame({'isin': ['INE0B9K01025', 'INE0B9K01033', 'INE0B9K07014'], 'date': pd.to_datetime(['2026-06-25', '2026-10-16', '2026-06-25']),
+                      'low': [309.0, 60.0, 990.0], 'high': [325.0, 65.0, 999.0]})
+    d = pd.DataFrame({'isin': ['INE0B9K01033', 'INE0B9K01033', None], 'f': pd.to_datetime(['2026-06-25', '2026-10-16', '2026-06-25'])})
+    out = day_range.attach(d, r, 'isin', 'f', 'f')
+    assert out['range_status'].tolist() == ['ok', 'ok', 'no_isin']
+    assert out['day_low'].tolist()[:2] == [309.0, 60.0] and out['day_high'].tolist()[:2] == [325.0, 65.0]
+    two = pd.DataFrame({'isin': ['INE0B9K01033', 'INE0B9K01041'], 'f': pd.to_datetime(['2026-06-25'] * 2)})   # which one is it: left alone
+    assert day_range.attach(two, r, 'isin', 'f', 'f')['range_status'].tolist() == ['no_print', 'no_print']

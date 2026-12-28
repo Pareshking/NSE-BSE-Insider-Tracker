@@ -107,6 +107,21 @@ def day_ranges_merge(r: pd.DataFrame) -> pd.DataFrame:
     return out[RANGE_COLUMNS]
 
 
+def on_todays_isin(prices: pd.DataFrame, isins: pd.Series) -> pd.DataFrame:
+    """Prints under an ISIN the share has left (a split gives a new one; same first nine characters) put on the ISIN the rows carry, which is
+    today's. 28 Dec 2026: 150 market trades had no price check, their day's prints being under the old ISIN. Figures stay as printed: a
+    trade before the split is in the shares of its day too. A line with two ISINs among the rows is left alone."""
+    want = pd.Series(isins).dropna().astype(str).drop_duplicates()
+    want = want[want.str[7:9].eq('01')]          # shares only: a company's bonds have many ISINs on one line
+    lines = want.groupby(want.str[:9]).agg(['first', 'size'])
+    to = lines.loc[lines['size'].eq(1), 'first']
+    now = prices['isin'].astype(str)
+    new = now.str[:9].map(to)
+    if not (new.notna() & new.ne(now)).any():
+        return prices
+    return prices.assign(isin=prices['isin'].astype(object).where(new.isna(), new))
+
+
 def attach(df: pd.DataFrame, ranges: pd.DataFrame | None, isin_col: str, from_col: str, to_col: str,
            max_span_days: int = MAX_SPAN_DAYS) -> pd.DataFrame:
     """Per row: day_low / day_high over the sessions from `from_col` to `to_col` (a missing end takes the
@@ -138,7 +153,7 @@ def attach(df: pd.DataFrame, ranges: pd.DataFrame | None, isin_col: str, from_co
         offset = np.arange(len(rep)) - np.repeat(np.cumsum(n) - n, n)
         days = pd.DataFrame({'_pos': rep, 'isin': isin.to_numpy()[rep],
                              'date': start.to_numpy()[rep] + offset.astype('timedelta64[D]')})
-        hit = days.merge(ranges, on=['isin', 'date'], how='inner')
+        hit = days.merge(on_todays_isin(ranges, isin[ok]), on=['isin', 'date'], how='inner')
         agg = hit.groupby('_pos').agg(low=('low', 'min'), high=('high', 'max'), n=('low', 'size'))
         idx = df.index[agg.index.to_numpy()]
         out.loc[idx, 'day_low'] = agg['low'].to_numpy()

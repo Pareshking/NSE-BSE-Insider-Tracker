@@ -268,6 +268,8 @@ def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
     quarter's, not the day's: an issue since then is not in them. A row without both inputs keeps what it had."""
     if shares is None or shares.empty or closes is None or closes.empty:
         return at
+    from .day_range import on_todays_isin
+    closes = on_todays_isin(closes, isins).drop_duplicates(['isin', 'date'], keep='last')
     out = at.copy()
     day = pd.to_datetime(days, errors='coerce').dt.normalize()
     todo = (out['market_cap_basis'].isin(['latest', 'none']).to_numpy() & only.to_numpy() & isins.notna().to_numpy() & day.notna().to_numpy())
