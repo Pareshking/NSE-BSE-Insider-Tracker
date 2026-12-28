@@ -3,7 +3,7 @@
 Each function takes a month ('2026-10') and returns (text, href) pairs of the house's portfolio files, read from the
 same service the house's own page calls, with nothing guessed: `find.candidates` then picks the month's monthly
 file(s) from them exactly as it does from page links. A service that cannot be read raises; the collector reports it.
-Two houses (Edelweiss, Bandhan) fill their list only after a month is picked in a browser; those read the page in a
+Two houses (Bandhan, Mahindra Manulife) fill their list only after a month is picked in a browser; those read the page in a
 headless browser (CHROMIUM_PATH, as for render=True houses).
 """
 from __future__ import annotations
@@ -208,32 +208,7 @@ def hsbc(month: str) -> list[tuple[str, str]]:
     return [(t, h) for t, h in links_plain(HSBC, timeout=240) if re.search(r'/mutual-funds/portfolios/document-\d{8}/', h, re.I)]
 
 
-# --- Edelweiss: Portfolio of scheme(s) > Monthly Portfolio, year and month picked in a browser ------------------------
-EDELWEISS = 'https://www.edelweissmf.com/statutory/portfolio-of-schemes'
-
-
-def edelweiss(month: str) -> list[tuple[str, str]]:
-    y, m = _ym(month)
-    with _browser() as b:
-        ctx = b.new_context(user_agent=UA)
-        page = ctx.new_page()
-        try:
-            try:
-                page.goto(EDELWEISS, wait_until='networkidle', timeout=60000)
-            except Exception:  # noqa: BLE001 - a page that never goes idle still has its links
-                pass
-            page.wait_for_timeout(4000)
-            page.get_by_text('Monthly Portfolio and Risk-o-Meter', exact=False).first.click(timeout=15000)
-            page.wait_for_timeout(4000)
-            for placeholder, label in (('Select Year', str(y)), ('Select Month', calendar.month_abbr[m])):
-                page.locator(f'mat-select[placeholder="{placeholder}"]').first.click(timeout=15000)
-                page.wait_for_timeout(1000)
-                page.locator('mat-option').filter(has_text=re.compile(rf'^\s*{label}\s*$')).first.click(timeout=15000)
-                page.wait_for_timeout(3000)
-            anchors = page.evaluate("() => [...document.querySelectorAll('a')].map(a => [a.innerText || '', a.href])")
-        finally:
-            ctx.close()
-    return [(t.strip(), h) for t, h in anchors if h and '/Monthly_Portfolio' in h]
+EDELWEISS = 'https://www.edelweissmf.com/statutory/portfolio-of-schemes'   # refused (403); its files are read (houses._edelweiss)
 
 
 # --- Bandhan: Disclosure of Detailed Scheme Portfolios > Monthly; one file per scheme, picked scheme by scheme -------
@@ -484,7 +459,7 @@ def alphagrep(month: str) -> list[tuple[str, str]]:
 
 # The readers above that drive a page in the shared browser (`_browser`). Playwright's sync API answers only on the
 # thread that started it, so scripts/mf_portfolios.py runs the houses using them on its own thread, one after another.
-BROWSER_READERS = (edelweiss, bandhan, mahindra)
+BROWSER_READERS = (bandhan, mahindra)
 
 
 # --- Abakkus: its statutory page's own data (Strapi) pairs each upload with a title ("November 30, 2026"); some file

@@ -664,3 +664,23 @@ def test_wealth_company_reads_every_page_of_its_list(monkeypatch):
         text=pages[(params or {}).get('page', 1)] + '"pageCount":2,', raise_for_status=lambda: None))
     links = houses._wealthco('2025-12')
     assert find.candidates(links, '2025-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']
+
+
+def test_edelweiss_files_come_from_the_link_index(monkeypatch):
+    from collectors.mf_portfolios.houses import BY_KEY, HOUSES
+    base = 'https://www.edelweissmf.com/Files/MF/Statutory/Portfolio_of_schemes/Monthly_Portfolio_and_RiskoMeter/'
+    links = [('', base + 'EDEL_Portfolio_Monthly_Notes_30Nov2026_09122026171009.xlsx'), ('', 'https://elsewhere.com/EDEL_Portfolio_Monthly_Notes_30Nov2026.xlsx'),
+             ('', base + 'Edelweiss_MF_Altiva_Equity_Hybrid_Long_Short_Fund_Portfolio_Monthly_Notes_31May2026_10062026143057.xlsx'),
+             ('', base + 'EDEL_Portfolio%20Monthly%20Notes%2028-Feb-2026_10032026_102057_AM.xlsx')]
+    monkeypatch.setattr(find, 'links_plain', lambda url, session=None, **k: links if 'Edelweiss-Mutual-Fund' in url else [])
+    h = BY_KEY['edelweiss']
+    assert h in HOUSES
+    pick = lambda m: find.candidates(h.api(m), m, h)  # noqa: E731
+    assert pick('2026-11') == [links[0][1]] and pick('2026-02') == [links[3][1]] and pick('2026-05') == []
+
+
+def test_a_notice_is_not_the_workbook():
+    h = find.House('t', 'T', 'x', must='monthly_portfolio', api=lambda m: [])
+    links = [('Notice - Monthly Portfolio - April 2026', 'https://x/Notice_Monthly_Portfolio_9e40.pdf'), ('April', 'https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx')]
+    assert find.candidates(links, '2026-04', h) == ['https://x/IN_MF_MONTHLY_PORTFOLIO_Apr_2026_final.xlsx']
+    assert find.candidates(links[:1], '2026-04', h) == ['https://x/Notice_Monthly_Portfolio_9e40.pdf']      # a house that files PDFs keeps them

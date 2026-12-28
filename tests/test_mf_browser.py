@@ -70,7 +70,7 @@ def test_old_pattern_is_the_error(fake_playwright):
 def test_readers_share_the_collectors_browser(fake_playwright):
     from collectors.mf_portfolios import apis2
     b = find.shared_browser()                    # what scripts/mf_portfolios.py starts for render=True houses
-    for _ in range(3):                           # Edelweiss, Bandhan, Mahindra, month after month
+    for _ in range(3):                           # Bandhan, Mahindra, month after month
         with apis2._browser() as got:
             assert got is b
     assert _FakePlaywright.starts == 1
@@ -79,7 +79,7 @@ def test_readers_share_the_collectors_browser(fake_playwright):
 
 
 def test_reader_alone_starts_the_browser(fake_playwright):
-    """A run of only Edelweiss (no render=True house) starts the browser on first use."""
+    """A run of only Bandhan (no render=True house) starts the browser on first use."""
     from collectors.mf_portfolios import apis2
     with apis2._browser() as b:
         assert b is find.shared_browser()

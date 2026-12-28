@@ -97,6 +97,8 @@ def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[s
         score = (2 if 'monthly' in hay else 0) + (2 if re.search(r'all[ -_]?schemes?|consolidat|combined', hay) else 0) \
             + (1 if 'portfolio' in hay else 0)
         scored.append((score, href))
+    if any(FILE.search(h) for _, h in scored):      # 360 ONE, April and June 2026: 'Notice - Monthly Portfolio' (a PDF) came before the workbook
+        scored = [(s, h) for s, h in scored if not re.search(r'\.pdf(?:\?|#|$)', h, re.I)]
     seen, out = set(), []
     for _, h in sorted(scored, key=lambda x: -x[0]):
         if h not in seen:
@@ -169,7 +171,7 @@ def links_plain(url: str, session=None, timeout: int = 60) -> list[tuple[str, st
 
 # The process's one headless browser. Playwright's sync API runs its event loop on the calling thread, so a second
 # sync_playwright() while one is started raises "It looks like you are using Playwright Sync API inside the asyncio
-# loop": the collector's browser (render=True houses) and the list readers that drive a page (Edelweiss, Bandhan,
+# loop": the collector's browser (render=True houses) and the list readers that drive a page (Bandhan,
 # Mahindra Manulife in apis2.py) must share one, never start their own beside it.
 _PW: dict = {}
 

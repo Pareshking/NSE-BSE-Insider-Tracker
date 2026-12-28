@@ -67,6 +67,13 @@ def _zerodha(month: str) -> list[tuple[str, str]]:
     return re.findall(r'"name":"([^"]+)","url":"(https://[^"]+/portfolio-disclosures/[^"]+)"', t)
 
 
+def _edelweiss(month: str) -> list[tuple[str, str]]:
+    """Edelweiss: its disclosure page answers 403; its files, on its own site, open to a plain request. Their addresses are in the link
+    index (find.INDEX), every month from 2023. 28 Dec 2026."""
+    from collectors.mf_portfolios.find import index_links
+    return index_links(House('edelweiss', '', apis2.EDELWEISS, index='Edelweiss-Mutual-Fund'))
+
+
 def _saved(key: str):
     """The month's file addresses from saved_lists.json, for a house whose page refuses GitHub's runners while its files' own server
     may not (28 Dec 2026). The list is taken from the house's page on a machine the page answers: scripts/mf_saved_lists.py."""
@@ -89,6 +96,8 @@ HOUSES = [
     House('ppfas', 'PPFAS Mutual Fund', 'https://amc.ppfas.com/downloads/portfolio-disclosure/', must=r'monthly'),
     House('whiteoak', 'WhiteOak Capital Mutual Fund', 'https://mf.whiteoakamc.com/regulatory-disclosures/scheme-portfolios',
           mode='all', api=_saved('whiteoak'), base_exclude=False),
+    # the Altiva file is one fund's (a specialised investment fund); May 2026 has only that in the index, so that month is not read
+    House('edelweiss', 'Edelweiss Mutual Fund', apis2.EDELWEISS, must=r'edel_portfolio', exclude=r'altiva', api=_edelweiss),
     House('bajaj', 'Bajaj Finserv Mutual Fund', 'https://www.bajajamc.com/downloads', mode='all', api=_saved('bajaj'), base_exclude=False),
     House('barodabnp', 'Baroda BNP Paribas Mutual Fund', 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme',
           must=r'monthly', api=apis2.barodabnp),   # the date is in the text beside each link (Nov 2026 file name: no year)
@@ -111,14 +120,14 @@ HOUSES = [
     House('nj', 'NJ Mutual Fund', 'https://downloads.njmutualfund.com/njmf_download.php?nme=127', mode='all',
           must=r'monthly[_ -]portfolio'),
     House('capitalmind', 'Capitalmind Mutual Fund', 'https://capitalmindmf.com/statutory-disclosures.html', mode='all',
-          must=r'monthly_portfolio_disclosure'),
+          must=r'monthly_portfolio_disclosure|cmflexi_portfolio_disclosure'),
     House('oldbridge', 'Old Bridge Mutual Fund', 'https://oldbridgemf.com/statutory-disclosures.html', mode='all',
           must=r'_portfolio_', exclude=r'notice|overlap|(?<![a-z])hy_|half',   # HY_..._March26: the half-yearly one
           index='Old-Bridge-Mutual-Fund',
           # March 2026: only Flexi Cap's monthly file is on the page; the half-yearly statement of the same day has all three schemes in full
           stand_in={'2026-03': 'https://oldbridgemf.com/uploads/HY_OBMF_Portfolio_March26_4d69f7c64f.xlsx'}),   # Jan 2026 and Jun 2026 file names lack '_portfolio_' or the month
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
-          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
+          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)|^[a-z]+ (?:28|29|30|31), 20\d\d ', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
           mode='all', must=r'monthly portfolio',
           click=['select:1:Monthly Portfolio of Schemes'] + ['css=li.ant-pagination-next button'] * 60),   # 5 files a page; 60 pages reach back 18 months
@@ -175,7 +184,7 @@ HOUSES = [
     House('alphagrep', 'AlphaGrep Mutual Fund', apis2.ALPHAGREP, mode='all', must=r'monthly portfolio',
           api=apis2.alphagrep),
     House('helios', 'Helios Mutual Fund', 'https://www.heliosmf.in/portfolio-disclosure', mode='all',
-          must=r'month?t?ly[ -_]portfolio'),   # a workbook per scheme; some names are misspelt 'Monthtly'
+          must=r'month?t?ly[ -_]portfolio|fund-28th-february-2026'),   # a workbook per scheme; some names are misspelt 'Monthtly'
 ]
 
 
@@ -231,8 +240,6 @@ NOT_COLLECTED = [
     ('IL&FS Mutual Fund (IDF)', 'an infrastructure debt fund: no equity'),
     ('Angel One Mutual Fund', 'its site answers HTTP 403 (AWS load balancer, "403 Forbidden") to the GitHub runners the '
                               'collector runs on, to a plain request and to a browser visit'),
-    ('Edelweiss Mutual Fund', 'its portfolio page answers HTTP 403 "Access Denied" to a browser visit from the GitHub '
-                              'runners the collector runs on (probe 44666019308)'),
 ]
 
 # Houses whose page or list service refuses the GitHub runners the collector runs on. Angel One, WhiteOak and Bajaj
@@ -241,12 +248,11 @@ NOT_COLLECTED = [
 # AWS load balancer, WhiteOak and Bajaj from CloudFront, Edelweiss "Access Denied"). The same requests are answered from
 # a cloud machine elsewhere (20 Nov 2026), so nothing in the request is wrong: the runners' addresses are refused.
 # WhiteOak and Bajaj are read since 28 Dec 2026: their lists are taken where the page answers (saved_lists.json), the files
-# from the house's own file server. The two below are listed in NOT_COLLECTED and left out of the default run. Access
+# from the house's own file server. Edelweiss too since then: its page refuses, its files open, and the link index has every
+# month's address (`_edelweiss`). The one below is listed in NOT_COLLECTED and left out of the default run. Access
 # requests: docs/MF_ACCESS_REQUESTS.md.
 RUNNER_BLOCKED = [
     House('angelone', 'Angel One Mutual Fund', 'https://www.angelonemf.com/downloads', mode='all', must=r'monthly-portfolio'),
-    # Edelweiss: read in a browser (apis2.edelweiss); until 20 Nov 2026 it also failed on the nested-Playwright error.
-    House('edelweiss', 'Edelweiss Mutual Fund', apis2.EDELWEISS, must=r'monthly', api=apis2.edelweiss),
 ]
 
 # Union refuses connections from outside India (geography, not a bot check): every machine we have (a cloud machine,
