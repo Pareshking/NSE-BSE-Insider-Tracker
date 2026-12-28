@@ -628,3 +628,8 @@ def test_futures_named_by_ticker_or_cut_short_are_matched():
     got = m._match(f, eq, {'M&M': 'INE101A01026', 'LT': 'INE018A01030'})['isin']
     assert got.tolist() == ['INE101A01026', 'INE018A01030', 'INE299U01018', 'INE0J1Y01017', 'INE018A01030']
     assert not m._shortened(m._words('Tata Motors Limited 27/01/2026'), m._words('Tata Motors Passenger Vehicles Limited'))
+
+
+def test_only_the_empty_rows_at_the_end_are_dropped():
+    assert m._to_last_filled([('a', None), (None, None), ('b', 1), (None, None), (None, None)]) == [('a', None), (None, None), ('b', 1)]
+    assert m._to_last_filled([(None,)]) == []
