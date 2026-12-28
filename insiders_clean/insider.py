@@ -521,21 +521,26 @@ def renamed_twice(df: pd.DataFrame) -> dict:
 def same_move_again(df: pd.DataFrame) -> dict:
     """{row: the row that stays} for one move of a holding filed more than once under other dates (data panel, 28 Dec 2026: 75 market rows,
     Rs 159 Cr; Jindal Stainless, 8,15,607 shares dated 20 Feb at NSE and 23 Feb at BSE; NPST's revision of 16 Sep; Indo-MIM). Same company,
-    person, side, shares, holding before and holding after, the two differing by exactly those shares, within REPEAT_DAYS: a holding cannot go
-    from 100 to 150 twice unless it came back in between, so where the same person has the opposite trade in those days both rows stay, as
-    they do where the prices are more than 10% apart. NSE's latest filing stays, else the latest."""
+    person, side, shares, holding before and holding after, the two differing by exactly those shares, within REPEAT_DAYS, and no opposite trade
+    of the person in between (a holding cannot go from 100 to 150 twice unless it came back). One more sign is needed, as companies file
+    one holding for several lots of a day (Monolithisch, 17 Dec 2025: 1,000 shares at 500 and at 476) and an ESOP can restore a holding unseen (Dr Lal
+    PathLabs: 1,250 sold on 4 and on 6 Aug 2026): the same value to 1% with the other exchange, a revision or the same trade date; or the same
+    trade date, filed again on a later day at any value. A value worked out from the day's range is no sign against. NSE's latest filing with a filed value stays, else
+    the latest."""
     key = ['isin', 'person_id', 'side', 'quantity', 'holding_before', 'holding_after']
     d = df[df['is_primary'].astype(bool) & ~df['kind'].astype(str).str.startswith('pledge') & _present_all(df, key) & _counted(df)]
     d = d[d.duplicated(key, keep=False)]
     if d.empty:
         return {}
     seen = pd.to_datetime(d['broadcast_date'], errors='coerce')
-    d = d.assign(_seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'))
+    made = d['value_repair'].eq('day_price') if 'value_repair' in d else pd.Series(False, index=d.index)
+    kind = d['nse_submission_type'].astype('string').str.contains('revis', case=False).fillna(False) if 'nse_submission_type' in d else pd.Series(False, index=d.index)
+    d = d.assign(_seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'), _filed=~made.astype(bool), _rev=kind.astype(bool))
     who = df[df['side'].notna() & ~df['kind'].astype(str).str.startswith('pledge')]
     who = who.assign(_day=pd.to_datetime(who['trade_date_to'], errors='coerce'))
     who = {k: g for k, g in who[who['isin'].isin(d['isin'])].groupby(['isin', 'person_id'])}
     out, near = {}, pd.Timedelta(days=REPEAT_DAYS)
-    for (isin, person, side, *_), g in d.sort_values(['_nse', '_seen', 'app_num'], na_position='first').groupby(key, sort=False):
+    for (isin, person, side, *_), g in d.sort_values(['_filed', '_nse', '_seen', 'app_num'], na_position='first').groupby(key, sort=False):
         stay = g.index[-1]
         others = who[(isin, person)]
         others = others.loc[others['side'].ne(side), '_day'].dropna()
@@ -544,7 +549,11 @@ def same_move_again(df: pd.DataFrame) -> dict:
             close = days[1] - days[0] <= near or abs(g.at[i, '_seen'] - g.at[stay, '_seen']) <= near
             back = bool(((others >= days[0]) & (others <= days[1])).any())
             p, q = (pd.to_numeric(g.at[x, 'price'], errors='coerce') for x in (i, stay))
-            if close and not back and not (p > 0 and q > 0 and max(p, q) > 1.1 * min(p, q)):
+            same = not (g.at[i, '_filed'] and g.at[stay, '_filed']) or not (p > 0 and q > 0) or max(p, q) <= 1.01 * min(p, q)
+            one_day = days[0].normalize() == days[1].normalize()
+            sign = (same and (g.at[i, 'exchange'] != g.at[stay, 'exchange'] or g.at[i, '_rev'] or g.at[stay, '_rev'] or one_day)
+                    or one_day and g.at[i, '_seen'].normalize() != g.at[stay, '_seen'].normalize())
+            if close and not back and sign:
                 out[i] = stay
     return out
 
@@ -761,6 +770,15 @@ def _counted(df: pd.DataFrame) -> pd.Series:
     return ((after - before).abs() - q).abs().le(1) & q.gt(0)
 
 
+MOVED = ('gift', 'inter_se', 'off_market', 'transmission')
+
+
+def _passed(df: pd.DataFrame) -> pd.Series:
+    """Existing shares passed from one holder to another, confirmed by the holdings: their number over the shares in issue is the share of the company
+    whatever the price. An allotment is not: it is part of the count only after the issue (Integra Switchgear, 11 Dec 2026: 0.72%, not 50.6%)."""
+    return _counted(df) & df['kind'].isin((*MOVED, 'market'))
+
+
 def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, report, run_date,
                   price_ranges: pd.DataFrame | None = None,
                   market_cap_daily: pd.DataFrame | None = None, bse_caps: tuple | None = None,
@@ -874,7 +892,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
     df['holding_change_pct'] = ((df['holding_after'] - df['holding_before']) / df['holding_before'] * 100
                                 ).where(df['holding_before'] >= HOLDING_BASE_MIN)
-    df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _counted(df))
+    df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _passed(df))
     sign = df['side'].map({'BUY': 1, 'SELL': -1})
     df['signed_value'] = df['value'] * sign
 
@@ -1017,7 +1035,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df.loc[done, 'quantity'] = fixed.loc[done, 'quantity']
     if done.any():
         df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
-        df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _counted(df))
+        df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _passed(df))
         df['signed_value'] = df['value'] * sign
 
     flags = [[] for _ in range(len(df))]
@@ -1036,7 +1054,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     flag(pd.Series(st.ne('') & ~_is_equity_type(st) & st.ne('any other instrument'), index=df.index), 'not_equity_shares')
     flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')
     flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
-    flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
+    # a gift or a family transfer of a quarter of the company is what it says (TBZ, 30 Oct 2026: 50.06%), once the holdings confirm the shares
+    flag((df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100) & ~(_passed(df) & df['kind'].isin(MOVED)), 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
     jump = _true(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW))
     # A family member's first large purchase is just what the site looks for, and 44 of them (Rs 656 Cr) were held back for their size (data

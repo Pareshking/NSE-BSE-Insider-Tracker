@@ -100,6 +100,31 @@ def test_one_move_filed_under_two_dates_is_one_trade():
     assert insider.same_move_again(d) == {1: 0}
 
 
+def test_equal_lots_and_restored_holdings_stay_separate_trades():
+    d = rows(('m1', 'nse', 'm', 'SELL', 1000, 9000, 8000, '2025-12-17', '2025-12-19', 500), ('m2', 'nse', 'm', 'SELL', 1000, 9000, 8000, '2025-12-17', '2025-12-19', 476),
+             ('l1', 'nse', 'l', 'SELL', 1250, 5000, 3750, '2026-08-04', '2026-08-06', 1908.14), ('l2', 'nse', 'l', 'SELL', 1250, 5000, 3750, '2026-08-06', '2026-08-07', 1905.04))
+    assert insider.same_move_again(d) == {}
+    # the same trade date filed again later, at another value: a correction; a value we worked out gives way to a filed one
+    d = rows(('a', 'bse', 'a', 'BUY', 500, 0, 500, '2026-06-05', '2026-06-06', 65.63), ('b', 'bse', 'a', 'BUY', 500, 0, 500, '2026-06-05', '2026-06-20', 81.79),
+             ('c', 'nse', 'c', 'SELL', 700, 900, 200, '2025-11-21', '2025-11-22', 95), ('d', 'bse', 'c', 'SELL', 700, 900, 200, '2025-11-21', '2025-11-22', 90))
+    d['value_repair'] = [None, None, 'day_price', None]
+    assert insider.same_move_again(d) == {0: 1, 2: 3}
+
+
+def test_a_big_family_transfer_is_kept_and_an_allotment_is_not_measured_on_the_old_count():
+    d = pd.DataFrame({'kind': ['gift', 'preferential', 'market'], 'holding_before': 0., 'holding_after': 100., 'quantity': 100.})
+    assert insider._passed(d).tolist() == [True, False, True]
+
+
+def test_bonus_preference_shares_are_no_share_bonus_and_a_late_count_is_moved():
+    a = lambda t: pd.DataFrame({'isin': ['INE105A01035'], 'purpose': ['bonus'], 'ex_date': ['2026-09-08'], 'ratio': ['46:1'], 'subject': [t]})  # noqa: E731
+    assert market_cap.split_steps(a('Bonus Ncrps 46:1')).empty and market_cap.split_steps(a('Bonus 46:1'))['times'].round(3).iloc[0] == 47
+    st = pd.DataFrame({'line': ['INE1'], 'ex_date': [T('2026-06-20')], 'times': [10.]})
+    sh = lambda *n: pd.DataFrame({'isin': 'INE1', 'quarter_end': [T('2026-03-31'), T('2026-06-30'), T('2026-09-30')], 'total_shares': n})  # noqa: E731
+    assert market_cap.counted_after(sh(100, 100, 1000), st)['total_shares'].tolist() == [100, 1000, 1000]
+    assert market_cap.counted_after(sh(100, 100, 100), st)['total_shares'].tolist() == [100, 100, 100]
+
+
 def test_several_sellers_and_one_buyer_of_the_promoter_group_are_a_transfer():
     """Genus Power, 24 Sep 2026: 24,82,501 bought = 14,15,000 + 10,67,501 sold, all at 318."""
     d = rows(('a', 'nse', 'a', 'BUY', 2482501, 0, 2482501, '2026-09-24', '2026-09-25', 318), ('b', 'nse', 'b', 'SELL', 1415000, 2e6, 585000, '2026-09-24', '2026-09-25', 318),
@@ -119,6 +144,8 @@ def test_the_depositories_and_the_tender_table_name_the_real_route():
     ten = pd.DataFrame({'isin': ['I'], 'offer_type': ['takeover'], 'offer_open': ['2026-04-22'], 'offer_close': ['2026-05-06'], 'offer_price': [2250.]})
     out, rep = second_source.correct_routes(d, dep, ten)
     assert out['kind'].tolist() == ['off_market', 'open_offer', 'market'] and out['is_market'].tolist() == [False, False, True]
+    deal = pd.DataFrame({'isin': ['I'], 'side': ['SELL'], 'quantity': [900000]})      # the exchange's own bulk deal says market (POCL)
+    assert second_source.correct_routes(d, dep, ten, deal)[0]['kind'].iloc[0] == 'market'
     assert rep == {'depository_off_market': 1, 'depository_pledge_invoked': 0, 'open_offer': 1} and 'route_from_depository' in out['marks'].iloc[0]
 
 

@@ -2,8 +2,9 @@
 rule; it gives way only where another official record of the same trade names another route:
 
 - the depositories' record of the same holder, side and exact shares within DAYS days, off the market or a pledge invoked by the
-  lender, with no market record that fits as well (POCL, 29 Jun 2026: 9,00,000 shares, Rs 112.61 Cr, filed 'Market Sale', moved off
-  the market; 513119, 13 Oct 2026: 7,46,000 shares taken by a lender);
+  lender, with no market record that fits as well and no named large deal of the same shares (530361, 10 Jun 2026: 3,11,074 shares
+  at 28.10 on a day that traded from 29.10). POCL's 9,00,000 shares of 29 Jun 2026 and 513119's 7,46,000 are "off the market" to the
+  depositories but are the owner's sales in the exchange's own bulk deals: they stay market sales;
 - the exchange's tender table: shares bought at the exact price of an open offer over its days (Stylam, 22 Apr to 6 May 2026:
   4,66,116 shares at 2,250, the shares tendered). The acquirer had to take what was tendered: no purchase in the market.
 
@@ -22,7 +23,8 @@ def _day(s: pd.Series) -> pd.Series:
     return pd.to_datetime(s, errors='coerce').dt.normalize()
 
 
-def correct_routes(trades: pd.DataFrame, depository: pd.DataFrame | None, tenders: pd.DataFrame | None) -> tuple[pd.DataFrame, dict]:
+def correct_routes(trades: pd.DataFrame, depository: pd.DataFrame | None, tenders: pd.DataFrame | None,
+                   deals: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     rep = {'depository_off_market': 0, 'depository_pledge_invoked': 0, 'open_offer': 0}
     if trades is None or trades.empty:
         return trades, rep
@@ -37,6 +39,10 @@ def correct_routes(trades: pd.DataFrame, depository: pd.DataFrame | None, tender
                           'at': _day(d['trade_date']), 'route': d['route']})
         x = a.dropna(subset=['who', 'n', 'to_']).merge(d.dropna(subset=['who', 'n', 'at']), on=['isin', 'who', 'side', 'n'])
         near = pd.Timedelta(days=DAYS)
+        on_exchange = set()
+        if deals is not None and not deals.empty:
+            on_exchange = {(i, s, float(n)) for i, s, n in zip(deals['isin'], deals['side'], pd.to_numeric(deals['quantity'], errors='coerce')) if n == n}
+            x = x[[(i, s, n) not in on_exchange for i, s, n in zip(x['isin'], x['side'], x['n'])]]
         x = x[(x['at'] >= x['from_'] - near) & (x['at'] <= x['to_'] + near)]
         for i, g in x.groupby('i'):
             routes = set(g['route'])

@@ -251,6 +251,27 @@ def grown(isins: pd.Series, counted: pd.Series, day: pd.Series, steps: pd.DataFr
     return out.to_numpy()
 
 
+def counted_after(shares: pd.DataFrame, steps: pd.DataFrame | None, days: int = 100) -> pd.DataFrame:
+    """Share counts filed on or after a split or bonus that are still the count before it, put on the new basis (Gujarat Inject, Triton Valves,
+    IRB): the filing equals the last one before the ex-date to 2%, and a later filing shows the step (a step no later filing shows is left)."""
+    if shares is None or shares.empty or steps is None or steps.empty:
+        return shares
+    out = shares.reset_index(drop=True)
+    out['total_shares'] = out['total_shares'].astype(float)
+    line = out['isin'].astype(str).str[:9]
+    for s in steps[steps['line'].isin(set(line)) & ~steps['times'].between(0.95, 1.05)].itertuples():
+        g = out[line.eq(s.line)].sort_values('quarter_end')
+        before, after = g[g['quarter_end'] < s.ex_date], g[g['quarter_end'] >= s.ex_date]
+        if before.empty or after.empty:
+            continue
+        r = after['total_shares'] / before['total_shares'].iloc[-1]
+        old = r.between(0.98, 1.02) & (after['quarter_end'] <= s.ex_date + pd.Timedelta(days=days))
+        moved = (r / s.times).between(0.85, 1.15)
+        if old.any() and moved.any() and after.loc[moved, 'quarter_end'].min() > after.loc[old, 'quarter_end'].max():
+            out.loc[old.index[old], 'total_shares'] *= s.times
+    return out
+
+
 def shares_frame(*tables) -> pd.DataFrame:
     """Shares in issue by ISIN and quarter end, from shareholding tables (`total_shares` of each filing's XBRL)."""
     parts = [t[['isin', 'quarter_end', 'total_shares']] for t in tables

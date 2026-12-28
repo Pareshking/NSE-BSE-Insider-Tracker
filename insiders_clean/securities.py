@@ -355,8 +355,9 @@ class SecurityMaster:
         worked = self._worked_cap.get(isin)
         ratio = lambda v: any(abs(max(v, worked) / min(v, worked) / k - 1) <= .01 for k in SPLIT_RATIOS)     # noqa: E731
         if nse is None:
-            # BSE alone: its figure leaves out shares allotted and not yet listed (Advance Multitech: 304 cr against 1,029 cr)
-            if bse and worked and worked > 1.15 * bse and not ratio(bse):
+            # BSE alone: its figure leaves out shares allotted and not yet listed (Advance Multitech: 304 cr against 1,029 cr).
+            # Beyond five times, nearly all the shares are outside the market and its price says little (Integra Switchgear: 36 against 2,286)
+            if bse and worked and 1.15 * bse < worked <= market_cap.FILED_AHEAD[1] * bse and not ratio(bse):
                 self.cap_from_shares.add(isin)
                 return worked
             return bse

@@ -332,6 +332,7 @@ def load_bse_caps(client, run_day: date, notes: list):
     acts = [a for a in (read_parquet(client, f'clean/current/{t}.parquet') for t in ('actions', 'bse_actions')) if a is not None and not a.empty]
     steps = market_cap.split_steps(pd.concat(acts, ignore_index=True) if acts else None)
     info['splits_and_bonuses'] = len(steps)
+    shares = market_cap.counted_after(shares, steps)
     return (shares, closes, steps), info
 
 
@@ -381,7 +382,7 @@ def main():
     if tables.get('insider_trades') is not None and len(tables['insider_trades']):
         try:
             tables['insider_trades'], report['route_from_second_source'] = second_source.correct_routes(
-                tables['insider_trades'], read_parquet(client, 'clean/current/depository_trades.parquet'), read_parquet(client, 'clean/current/tenders.parquet'))
+                tables['insider_trades'], read_parquet(client, 'clean/current/depository_trades.parquet'), read_parquet(client, 'clean/current/tenders.parquet'), tables.get('deals'))
             print('route from a second source:', report['route_from_second_source'])
         except Exception as exc:  # noqa: BLE001 -- the filing's own word stands
             notes.append(f'routes not checked against the depositories ({type(exc).__name__}: {exc})')
