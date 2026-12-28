@@ -2,6 +2,7 @@
 
     ROWS|clean/current/bse_results.parquet|isin=INE701G01012;INE094B01013|period_end;xbrl_status
     ROWS|clean/current/bse_sast.parquet|isna=isin;group=company
+    ROWS|clean/current/insider_trades.parquet|q=market_cap > 5 * market_cap_at_trade|symbol;market_cap
     ROWS|archive/mf_schemes/||xtab=amc;month;scheme_key
     BIG_NO_RESULT      every large NSE company without a September 2026 result: what BSE's archive holds of it
 
@@ -37,6 +38,8 @@ def rows(r2, spec: str) -> None:
     if where.startswith('isna='):
         col, _, where = where[5:].partition(';')
         df = df[df[col].isna()]
+    if where.startswith('q='):         # q=market_cap > 5 * market_cap_at_trade : a pandas condition
+        df, where = df.query(where[2:], engine='python'), ''
     if where and not where.startswith('group='):
         for part in where.split('&'):      # month=2026-07&isin=A;B : every part must hold
             col, vals = part.split('=', 1)
