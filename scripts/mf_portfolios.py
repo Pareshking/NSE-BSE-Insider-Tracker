@@ -86,7 +86,7 @@ CLEAN = {'holdings': 'clean/current/mf_holdings.parquet', 'changes': 'clean/curr
          'unread': 'clean/current/mf_unread.parquet'}
 ADD_UP_TOLERANCE = 0.5   # shares: scheme rows summed per ISIN must equal the archived house row to within this
 IST = timezone(timedelta(hours=5, minutes=30))
-SYMBOLS: dict = {}   # ticker -> ISIN, from the securities table (`main`): some houses name a future by its ticker
+SYMBOLS: dict = {}   # ticker -> its ISINs, from the securities table (`main`): some houses name a future by its ticker
 PUBLISH_DAY = 10   # SEBI: a month-end portfolio is on the house's site by the 10th of the next month
 
 
@@ -950,11 +950,11 @@ def rebuild(r2) -> dict:
 
 
 def tickers(securities: pd.DataFrame | None) -> dict:
-    """NSE ticker -> ISIN, from the securities table; {} when it cannot be read (futures are then matched by name alone)."""
+    """NSE ticker -> its ISINs (Kotak Bank has two since its split of January 2026), from the securities table; {} when it cannot be read (futures are then matched by name alone)."""
     if securities is None or securities.empty or not {'nse_symbol', 'isin'} <= set(securities.columns):
         return {}
     s = securities.dropna(subset=['nse_symbol', 'isin'])
-    return dict(zip(s['nse_symbol'].astype(str).str.upper(), s['isin']))
+    return s.groupby(s['nse_symbol'].astype(str).str.upper())['isin'].agg(lambda x: sorted(set(x))).to_dict()
 
 
 def main(argv=None) -> int:
