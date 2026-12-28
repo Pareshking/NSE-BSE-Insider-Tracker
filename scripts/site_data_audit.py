@@ -122,7 +122,7 @@ class Audit:
         lo, hi = num(T['day_low']), num(T['day_high'])
         self.check(t, 'market trade with a price outside its days\' range by over 5%', T, m & ((p < lo * .95) | (p > hi * 1.05)), c + ['marks'], m & p.notna() & lo.notna())
         self.check(t, 'market trade with no value', T, m & ~v.gt(0), c, m)
-        self.check(t, 'over 25% of the company in one row', T, num(T['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
+        self.check(t, 'over 25% of the company in one market trade', T, m & num(T['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
         a, b = day(T['trade_date_from']), day(T['trade_date_to'])
         pub = day(T['broadcast_date'])
         self.check(t, 'dates out of order', T, (a > b) | (b > pub), c)
@@ -732,6 +732,34 @@ class Audit:
             for c in [c for c in nums.columns if re.search(r'^(shares|quantity|value|close|open|price|total_shares|market_cap|holding_before|holding_after|post_stake_pct|.*_holding_pct)$', c)]:
                 if (nums[c] < 0).any():
                     self.check(key, f'{c}: below zero', T, nums[c] < 0, [x for x in ('symbol', 'isin', c) if x in T])
+
+    def t_panel(self):
+        """What the data panel of 28 Dec 2026 found, asked again every time."""
+        from collectors.nse_events.parsers import dividend_amount
+        from insiders_clean import insider, owners_now
+        T, D, S = (self.read(f'clean/current/{x}.parquet') for x in ('insider_trades', 'deals', 'securities'))
+        c = ['symbol', 'exchange', 'kind', 'side', 'quantity', 'price', 'trade_date_to', 'broadcast_date']
+        again = insider.same_move_again(T)
+        self.check('insider_trades', 'one move of a holding counted twice', T, T.index.to_series().isin(list(again)), c)
+        passed = insider._passed(T) & T['kind'].isin(insider.MOVED)
+        by_n = num(T['quantity']) / num(T['shares_at_trade']) * 100 if 'shares_at_trade' in T else pd.Series(np.nan, index=T.index)
+        self.check('insider_trades', 'share of the company by rupees, not by the shares that moved', T, passed & far(T['pct_of_mcap'], by_n, .1, .1), c + ['pct_of_mcap'])
+        P = self.read('artifacts/prices_summary_slim.parquet')
+        x = P.merge(S[['isin', 'market_cap']].rename(columns={'market_cap': 'master'}), on='isin')
+        self.check('prices_summary', 'company size is not the one of the company list', x, far(x['market_cap'], x['master'], .05), ['symbol', 'market_cap', 'master'])
+        self.check('prices_summary', 'no size though the company list has one', x, num(x['market_cap']).isna() & num(x['master']).gt(0), ['symbol', 'isin', 'master'])
+        if 'price_steps' in P:
+            lost = P['last_split_date'].notna() & ~P['share_steps'].astype('string').fillna('').str.contains('=')
+            self.check('prices_summary', 'a split without its step for the price paid', P, lost, ['symbol', 'last_split_date', 'last_split_factor'])
+        A = self.read('clean/current/actions.parquet')
+        A = A[A['purpose'].eq('dividend')]
+        self.check('actions', 'dividend differs from its own line', A.assign(line=A['subject'].map(dividend_amount)), far(A['dividend_per_share'], A['subject'].map(dividend_amount), .001), ['symbol', 'ex_date', 'dividend_per_share', 'subject'])
+        ref = max(day(T['broadcast_date']).max(), day(D['date']).max())
+        sold = owners_now.sales(D, T, ref)
+        self.out(f'       {len(sold)} companies whose owners sold in large deals of a year with no insider filing (told on the company page from the deals)')
+        m = D[D['is_primary'].astype(bool) & D['matched_pair'].notna()] if 'matched_pair' in D else D.iloc[0:0]
+        both = m.groupby(['isin', 'date'])['side'].transform('nunique').eq(1)
+        self.check('deals', 'a matched deal with one side only', m, both, ['symbol', 'date', 'side', 'quantity', 'price'])
 
     def t_slim(self):
         C = self.read('artifacts/company_snapshot.parquet')

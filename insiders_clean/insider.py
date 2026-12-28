@@ -1329,7 +1329,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             'side', 'kind', 'is_market', 'mode_raw', 'transaction_type_raw', 'security_type_raw',
             'quantity', 'value', 'value_filed', 'value_repair', 'signed_value', 'price', 'day_low', 'day_high', 'price_check',
             'holding_before', 'holding_after', 'holding_check',
-            'holding_change_pct', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis',
+            'holding_change_pct', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'shares_at_trade',
             'pct_of_mcap', 'trade_date_from', 'trade_date_to', 'intimation_date', 'broadcast_date',
             'insider_to_company_sessions', 'insider_filed_late',
             'company_to_exchange_sessions', 'company_filed_late', 'trade_to_public_sessions',

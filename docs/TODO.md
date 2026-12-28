@@ -22,6 +22,8 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
+- [ ] 28 Dec: data panel (quant, filings, funds, forensic, investor) and a sceptic: findings mended in code (`docs/CLEAN_LAYER.md`, "What the data panel found"); then Clean only, Precompute, fund months, the long history, and the live figures looked at again.
+- [ ] Special dividends stay on the price line: owner's choice. Monthly on the 11th, fund files of five houses: owner's choice.
 - [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
 - [x] 28 Dec, first real run of New and exits: 446 of November's 997 exits were houses already down to 30% before that month, listed again for a small sale with everything sold since the peak as the rupees. A cut is now told once, and rupees and % are the month's own sale. Share counts of an ISIN changed after the last month-end (Bosch) are found by company and class.
 - [x] 28 Dec: pension funds: HDFC (95,571 Cr of shares in November) and DSP (3,528 Cr) read for all 14 months; Max Life is no longer a pension manager. Left: Kotak and UTI (browser checks), Tata (its list does not load).

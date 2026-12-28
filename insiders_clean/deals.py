@@ -397,7 +397,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     cols = ['deal_id', 'exchange', 'listed_on', 'is_primary', 'primary_id', 'feeds', 'date',
             'isin', 'security_match', 'company', 'nse_symbol', 'bse_code', 'symbol',
             'client_id', 'client_name', 'client_is_market_maker', 'side', 'quantity', 'price', 'value', 'signed_value',
-            'trades', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'pct_of_mcap',
+            'trades', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'shares_at_trade', 'pct_of_mcap',
             'same_size_on_other_exchange', 'counterparties', 'matched_pair', 'matched_client', 'same_group', 'source_ids',
             'two_way_bought', 'two_way_sold', 'flags', 'needs_review']
     out = legs[cols].reset_index(drop=True)
