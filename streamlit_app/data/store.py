@@ -24,6 +24,30 @@ from lib import r2_data
 # left the process at 283 MB with the bundled one and 128 MB with this (22 Oct). Nothing read changes.
 pa.set_memory_pool(pa.system_memory_pool())
 
+
+def _libc():
+    """The C library, told to keep two memory areas at most: with one per visitor's thread, what a page freed stayed with
+    the thread that freed it, and the site went over its host's limit (28 Dec 2026). None where there is no glibc."""
+    try:
+        import ctypes
+        lib = ctypes.CDLL('libc.so.6')
+        lib.mallopt(-8, 2)   # M_ARENA_MAX
+        lib.malloc_trim
+        return lib
+    except (OSError, AttributeError):
+        return None
+
+
+_LIBC = _libc()
+_TRIMMED = [0.0]
+
+
+def give_back(every: float = 0) -> None:
+    """Hand freed memory back to the system; nothing when it was done less than `every` seconds ago."""
+    if _LIBC is not None and time.monotonic() - _TRIMMED[0] >= every:
+        _TRIMMED[0] = time.monotonic()
+        _LIBC.malloc_trim(0)
+
 TABLES = ('insider_trades', 'deals', 'securities', 'sast', 'actions', 'meetings', 'shareholding', 'preferential', 'rights', 'tradability',
           'buybacks', 'bse_sast', 'bse_actions', 'bse_shareholding')
 TABLES += ('preferential_allottees', 'preferential_lockins', 'qip', 'qip_allottees')   # insiders_clean/issues.py
@@ -66,6 +90,8 @@ def _read(key: str) -> bytes | None:
     if not r2_data.r2_configured():
         return None
     with _LOCK:
+        for k in [k for k, v in _FETCHED.items() if time.monotonic() - v[2] > FETCHED_TTL]:
+            _FETCHED.pop(k)
         hit = _FETCHED.pop(key, None)
         if hit is not None and hit[1] > 1:
             _FETCHED[key] = [hit[0], hit[1] - 1, hit[2]]
@@ -89,6 +115,72 @@ READS = {'clean/current/securities.parquet': 2}
 FETCHED_TTL = 300
 _FETCHED: dict[str, list] = {}   # key -> [bytes, reads left, fetched at]
 _LOCK = threading.Lock()
+
+
+# A table is read again when its file changed, not every ten minutes (28 Dec 2026): each read held the old and the new copy
+# of every table at once. One request lists the files with their tags; when it fails, the tags of the last one stand.
+_TAGS: dict[str, str] = {}
+
+
+@st.cache_data(ttl=180, show_spinner=False)
+def _tags() -> dict:
+    """{key: tag} of the files under clean/current/ and artifacts/. For a local folder, each file's time."""
+    local = _local()
+    if local is not None:
+        return {f.relative_to(local).as_posix(): str(f.stat().st_mtime_ns)
+                for d in ('clean', 'clean/current', 'artifacts') for f in (local / d).glob('*') if f.is_file()}
+    if not r2_data.r2_configured():
+        return {}
+    try:
+        client, got = r2_data.get_client(), {}
+        for prefix in ('clean/', 'clean/current/', 'artifacts/'):
+            for page in client.get_paginator('list_objects_v2').paginate(Bucket=r2_data._bucket(), Prefix=prefix, Delimiter='/'):
+                got.update({o['Key']: o['ETag'] for o in page.get('Contents', [])})
+        with _LOCK:   # bytes fetched ahead of a file that has changed since are not the file any more
+            for k in [k for k in _FETCHED if k in _TAGS and got.get(k) != _TAGS[k]]:
+                _FETCHED.pop(k)
+        _TAGS.clear()
+        _TAGS.update(got)
+        return got
+    except Exception:  # noqa: BLE001 -- the tables in hand stay; the reader of a missing one reports its error
+        return dict(_TAGS)
+
+
+def version(keys) -> str:
+    """Changes when any of these files does. Without a list of files, every ten minutes, as before."""
+    tags = _tags()
+    return '|'.join(str(tags.get(k)) for k in keys) if tags else f'at {int(time.time() // 600)}'
+
+
+@st.cache_resource(show_spinner=False)
+def _held() -> dict:
+    """name -> (version, what was read, good until): one copy of each, the old one dropped before the new one is read."""
+    return {}
+
+
+_READING = threading.RLock()
+
+
+def _keep(name: str, keys, make):
+    held, want = _held(), version(keys)
+    got = held.get(name)
+    if got is not None and got[0] == want and time.monotonic() < got[2]:
+        return got[1]
+    with _READING:   # one reader at a time: two visitors never build the same table twice
+        got = held.get(name)
+        if got is not None and got[0] == want and time.monotonic() < got[2]:
+            return got[1]
+        held.pop(name, None)
+        del got
+        new = make()
+        # Nothing read may be a read that failed: tried again in ten minutes, whatever the file's tag.
+        held[name] = (want, new, float('inf') if new is not None and len(new) else time.monotonic() + 600)
+        return new
+
+
+def _files(name: str) -> tuple:
+    """The files one table is made from: its own, those read with it, and the list of companies it is cut to."""
+    return tuple(f'clean/current/{t}.parquet' for t in (name, *WITH.get(name, ()), 'universe'))
 
 
 def prefetch(keys=PREFETCH, workers: int = 30) -> int:
@@ -149,10 +241,13 @@ def table(name: str) -> pd.DataFrame:
     return _fresh_table(name) if name in FRESH else _table(name)
 
 
-@st.cache_resource(ttl=600, show_spinner=False)
 def universe_isins() -> frozenset | None:
     """ISINs of companies of Rs 100 Cr and up (clean/current/universe.parquet,
     written by the clean step from insiders_clean/universe.py); None until it exists."""
+    return _keep('universe isins', ('clean/current/universe.parquet',), _in_universe)
+
+
+def _in_universe() -> frozenset | None:
     u = _parquet('universe', cut=False)
     return frozenset(u.loc[u['in_universe'].astype(bool), 'isin'].dropna()) if not u.empty and 'in_universe' in u else None
 
@@ -211,9 +306,8 @@ def _latest_only(df: pd.DataFrame, by: str, when: str, n: int = 1) -> pd.DataFra
 # Shared, not copied: st.cache_data keeps a pickled copy of each table and unpickles a fresh one on every
 # call (the whole 156k-row promoter_group on each Company page, 22 Oct). Callers never change a table in
 # place (screens/ctx.py: pages copy a frame before changing it; tests/test_ui_pages.py checks it).
-@st.cache_resource(ttl=600, show_spinner=False, max_entries=len(TABLES))
 def _table(name: str) -> pd.DataFrame:
-    return _parquet(name)
+    return _keep(name, _files(name), lambda: _parquet(name))
 
 
 @st.cache_data(ttl=180, show_spinner=False, max_entries=len(FRESH))
@@ -221,19 +315,26 @@ def _fresh_table(name: str) -> pd.DataFrame:
     return _parquet(name)
 
 
-@st.cache_resource(ttl=600, show_spinner=False)
 def prices() -> pd.DataFrame:
     """One row per ISIN: latest close, 52-week high/low (split and bonus
     adjusted), rewritten after each nightly run by scripts/precompute_slim.py."""
-    body = _read('artifacts/prices_summary_slim.parquet')
-    return pd.read_parquet(io.BytesIO(body)) if body else pd.DataFrame()
+    key = 'artifacts/prices_summary_slim.parquet'
+
+    def make():
+        body = _read(key)
+        return pd.read_parquet(io.BytesIO(body)) if body else pd.DataFrame()
+    return _keep(key, (key,), make)
 
 
-@st.cache_resource(ttl=1800, show_spinner=False)
 def price_history() -> dict:
     """ISIN -> (dates, closes) for the stocks in our filings, last ~400 days,
     split and bonus adjusted (artifacts/price_history.parquet). Shared by every
     page run, not unpickled per call; the arrays are read-only."""
+    key = 'artifacts/price_history.parquet'
+    return _keep(key, (key,), _price_lines)
+
+
+def _price_lines() -> dict:
     body = _read('artifacts/price_history.parquet')
     if not body:
         return {}
@@ -256,11 +357,11 @@ def artifact(key: str) -> pd.DataFrame:
     return pd.read_parquet(io.BytesIO(body)) if body else pd.DataFrame()
 
 
-@st.cache_resource(ttl=1800, show_spinner=False)
 def _past_file(name: str) -> bytes | None:
     """One file of the ten-year history (insiders_clean/past.py), kept as the compressed bytes and read one company at a time,
     so the site never holds the whole of it as a table."""
-    return _read(f'artifacts/past_{name}.parquet')
+    key = f'artifacts/past_{name}.parquet'
+    return _keep(key, (key,), lambda: _read(key))
 
 
 def has_past() -> bool:

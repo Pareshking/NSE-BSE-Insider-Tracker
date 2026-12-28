@@ -91,6 +91,11 @@ def _kotak(month: str) -> list[tuple[str, str]]:
     return index_links(House('kotak', '', KOTAK, index='Kotak-Mahindra-Mutual-Fund'))
 
 
+# The page shows one financial year at a time and its file names are random: Oct 2025 to Mar 2026 as its "View by fiscal year" list
+# gave them on 28 Dec 2026, each one workbook of every scheme.
+JIO = 'https://cdnstorage-ddh3hqhvg3gyedd9.a02.azurefd.net/brcms/jioblackro-'
+JIO_2025_26 = {'2025-10': 'mhyj7cgg-d79ce7.xlsx', '2025-11': 'miwp6mf5-6beda3.xlsx', '2025-12': 'mk3xv7lf-c7f711.xlsx',
+               '2026-01': 'mlb07mgu-8e880d.xlsx', '2026-02': 'mmit53kd-5e0b16.xlsx', '2026-03': 'mnppoitd-130f41.xlsx'}
 KOTAK = 'https://www.kotakmf.com/Information/forms-and-downloads'
 HOUSES = [
     House('sbi', 'SBI Mutual Fund', 'https://www.sbimf.com/portfolios', render=True, must=r'all[ -]schemes'),
@@ -138,7 +143,9 @@ HOUSES = [
           # March 2026: only Flexi Cap's monthly file is on the page; the half-yearly statement of the same day has all three schemes in full
           stand_in={'2026-03': 'https://oldbridgemf.com/uploads/HY_OBMF_Portfolio_March26_4d69f7c64f.xlsx'}),   # Jan 2026 and Jun 2026 file names lack '_portfolio_' or the month
     House('abakkus', 'Abakkus Mutual Fund', 'https://www.abakkusmf.com/statutory-disclosures.html',
-          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)|^[a-z]+ (?:28|29|30|31), 20\d\d ', api=apis2.abakkus),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
+          must=r'/uploads/(?:\S*monthly_port|abakkus_mf_[a-z]+_\d\d_20\d\d)|^[a-z]+ (?:28|29|30|31), 20\d\d ', api=apis2.abakkus,
+          # January's portfolio is on the page only inside the scheme dashboard, sheet "Monthly Portfolio Statement as on January 31, 2026"
+          stand_in={'2026-01': 'https://www.abakkusmf.com/uploads/Abakkus_MF_Scheme_Dashboard_Jan_2026_a04452d53b.xlsx'}),   # links in script data, names vary month to month; each with its title (Nov 2026 file name: no year)
     House('jmf', 'JM Financial Mutual Fund', 'https://www.jmfinancialmf.com/downloads/Portfolio-Disclosure', render=True,
           mode='all', must=r'monthly portfolio',
           click=['select:1:Monthly Portfolio of Schemes'] + ['css=li.ant-pagination-next button'] * 60),   # 5 files a page; 60 pages reach back 18 months
@@ -152,7 +159,8 @@ HOUSES = [
           'https://www.jioblackrockamc.com/statutory-disclosure/disclosures/monthly-portfolio-disclosure', render=True,
           must=r'jioblackrock mutual fund-monthly-portfolio',
           click=[c for m in calendar.month_name[1:] for c in
-                 ('css=div.ant-select >> nth=1', f"css=div.ant-select-item-option[title='{m}']")]),   # the select itself: its inner markup changed (Dec 2026)
+                 ('css=div.ant-select >> nth=1', f"css=div.ant-select-item-option[title='{m}']")],
+          stand_in={m: JIO + f for m, f in JIO_2025_26.items()}),   # the select itself: its inner markup changed (Dec 2026)
     House('trust', 'TRUST Mutual Fund', 'https://www.trustmf.com/disclosures?activeTab=portfolio-disclosures',
           must=r'monthly portfolio', api=_trust),
     # A year and a month at a time: this year's and last year's, each month in turn.
@@ -212,7 +220,9 @@ def _lic_pages(month: str) -> list[str]:
 # (npstrust.org.in/scheme-portfolio, read 19 Nov 2026), checked one by one against the October and September 2026 files.
 PENSION = [
     House('nps_sbi', 'SBI Pension Funds', 'https://www.sbipensionfunds.co.in/disclosures/portfolio-details/',
-          api=apis.nps_sbi, must=r'portfolio details', kind='pension', value_unit='rupee'),
+          api=apis.nps_sbi, must=r'portfolio details', kind='pension', value_unit='rupee',
+          # listed under another name than the other months
+          stand_in={'2026-02': 'https://www.sbipensionfunds.co.in/uploads/Website_Report_Feb26_55241952eb.xlsx'}),
     # The site sends an incomplete certificate chain that Python's TLS does not complete; the browser does.
     House('nps_lic', 'LIC Pension Fund', 'https://www.licpensionfund.in/index.php/public-disclosures/portfolio-disclosures',
           render=True, mode='all', must=r'/PageContentPdf/', pages=_lic_pages, browser_fetch=True, kind='pension',

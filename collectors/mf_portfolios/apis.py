@@ -116,10 +116,15 @@ def nps_icici(month: str) -> list[tuple[str, str]]:
     ('oct', 2026) and gets one workbook (a signed download address, good for 15 minutes)."""
     y, m = _ym(month)
     s = _session('https://www.icicipension.in/public_disclosure/portfolio_details')
-    r = s.get(f'https://api.icicipension.in/get_check/portfolio/{calendar.month_abbr[m].lower()}/{y}', timeout=60)
-    r.raise_for_status()
+    data = []
+    for word in dict.fromkeys((calendar.month_abbr[m].lower(), calendar.month_name[m].lower())):   # 'july' in full, the others short
+        r = s.get(f'https://api.icicipension.in/get_check/portfolio/{word}/{y}', timeout=60)
+        r.raise_for_status()
+        data = r.json().get('data') or []
+        if data:
+            break
     out = []
-    for d in r.json().get('data') or []:
+    for d in data:
         a = d.get('attributes') or {}
         f = ((a.get('Scheme_Details') or {}).get('data') or {}).get('attributes') or {}
         if f.get('url'):

@@ -22,6 +22,10 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
+- [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
+- [ ] 28 Dec: JioBlackRock Oct 2025 to Mar 2026, Abakkus Jan, SBI Pension Feb, ICICI Pension Jul 2026 found on the houses' own sites; done when the fund run has read all nine and `MF_FLOWS` has been compared again.
+- [ ] 28 Dec: 65 active BSE companies have no market cap in BSE's list, so they are not in `securities` and their promoter and public holder rows stay unmatched. Under the site's Rs 100 Cr cut they would not show; add their ISINs from `archive/industry/bse.parquet` when the clean step is next changed.
+- [ ] 28 Dec: rights issues with no terms read, price line not adjusted: 543464 (12 Mar 2026, 224 to 67), 503663, 531911, MAHAPEXLTD, 533315, ONIXSOLAR, 531257.
 - [x] Trust deals under unrelated companies, rights entitlements as shares, one trade on two exchanges read as two, stale market caps (#386).
 - [x] Rights issues in prices, GICL's split and bonus, trust distributions, contradictory results and stake filings, repeated allotments (#387).
 - [x] Older trust distributions read from their stored line at every rebuild.

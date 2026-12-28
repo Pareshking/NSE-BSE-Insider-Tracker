@@ -755,3 +755,5 @@ face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
 - **One filing under an old and a new symbol** (`insider.renamed_twice`): NSE's history answers for a renamed company under both symbols (Sanginita, now Agastya); the filing number, person and
   figures being the same, one stays. Counted under `same_filing_under_old_symbol`.
 - **Price in years of profit uses the owners' share** (`results.owners_profit`): a group's profit includes what outsiders own of its subsidiaries (Hindustan Zinc in Vedanta); the market value does not.
+- **Nothing is carried into a month a house has no file for** (`mf_holdings.carry_demerged`): the first rebuild put Vedanta's new companies into Edelweiss' missing May, which read as Rs 66,902 Cr sold
+  and bought back in June. `SITE_AUDIT:mf_reading` now names a house that all but vanishes for one month.

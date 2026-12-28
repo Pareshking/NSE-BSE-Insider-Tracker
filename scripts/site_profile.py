@@ -24,7 +24,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'streamlit_app'))
 sys.path.insert(0, str(ROOT))
 
-PAGES = [('dashboard', {}, 'dashboard'), ('pages:today', {}, 'today'), ('ideas_page', {}, 'ideas'), ('pages:insiders', {}, 'insiders'), ('more_pages:screener', {}, 'screener'), ('pages:risks', {}, 'risks'), ('company', {'symbol': 'HCLTECH'}, 'company-hcltech'), ('track_record', {}, 'evidence'),
+PLAIN = [(f'plain.{m}', p, l) for m, p, l in (('home', {}, 'week'), ('company', {'symbol': 'HCLTECH'}, 'plain-company'), ('evidence:insiders', {}, 'plain-insiders'),
+         ('evidence:funds', {}, 'plain-funds'), ('evidence:stakes', {}, 'stakes'), ('evidence:deals', {}, 'plain-deals'), ('evidence_more:investors', {}, 'investors'),
+         ('evidence_more:sectors', {}, 'sectors'), ('evidence_more:results', {}, 'results'), ('evidence_more:ideas', {}, 'plain-ideas'), ('evidence_more:filings', {}, 'plain-filings'))]
+PAGES = PLAIN + [('dashboard', {}, 'dashboard'), ('pages:today', {}, 'today'), ('ideas_page', {}, 'ideas'), ('pages:insiders', {}, 'insiders'), ('more_pages:screener', {}, 'screener'), ('pages:risks', {}, 'risks'), ('company', {'symbol': 'HCLTECH'}, 'company-hcltech'), ('track_record', {}, 'evidence'),
          ('filings_all', {}, 'filings'), ('entity', {}, 'people'), ('data_status', {}, 'data')]
 MB = 1024 ** 2
 
@@ -100,6 +103,16 @@ def frames_report() -> str:
         rows.append(f'  {name:<13} {len(df):>7} rows {df.shape[1]:>3} cols {df.memory_usage(deep=True).sum() / MB:7.1f} MB (deep)')
     n_marks = sum(len(v) for v in (ctx.marks or {}).values())
     rows.append(f'  marks         {len(ctx.marks or {}):>7} ISINs, {n_marks} points')
+    from data import store
+    rows += ['', '== What the site holds (screens share these; MB if no two rows shared a string)']
+    held = []
+    for name, (_, x, _) in store._held().items():
+        mb = x.memory_usage(deep=True).sum() / MB if hasattr(x, 'memory_usage') else len(x) / MB if isinstance(x, bytes) else 0
+        held.append((mb, f'  {name:<40} {len(x) if x is not None else 0:>9} {mb:7.1f} MB'))
+    rows += [r for _, r in sorted(held, reverse=True)]
+    before = rss_mb()[0]
+    store.give_back()
+    rows.append(f'  resident {before:.0f} MB, {rss_mb()[0]:.0f} MB after freed memory is handed back')
     return '\n'.join(rows)
 
 

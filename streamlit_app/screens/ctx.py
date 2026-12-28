@@ -62,11 +62,18 @@ def _display_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def load() -> Ctx:
-    return _shared()
+    return _shared(store.version(MADE_OF))
 
 
-@st.cache_resource(ttl=600, show_spinner=False, max_entries=1)
-def _shared() -> Ctx:
+# The tables below are built again when one of these files changed, not every ten minutes.
+MADE_OF = tuple(dict.fromkeys(f for t in ('insider_trades', 'deals', 'shareholding', 'bse_shareholding', 'securities', 'sast',
+                                          'bse_sast', 'actions', 'bse_actions', 'meetings', 'preferential', 'rights', 'results',
+                                          'encumbrances') for f in store._files(t))) + (
+    'artifacts/prices_summary_slim.parquet', 'artifacts/price_history.parquet', 'clean/latest.json')
+
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def _shared(_made_of: str, /) -> Ctx:
     store.prefetch()   # every object a first visit reads, from R2 at once rather than one by one
     trades = _display_columns(store.table('insider_trades'))
     elig = signals.eligible(trades) if not trades.empty else trades
@@ -76,6 +83,7 @@ def _shared() -> Ctx:
     prices = store.prices()
     sh = with_bse(store.table('shareholding'), store.table('bse_shareholding'))
     elig, sh = with_split_factors(elig, sh, prices)
+    store.give_back()
     return Ctx(trades=trades, eligible=elig, deals=deals, securities=store.table('securities'),
                sast=with_bse(store.table('sast'), store.table('bse_sast')),
                actions=with_bse(store.table('actions'), store.table('bse_actions')), meetings=store.table('meetings'),
