@@ -1127,6 +1127,8 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             entry['promoters_named_elsewhere'] = sast_rules.mark_promoters(clean, known)
         if stream == ENCUMBRANCES:
             clean, entry['refiled_removed'] = parsers.drop_encumbrance_refilings(clean)
+            clean, entry['percent_from_shares'] = sast_rules.pledge_percents(
+                clean, *(read_parquet(r2, f'clean/current/{x}.parquet') for x in ('shareholding', 'bse_shareholding')))
         if stream == 'shareholding':
             clean, entry['passing_jumps_held'] = ownership.hold_passing_jumps(clean_shareholding(clean), 'symbol')
             entry['coverage'] = shareholding_coverage(clean)

@@ -1029,6 +1029,18 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         df.loc[b_idx, 'is_primary'] = False
         df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
         df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
+    # A second BSE copy of an NSE row already paired, under another label (TICL's sales of 3 and 4 Dec 2025: 'market' at NSE, 'other' at BSE
+    # on 29 Jan 2026; NCL Industries 19 Nov 2025): the passes above only look at NSE rows with no copy yet.
+    again = 0
+    for pair in (lambda a, b: _pair_other_wording(a, b, True), _pair_same_move):
+        n_rows = df[df['exchange'].eq('nse') & df['is_primary'] & df['listed_on'].eq('bse,nse')]
+        got = pair(n_rows, df[df['exchange'].eq('bse') & df['is_primary']])
+        if got:
+            n_idx, b_idx = (list(x) for x in zip(*got))
+            df.loc[b_idx, 'is_primary'] = False
+            df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+            df.loc[b_idx, 'listed_on'] = 'bse,nse'
+            again += len(got)
     # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
     spell = {}
     for i, j in respelled:
@@ -1052,7 +1064,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             if 'person_role_source' in df:
                 df.at[i, 'person_role_source'] = 'bse_copy'
             roles += 1
-    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'rows_given_nse_spelling': renamed,
+    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'second_copy_other_label': again, 'rows_given_nse_spelling': renamed,
                                   'kind_from_bse_copy': kinds, 'role_from_bse_copy': roles}
     bse_night = df['exchange'].eq('bse') & ~df['_bse_csv']
     t['nse_bse_copies'] = {'linked': len(pairs),
@@ -1064,6 +1076,23 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     t['government_offers_for_sale'] = {'count': int(len(g)), 'without_value': int(gov_face.sum()), 'examples': [
         {'company': str(c), 'person': str(p), 'exchange': str(e), 'trade_date_to': str(d)[:10], 'value_cr': round(float(v) / 1e7, 2) if pd.notna(v) else None}
         for c, p, e, d, v in zip(g['company'], g['person_name'], g['exchange'], g['trade_date_to'], g['value'])][:25]}
+
+    # A filing corrected by a later one whose only fault was its value: the copy check above ran on the values as filed, so once the first
+    # is repaired both say the same trade (NPST, 25 Jun 2026: 30,491 shares, filed 1 Jul with Rs 1,575 in the value box and again on 16 Sep
+    # with Rs 4.8 Cr, counted twice). The latest is kept, and a BSE copy of the one dropped points at it.
+    same = ['exchange', 'isin', 'person_id', 'side', 'kind', 'quantity', '_v', 'trade_date_from', 'trade_date_to', 'holding_before', 'holding_after']
+    k = df.assign(_v=df['value'].round(-1))[df['is_primary'].astype(bool) & df['side'].notna() & _present_all(df, ['isin', 'person_id', 'holding_before', 'holding_after'])
+                                            & _true(df['quantity'] > 0) & _true(df['value'] > 0)].sort_values('broadcast_ts', na_position='first')
+    was, twice = {}, []
+    for _, g in k.groupby(same, dropna=False, sort=False):
+        if len(g) > 1 and g['value_repair'].notna().any() and g['app_id'].nunique() == len(g):
+            twice += list(g.index[:-1])
+            was.update({i: g['trade_id'].iloc[-1] for i in g['trade_id'].iloc[:-1]})
+    if twice:
+        report.removed('insider_trades', 'repeat_filing', df.loc[twice, 'source_id'])
+        df['primary_id'] = df['primary_id'].map(lambda x: was.get(x, x))
+        df = df.drop(index=twice)
+    t['repeat_after_value_repair'] = len(twice)
 
     # Pledges netted per company and filing day (13 Nov 2026, from the raw exchange data): Embassy Developments' promoter
     # group released 9.79 cr shares and pledged 6.79 cr + 3.00 cr again on one filing, Rs 1,021.6 cr of rows whose pledged

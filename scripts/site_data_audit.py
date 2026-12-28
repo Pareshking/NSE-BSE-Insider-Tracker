@@ -83,9 +83,9 @@ class Audit:
         eq = ~T['security_type_raw'].astype(str).str.contains('other', case=False)
         self.check(t, 'repeated trade_id', T, T['trade_id'].duplicated(keep=False), c)
         P = T[T['is_primary'].astype(bool)]
-        key = ['isin', 'person_id', 'side', 'kind', 'quantity', 'trade_date_from', 'trade_date_to', 'holding_after']
-        self.check(t, 'counted rows alike in person, side, shares, dates and holding', P,
-                   P.duplicated(key, keep=False) & num(P['quantity']).gt(0), c + ['exchange', 'holding_after'])
+        key = ['isin', 'person_id', 'side', 'kind', 'quantity', 'trade_date_from', 'trade_date_to', 'holding_after', 'value']   # lots of one day share an opening holding (Monolith)
+        self.check(t, 'counted rows alike in person, side, shares, value, dates and holding', P,
+                   P.duplicated(key, keep=False) & num(P['quantity']).gt(0) & ~P['kind'].astype(str).str.startswith('pledge'), c + ['exchange', 'holding_after'])
         key2 = ['isin', 'person_id', 'side', 'quantity', 'trade_date_to']
         d = P.duplicated(key2, keep=False) & num(P['quantity']).gt(0) & P['exchange'].groupby([P[k] for k in key2]).transform('nunique').gt(1)
         self.check(t, 'both exchanges\' copy counted', P, d, c + ['exchange'])
