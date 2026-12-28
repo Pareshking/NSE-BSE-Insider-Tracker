@@ -1003,6 +1003,17 @@ def publish_report(r2, report: dict, dataset: str) -> None:
         print(f'  report not published: {type(exc).__name__}: {exc}')
 
 
+def month_windows(start: date, end: date, step: int = 31) -> list[tuple[date, date]]:
+    """A long window in pieces of at most `step` days, oldest first (the nightly's ten days are one piece). NSE's stake filings (Reg 29) were
+    only ever asked for the last ten days, so the table began in September 2026 (found 28 Dec 2026): `--dataset sast --days 450` fills it."""
+    out = []
+    while start <= end:
+        hi = min(end, start + timedelta(days=step - 1))
+        out.append((start, hi))
+        start = hi + timedelta(days=1)
+    return out
+
+
 def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: int = MAX_XBRL_PER_RUN,
         raw=None, backfill_from: date | None = None, max_issue_xbrl: int = MAX_ISSUE_XBRL_PER_RUN,
         now: datetime | None = None, max_results_xbrl: int = MAX_RESULTS_XBRL_PER_RUN, results_workers: int = 1,
@@ -1024,7 +1035,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
                                if raw is not None and stream in RAW_STREAMS else None)
             try:
                 if stream == 'sast':
-                    new = parsers.parse_sast(nse.sast_reg29(start, today))
+                    new = parsers.parse_sast([r for lo, hi in month_windows(start, today) for r in nse.sast_reg29(lo, hi)])
                 elif stream == 'actions':
                     new, entry['dropped_other_purposes'] = fetch_actions(nse, start, today, raw, backfill_from)
                     new = pd.concat([filed_actions(), new], ignore_index=True).drop_duplicates('event_id', keep='last')

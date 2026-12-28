@@ -9,6 +9,11 @@ What it fetches (insiders_clean/history.py has the field maps):
 * insider: /api/corporates-pit, one calendar quarter per call. NSE moved to a
   new system on 03 May 2026, which the nightly scraper covers, so this
   dataset ends on 02 May 2026.
+* insider-new: the new system's own list (/api/corporates-pit-gg, every filing
+  since 03 May 2026) and each filing's XBRL file, read by the nightly's own
+  parser. For days the nightly missed (3 May to 9 June 2026) and for filings
+  made more than 90 days late, which it dropped until 28 Dec 2026. Filings the
+  nightly already holds parsed are taken from its cache, not asked for again.
 * bulk / block: /api/historicalOR/bulk-block-short-deals?csv=true, one
   calendar year per call (the JSON form is capped at 70 rows). NSE serves bulk
   back to Jan 2004 and block to Nov 2005, but by the owner's decision (08 Oct
@@ -96,6 +101,8 @@ DATASETS = {
     'insider': {'category': 'insider_trading', 'from': None, 'to': date(2026, 5, 2),
                 'last': date(2026, 5, 2), 'chunk': 'quarter',
                 'date_fields': ('acqfromDt', 'acqtoDt', 'intimDt', 'broadcastDt')},
+    'insider-new': {'category': 'insider_trading', 'from': date(2026, 5, 3), 'to': None, 'last': None, 'chunk': 'quarter',
+                    'date_fields': ('acqfromDt', 'acqtoDt', 'intimDt', 'broadcastDt')},
     'bulk': {'category': 'bulk_deals', 'from': None, 'to': None, 'last': None,
              'chunk': 'year', 'option': 'bulk_deals', 'date_fields': ('BD_DT_DATE',)},
     'block': {'category': 'block_deals', 'from': None, 'to': None, 'last': None,
@@ -153,6 +160,8 @@ class NseHistory:
         self.sleep, self.rng, self.pace = sleep, rng or random.Random(), pace
         self.calls = 0
         self.warmed = False
+        self.filings = None  # insider-new: NSE's list, asked once
+        self.parsed = {}     # insider-new: {appId: {'rows': [...]}}, the nightly's cache
 
     def _wait(self):
         if self.calls:
@@ -216,6 +225,49 @@ class NseHistory:
             raise Stopped(f'JSON without a data list from {PIT_URL}')
         return rows
 
+    def insider_new(self, a: date, b: date) -> list[dict]:
+        """Rows of the new system's filings made public in [a, b], as the nightly reader makes them."""
+        import nse_insider as new
+        if self.filings is None:
+            resp = self._get(new.LIST_URL, raw_tag=('insider_filing_list', {'to': b.isoformat()}))
+            self.filings = json.loads(resp.content).get('data') or []
+        wanted = []
+        for f in self.filings:
+            day = new.parse_broadcast_date(f.get('broadcastDateTime'))
+            if day and a <= day <= b:
+                wanted.append(dict(f, _broadcast_date=day.isoformat()))
+        rows, ask = [], []
+        for f in wanted:
+            held = self.parsed.get(str(f.get('appId') or '').strip())
+            if held and held.get('rows'):
+                rows += [{**r, **new.revision_fields(f)} for r in held['rows']]
+            else:
+                ask.append(f)
+        unread, no_file, nil = [], 0, 0
+        for f in ask:
+            if not f.get('xmlFileName'):
+                no_file += 1
+                continue
+            try:
+                resp = self._get(f['xmlFileName'], raw_tag=('insider_xbrl', {'appId': str(f.get('appId') or '')}))
+            except Failed:
+                unread.append(f)
+                continue
+            except Stopped as e:
+                if 'HTTP 404' not in str(e):
+                    raise
+                no_file += 1  # listed, but NSE no longer serves the file
+                continue
+            got = [new.to_row(rec, f) for rec in new.parse_disclosures(resp.text)]
+            nil += not got
+            rows += got
+        print(f'  insider-new {a}..{b}: {len(wanted)} filings on NSE\'s list, {len(wanted) - len(ask)} already parsed by the '
+              f'nightly, {len(ask)} asked for: {no_file} without a file, {nil} with no trade in the file, {len(unread)} not read')
+        if unread:
+            names = ', '.join(sorted({str(f.get('symbol')) for f in unread})[:20])
+            raise Failed(f'{len(unread)} filing(s) not read ({names}); nothing stored for these days')
+        return new.dedup(rows)
+
     def deals(self, option: str, a: date, b: date) -> bytes:
         self.warm_up()
         resp = self._get(DEALS_URL, {'optionType': option, 'from': nse_date(a), 'to': nse_date(b),
@@ -236,6 +288,8 @@ def is_deals_csv(body: bytes) -> bool:
 def mapped_rows(dataset: str, payload) -> list[dict]:
     if dataset == 'insider':
         return [pit_row(h) for h in payload]
+    if dataset == 'insider-new':
+        return payload
     return deal_rows(payload)
 
 
@@ -480,7 +534,9 @@ def resolve_range(dataset, start, end, client) -> tuple[date, date, str | None]:
     note = None
     start = start or spec['from'] or (today_ist() - timedelta(days=365 * DEFAULT_YEARS_BACK))
     if end is None:
-        if spec['to'] is not None:
+        if dataset == 'insider-new':
+            end = today_ist()
+        elif spec['to'] is not None:
             end = spec['to']
         else:
             if client is None:
@@ -520,14 +576,15 @@ def run_dataset(dataset, start, end, http: NseHistory | None, sink, run_date, pa
             if payloads is not None:
                 frame, info = payloads[key]
             else:
-                raw = http.insider(a, b) if dataset == 'insider' else http.deals(spec['option'], a, b)
+                raw = (http.insider(a, b) if dataset == 'insider' else http.insider_new(a, b) if dataset == 'insider-new'
+                       else http.deals(spec['option'], a, b))
                 rows = mapped_rows(dataset, raw)
                 frame, dropped = canonical_frame(dataset, rows)
                 info = {'rows_fetched': len(rows), 'rows_stored': 0 if frame is None else len(frame),
                         'round_trips_dropped': dropped,
                         'impossible_dates': impossible_dates(dataset, rows, run_date)}
             if payloads is None and isinstance(sink, DrySink):
-                log((trial_line if dataset == 'insider' else deals_trial_line)(key, rows))
+                log((trial_line if dataset.startswith('insider') else deals_trial_line)(key, rows))
             info = sink.store(key, a, b, frame, info)
         except Stopped as e:
             rep['stopped_at'] = {'chunk': key, 'reason': str(e)}
@@ -569,7 +626,7 @@ def _range_of_local(payloads) -> tuple[date, date]:
 
 def main(argv=None, client=None, http=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--dataset', choices=('insider', 'bulk', 'block', 'all'), required=True)
+    ap.add_argument('--dataset', choices=('insider', 'insider-new', 'bulk', 'block', 'all'), required=True)
     ap.add_argument('--from', dest='start', type=date.fromisoformat)
     ap.add_argument('--to', dest='end', type=date.fromisoformat)
     ap.add_argument('--redo', action='store_true', help='refetch chunks already marked done (idempotent merge)')
@@ -592,7 +649,12 @@ def main(argv=None, client=None, http=None):
         if client is not None and not (args.dry_run or args.local_out):
             from insiders_clean.raw_store import RawStore
             raw = RawStore(client, collector='nse_history_backfill')
-        http = NseHistory(raw=raw, raw_prefix='research_' if args.research else '')
+        new_system = args.dataset == 'insider-new'
+        http = NseHistory(raw=raw, raw_prefix='research_' if args.research else '',
+                          pace=(0.4, 0.8) if new_system else PACE_SECONDS)  # small static files, one at a time
+        if new_system and client is not None:
+            import nse_insider
+            http.parsed = nse_insider.load_cache(client)
 
     reports, code = [], 0
     for ds in datasets:

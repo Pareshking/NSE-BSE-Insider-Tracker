@@ -43,7 +43,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 UA       = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
 MAX_WORKERS  = 8
-MAX_FILINGS  = 3000  # safety cap
+MAX_FILINGS  = 8000  # safety cap; a cut is printed (3,000 was close to the busiest 90 days)
 FETCH_RETRIES = 2
 
 # ── Per-filing cache ──────────────────────────────────────────────────────────
@@ -323,6 +323,8 @@ def main():
         if from_date <= bd <= TARGET:
             in_window.append(f)
 
+    if len(in_window) > MAX_FILINGS:
+        print(f'WARNING: {len(in_window) - MAX_FILINGS} oldest filing(s) left out by the {MAX_FILINGS} cap')
     in_window = in_window[:MAX_FILINGS]
     print(f'Filings in {LOOKBACK}d window ({from_date} to {TARGET}): {len(in_window)}')
 
@@ -367,6 +369,9 @@ def main():
     all_rows = dedup(all_rows)
     print(f'Total disclosure rows parsed: {len(all_rows)}')
 
+    late = [r for r in all_rows if (record_date(r) or '9999') < from_date.isoformat()]
+    print(f'Rows made public in the window but dated before it (late filers, kept): {len(late)}')
+
     promoter_rows = [r for r in all_rows if 'PROMOTER' in str(r.get('personCategory', '')).upper()]
     print(f'Rows with PROMOTER category: {len(promoter_rows)}')
 
@@ -388,7 +393,9 @@ def main():
 
     windows = []
     for win_name, wstart, wend in specs:
-        win_rows = [r for r in all_rows if in_win(r, wstart, wend)]
+        # The 90 days are the filings made public in them. Until 28 Dec 2026 a row also had to be dated in them, which
+        # dropped, without a count, anyone who told the company or the exchange more than 90 days late.
+        win_rows = all_rows if win_name == '90d' else [r for r in all_rows if in_win(r, wstart, wend)]
         w = make_window(win_name, wstart, wend, win_rows)
         windows.append(w)
         Path(OUT / f'{win_name}.json').write_text(
