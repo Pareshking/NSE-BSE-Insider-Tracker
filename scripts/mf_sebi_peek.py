@@ -28,18 +28,21 @@ def run(r2) -> int:
     thin, big = f[f['turn'] < .35 * f['usual']], f[f['turn'] > 1.8 * f['usual']]
     print('--- days with under 35% of the usual turnover\n' + thin[['date', 'buy_cr', 'sell_cr', 'net_cr', 'usual']].round(0).to_string(index=False))
     print('--- days over 1.8 times the usual\n' + big[['date', 'buy_cr', 'sell_cr', 'net_cr', 'usual']].round(0).to_string(index=False))
+    near = [d for x in thin['date'] for d in f['date'] if abs((d - x).days) <= 4]
+    print('--- the days around them\n' + f[f['date'].isin(near)][['date', 'buy_cr', 'sell_cr', 'net_cr', 'usual']].round(0).to_string(index=False))
     q = cur('qip_allottees').merge(cur('qip')[['app_id', 'issue_price']].drop_duplicates('app_id'), on='app_id', how='left')
     q['m'] = pd.to_datetime(q['allotment_date'], errors='coerce').dt.strftime('%Y-%m')
     q['cr'] = pd.to_numeric(q['shares'], errors='coerce') * pd.to_numeric(q['issue_price'], errors='coerce') / 1e7
-    q['mf'] = q['allottee'].astype(str).str.contains(HOUSE) & q['allottee'].astype(str).str.contains(FUND) & ~q['allottee'].astype(str).str.contains(NOT_MF)
-    print('categories:', q.groupby('category', dropna=False)['mf'].agg(['sum', 'size']).head(12).to_dict('index'))
+    cat = q['category'].astype('string').str.lower().str.contains('mutual').fillna(False).astype(bool)
+    q['mf'] = cat | (q['category'].isna() & q['allottee'].astype(str).str.contains(HOUSE) & q['allottee'].astype(str).str.contains(FUND))
+    print('categories:', q.groupby('category', dropna=False)['mf'].agg(['sum', 'size']).to_string())
     s = cur('mf_stock_month')
     s = s[s['house_kind'].eq('mf')]
     given = q[q['mf']].groupby(['m', 'isin'])['cr'].sum()
-    net = s.set_index(['month', 'isin'])['filed_net_cr']
-    new = s.set_index(['month', 'isin'])['new_issue'].fillna(False).astype(bool)
+    s = s.rename(columns={'month': 'm'})
+    net = s.set_index(['m', 'isin'])['filed_net_cr']
+    new = s.set_index(['m', 'isin'])['new_issue'].fillna(False).astype(bool)
     g = given.rename('given').to_frame().join(net.rename('net')).join(new.rename('new'))
-    g.index.names = ['m', 'isin']
     names = q.drop_duplicates('isin').set_index('isin')['symbol']
     for m in ('2026-06', '2026-07'):
         if m in g.index.get_level_values(0):
@@ -47,7 +50,7 @@ def run(r2) -> int:
     c = cur('mf_scheme_changes')
     print('scheme change columns', list(c.columns))
     t = pd.DataFrame({'sebi': f.groupby('m')['net_cr'].sum(), 'thin_days': thin.groupby('m').size(), 'blank_days': f[f['net_cr'].isna()].groupby('m').size(),
-                      'ours': s[~s['new_issue'].fillna(False).astype(bool)].groupby('month')['filed_net_cr'].sum(),
+                      'ours': s[~s['new_issue'].fillna(False).astype(bool)].groupby('m')['filed_net_cr'].sum(),
                       'given_in_placements': g[~g['new'].fillna(False).astype(bool)].groupby(level=0)['given'].sum()})
     p = next((x for x in ('passive', 'is_passive') if x in c), None)
     if p:
