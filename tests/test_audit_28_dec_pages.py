@@ -18,6 +18,9 @@ def test_an_old_form_result_has_its_profit():
     out = {'quarter_profit': None, 'quarter_profit_owners': None}
     results.old_names({'ProfitLossForThePeriod': -5e7}, out, 'quarter')
     assert out == {'quarter_profit': -5e7, 'quarter_profit_owners': None}
+    out = {'quarter_profit': None, 'quarter_profit_owners': None}
+    results.old_names({'ProfitLossForPeriod': 7e7}, out, 'quarter')
+    assert out['quarter_profit'] == 7e7
     out = {'quarter_profit': 1.0, 'quarter_profit_owners': None}
     results.old_names(row, out, 'quarter')
     assert out['quarter_profit'] == 1.0

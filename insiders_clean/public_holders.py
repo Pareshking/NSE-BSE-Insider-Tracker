@@ -110,9 +110,9 @@ def _same_words(a: str, b: str) -> bool:
     return True
 
 
-_HOUSE = {'magnum': 'sbi', 'isif': 'icici', 'life': 'lic', 'lici': 'lic'}
+_HOUSE = {'magnum': 'sbi', 'isif': 'icici', 'life': 'lic', 'lici': 'lic', 'icic': 'icici', 'templeton': 'franklin'}
 _NOT_HOUSE = {'nps', 'mutual', 'trustee', 'the'}   # NPS Trust files for ten managers
-_LIC = re.compile(r'^(?:lici?-|life-insurance-corporation)')
+_LIC = re.compile(r'^(?:lici?-|l?ife-insurance-corporation)')
 
 
 def _one_house(a: str, b: str, kind_a, kind_b, times: float) -> bool:

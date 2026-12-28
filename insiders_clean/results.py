@@ -222,12 +222,12 @@ def same_period(parsed: dict, ctx: str | None) -> dict:
 def old_names(row: dict, out: dict, prefix: str) -> None:
     """Filings before the Ind AS form was renamed (to mid 2025; L&T, March 2025) give no ProfitLossForPeriod: `ProfitLossForThePeriod` is
     what is left after the minority's share, and `ProfitLossForPeriodBeforeMinorityInterest` plus the associates' share is the whole
-    profit (28 Dec 2026, 226 results without a profit)."""
+    profit. 55 filings on the old accounting form (Exide, Atul, Venky's) use the Ind AS name instead (28 Dec 2026)."""
     if out[f'{prefix}_profit'] is not None:
         return
     n = lambda t: v if isinstance(v := row.get(t), float) else None  # noqa: E731
     last, before = n('ProfitLossForThePeriod'), n('ProfitLossForPeriodBeforeMinorityInterest')
-    out[f'{prefix}_profit'] = before + (n('ShareOfProfitLossOfAssociates') or 0.0) if before else last
+    out[f'{prefix}_profit'] = before + (n('ShareOfProfitLossOfAssociates') or 0.0) if before else last if last is not None else n('ProfitLossForPeriod')
     if before and out[f'{prefix}_profit_owners'] is None:
         out[f'{prefix}_profit_owners'] = last
 
