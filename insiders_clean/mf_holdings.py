@@ -1713,6 +1713,25 @@ def arbitrage_hedges(h: pd.DataFrame, sc: pd.DataFrame | None) -> pd.DataFrame:
                     source='arbitrage scheme')[HEDGE_ARCHIVE_COLS]
 
 
+def shorts_apart(h: pd.DataFrame, sc: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """A scheme below zero in a share holds none of it: it is short the future against something else (Tata's and Kotak's arbitrage
+    funds, short Bharti Airtel and Adani Enterprises against the partly paid shares, Nov 2025 to Jan 2026). In the house's total
+    that short was taken off what the house's other schemes hold: Tata's Airtel read 81,97,561 shares where its schemes held
+    95,08,561, and the day the partly paid shares were converted would have read as a purchase (28 Dec 2026)."""
+    if sc is None or not len(sc) or not pd.to_numeric(sc['shares'], errors='coerce').lt(0).any():
+        return h, sc
+    short = pd.to_numeric(sc['shares'], errors='coerce').lt(0)
+    k = ['amc', 'month', 'isin']
+    at = pd.MultiIndex.from_frame(h[k])
+    off = lambda rows, c: -rows.groupby(k)[c].sum().reindex(at).fillna(0.0).to_numpy()  # noqa: E731
+    s = sc[short]
+    h = h.assign(shares=h['shares'] + off(s, 'shares'), active_shares=h['active_shares'] + off(s[~s['passive'].astype(bool)], 'shares'))
+    if 'value_lakh' in h and 'value_lakh' in s:
+        h['value_lakh'] = h['value_lakh'] + off(s, 'value_lakh')
+    zero = {c: sc[c].mask(short, 0.0) for c in ('shares', 'value_lakh') if c in sc}
+    return h, sc.assign(**zero)
+
+
 def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     """Holdings and scheme rows with each scheme's short futures taken off (`hedge_rows`): `shares` and `active_shares`
     (active schemes' hedges only) net, the filed figures kept as `shares_gross` and `active_gross`, and `hedged`
@@ -1720,6 +1739,7 @@ def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None
     own shares when it was read, so nothing goes below zero and the schemes still add up to the house. House-months
     with no hedge rows (not read yet) are left as filed. An arbitrage scheme is wholly hedged (`arbitrage_hedges`), whatever
     futures were read; `hedged_arb` is that part, so a house's other hedges can be compared as filed where they were not read."""
+    h, sc = shorts_apart(h, sc)
     h = h.assign(shares_gross=h['shares'], active_gross=h['active_shares'], hedged=0.0, hedged_arb=0.0)
     if sc is not None:
         sc = sc.assign(shares_gross=sc['shares'], hedged=0.0, hedged_arb=0.0)
