@@ -16,6 +16,23 @@ ANNOUNCE_DAYS = 120   # a buyback meeting further back than this before the reco
 ROUTE = {'tender offer': 'Tender offer', 'open market': 'Open market'}
 
 
+SETTLE_DAYS = 7   # a tender offer is paid within five working days of its close (SEBI's buyback rules): shares taken leave then
+
+
+def tendered(bb: pd.DataFrame, isin: str, symbol: str | None = None) -> pd.DataFrame:
+    """The company's tender offers: `month` the shares taken left their holders, `price` offered. A fund's shares fall that month
+    with no sale on an exchange (Infosys, December 2025: Rs 8,435 Cr that reads as selling)."""
+    if bb is None or bb.empty or not {'route', 'offer_close', 'offer_price'} <= set(bb.columns):
+        return pd.DataFrame(columns=['month', 'price'])
+    mine = bb['isin'].eq(isin).fillna(False).astype(bool) if 'isin' in bb else pd.Series(False, index=bb.index)
+    if symbol and 'symbol' in bb:
+        mine |= bb['symbol'].astype(str).str.upper().eq(str(symbol).upper())
+    x = bb[mine & bb['route'].eq('tender offer')]
+    end = pd.to_datetime(x['offer_close'], errors='coerce') + pd.Timedelta(days=SETTLE_DAYS)
+    out = pd.DataFrame({'month': end.dt.strftime('%Y-%m'), 'price': pd.to_numeric(x['offer_price'], errors='coerce')})
+    return out.dropna(subset=['month']).sort_values('month').reset_index(drop=True)
+
+
 def _announced(r: pd.DataFrame, meetings: pd.DataFrame | None) -> pd.Series:
     """Per buyback, the day of the board meeting that considered it: NSE's latest meeting of the symbol whose
     purpose is a buyback, in the ANNOUNCE_DAYS up to the buyback's first date. Blank when our meetings have none."""

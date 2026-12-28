@@ -8,7 +8,7 @@ import streamlit as st
 from data import store
 from screens import company as old
 from screens import company_glance as cg
-from screens import company_past, facts
+from screens import buybacks, company_past, facts
 from screens.ctx import issue_rows, qip_rows, rights_rows
 from screens.plain import common as c
 from screens.plain import mine
@@ -122,7 +122,7 @@ def _members(isin, sym) -> str:
     return p.h2('Who the owners are', f'{len(x)} in the owner group, {len(held)} hold shares.') + p.more(rows, 3) if rows else ''
 
 
-def _funds(f, isin, sh) -> str:
+def _funds(f, isin, sh, sym=None) -> str:
     fm = f.get('funds')
     ch = facts.rows(store.table('mf_changes'), 'mf_changes', isin, str(len(store.table('mf_changes'))))
     tot = pd.to_numeric(sh['total_shares'], errors='coerce').dropna() if len(sh) and 'total_shares' in sh else pd.Series(dtype=float)
@@ -138,6 +138,10 @@ def _funds(f, isin, sh) -> str:
     if len(trend) and trend['month'].nunique() > 2 and 'pct' in trend:
         t = trend.groupby('month')['pct'].sum()
         out += '<p class="cap">Share of the company the largest eight hold, by month</p>' + p.columns([(pd.Period(k, "M").strftime('%b %y'), v) for k, v in t.items()], 'Funds’ share by month', lambda v: f'{v:.1f}%', 120)
+        for r in buybacks.tendered(store.table('buybacks'), isin, sym).to_dict('records'):
+            if r['month'] in t.index:
+                at = f' at {w.rs(r["price"])}' if c.num(r['price']) else ''
+                out += p.note(f'{pd.Period(r["month"], "M").strftime("%B %Y")}: the company bought back its own shares{at}. Shares funds gave to it count here as sold.')
     said = old._unread_text(old._unread(isin))
     return out + (p.note(f'{said[0]}. {said[1]}') if said else '')
 
@@ -212,7 +216,7 @@ def render():
             if f.get('symbol'):
                 mine.button(f['symbol'])
         with right:
-            p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym) + _members(isin, sym) + _funds(f, isin, sh) + _years(ctx, isin, e))
+            p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
             x = _filings(ctx, sym, t, d, _raises(ctx, sym))
             p.show(p.h2('Every filing', f'{int((x["tag"] == "all").sum()) if len(x) else 0:,} in our files, newest first.'))
             p.listing(f'co_{isin}', [('All', 'all', 'Staff trades, gifts and transfers are under Staff'), ('Owners', 'own', 'Owners, directors and senior officers'), ('Big deals', 'deal', 'Large deals and stake changes'), ('Results', 'res', ''),

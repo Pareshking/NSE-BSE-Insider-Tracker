@@ -196,3 +196,16 @@ def test_a_price_from_before_a_split_says_what_it_is_now():
     from screens.company import _since_split
     assert '250' in _since_split({'offer_price': 2500.0, 'price_now_basis': 250.0}) and 'after the split' in _since_split({'offer_price': 2500.0, 'price_now_basis': 250.0})
     assert _since_split({'offer_price': 2500.0, 'price_now_basis': 2500.0}) == '' == _since_split({'offer_price': None})
+
+
+def test_shares_given_into_a_buyback_are_named():
+    """28 Dec 2026: Infosys' buyback of November 2025 reads as Rs 8,435 Cr of fund selling in December."""
+    import pandas as pd
+    from screens.buybacks import tendered
+    from screens.plain.evidence import buyback_note
+    bb = pd.DataFrame({'symbol': ['INFY', 'INFY', 'TCI', 'INFY'], 'route': ['tender offer', 'open market', 'tender offer', 'tender offer'],
+                       'offer_close': [pd.Timestamp('2025-11-26').date(), pd.Timestamp('2026-01-05').date(), pd.Timestamp('2026-10-22').date(), None], 'offer_price': [1800.0, 1500.0, 960.0, 1.0]})
+    x = tendered(bb, 'INE009A01021', 'infy')
+    assert x.to_dict('records') == [{'month': '2025-12', 'price': 1800.0}]
+    assert tendered(bb, 'INE009A01021').empty and tendered(pd.DataFrame(), 'X').empty
+    assert '1,800' in buyback_note(1800.0) and 'count here as sold' in buyback_note(None)
