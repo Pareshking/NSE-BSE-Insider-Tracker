@@ -695,6 +695,9 @@ def test_the_name_inside_the_statement_s_title_is_the_scheme():
     etf = s('PORTFOLIO STATEMENT OF EDELWEISS BSE TOP 10 BANK ETF AS ON NOVEMBER 30, 2026', '(An open-ended exchange traded scheme replicating the index)')
     assert m.PASSIVE.search(etf)
     assert s('ITI MUTUAL FUND', 'Portfolio Statement of ITI Mutual Fund as on November 30, 2026', 'ITI Small Cap Fund') == 'ITI Small Cap Fund'
+    assert s('MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 ETF OCTOBER 2026') == 'ZERODHA CASE NIFTY 50 ETF'
+    assert s('IB31-Groww Nifty India Railways PSU Index', 'Portfolio as on 30-NOV-2026') == 'IB31-Groww Nifty India Railways PSU Index'
+    assert s('Benchmark: Nifty 50 Index', 'Groww Value Fund') == 'Groww Value Fund'
     assert s('Monthly portfolio statement of the scheme as on 30 Nov 2026') is None
 
 
