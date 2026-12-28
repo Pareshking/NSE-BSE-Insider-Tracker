@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       dataset:
-        description: 'insider, bulk, block or all'
+        description: 'insider (to 2 May 2026), insider-new (from 3 May 2026), bulk, block or all'
         type: choice
-        options: [insider, bulk, block, all]
+        options: [insider, insider-new, bulk, block, all]
         default: insider
       from:
         description: 'From (YYYY-MM-DD). Blank = start of the dataset.'

@@ -428,3 +428,36 @@ def test_refused_warm_up_does_not_stop_the_run():
 def test_default_start_is_one_year_back():
     start, _end, _note = bf.resolve_range('insider', None, None, None)
     assert start == bf.today_ist() - timedelta(days=365)
+
+
+def test_the_new_systems_missed_filings_are_read_once_and_whole():
+    """28 Dec 2026: filings of 3 May to 9 June 2026 were never fetched. What the nightly holds is not asked for again,
+    and one filing that cannot be read leaves the days unstored, not half stored."""
+    def entry(app, day, xml=True):
+        return {'appId': app, 'symbol': f'S{app}', 'companyName': 'X', 'broadcastDateTime': f'{day} 10:00:00',
+                'xmlFileName': f'https://x/{app}.xml' if xml else None}
+    listed = [entry('1', '04-May-2026'), entry('2', '05-May-2026'), entry('3', '05-May-2026', False), entry('4', '09-Aug-2026')]
+    xml = ('<in-bse-co:TypeOfInstrument a="1">Equity</in-bse-co:TypeOfInstrument><in-bse-co:NameOfThePerson a="1">P'
+           '</in-bse-co:NameOfThePerson>')
+    asked, broken = [], set()
+
+    class Session:
+        headers = {}
+
+        def get(self, url, **kw):
+            asked.append(url)
+            r = requests.Response()
+            r.status_code = 500 if url in broken else 200
+            r._content = (json.dumps({'data': listed}) if 'corporates-pit-gg' in url else xml).encode()
+            return r
+
+    def session():
+        http = bf.NseHistory(session=Session(), sleep=lambda s: None)
+        http.parsed = {'2': {'rows': [{'acqName': 'held', 'appId': '2'}]}}
+        return http
+    rows = session().insider_new(date(2026, 5, 3), date(2026, 6, 30))
+    assert sorted(r['acqName'] for r in rows) == ['P', 'held']
+    assert [u for u in asked if u.endswith('.xml')] == ['https://x/1.xml']
+    broken.add('https://x/1.xml')
+    with pytest.raises(bf.Failed):
+        session().insider_new(date(2026, 5, 3), date(2026, 6, 30))
