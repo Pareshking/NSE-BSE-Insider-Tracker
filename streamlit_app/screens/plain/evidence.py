@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from data import store
 from screens import dashboard as dash
-from screens import facts, fpi_logic
+from screens import buybacks, facts, fpi_logic
 from screens import funds_logic as fl
 from screens.plain import common as c
 from ui import plain as p
@@ -215,10 +215,14 @@ def _funds(_ctx, ref_key: str) -> dict:
         why = _why(ctx, r['isin'], per) if reason else None
         det = [('Why', esc(why[1]) if why else 'Not known. We found no share sale in our files.')] if reason else []
         det += [('Money', f'{w.cr(v)} {"bought" if (v or 0) >= 0 else "sold"}, net'), ('Houses holding', str(int(r['houses_holding'])))]
+        bb = buybacks.tendered(store.table('buybacks'), r['isin'], facts.shared(ctx)['syms'].get(r['isin'])) if b else []
+        bb = bb[bb['month'].eq(m)] if len(bb) else bb
+        if len(bb):
+            det += [('Buyback', esc(buyback_note(bb['price'].iloc[-1])))]
         h = c.href(ctx, r['isin'])
         nm = c.name(ctx, r['isin'], r['name'])
         return {'tag': tag, 'isin': r['isin'], 'sym': facts.shared(ctx)['syms'].get(r['isin']), 'name': nm, 'right': w.pct(r['pct_of_company']) if num(r['pct_of_company']) is not None else w.cr(v), 'mid': p.houses(a, b, total),
-                'a': f'<b>{a or "None"} bought</b>, <b>{b or "none"} sold</b>', 'b': esc(why[0]) if why else '', 'warn': True, 'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else ''), 'Company': r['name'], 'Month': m, 'Net (Rs Cr)': v, '% of company': r['pct_of_company'],
+                'a': f'<b>{a or "None"} bought</b>, <b>{b or "none"} sold</b>', 'b': esc(why[0]) if why else 'Company bought back shares' if len(bb) else '', 'warn': True, 'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else ''), 'Company': r['name'], 'Month': m, 'Net (Rs Cr)': v, '% of company': r['pct_of_company'],
                 'Houses buying': a, 'Houses selling': b, 'Houses holding': int(r['houses_holding'])}
     for k, r in enumerate(buys.to_dict('records')):
         rows.append(row(r, 'buy', k < 25))
@@ -288,6 +292,12 @@ def sebi_basis(month: str) -> tuple | None:
     x = x[x['month'].eq(month)]
     new = x['new_issue'].fillna(False).astype(bool)
     return float(x.loc[~new, 'filed_net_cr'].sum()), float(x.loc[new, 'filed_net_cr'].sum())
+
+
+def buyback_note(price) -> str:
+    """Why a fall in the funds' shares may be no sale in the market."""
+    at = num(price)
+    return 'The company bought back its own shares that month' + (f' at {w.rs(at)}' if at else '') + '. Shares funds gave to it count here as sold.'
 
 
 def sebi_note(m: pd.Period, v: float, ours: tuple | None, blank: list) -> str:
