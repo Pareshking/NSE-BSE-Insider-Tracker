@@ -1540,6 +1540,9 @@ def main() -> int:
     if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
         import mf_gap_peek
         return mf_gap_peek.run(r2)
+    if syms == ['CLEAN_TRIAL']:   # the clean step on everything stored, nothing written (28 Dec 2026)
+        import clean_trial
+        return clean_trial.run(r2)
     if syms and syms[0].startswith('PANEL:'):   # one auditor's read-only questions (29 Dec 2026)
         import panel
         return panel.main(r2, syms[0].split(':')[1].lower())

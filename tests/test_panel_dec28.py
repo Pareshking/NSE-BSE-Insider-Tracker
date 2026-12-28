@@ -176,3 +176,12 @@ def test_the_ten_year_file_takes_splits_only_the_nightly_tables_hold():
     new = pd.DataFrame([a('INE000A01029', '2026-08-01'), a('INE111B01012', '2026-11-02'), a('INE111B01012', '2026-11-02', 'buyback')])
     out = f(old, new, None)
     assert out['isin'].tolist() == ['INE000A01011', 'INE111B01012']      # the same split under the company's new ISIN is one
+
+
+def test_a_trial_of_the_clean_step_writes_nothing():
+    from scripts.clean_trial import ReadOnly
+    c = ReadOnly(type('R', (), {'put_object': None, 'get_object': lambda self, **k: 'stored', 'delete_object': None})())
+    c.put_object(Bucket='b', Key='k', Body=b'x')
+    assert c.get_object(Bucket='b', Key='k')['Body'].read() == b'x' and c.get_object(Bucket='b', Key='other') == 'stored'
+    with pytest.raises(PermissionError):
+        c.delete_object(Bucket='b', Key='k')
