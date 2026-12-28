@@ -259,7 +259,7 @@ def summary(parsed: dict, kind: str | None = None) -> dict:
         for name, tag in tags.items():
             v = row.get(tag)
             out[f'{prefix}_{name}'] = v if isinstance(v, float) else None
-        if kind and kind not in PROFIT:
+        if kind in ('INDAS', 'NBFC_INDAS', 'NONINDAS'):
             old_names(row, out, prefix)
     out['revenue_basis'] = basis if out['quarter_revenue'] is not None or out['ytd_revenue'] is not None else None
     out['ytd_start'] = parsed['contexts'][ytd]['start'] if ytd else None

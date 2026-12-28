@@ -89,9 +89,11 @@ def year_profits(results) -> tuple[dict, dict]:
         if c_ in r:
             r = r[~r[c_].astype('boolean').fillna(False).astype(bool)]
     x = pd.DataFrame({'isin': r['isin'], 'cons': r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated'), 'end': pd.to_datetime(r['period_end'], errors='coerce'),
-                      'p': pd.to_numeric(r['quarter_profit'], errors='coerce'), 'at': pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')}).dropna(subset=['isin', 'end'])
+                      'p': pd.to_numeric(r['quarter_profit'], errors='coerce'), 'rev': pd.to_numeric(r['quarter_revenue'], errors='coerce') if 'quarter_revenue' in r else float('nan'), 'at': pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')}).dropna(subset=['isin', 'end'])
     x = x.sort_values(['end', 'at']).drop_duplicates(['isin', 'cons', 'end'], keep='last').groupby(['isin', 'cons']).tail(4)
-    g = x.groupby(['isin', 'cons']).agg(p=('p', 'sum'), n=('p', 'count'), a=('end', 'min'), b=('end', 'max'))
+    x['odd'] = x['p'].abs().gt(x['rev']) & x['rev'].gt(0)
+    g = x.groupby(['isin', 'cons']).agg(odd=('odd', 'sum'), p=('p', 'sum'), n=('p', 'count'), a=('end', 'min'), b=('end', 'max'))
+    g['p'] = g['p'].where(g['odd'].isin([0, 4]), 0.0)   # a one-off among the four (a business sold): no year of profit to price
     full = g[g['n'].eq(4) & (g['b'] - g['a']).dt.days.lt(300)]
     return {(i, bool(k)): float(v) for (i, k), v in full['p'].items()}, {(i, bool(k)): v for (i, k), v in full['b'].items()}
 
@@ -245,7 +247,10 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
         f['profit_falls'] = 2 if len(pr) >= 3 and pr[-1] < pr[-2] < pr[-3] else 1 if len(pr) >= 2 and pr[-1] < pr[-2] else 0
         ends = pd.to_datetime(g['period_end'])
         full = len(pr) >= 4 and len(pr) == len(g) and (ends.iloc[-1] - ends.iloc[-4]).days < 300
-        f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
+        one_off = [abs(a) > b for a, b in zip(g['profit'].tail(4), g['revenue'].tail(4)) if week.num(a) is not None and week.num(b)]
+        if any(one_off) and not all(one_off):   # a business sold or written back (Raymond, June 2025): no year of profit to price
+            pr = []
+        f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full and pr else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
     bf = get(store.table('bse_results_filed'), 'bse_results_filed')
     if len(bf) and 'broadcast_date' in bf:
         at = pd.to_datetime(bf['broadcast_date'], errors='coerce').max()

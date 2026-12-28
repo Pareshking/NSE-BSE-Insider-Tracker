@@ -45,4 +45,18 @@ def profits(r2) -> int:
                 print(f"{str(r['symbol'])[:11]:12}{str(r['period_end'])[:10]} {str(r['consolidated'])[:4]} " + ' '.join(f'{c}={r[f"{a}_{c}"] if c == "eps_basic" else r[f"{a}_{c}"] / 1e7:.2f}' for c in cols if pd.notna(r.get(f'{a}_{c}'))) + f" | {r['figures_doubt'] or ''}"[:120])
     blank = d['quarter_profit_filed'].isna() & d['quarter_revenue'].notna()
     print('\nrevenue and no profit filed under the names we read:', int(blank.sum()), d.loc[blank, 'kind'].value_counts().to_dict())
+    import collections
+    import json
+    want, tags, got = set(d.loc[blank, 'event_id']), collections.Counter(), 0
+    for y in (2025, 2026):
+        x = pd.read_parquet(io.BytesIO(r2.get_object(Bucket=BUCKET, Key=f'archive/nse_events/results/year={y}.parquet')['Body'].read()), columns=['event_id', 'symbol', 'kind', 'xbrl_json'])
+        for r in x[x['event_id'].isin(want) & x['xbrl_json'].notna()].drop_duplicates('event_id').to_dict('records'):
+            j = json.loads(r['xbrl_json'])
+            s = results.summary(j, r['kind'])
+            got += s['quarter_profit'] is not None
+            if s['quarter_profit'] is None:
+                q, _ = results.periods(j)
+                tags.update({t: 1 for t, v in results.same_period(j, q).items() if 'Profit' in t and isinstance(v, float)})
+                print(r['symbol'], r['kind'], end='; ')
+    print('\nfilled by the older names:', got, 'of', len(want), '\nprofit names in the rest:', tags.most_common(12))
     return 0
