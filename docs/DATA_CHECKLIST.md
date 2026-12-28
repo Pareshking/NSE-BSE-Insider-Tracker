@@ -6,19 +6,19 @@ Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_
 
 Row counts were taken on 28 December, evening.
 
-59 tables: 42 checked with nothing left to mend, 12 with a fault mended and checked again, 2 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
+59 tables: 42 checked with nothing left to mend, 14 with a fault mended and checked again, 0 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
 
 ## What insiders, big holders and large investors did
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `insider_trades` | Insider filings (promoters, directors, staff) | NSE, BSE | 29,664 | 1,802 | 2025-10-08 | 2026-12-24 | Fault mended and checked | NSE filings of 3 May to 9 June 2026 were never fetched; filings over 90 days late were dropped; a renamed company's filings counted twice (Sanginita, now Agastya) |
-| `deals` | Bulk and block deals | NSE, BSE | 36,694 | 3,099 | 2025-10-08 | 2026-12-24 | Fault mended and checked | BSE deals began only on 31 Aug 2026; now from Oct 2025 |
+| `insider_trades` | Insider filings (promoters, directors, staff) | NSE, BSE | 29,765 | 1,805 | 2025-10-08 | 2026-12-28 | Fault mended and checked | NSE filings of 3 May to 9 June 2026 were never fetched; filings over 90 days late were dropped; a renamed company's filings counted twice (Sanginita, now Agastya) |
+| `deals` | Bulk and block deals | NSE, BSE | 36,794 | 3,115 | 2025-10-08 | 2026-12-28 | Fault mended and checked | BSE deals began only on 31 Aug 2026; now from Oct 2025 |
 | `sast` | Stake filings of 5%+ holders | NSE | 5,495 | 1,132 | 2021-03-31 | 2026-12-22 | Fault mended and checked | Held only from Sept 2026; now from Oct 2025. The same trade filed twice is one row |
-| `bse_sast` | Stake filings, BSE, and crossings the depositories report | BSE, NSDL and CDSL | 12,463 | 2,385 | 2025-01-16 | 2026-12-24 | Checked | BSE keys few in by hand from Dec 2026; the depositories' reports cover the rest |
-| `depository_trades` | Every trade by promoters and 5%+ holders | NSDL and CDSL, through BSE | 105,281 | 1,855 | 2025-10-08 | 2026-12-25 | Checked | Thin 12 to 16 Oct 2026 at the source |
+| `bse_sast` | Stake filings, BSE, and crossings the depositories report | BSE, NSDL and CDSL | 12,275 | 2,380 | 2025-01-16 | 2026-12-24 | Checked | BSE keys few in by hand from Dec 2026; the depositories' reports cover the rest |
+| `depository_trades` | Every trade by promoters and 5%+ holders | NSDL and CDSL, through BSE | 101,376 | 1,822 | 2025-10-08 | 2026-12-25 | Checked | Thin 12 to 16 Oct 2026 at the source |
 | `encumbrances` | Promoter pledges | NSE | 981 | 207 | 2023-06-03 | 2026-12-02 | Checked | NSE's list says nothing after 2 Dec 2026; BSE's covers it |
-| `bse_encumbrances` | Promoter pledges only on BSE | BSE | 999 | 134 | 2025-10-08 | 2026-12-22 | Checked |  |
+| `bse_encumbrances` | Promoter pledges only on BSE | BSE | 1,015 | 136 | 2025-10-08 | 2026-12-26 | Checked |  |
 | `bse_reg31` | Pledge filings as listed | BSE | 2,018 | 268 | 2025-10-08 | 2026-12-26 | Checked | 3 of 2,018 match no company |
 
 ## Who owns the company
@@ -26,11 +26,11 @@ Row counts were taken on 28 December, evening.
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
 | `shareholding` | Shareholding by quarter | NSE | 12,423 | 2,472 | 2025-09-16 | 2026-12-28 | Fault mended and checked | BSE Ltd read as failed for four quarters (another file format); 12 company-quarters have no figures file at NSE, now read from BSE |
-| `bse_shareholding` | Shareholding, companies NSE does not list | BSE | 17,288 | 3,440 | 2025-07-01 | 2026-12-28 | Checked | 26 small filings give no total; older filings of small companies still being read (1,285 left) |
+| `bse_shareholding` | Shareholding, companies NSE does not list | BSE | 17,438 | 3,616 | 2025-07-01 | 2026-12-28 | Checked | 26 small filings give no total; older filings of small companies still being read (1,285 left) |
 | `promoter_group` | Each promoter's holding | NSE | 296,516 | 2,422 | 2025-09-16 | 2026-12-28 | Checked |  |
-| `bse_promoter_group` | Each promoter's holding | BSE | 166,488 | 3,360 | 2025-07-01 | 2026-12-28 | Checked |  |
+| `bse_promoter_group` | Each promoter's holding | BSE | 169,890 | 3,526 | 2025-07-01 | 2026-12-28 | Checked |  |
 | `public_holders` | Public holders over 1% | NSE | 60,684 | 2,354 | 2025-09-16 | 2026-12-28 | Checked |  |
-| `bse_public_holders` | Public holders over 1% | BSE | 105,428 | 3,292 | 2025-07-01 | 2026-12-28 | Checked |  |
+| `bse_public_holders` | Public holders over 1% | BSE | 106,191 | 3,457 | 2025-07-01 | 2026-12-28 | Checked |  |
 
 ## Funds
 
@@ -50,13 +50,13 @@ Row counts were taken on 28 December, evening.
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `results` | Quarterly results | NSE | 31,724 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended and checked | A filing sent again with no figures hid the first one's (L&T, March 2025) |
+| `results` | Quarterly results | NSE | 31,725 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended and checked | A filing sent again with no figures hid the first one's (L&T, March 2025) |
 | `bse_results` | Quarterly results filed with BSE only | BSE | 8,442 | 808 | 2025-04-01 | 2026-12-28 | Checked |  |
 | `bse_results_filed` | Results filings as listed | BSE | 23,611 | 4,759 | 2025-10-08 | 2026-12-26 | Checked | 1,423 of 23,611 are companies on no list we hold (not on the site) |
-| `meetings` | Board meetings | NSE | 15,556 | 2,474 | 2025-07-01 | 2027-02-12 | Checked |  |
-| `bse_meetings` | Board meetings | BSE | 29,943 | 4,876 | 2025-07-01 | 2027-02-12 | Checked |  |
+| `meetings` | Board meetings | NSE | 15,569 | 2,474 | 2025-07-01 | 2027-02-12 | Checked |  |
+| `bse_meetings` | Board meetings | BSE | 29,943 | 4,908 | 2025-07-01 | 2027-02-12 | Checked |  |
 | `actions` | Dividends, splits, bonuses, rights | NSE | 2,365 | 1,568 | 2025-10-08 | 2026-12-24 | Checked |  |
-| `bse_actions` | Dividends, splits, bonuses, rights | BSE | 2,694 | 1,840 | 2025-10-09 | 2026-12-24 | Fault mended, rebuilt table to be checked | Rights issues without terms: 55 filled from a public list, to be seen after the nightly run |
+| `bse_actions` | Dividends, splits, bonuses, rights | BSE | 2,694 | 1,840 | 2025-10-09 | 2026-12-24 | Fault mended and checked | Rights issues without terms: 55 filled from a public list, used on prices only where the exchange own move agrees; 8 partly paid issues and one withdrawn left out |
 | `announcement_reads` | Announcements read by the model | NSE, BSE | 4,045 | 1,604 | 2026-09-01 | 2026-10-21 | Stopped | Reader parked since 21 Oct 2026 |
 | `announcement_reads_history` | The same, earlier | NSE, BSE | 10,590 | 464 | 2026-01-01 | 2026-08-21 | Stopped | Reader parked |
 
@@ -64,44 +64,44 @@ Row counts were taken on 28 December, evening.
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `preferential` | Private placements | NSE, BSE | 2,281 | 1,081 | 2023-05-08 | 2026-12-17 | Checked |  |
+| `preferential` | Private placements | NSE, BSE | 2,282 | 1,081 | 2023-05-08 | 2026-12-17 | Checked |  |
 | `preferential_allottees` | Who was allotted | NSE, BSE | 19,350 | 825 | 2024-09-02 | 2026-12-25 | Checked |  |
-| `preferential_lockins` | When the shares can be sold | NSE, BSE | 1,544 | 685 | 2023-05-08 | 2026-12-17 | Checked | 20 rows filed with no shares |
-| `qip` | Placements with institutions | NSE, BSE | 165 | 83 | 2025-04-11 | 2026-12-17 | Checked |  |
-| `qip_allottees` | Who bought them | NSE, BSE | 4,067 | 76 | 2025-04-11 | 2026-12-17 | Checked |  |
+| `preferential_lockins` | When the shares can be sold | NSE, BSE | 1,546 | 685 | 2023-05-08 | 2026-12-17 | Checked | 20 rows filed with no shares |
+| `qip` | Placements with institutions | NSE, BSE | 166 | 83 | 2025-04-11 | 2026-12-26 | Checked |  |
+| `qip_allottees` | Who bought them | NSE, BSE | 4,132 | 77 | 2025-04-11 | 2026-12-26 | Checked |  |
 | `rights` | Rights issues | NSE, BSE | 222 | 110 | 2023-09-17 | 2026-12-17 | Checked |  |
 | `buybacks` | Buybacks | NSE, BSE | 68 | 67 | 2025-11-14 | 2026-12-10 | Checked |  |
-| `daily_buybacks` | Daily buyback reports | NSE | 510 | 13 | 2026-08-13 | 2026-12-24 | Checked | Begins Aug 2026: SEBI reopened buybacks on the exchange on 1 August 2026 |
+| `daily_buybacks` | Daily buyback reports | NSE | 516 | 13 | 2026-08-13 | 2026-12-28 | Checked | Begins Aug 2026: SEBI reopened buybacks on the exchange on 1 August 2026 |
 | `tenders` | Buyback, takeover and delisting offers | NSE | 241 | 149 |  |  | Checked |  |
 
 ## Market
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `market_flows` | Foreign, domestic and fund money by day | NSE, NSDL, SEBI | 8,040 |  | 2025-10-08 | 2026-12-24 | Partly | SEBI blank 24 Jul, 6 Nov, 1, 4 and 18 Dec; NSE gives domestic flows for the current day only |
+| `market_flows` | Foreign, domestic and fund money by day | NSE, NSDL, SEBI | 8,069 |  | 2025-10-08 | 2026-12-28 | Partly | SEBI blank 24 Jul, 6 Nov, 1, 4 and 18 Dec; NSE gives domestic flows for the current day only |
 | `fpi_sector_flows` | Foreign money by sector, fortnightly | NSDL | 725 |  |  |  | Checked |  |
-| `price_history` | Daily prices, 13 months | NSE, BSE | 826,458 | 3,298 | 2025-11-19 | 2026-12-24 | Checked |  |
-| `prices_summary_slim` | Latest price and returns | NSE, BSE | 11,899 | 11,899 | 2025-01-01 | 2026-12-24 | Checked |  |
-| `tradability` | Shares under watch | NSE | 3,665 | 3,665 | 2026-10-05 | 2026-12-24 | Checked |  |
+| `price_history` | Daily prices, 13 months | NSE, BSE | 821,155 | 3,312 | 2025-11-24 | 2026-12-28 | Checked |  |
+| `prices_summary_slim` | Latest price and returns | NSE, BSE | 11,911 | 11,911 | 2025-01-01 | 2026-12-28 | Checked |  |
+| `tradability` | Shares under watch | NSE | 3,671 | 3,671 | 2026-10-05 | 2026-12-28 | Checked |  |
 
 ## Companies
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `securities` | Every company and its codes | NSE, BSE | 5,785 | 5,785 |  |  | Checked |  |
-| `universe` | Companies of Rs 100 Cr and more | Worked out | 5,785 | 5,785 |  |  | Checked |  |
+| `securities` | Every company and its codes | NSE, BSE | 5,824 | 5,824 |  |  | Checked |  |
+| `universe` | Companies of Rs 100 Cr and more | Worked out | 5,824 | 5,824 |  |  | Checked |  |
 | `industry` | Four-level industry | NSE, BSE | 5,812 | 5,812 |  |  | Fault mended and checked | NSE's four levels for every company it lists; one spelling a level |
-| `company_snapshot` | One line a company | Worked out | 3,298 | 3,298 | 2026-10-09 | 2026-12-24 | Checked |  |
+| `company_snapshot` | One line a company | Worked out | 3,312 | 3,312 | 2026-10-09 | 2026-12-28 | Checked |  |
 
 ## Evidence and past
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `track_events` | Each signal and what followed | Worked out | 2,518 | 879 | 2025-10-09 | 2026-12-24 | Checked |  |
+| `track_events` | Each signal and what followed | Worked out | 2,522 | 879 | 2025-10-09 | 2026-12-28 | Checked |  |
 | `track_summary` | The signals' record | Worked out | 47 |  |  |  | Checked |  |
-| `forward_outcomes` | Signals recorded as they came | Worked out | 529 | 323 | 2026-10-06 | 2026-12-24 | Fault mended, rebuilt table to be checked | One Kapston sale counted twice |
-| `basket_positions` | Model basket | Worked out | 108 | 108 | 2026-10-06 | 2026-12-24 | Checked |  |
-| `basket_nav` | Model basket by day | Worked out | 56 |  | 2026-10-06 | 2026-12-24 | Checked |  |
+| `forward_outcomes` | Signals recorded as they came | Worked out | 533 | 325 | 2026-10-06 | 2026-12-28 | Fault mended and checked | One Kapston sale counted twice |
+| `basket_positions` | Model basket | Worked out | 114 | 114 | 2026-10-06 | 2026-12-28 | Checked |  |
+| `basket_nav` | Model basket by day | Worked out | 57 |  | 2026-10-06 | 2026-12-28 | Checked |  |
 | `long_test` | Ten-year test | Worked out | 860 |  |  |  | Fault mended and checked | Splits and bonuses of BSE-only years were missing from its prices; 95 of 28.5 lakh daily moves now differ from the owner's Paresh file |
 | `past_prices` | Month-end prices from 2016 | NSE, BSE | 316,416 |  | 2016-01-11 | 2026-12-24 | Fault mended and checked | The same |
 | `past_moves` | Insider and large trades from 2016 | NSE, BSE | 66,267 |  |  |  | Fault mended and checked | Returns after each trade carry the same fault |

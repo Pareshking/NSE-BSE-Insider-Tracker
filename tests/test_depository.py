@@ -153,4 +153,18 @@ def test_a_promoter_the_depositories_call_an_ordinary_holder():
 
 def test_partly_paid_shares_belong_to_their_company():
     t, _ = trades(row(1, isin='IN9111A01014'), row(2, isin='IN9222A01013'))
-    assert t['isin'].tolist()[0] == 'INE111A01033' and t['symbol'].tolist()[0] == 'ALPHA' and pd.isna(t['isin'].tolist()[1])
+    t = t.set_index('isin_filed')
+    assert t.loc['IN9111A01014', 'isin'] == 'INE111A01033' and t.loc['IN9111A01014', 'symbol'] == 'ALPHA' and pd.isna(t.loc['IN9222A01013', 'isin'])
+
+
+def test_a_number_bse_gives_to_another_trade_loses_nothing():
+    """28 Dec 2026: BSE handed out its row numbers afresh, and new trades took the place of older ones in the archive."""
+    old = [row(1), row(2, day='2026-11-20', qty=7)]
+    store, bse = Store(), BSE(old)
+    collect.update(store, bse, date(2026, 12, 28), Master(), {})
+    k = 'archive/bse_events/depository/year=2026.parquet'
+    store.files[k] = store.files[k].assign(event_id=['bse:sdd:1', 'bse:sdd:2'])        # as kept before
+    bse.rows = [row(2, day='2026-12-24', qty=9), row(77) | {'CreatedDate': '12/27/2026 05:20:51 PM'}]
+    t = collect.update(store, bse, date(2026, 12, 28), Master(), stats := {})
+    assert len(t) == 3 and stats['new'] == 1 and t['event_id'].is_unique
+    assert str(t.loc[t['trade_date'].eq('2026-12-10'), 'made_public'].iloc[0])[:10] == '2026-12-16'   # the first day it was public

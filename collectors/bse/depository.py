@@ -38,6 +38,8 @@ def whole(store) -> pd.DataFrame | None:
 def update(store, bse, today: date, master, stats: dict, ask: bool = True, start: date | None = None, promoters: set | None = None) -> pd.DataFrame:
     """The clean trades table, after asking BSE for the days due (`ask` False: the archive as it stands)."""
     arch = whole(store)
+    if arch is not None:    # rows kept under BSE's own numbers until 28 Dec 2026
+        arch = depository.once(arch.assign(event_id=depository.event_ids(arch)))
     if ask:
         since = start or (SINCE if arch is None else today - timedelta(days=RECHECK if today.weekday() == RECHECK_ON else DAYS))
         new = []
@@ -50,9 +52,11 @@ def update(store, bse, today: date, master, stats: dict, ask: bool = True, start
                 new.append(depository.parse(rows))
         new = [f for f in new if not f.empty]
         if new:
-            fresh = pd.concat(new, ignore_index=True).drop_duplicates('event_id')
+            fresh = pd.concat(new, ignore_index=True)
+            sent, fresh = len(fresh), depository.once(fresh)
+            stats['sent_twice'] = sent - len(fresh)
             stats['new'] = int((~fresh['event_id'].isin(set() if arch is None else set(arch['event_id']))).sum())
-            arch = (fresh if arch is None else pd.concat([arch, fresh], ignore_index=True)).drop_duplicates('event_id', keep='last')
+            arch = fresh if arch is None else depository.once(pd.concat([arch, fresh], ignore_index=True))
             for y in sorted(fresh['trade_date'].dropna().dt.year.unique()):
                 store.cw.put_parquet(store.r2, f'{PREFIX}year={y}.parquet', arch[arch['trade_date'].dt.year == y].reset_index(drop=True))
     table, stats['clean'] = depository.clean(arch, master, pd.Timestamp(SINCE))
