@@ -68,3 +68,39 @@ def run(r2) -> int:
         g = g[g['q'].gt(0) & g['d'].between('2025-10-08', D['d'].max())]
         print(f'\n{t}: sized rows', len(g), 'found as one depository trade:', int(pairs(g, D[['iss', 'd', 'side', 'q']], 10).sum()))
     return 0
+
+
+def days(r2) -> int:
+    """DEPOSITORY_DAYS: are the thin days thin, or are trades missing? Each trade says what the holder had before it: that is what the holder
+    had after the trade before, unless a trade between the two is missing. The gaps are counted against the days they span."""
+    pd.set_option('display.width', 200, 'display.max_rows', 400)
+    D = get(r2, 'depository_trades')
+    print('columns', list(D.columns)); print('rows', len(D))
+    D['d'], D['b'], D['a'] = day(D['trade_date']), num(D['shares_before']), num(D['shares_after'])
+    D = D.dropna(subset=['d', 'b', 'a', 'holder_id', 'isin'])
+    key = ['isin', 'holder_id']
+    # one row a holder and day: several trades of a day come in no order, so the day's first and last holdings are found from the chain
+    x = D.assign(net=D['a'] - D['b']).groupby([*key, 'd']).agg(net=('net', 'sum'), befores=('b', list), afters=('a', list)).reset_index()
+    x['start'] = [next((v for v in b if v not in a), b[0]) for a, b in zip(x['afters'], x['befores'])]
+    x['end'] = x['start'] + x['net']
+    x = x.sort_values([*key, 'd'])
+    g = x.groupby(key)
+    x['last'], x['last_end'] = g['d'].shift(), g['end'].shift()
+    p = x.dropna(subset=['last']).copy()
+    p['gap'] = (p['start'] - p['last_end']).abs() > (p['last_end'].abs() * .001).clip(lower=1)
+    p['span'] = (p['d'] - p['last']).dt.days
+    print('holder-days followed by another', len(p), 'not joining up', int(p['gap'].sum()))
+    print(p.assign(s=pd.cut(p['span'], [0, 1, 3, 7, 14, 31, 999])).groupby('s', observed=True)['gap'].agg(['size', 'sum', 'mean']).round(3).to_string())
+    n = D.groupby('d').size()
+    week = pd.bdate_range('2025-10-08', D['d'].max())
+    t = pd.DataFrame({'rows': n.reindex(week).fillna(0).astype(int)})
+    t['usual'] = t['rows'].rolling(21, center=True, min_periods=5).median()
+    near = p[p['span'].le(7)]
+    t['pairs_over'] = [int(((near['last'] < v) & (near['d'] > v)).sum()) for v in t.index]
+    t['not_joining'] = [int((near['gap'] & (near['last'] < v) & (near['d'] > v)).sum()) for v in t.index]
+    t['share'] = (t['not_joining'] / t['pairs_over'].where(t['pairs_over'] > 0)).round(2)
+    thin = t['rows'] < .4 * t['usual']
+    print('\nthin days', int(thin.sum())); print(t[thin].to_string())
+    for w, v in (('thin', t[thin]), ('other', t[~thin])):
+        print(w, 'days: pairs over', int(v['pairs_over'].sum()), 'not joining', int(v['not_joining'].sum()), round(v['not_joining'].sum() / max(v['pairs_over'].sum(), 1), 3))
+    return 0

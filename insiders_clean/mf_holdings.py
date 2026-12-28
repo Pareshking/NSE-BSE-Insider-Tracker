@@ -1153,7 +1153,12 @@ def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame 
                 done.append(note)
     if not rows:
         return h, sc, done, left
-    add = pd.concat(rows, ignore_index=True)
+    return *_with_rows(h, sc, pd.concat(rows, ignore_index=True)), done, left
+
+
+def _with_rows(h: pd.DataFrame, sc: pd.DataFrame, add: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The house rows and the scheme rows with the carried scheme rows `add` in both."""
+    gross = 'shares_gross' if 'shares_gross' in sc else 'shares'
     active = ~add['passive'].astype(bool)
     y = add.assign(active_shares=add['shares'].where(active, 0.0), schemes=1, active_schemes=active.astype(int),
                    active_gross=add[gross].where(active, 0.0), kind=add['amc'].map(h.drop_duplicates('amc').set_index('amc')['kind']) if 'kind' in h else None)
@@ -1163,7 +1168,44 @@ def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame 
     both = pd.concat([h[hit], y], ignore_index=True)
     nums = [c for c in both.columns if c not in key and pd.api.types.is_numeric_dtype(both[c])]
     both = both.groupby(key, as_index=False, sort=False).agg({**{c: 'sum' for c in nums}, **{c: 'first' for c in both.columns if c not in key + nums}})
-    return pd.concat([h[~hit], both[h.columns]], ignore_index=True), pd.concat([sc, add[sc.columns]], ignore_index=True), done, left
+    return pd.concat([h[~hit], both[h.columns]], ignore_index=True), pd.concat([sc, add[sc.columns]], ignore_index=True)
+
+
+def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | None, swaps: dict | None) -> tuple[pd.DataFrame, pd.DataFrame | None, list]:
+    """A demerger's new shares a house was given but did not list until they traded: its holding of the old share times the ratio stands in,
+    marked `carried`, for the month-ends before the house's first list with them. Vedanta, April 2026: HDFC, Tata, UTI, Kotak and JM listed the
+    four new companies only from June, so about Rs 1,100 Cr read as sold in April and Rs 1,470 Cr as bought in June; neither happened. Only for
+    a house that lists the new share within CARRY_MONTHS of the month other houses did; one that never lists it may have sold it."""
+    if sc is None or sc.empty or not swaps:
+        return h, sc, []
+    h, sc = (d if 'carried' in d else d.assign(carried=0.0) for d in (h, sc))
+    gross = 'shares_gross' if 'shares_gross' in sc else 'shares'
+    qty = [c for c in ('shares', 'shares_gross', 'hedged', 'hedged_arb') if c in sc]
+    p = h[h['value_lakh'].gt(0) & h[gross].gt(0)].groupby(['month', 'isin'])[['value_lakh', gross]].sum()
+    price = p['value_lakh'] / p[gross]
+    months, names = sorted(h['month'].unique()), h.drop_duplicates('isin').set_index('isin')['name']
+    rows, done = [], []
+    for m, table in swaps.items():
+        i = months.index(m) if m in months else 0
+        for s in table[table['kind'].eq('demerger')].itertuples() if i and len(table) else []:
+            old = sc[sc['month'].eq(months[i - 1]) & sc['isin'].eq(s.old) & sc[gross].gt(0)]
+            listed = sc[sc['isin'].eq(s.new) & sc[gross].gt(0)].groupby('amc')['month'].agg(set).to_dict()
+            for amc, x in old.groupby('amc', sort=False):
+                first = min((v for v in listed.get(amc, ()) if v >= m), default=None)
+                if first is None or first == m or months.index(first) - i > CARRY_MONTHS:
+                    continue
+                x = x.assign(isin=s.new, name=names.get(s.new), **{c: x[c] * s.ratio for c in qty})
+                for step in months[i:months.index(first)]:
+                    f = (factors or {}).get(step)
+                    if step != m and f is not None and len(f):
+                        k = f.drop_duplicates('isin').set_index('isin')['factor'].get(s.new, 1.0)
+                        x = x.assign(**{c: x[c] * k for c in qty})
+                    at = price.get((step, s.new))
+                    if at is None:
+                        continue
+                    rows.append(x.assign(month=step, carried=x[gross], value_lakh=x[gross] * at))
+                    done.append({'amc': amc, 'month': step, 'isin': s.new, 'from': s.old, 'until': first, 'cr': round(float(x[gross].sum() * at) / 100)})
+    return (*_with_rows(h, sc, pd.concat(rows, ignore_index=True)), done) if rows else (h, sc, done)
 
 
 def gone_sifs(sc: pd.DataFrame | None) -> set:
@@ -1812,6 +1854,19 @@ def _same_company(ch: pd.DataFrame, securities: pd.DataFrame | None) -> dict:
     return {x: root(x) for x in list(parent)}
 
 
+def _company_key(isin: pd.Series, same: dict) -> pd.Series:
+    """One key a company: its linked ISIN's issuer and share line (first nine characters), so a line whose three ISINs no table links any
+    more is still one (J.B. Chemicals, merged into Torrent Pharma: INE572A01010, 01028, 01036)."""
+    return isin.map(lambda x: same.get(x, x)).astype(object).where(isin.notna()).map(lambda x: x[:9] if isinstance(x, str) and len(x) == 12 else x)
+
+
+def quarter_ends(sh: pd.DataFrame) -> pd.DataFrame:
+    """Shareholding filings as at a quarter end, oldest first. A filing made for a listing or a rights issue carries another date in the
+    month (22 of the 33 "our houses hold more than the company filed" of 28 Dec 2026 were read against one)."""
+    q = pd.to_datetime(sh['quarter_end'], errors='coerce')
+    return sh.assign(_at=q)[q.dt.is_quarter_end.fillna(False)].sort_values('_at', kind='stable').drop(columns='_at')
+
+
 def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
                     holders: pd.DataFrame | None = None, securities: pd.DataFrame | None = None,
                     holdings: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -1852,7 +1907,8 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     houses = hm.groupby('month')['amc'].size()
     house_months = hm.groupby('amc')['month'].apply(lambda m: sorted(set(m))).to_dict()
     same = _same_company(ch if ch is not None and not ch.empty else c, securities)
-    key = lambda s_: s_.map(lambda x: same.get(x, x))  # noqa: E731
+    key = lambda s_: _company_key(s_, same)  # noqa: E731
+    shareholding = quarter_ends(shareholding)
     f = shareholding.dropna(subset=['isin']).assign(
         month=pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.to_period('M').astype(str),
         filed=pd.to_numeric(shareholding['mf_shares'], errors='coerce'),
@@ -1860,7 +1916,7 @@ def unread_by_stock(ch: pd.DataFrame | None, shareholding: pd.DataFrame | None,
     f = f[f['filed'].gt(0) & f['month'].isin(houses.index)]
     if f.empty:
         return pd.DataFrame(columns=cols)
-    f = f.sort_values('month').drop_duplicates('isin', keep='last')[['isin', 'month', 'filed', 'total']]
+    f = f.sort_values('month', kind='stable').drop_duplicates('isin', keep='last')[['isin', 'month', 'filed', 'total']]
     f['_k'] = key(f['isin'])
     c = c.assign(_k=key(c['isin']))
     c = c[c['_k'].isin(f['_k'])]

@@ -83,8 +83,8 @@ def test_isin_change_is_one_company():
     u = fl.unread_by_stock(ch, sh, securities=sec).set_index('isin')
     assert u.loc['INE133A01029', 'ours'] == 8_441_311 and u.loc['INE133A01029', 'flag'] == ''
     assert u.loc['INE212I01024', 'seen'] == 1.0 and u.loc['INE212I01024', 'flag'] == ''
-    # without the security master S. P. Apparels reads 0% seen, as it did on the site on 14 Dec
-    assert fl.unread_by_stock(ch, sh).set_index('isin').loc['INE212I01024', 'ours'] == 0
+    # without the security master too: the issuer and share line in the ISIN are the same (28 Dec 2026)
+    assert fl.unread_by_stock(ch, sh).set_index('isin').loc['INE212I01024', 'ours'] == 3_514_011
 
 
 def test_a_house_month_missing_is_our_gap_not_an_unread_house():
