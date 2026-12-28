@@ -1553,6 +1553,9 @@ def main() -> int:
         return results_orphans(r2)
     if syms == ['COMPRESS']:   # gzip ratio and age per folder (15 Nov)
         return compress_age(r2)
+    if syms == ['CHECKLIST']:   # one line for every table the site reads (28 Dec 2026)
+        import checklist_peek
+        return checklist_peek.run(r2)
     if syms == ['TABLE_RANGES']:   # rows, columns and date ranges of every stored table (21 Nov)
         return table_ranges(r2)
     if syms == ['SIZES']:   # objects and bytes per folder (15 Nov)
