@@ -251,6 +251,18 @@ def test_houses_read_from_a_saved_list_of_their_own_files():
         assert find.candidates(h.api('2020-01'), '2020-01', h) == []
 
 
+def test_kotak_is_read_from_its_own_file_server(monkeypatch):
+    """Its pages ask a CAPTCHA; the link index names each month's file on its open server (28 Dec 2026)."""
+    from collectors.mf_portfolios.houses import BY_KEY
+    base = 'https://vatseelabs-s3.kotakmf.com/FormsDownloads/Portfolios/'
+    links = [('Monthly Portfolio Disclosure - November 2026', base + 'Consolidated-SEBI-Portfolio-as-on-November-30,-2026/ConsolidatedSEBIPortfolioNovember2026.xlsx'),
+             ('Monthly Portfolio Disclosure - November 2025', base + 'Consolidated-Portfolio-as-on-November-30,-2025/ConsolidatedSEBIPortfolioNovember2025.xls'),
+             ('Monthly Portfolio Disclosure - November 2026', 'https://vatseelabs.s3.ap-south-1.amazonaws.com/x/ConsolidatedSEBIPortfolioNovember2026.xlsx')]
+    monkeypatch.setattr(find, 'links_plain', lambda url, session=None: links)
+    h = BY_KEY['kotak']
+    assert find.candidates(h.api('2026-11'), '2026-11', h) == [links[0][1]] and find.candidates(h.api('2026-12'), '2026-12', h) == []
+
+
 def test_icici_files_list_gives_the_month_zip():
     """ICICI's files list as a GitHub runner got it (mf-probe, 19 Nov 2026), cut to three entries."""
     from collectors.mf_portfolios import apis2

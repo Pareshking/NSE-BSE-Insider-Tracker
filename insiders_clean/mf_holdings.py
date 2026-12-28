@@ -1675,8 +1675,8 @@ UNREAD_MIN_PCT = 0.5    # ...and the rest is at least this % of the company (a s
 OVER_FILED = 1.1        # our houses' shares over 110% of the filed figure: one of the two is wrong, said so
 # Fund houses whose portfolios we cannot read (collectors/mf_portfolios/houses.py NOT_COLLECTED, the ones with equity),
 # and the word each is named by in a shareholding filing's list of mutual funds over 1%. A word, never a similarity.
-UNREAD_HOUSES = {'Kotak': r'\bKOTAK\b', 'Navi': r'\bNAVI\b', 'Union': r'\bUNION\b', 'Angel One': r'\bANGEL\s*ONE\b'}   # WhiteOak, Bajaj Finserv
-# and Edelweiss are read since 28 Dec 2026
+UNREAD_HOUSES = {'Navi': r'\bNAVI\b', 'Union': r'\bUNION\b', 'Angel One': r'\bANGEL\s*ONE\b'}   # WhiteOak, Bajaj Finserv,
+# Edelweiss and Kotak are read since 28 Dec 2026
 
 
 def _same_company(ch: pd.DataFrame, securities: pd.DataFrame | None) -> dict:

@@ -33,7 +33,7 @@ def _sh():
 
 def test_unread_by_stock():
     holders = pd.DataFrame([
-        {'isin': 'B', 'quarter_end': '2026-09-30', 'type': 'mf', 'holder_name': 'Kotak Small Cap Fund', 'pct_of_company': 3.1},
+        {'isin': 'B', 'quarter_end': '2026-09-30', 'type': 'mf', 'holder_name': 'Navi Small Cap Fund', 'pct_of_company': 3.1},
         {'isin': 'B', 'quarter_end': '2026-09-30', 'type': 'mf', 'holder_name': 'Axis Midcap Fund', 'pct_of_company': 1.0},
         {'isin': 'B', 'quarter_end': '2026-09-30', 'type': 'banks_fi', 'holder_name': 'Union Bank of India', 'pct_of_company': 2.0},
         {'isin': 'B', 'quarter_end': '2026-06-30', 'type': 'mf', 'holder_name': 'Navi Flexi Cap Fund', 'pct_of_company': 1.5},
@@ -44,7 +44,7 @@ def test_unread_by_stock():
     assert a['month'] == '2026-09' and a['ours'] == 900 and a['flag'] == '' and round(a['seen'], 2) == 0.9
     # B: 100 filed-basis shares of 1000 seen (the gross, not the hedged-net 50); 900 unread = 9% of the company
     assert b['ours'] == 100 and b['unread'] == 900 and b['unread_pct'] == 9.0 and b['flag'] == 'mostly unread'
-    assert b['named'] == 'Kotak Small Cap Fund 3.10%'   # a read house, a bank and another quarter are not named
+    assert b['named'] == 'Navi Small Cap Fund 3.10%'   # a read house, a bank and another quarter are not named
     assert c['flag'] == 'over filed' and c['unread'] == 0
     assert (u['houses'] == 2).all()
 
@@ -59,7 +59,7 @@ def test_unread_text():
     u = fl.unread_by_stock(_ch(), _sh()).set_index('isin')
     ans, why = company._unread_text(u.loc['B'].to_dict() | {'isin': 'B'})
     assert ans.startswith('Mostly houses we don') and '10%' in ans
-    assert 'Kotak' in why and 'None of them is named' in why
+    assert 'Navi' in why and 'None of them is named' in why
     assert company._unread_text(u.loc['A'].to_dict()) is None
     assert company._unread_text(u.loc['C'].to_dict())[0] == 'Our houses hold more than the filing'
 

@@ -84,6 +84,14 @@ def _saved(key: str):
     return listed
 
 
+def _kotak(month: str) -> list[tuple[str, str]]:
+    """Kotak: its pages sit behind a CAPTCHA, which is never solved or gone round. Its month's workbook (every scheme) is on its own open
+    file server (vatseelabs-s3.kotakmf.com), a plain download with no check; the addresses are in the link index. 28 Dec 2026, owner's decision."""
+    from collectors.mf_portfolios.find import index_links
+    return index_links(House('kotak', '', KOTAK, index='Kotak-Mahindra-Mutual-Fund'))
+
+
+KOTAK = 'https://www.kotakmf.com/Information/forms-and-downloads'
 HOUSES = [
     House('sbi', 'SBI Mutual Fund', 'https://www.sbimf.com/portfolios', render=True, must=r'all[ -]schemes'),
     House('nippon', 'Nippon India Mutual Fund',
@@ -97,6 +105,7 @@ HOUSES = [
           mode='all', api=_saved('whiteoak'), base_exclude=False),
     # the Altiva file is one fund's (a specialised investment fund); May 2026 has only that in the index, so that month is not read
     House('edelweiss', 'Edelweiss Mutual Fund', apis2.EDELWEISS, must=r'edel_portfolio', exclude=r'altiva', api=_edelweiss),
+    House('kotak', 'Kotak Mahindra Mutual Fund', KOTAK, must=r'consolidated.?sebi.?portfolio', api=_kotak),
     House('bajaj', 'Bajaj Finserv Mutual Fund', 'https://www.bajajamc.com/downloads', mode='all', api=_saved('bajaj'), base_exclude=False),
     House('barodabnp', 'Baroda BNP Paribas Mutual Fund', 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme',
           must=r'monthly', api=apis2.barodabnp),   # the date is in the text beside each link (Nov 2026 file name: no year)
@@ -227,8 +236,6 @@ PENSION = [
 # cloud machine; none is worked around (no CAPTCHA or bot check is solved). .github/workflows/mf-probe.yml asks the
 # blocked ones again from a GitHub runner.
 NOT_COLLECTED = [
-    ('Kotak Mahindra Mutual Fund', 'its pages send a plain request, and a browser visit from a GitHub runner, to a '
-                                   'Radware CAPTCHA (validate.perfdrive.com; probe 44666019308)'),
     ('Navi Mutual Fund', 'its downloads page answers a Cloudflare challenge ("Just a moment..."), to a plain request '
                          'and to a browser visit from a GitHub runner (probe 44663322178)'),
     ('Union Mutual Fund', 'its site refuses connections from outside India (a GitHub runner too); a collector waits '
