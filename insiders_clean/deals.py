@@ -210,7 +210,15 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
 
     # 1. same execution in both feeds
     trade_key = ['exchange', 'security_key', 'client_id', 'date', 'side', 'quantity', 'price']
-    df = df.sort_values('feed')  # 'block' before 'bulk': the block copy is kept
+    # Lines alike in one feed are that many trades, not copies (28 Dec 2026: two funds of one house whose names clean to one client, Meesho's
+    # block day; one client's two equal sales, CP Plus): the first line of a feed pairs with the first of the other, the second with the
+    # second. NSE's nightly file and its history file are one feed read in two forms, so they pair the same way, and so does a line the
+    # exchange later sent spelled otherwise: last seen on an earlier day than its fellow, it was in another file.
+    seen = _col(raw, 'last_seen').astype('string').fillna('')
+    df['form'] = df['feed'] + '|' + (_col(raw, 'source').astype('string').fillna('') + '|' + seen).where(df['exchange'].eq('nse'), seen)
+    df['nth'] = df.groupby(trade_key + ['form'], dropna=False, sort=False).cumcount()
+    trade_key = trade_key + ['nth']
+    df = df.sort_values('feed', kind='stable')  # 'block' before 'bulk': the block copy is kept
     g = df.groupby(trade_key, dropna=False, sort=False)
     feeds = pd.Series(per_group(g.ngroup().to_numpy(), df['feed'], lambda c: ','.join(sorted(set(c)))),
                       dtype=object)[g.ngroup().to_numpy()].set_axis(df.index)

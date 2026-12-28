@@ -241,9 +241,9 @@ def _named_rows(df: pd.DataFrame, names: dict) -> list[dict]:
     return rows
 
 
-def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: dict) -> None:
+def _named_section(holders: pd.DataFrame, rq: dict | None, keep: tuple, names: dict, prices: pd.DataFrame | None = None) -> None:
     q = rq['quarter'] if rq else None
-    ch = fl.apply_isins(fx.named_changes(holders, q), *keep) if q is not None else pd.DataFrame()
+    ch = fl.apply_isins(fx.named_changes(holders, q, prices=prices), *keep) if q is not None else pd.DataFrame()
     why = ('Foreign portfolio investors the shareholding filing names above 1% of a company, '
            f'{_q_text(q) if q is not None else "—"} against the quarter before, in points of the company. '
            '"Crossed 1%": named now, not before. "Under 1% or sold out": named before, not now; the filing does not say which. '
@@ -500,7 +500,7 @@ def render():
                           help='The change in foreign holding to the latest quarter end. The named investors further down stay on one quarter.')
     _stocks_section(rq, pl.holding_moves(mv, sh, rq['quarter'], n) if rq else mv, ind, picks, any(k is not None for k in keep), n)
     names = dict(zip(snap['symbol'], snap['company'])) if snap is not None and not snap.empty and {'symbol', 'company'} <= set(snap.columns) else {}
-    _named_section(store.table('public_holders'), rq, keep, names)
+    _named_section(store.table('public_holders'), rq, keep, names, ctx.prices)
     rng = _deals_section(ctx, keep, syms)
     if rng:
         _coverage_section(ctx, flows, *rng)

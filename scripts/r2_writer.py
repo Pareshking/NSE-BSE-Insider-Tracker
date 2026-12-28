@@ -184,6 +184,24 @@ def canonical_event_id(exchange, category, row):
     return hashlib.sha1(f'{exchange}|{category}|{key}'.encode('utf-8')).hexdigest()
 
 
+NUMBERED = ('bulk_deals', 'block_deals')   # feeds in which two trades can be alike in every field
+
+
+def canonical_event_ids(exchange, category, rows):
+    """The ids of one file's rows. A deals line carries no trade number, so two trades of one client alike in shares and price are two
+    identical lines (CP Plus, 11 Nov 2026: two block sales of 7,02,481 shares at Rs 4,140), and one id kept only one of them. The
+    first line of a kind keeps the id it always had; the second, third... of the same file take their number into theirs. The same day
+    captured again gives the same numbers, so nothing is doubled (28 Dec 2026)."""
+    ids = [canonical_event_id(exchange, category, r) for r in rows]
+    if category not in NUMBERED:
+        return ids
+    seen, out = {}, []
+    for i in ids:
+        n = seen[i] = seen.get(i, 0) + 1
+        out.append(i if n == 1 else hashlib.sha1(f'{i}|{n}'.encode('utf-8')).hexdigest())
+    return out
+
+
 def _pick(row, *keys):
     for k in keys:
         v = row.get(k)
@@ -543,7 +561,7 @@ def rows_to_parquet_bytes(exchange, category, rows, match_annotations=None):
     canon = pd.DataFrame([canonicalize(exchange, category, r) for r in rows])
     for col in canon.columns:
         df[col] = canon[col].values
-    ids = [canonical_event_id(exchange, category, r) for r in rows]
+    ids = canonical_event_ids(exchange, category, rows)
     df.insert(0, 'cross_exchange_match_basis',
               [match_annotations.get(i, {}).get('match_basis') for i in range(len(rows))])
     df.insert(0, 'cross_exchange_match_confidence',
@@ -765,10 +783,9 @@ def main():
         if nse_status == 'VERIFIED' and bse_status == 'VERIFIED' and nse_rows and bse_rows:
             nse_canons = [canonicalize('nse', category, r) for r in nse_rows]
             bse_canons = [canonicalize('bse', category, r) for r in bse_rows]
-            for i, r in enumerate(nse_rows):
-                nse_canons[i]['_event_id'] = canonical_event_id('nse', category, r)
-            for j, r in enumerate(bse_rows):
-                bse_canons[j]['_event_id'] = canonical_event_id('bse', category, r)
+            for canons, ex, rs in ((nse_canons, 'nse', nse_rows), (bse_canons, 'bse', bse_rows)):
+                for c, i in zip(canons, canonical_event_ids(ex, category, rs)):
+                    c['_event_id'] = i
             nse_matches, bse_matches = find_cross_exchange_matches(category, nse_canons, bse_canons)
             if nse_matches:
                 print(f'  {category}: flagged {len(nse_matches)} possible cross-exchange match(es)')

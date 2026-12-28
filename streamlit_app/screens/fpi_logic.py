@@ -102,11 +102,11 @@ def sector_input(mv: pd.DataFrame, min_pts: float = MIN_PTS) -> pd.DataFrame:
 
 # ---- Named foreign portfolio investors over 1% ------------------------------------------------------------------
 
-def named_changes(holders: pd.DataFrame | None, quarter, min_pts: float = MIN_PTS) -> pd.DataFrame:
+def named_changes(holders: pd.DataFrame | None, quarter, min_pts: float = MIN_PTS, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """FPIs named as holding over 1% of a company (`public_holders`, type `fpi`), each company's `quarter` against its
     quarter before it (public_holders.changes), only where the two quarters are CHANGE_MAX_DAYS apart or less and the
-    move is `min_pts` points or more. `change`: new (named now, not before: crossed 1%), added, cut (by the change in
-    points of the company, not the share count), exited (named before, not now: under 1% or sold out, the filing does
+    move is `min_pts` points or more. `change`: new (named now, not before: crossed 1%), added, cut (by the shares, after
+    splits and bonuses in `prices`: one only diluted by an issue is left out), exited (named before, not now: under 1% or sold out, the filing does
     not say which). Largest move first."""
     cols = public_holders.CHANGE_COLUMNS
     if holders is None or holders.empty or quarter is None or 'type' not in holders:
@@ -114,17 +114,15 @@ def named_changes(holders: pd.DataFrame | None, quarter, min_pts: float = MIN_PT
     # Changes are worked out over every holder first and cut to FPIs after: a company's latest and previous quarter are
     # the quarters it has any named holder in, so a company with no FPI over 1% in one of them still compares (its FPIs
     # read as `new` or `exited`) instead of its older quarter being taken for its latest.
-    ch = public_holders.changes(holders)
+    ch = public_holders.changes(holders, prices)
     if ch.empty:
         return ch
-    # public_holders.changes labels a holder that stayed on the list by its share count; a split or bonus between the two
-    # quarters changes the count and not the holding, so `added` and `cut` are read from the change in points instead
-    stayed = ch['change'].isin(['added', 'cut', 'same'])
-    ch = ch.assign(change=ch['change'].where(~stayed, ch['pct_change'].map(lambda p: 'added' if p > 0 else 'cut' if p < 0 else 'same')))
     gap = (pd.to_datetime(ch['quarter_end']) - pd.to_datetime(ch['prev_quarter_end'])).dt.days
     keep = (ch['type'].eq('fpi') & pd.to_datetime(ch['quarter_end']).eq(pd.Timestamp(quarter))
             & ch['change'].isin(['new', 'added', 'cut', 'exited']) & gap.le(CHANGE_MAX_DAYS)
-            & ch['pct_change'].abs().ge(min_pts))
+            & ch['pct_change'].abs().ge(min_pts)
+            # bought a little and diluted by more, or the reverse: no move in this list of points
+            & ~(ch['change'].isin(['added', 'cut']) & (ch['pct_change'] * ch['shares_change']).lt(0)))
     return ch[keep].reindex(ch.loc[keep, 'pct_change'].abs().sort_values(ascending=False).index).reset_index(drop=True)
 
 

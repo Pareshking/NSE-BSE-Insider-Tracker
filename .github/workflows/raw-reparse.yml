@@ -4,7 +4,7 @@ name: Raw re-read into the archive (no exchange request)
 # database), read again from the saved answers into the archive by scripts/raw_reparse.py: rows the clean tables leave
 # out, added with kept = false and their drop_reason; lossless copies (raw_json, bids_json) filled on archived rows;
 # the UDiFF columns and PR zip members into their own tables. raw_v2/ is only read. No exchange is asked, no model is
-# called, and no clean table changes (an archived row keeps every value; a kept row missing from the archive is only
+# called, and no clean table changes but deals, by the second of two identical lines in one file (an archived row keeps every value; a kept row missing from the archive is only
 # counted). Dry run first: it prints the counts and writes nothing. Each group of targets runs in the concurrency group
 # of the job that writes the same archive, so it never writes a file at the same time as that job.
 on:
@@ -12,7 +12,7 @@ on:
     inputs:
       targets:
         description: >-
-          Comma list or all: bse_actions, bse_meetings, bse_sast, bse_bulk_deals, bse_block_deals, udiff_nse,
+          Comma list or all: bse_actions, bse_meetings, bse_sast, nse_bulk_deals, nse_block_deals, bse_bulk_deals, bse_block_deals, udiff_nse,
           udiff_bse, nse_pr, index_close (R2 archive writes); nse_actions, nse_meetings, nse_tenders (NSE events);
           nse_announcements, bse_announcements (announcement collection)
         required: false
@@ -54,7 +54,7 @@ jobs:
           TARGETS: ${{ inputs.targets }}
           DRY: ${{ inputs.dry_run }}
         run: |
-          args=(--targets "${TARGETS:-all}" --within bse_actions,bse_meetings,bse_sast,bse_bulk_deals,bse_block_deals,udiff_nse,udiff_bse,nse_pr,index_close)
+          args=(--targets "${TARGETS:-all}" --within bse_actions,bse_meetings,bse_sast,nse_bulk_deals,nse_block_deals,bse_bulk_deals,bse_block_deals,udiff_nse,udiff_bse,nse_pr,index_close)
           if [ "$DRY" != "false" ]; then args+=(--dry-run); fi
           python -u scripts/raw_reparse.py "${args[@]}"
 

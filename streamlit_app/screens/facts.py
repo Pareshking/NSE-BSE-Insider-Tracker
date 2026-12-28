@@ -16,7 +16,7 @@ from insiders_clean import cards, ideas, signals, week
 from insiders_clean import plain_words as w
 from insiders_clean.bse_events import unread_pledges
 from insiders_clean import owners_now
-from insiders_clean.results import owners_profit
+from insiders_clean.results import owners_profit, shares_apart, shares_by_eps
 
 YEAR = 365
 BUY_ROLE = {'director': 'director', 'kmp': 'senior officer'}
@@ -264,6 +264,9 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
             pr = []
         pr = [float(v) for v in g['owners_profit'] if week.num(v) is not None] if pr else pr   # the price buys the owners' share of the profit
         f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full and pr else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
+        apart = shares_apart(shares_by_eps(res).get((isin, basis == 'consolidated')), f['mcap'], f['close'])
+        if apart and (f['profit_year'] or 0) > 0:   # a merger's profit without its shares (NDL Ventures): no price in years of profit, and said why
+            f['profit_year'], f['shares_apart'] = None, apart
     bf = get(store.table('bse_results_filed'), 'bse_results_filed')
     if len(bf) and 'broadcast_date' in bf:
         at = pd.to_datetime(bf['broadcast_date'], errors='coerce').max()

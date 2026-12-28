@@ -92,16 +92,16 @@ def _owners(ctx, f, sh, e) -> str:
     return out
 
 
-def _holders(isin, sym) -> str:
+def _holders(isin, sym, prices=None) -> str:
     ph = store.table('public_holders')
     x = ph[ph['isin'].eq(isin) | ph['symbol'].astype(str).str.upper().eq(sym)] if not ph.empty else ph
     if x.empty:
         return ''
-    ch = public_holders.changes(x)
+    ch = public_holders.changes(x, prices)
     ch = ch[ch['quarter_end'] == ch['quarter_end'].max()]
     rows = []
     for r in ch.to_dict('records'):
-        said = {'new': 'New above 1%', 'exited': 'Left the list', 'same': 'No change'}.get(r.get('change')) or \
+        said = public_holders.diluted(r) or {'new': 'New above 1%', 'exited': 'Left the list', 'same': 'No change', 'unknown': f'Was {w.pct(r.get("prev_pct"))}. New shares came in between'}.get(r.get('change')) or \
             (f'{"Added" if r.get("change") == "added" else "Cut"} {w.shares(r.get("shares_change"))} shares' if c.num(r.get('shares_change')) else '')
         rows.append(p.row(p.esc(w.person(r.get('holder_name'))), w.pct(r.get('pct_of_company')) if r.get('change') != 'exited' else 'under 1%', '', p.esc(public_holders.TYPE_LABELS.get(r.get('type'), str(r.get('type') or ''))), said,
                           r.get('change') in ('cut', 'exited'), href=f'/entity?id={r["holder_key"]}' if isinstance(r.get('holder_key'), str) else ''))
@@ -220,7 +220,7 @@ def render():
             if f.get('symbol'):
                 mine.button(f['symbol'])
         with right:
-            p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
+            p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym, ctx.prices) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
             x = _filings(ctx, sym, t, d, _raises(ctx, sym))
             p.show(p.h2('Every filing', f'{int((x["tag"] == "all").sum()) if len(x) else 0:,} in our files, newest first.'))
             p.listing(f'co_{isin}', [('All', 'all', 'Staff trades, gifts and transfers are under Staff'), ('Owners', 'own', 'Owners, directors and senior officers'), ('Big deals', 'deal', 'Large deals and stake changes'), ('Results', 'res', ''),

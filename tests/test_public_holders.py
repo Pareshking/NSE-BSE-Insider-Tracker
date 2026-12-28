@@ -309,3 +309,31 @@ def test_a_holder_whose_name_was_written_another_way_is_not_one_gone_and_one_new
     assert list(c.loc[[a for a, _ in after[:3]], 'change']) == ['cut', 'same', 'added']
     assert c.loc[after[0][0], 'shares_change'] == -26
     assert (c['change'] == 'new').sum() == 1 and (c['change'] == 'exited').sum() == 1      # Tata's Value and Digital funds stay two; the NPS Trust is one holder
+
+
+# ---- a split, a bonus or an issue between the two quarters (28 Dec 2026) ----
+
+def _two(isin, rows):
+    return pd.DataFrame([{'isin': isin, 'symbol': isin, 'holder_key': k, 'holder_name': k, 'type': 'mf', 'quarter_end': q, 'shares': s, 'pct_of_company': p}
+                         for k, *v in rows for q, (s, p) in zip(('2026-09-30', '2026-12-01'), v)])
+
+
+def test_a_bonus_is_not_buying():
+    # Tech Mahindra, 1:1 on 30 Nov 2026: 89.1 lakh shares became 178.2 lakh and one house sold while its count rose
+    h = _two('TECHM', [('kept', (8_910_000, 0.91), (17_820_000, 0.91)), ('sold', (20_000_000, 2.04), (38_000_000, 1.94)), ('bought', (10_000_000, 1.02), (21_000_000, 1.07))])
+    px = pd.DataFrame({'isin': ['TECHM'], 'share_steps': ['2026-11-30=0.5']})
+    for prices in (px, None):     # the holders' own lines say it too where the price summary has no split
+        c = ph.changes(h, prices).set_index('holder_key')
+        assert c['change'].to_dict() == {'kept': 'same', 'sold': 'cut', 'bought': 'added'}, prices
+        assert c.at['sold', 'shares_change'] == pytest.approx(-2_000_000, rel=.03) and c.at['sold', 'prev_shares'] == 20_000_000
+
+
+def test_a_holder_diluted_by_an_issue_did_nothing():
+    c = ph.changes(_two('MAXESTATES', [('a', (31_282_950, 19.12), (31_282_950, 18.33)), ('b', (5_000_000, 3.06), (5_100_000, 2.99))])).set_index('holder_key')
+    assert c['change'].to_dict() == {'a': 'same', 'b': 'added'}
+    assert ph.diluted(c.loc['a'].to_dict()) == 'Same shares, diluted from 19.12%' and ph.diluted(c.loc['b'].to_dict()) == ''
+
+
+def test_shares_up_and_share_of_the_company_down_for_no_known_reason_is_unknown():
+    c = ph.changes(_two('MERGED', [('a', (5_671_846, 3.59), (8_638_840, 2.19)), ('b', (4_460_697, 2.83), (5_375_012, 1.36))]))
+    assert set(c['change']) == {'unknown'} and c['shares_change'].isna().all()

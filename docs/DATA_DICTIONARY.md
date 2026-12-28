@@ -341,7 +341,9 @@ lists under two spellings is one holder, `public_holders.respelled`): per compan
 `holder_key`, its latest quarter in the table against the one before: `new` (named now, not before: crossed 1%),
 `exited` (named before, not now: under 1% or sold out; the filing does not say which), `added`, `cut`, `same`, or
 `no_previous` (only one quarter read: nothing compared); `shares_change` in shares, `pct_change` in points of the
-company. A quarter whose filing names nobody adds no rows, so the page says when the shareholding table has a newer
+company. Since 28 Dec 2026 the shares are compared after splits and bonuses (the price summary's share steps, or the holders' own
+lines where it has none) and the label is by shares, never by points: a holder only diluted is `same`, with its earlier % said; `unknown`
+where the share count changed for a reason we cannot tell and shares and % point opposite ways. company. A quarter whose filing names nobody adds no rows, so the page says when the shareholding table has a newer
 quarter than the holder list.
 
 ### preferential and rights — NSE issue records, one row per stage record
@@ -458,7 +460,11 @@ quarter, so year-on-year comparisons need our own history.
 | `quarter_unit_factor`, `ytd_unit_factor` | (28 Dec 2026) The filing was typed in another unit (crores entered as lakhs) and its rupee figures are multiplied by this; empty otherwise. Set only when the revenue and the shares implied by profit / EPS both point to the same power of ten against the company's other filings |
 | `quarter_revenue_typed`, `quarter_profit_typed` (and `ytd_`) | The figures as typed in such a filing |
 | `ytd_disagrees` | True where the filing's quarter revenue is above its own year to date (neither is used) |
-| `superseded` | A later filing of the same company, period end and basis was broadcast |
+| `superseded` | Another filing of the same company, period end and basis stands: the latest, unless that one is held back (`replacement_held`) |
+| `replacement_held`, `later_not_used` | (28 Dec 2026) Why a later filing does not take over (its quarter is its own year to date, or repeats the other basis or the same quarter a year apart), and the same said on the row that stands |
+| `replacement_doubt` | (28 Dec 2026) The latest filing stands, though the one before it fits the year's other filings better, gave the quarter, or did not repeat another quarter's figures |
+| `period_end_filed` | (28 Dec 2026) The period end the filing carries, where the next quarter's filing proves it is the same quarter a year later (TAJ GVK, June 2026 filed under June 2025) |
+| `ytd_worked_out`, `ytd_*_filed` | (28 Dec 2026) Lines of the year to date replaced by the year to date before plus this quarter, because the next filing says the same and the typed total does not; the typed figures |
 | `quarter_derived` | True where the filing gives only its year to date (a half year: no quarter context of about three months) and the `quarter_*` lines are that less the previous filing on the same basis covering the same year to the quarter before (13 Nov 2026); EPS is not derived |
 
 ## Archive and raw layer columns (not clean tables)

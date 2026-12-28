@@ -414,7 +414,7 @@ def _foreign(_ctx, ref_key: str) -> dict:
             for r in ls[k].to_dict('records'):
                 rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{"+" if r["fpi_change_pts"] > 0 else "–"}{abs(r["fpi_change_pts"]):.1f} points', 'a': f'Now {r["fpi"]:.1f}%', 'b': f'about {w.cr(r["approx_cr"])}' if num(r['approx_cr']) else '',
                              'href': c.href(ctx, r['isin'], r['symbol']), 'Company': r['company'], 'Foreign funds hold, %': r['fpi'], 'Change, points': r['fpi_change_pts'], 'About (Rs Cr)': r['approx_cr']})
-        ch = fpi_logic.named_changes(store.table('public_holders'), q['quarter'])
+        ch = fpi_logic.named_changes(store.table('public_holders'), q['quarter'], prices=ctx.prices)
         for r in ch.to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else facts.shared(ctx)['isin_of'].get(str(r['symbol']).upper())
             rows.append({'tag': 'who', 'isin': i, 'sym': r['symbol'], 'name': esc(w.person(r['holder_name'])), 'right': f'{"+" if r["pct_change"] > 0 else "–"}{abs(r["pct_change"]):.1f} points', 'a': c.name(ctx, i, str(r['symbol'])), 'b': 'now under 1%' if r['change'] == 'exited' else f'now {w.pct(r["pct_of_company"])}',

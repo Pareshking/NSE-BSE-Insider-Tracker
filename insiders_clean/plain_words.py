@@ -273,6 +273,8 @@ def bad(f: dict) -> list[tuple[str, str]]:
     y = years(f)
     if y and y >= 30:
         o.append(('Price', f'About {y:.0f} years of profit. If growth slows, it can fall a long way.' if y < 500 else 'Hundreds of years of its present profit.'))
+    elif num(f.get('shares_apart')):
+        o.append(('Price', f'We cannot say how dear it is: its profit is spread over {f["shares_apart"]:.0f} times the shares we count.'))
     if num(f.get('move')) is not None and f['move'] > 3:
         o.append(('Dearer now', f'You pay {f["move"]:.0f}% more than they did.'))
     if num(f.get('pct')) is not None and f['pct'] < 0.3:

@@ -109,11 +109,12 @@ def test_named_changes_compare_each_companys_two_quarters_and_keep_fpis_only():
 
 def test_a_split_does_not_read_as_an_add_or_a_cut():
     h = holders()
-    h.loc[(h['holder_key'] == 'gic') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'shares'] = 5_000_000   # 5-for-1: shares up
-    h.loc[(h['holder_key'] == 'gic') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'pct_of_company'] = 1.5  # holding unchanged
+    aaa = h['symbol'].eq('AAA') & h['quarter_end'].eq(Q)
+    h.loc[aaa & h['holder_key'].eq('gic'), 'pct_of_company'] = 1.5                # holding unchanged...
+    h.loc[aaa, 'shares'] = (h.loc[aaa, 'pct_of_company'] * 5_000_000).astype(int)   # ...and 5-for-1: everyone's shares up
     assert ('AAA', 'gic') not in set(map(tuple, fx.named_changes(h, Q)[['symbol', 'holder_key']].values))
-    h.loc[(h['holder_key'] == 'norges') & (h['symbol'] == 'AAA') & h['quarter_end'].eq(Q), 'shares'] = 9_000_000   # shares up, % down
-    assert fx.named_changes(h, Q).set_index(['symbol', 'holder_key']).loc[('AAA', 'norges'), 'change'] == 'cut'
+    prices = pd.DataFrame({'isin': ['AAA1'], 'share_steps': [f'{Q:%Y-%m-%d}=0.2']})   # norges: 3,000,000 became 15,000,000, and 10,000,000 are left
+    assert fx.named_changes(h, Q, prices=prices).set_index(['symbol', 'holder_key']).loc[('AAA', 'norges'), 'change'] == 'cut'
 
 
 def test_named_changes_largest_move_first_and_empty_inputs():

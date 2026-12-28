@@ -4,7 +4,7 @@ used to leave only in raw (owner, 21 Nov 2026: every line of every raw file must
     python scripts/raw_reparse.py --targets all --dry-run      # counts only, writes nothing
     python scripts/raw_reparse.py --targets bse_actions,bse_meetings,bse_sast
 
-No exchange is asked and no model called. The clean tables do not change: an archived row keeps every value and its
+No exchange is asked and no model called. The clean tables do not change (deals apart, below): an archived row keeps every value and its
 first_seen / last_seen, and a row added is one the clean tables leave out (kept = false, with its drop_reason), or a
 line in a table of its own that no clean table reads (insiders_clean/archive.backfill). A kept row found in raw but
 not in the archive is counted (`kept_not_archived`), never added: that would change a clean table.
@@ -18,6 +18,8 @@ Targets:
 * lossless copies filled on rows already archived (where the archive has none): nse_tenders (bids_json),
   nse_announcements and bse_announcements (raw_json; `--add-missing` also adds a filing found only in raw),
   bse_bulk_deals and bse_block_deals (raw_json, archive/canonical/bse/{bulk,block}_deals/);
+* nse_bulk_deals, nse_block_deals, bse_bulk_deals, bse_block_deals: the second and later of identical lines in one saved
+  file, which one id used to keep once. These change the clean deals: run Clean only after them;
 * their own tables, the lines added where missing: udiff_nse and udiff_bse (prices/udiff_extra/{nse,bse}/), nse_pr
   (archive/nse_pr/{kind}/; PR zips older than 30 days were deleted by scripts/storage_trim.py price_zips, counted
   here as `blob_missing`: fetch them again with Price backfill, `extras_only`), index_close (the five columns
@@ -281,17 +283,75 @@ def announcements(source: str, add_missing: bool):
     return run
 
 
+def repeated_deals(r2, ex: str, category: str, files, run_date: str, dry: bool, stats: dict) -> None:
+    """The second, third... identical lines of one saved file (r2_writer.canonical_event_ids), added where the first is archived: until
+    28 Dec 2026 one id kept one of them. `files`: (rows of one file, its source tag). A first line not archived is counted only."""
+    import r2_writer
+    from clean_writer import put_parquet
+    prefix = f'archive/canonical/{ex}/{category}/'
+    rows, first_of = {}, {}
+    for lines in files:
+        plain = [r2_writer.canonical_event_id(ex, category, r) for r in lines]
+        for r, a, b in zip(lines, plain, r2_writer.canonical_event_ids(ex, category, lines)):
+            if a != b:
+                rows[b], first_of[b] = r, a
+    stats['repeated_lines'] = len(rows)
+    if not rows:
+        return
+    frame = pd.read_parquet(io.BytesIO(r2_writer.rows_to_parquet_bytes(ex, category, list(rows.values()))[0]))
+    frame['canonical_event_id'] = list(rows)
+    held = _concat(read(r2, k, columns=['canonical_event_id', 'first_seen', 'last_seen']) for k in parquet_keys(r2, prefix))
+    held = held.set_index(held['canonical_event_id'].astype(str)) if len(held) else pd.DataFrame(columns=['first_seen', 'last_seen'])
+    ids, first = frame['canonical_event_id'], frame['canonical_event_id'].map(first_of)
+    stats['first_line_not_archived'] = int((~first.isin(held.index)).sum())
+    stats['repeats_archived_before'] = int(ids.isin(held.index).sum())
+    frame = frame[first.isin(held.index) & ~ids.isin(held.index)]
+    for part, new in frame.groupby(archive.partitions(frame, category)) if len(frame) else ():
+        key = f'{prefix}{part}.parquet'
+        merged, c = archive.backfill(read(r2, key), new, run_date, add_kept=True)
+        # seen on the days its first line was: the clean step takes lines last seen together for lines of one file (deals.clean_deals)
+        added = merged['canonical_event_id'].isin(new['canonical_event_id'])
+        for col in ('first_seen', 'last_seen'):
+            merged.loc[added, col] = merged.loc[added, 'canonical_event_id'].map(first_of).map(held[col])
+        stats['added'] = stats.get('added', 0) + c['added']
+        if not dry:
+            put_parquet(r2, key, merged)
+            stats.setdefault('written', []).append(key)
+
+
+def nse_deals(category: str):
+    """NSE's deals files (CSV), for the identical lines alone (`repeated_deals`)."""
+    def run(r2, run_date, dry, stats):
+        import nse_deals_csv
+
+        from insiders_clean import history
+
+        def files():
+            for rec, b in bodies(r2, records(r2, 'nse', category), stats):
+                if b.lstrip()[:1] in (b'{', b'['):     # the older capped JSON form, never the whole day
+                    stats['json_form_skipped'] = stats.get('json_form_skipped', 0) + 1
+                    continue
+                out = history.deal_rows(b)
+                if rec.get('collector') != 'nse_history_backfill':
+                    for r in out:
+                        r['source'] = nse_deals_csv.CSV_SOURCE
+                yield out
+        repeated_deals(r2, 'nse', category, files(), run_date, dry, stats)
+    return run
+
+
 def bse_deals(category: str):
     def run(r2, run_date, dry, stats):
         import r2_writer
 
         from collectors.bse import parsers
-        rows = [r for _, b in bodies(r2, records(r2, 'bse', f'{category}_history'), stats)
-                for r in parsers.deal_rows(json_rows(b))]
+        files = [parsers.deal_rows(json_rows(b)) for _, b in bodies(r2, records(r2, 'bse', f'{category}_history'), stats)]
+        rows = [r for f in files for r in f]
         new = pd.DataFrame({'canonical_event_id': [r2_writer.canonical_event_id('bse', category, r) for r in rows],
                             'raw_json': [r['raw_json'] for r in rows]})
         apply(r2, f'archive/canonical/bse/{category}/', new, 'canonical_event_id', None, run_date, dry, stats,
               fill=('raw_json',), add=False)
+        repeated_deals(r2, 'bse', category, files, run_date, dry, stats)
     return run
 
 
@@ -371,6 +431,7 @@ TARGETS = {
     'bse_actions': bse_actions, 'bse_meetings': bse_meetings, 'bse_sast': bse_sast,
     'nse_actions': nse_actions, 'nse_meetings': nse_meetings, 'nse_tenders': nse_tenders,
     'nse_announcements': None, 'bse_announcements': None,
+    'nse_bulk_deals': nse_deals('bulk_deals'), 'nse_block_deals': nse_deals('block_deals'),
     'bse_bulk_deals': bse_deals('bulk_deals'), 'bse_block_deals': bse_deals('block_deals'),
     'udiff_nse': udiff('nse'), 'udiff_bse': udiff('bse'), 'nse_pr': nse_pr, 'index_close': index_close,
 }
