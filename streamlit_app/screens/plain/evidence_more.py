@@ -418,7 +418,8 @@ def results():
         with right:
             p.listing('res', [('Earned less', 'down', 'Sold more, earned less, largest first'), ('Someone is buying', 'act', 'Fastest profit first'), ('Growing, not dear', 'up', 'Profit grew faster than sales, under 25 years of profit'), ('Back to profit', 'turn', 'A loss a year ago'), ('Into loss', 'loss', 'A profit a year ago'), ('All', 'all', 'Largest first')],
                       frame(d['rows'], ['Company', 'Symbol', 'Months', 'Sales (Rs)', 'Sales against a year ago, %', 'Profit (Rs)', 'Profit against a year ago, %', 'Kept of every 100 sold', 'Price in years of profit']), 'Find a company', c.meta(ctx), csv='results', head='<div class="lh" style="grid-template-columns: 1fr auto"><span></span><span>Price in years of profit</span></div>')
-            p.show(p.note('Results a company filed only with BSE are not read yet.') + p.full('results-full'))
+            nr = _not_read(ctx, c.key(ctx))
+            p.show((p.note(f'{plural(nr, "company", "companies")} filed results only with BSE, as a document we have not read.') if nr else '') + p.full('results-full'))
 
 
 # ---- Filings -------------------------------------------------------------------------------------------------------------------
@@ -479,6 +480,36 @@ MADE = [('Where it comes from', 'NSE and BSE filings every night. Fund portfolio
         ('What it is not', 'Investment advice. Read the filing before you act.')]
 
 
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
+def _not_read(_ctx, ref_key: str) -> int:
+    """Companies we follow that filed results with BSE in the last 200 days and have no result in our tables."""
+    b = store.table('bse_results_filed')
+    if b.empty or not {'isin', 'broadcast_date'} <= set(b):
+        return 0
+    b = b[pd.to_datetime(b['broadcast_date'], errors='coerce').ge(pd.Timestamp(_ctx.ref) - pd.Timedelta(days=200))]
+    read = set(_ctx.results['isin'].dropna()) if _ctx.results is not None and 'isin' in _ctx.results else set()
+    return len((set(b['isin'].dropna()) & set(facts.shared(_ctx)['names'])) - read)
+
+
+def _month_gaps(cov: pd.DataFrame) -> list[str]:
+    """['Baroda BNP Paribas (Oct 2025 to Sep 2026)', ...]: mutual fund houses with month-ends missing from the months we hold."""
+    from screens.company import _house_names
+    if cov is None or cov.empty or 'house_kind' not in cov:
+        return []
+    cov = cov[cov['house_kind'].eq('mf')]
+    months, names, out = sorted(cov['month'].astype(str).unique()), _house_names(), []
+    word = lambda m: pd.Period(m, 'M').strftime('%b %Y')  # noqa: E731
+    for amc, have in cov.groupby('amc')['month'].agg(lambda x: set(x.astype(str))).items():
+        runs, last = [], None
+        for i, m in enumerate(months):
+            if m not in have:
+                runs[-1:] = [(runs[-1][0], m)] if last == i - 1 else [*runs[-1:], (m, m)]
+                last = i
+        if runs:
+            out.append(f'{names.get(amc, amc)} (' + ', '.join(word(a) if a == b else f'{word(a)} to {word(b)}' for a, b in runs) + ')')
+    return sorted(out)
+
+
 def about():
     from screens import funds_logic as fl
     from screens import glossary, proto
@@ -487,7 +518,7 @@ def about():
         return
     ref, tabs = pd.Timestamp(ctx.ref).normalize(), (store.report() or {}).get('tables', {})
     held = ''
-    for _, name, col, what in proto.SOURCES:
+    for _, name, col, what in [(a, n, 'ex_date' if n == 'actions' else q, h) for a, n, q, h in proto.SOURCES]:
         try:
             t = store.table(name)
         except Exception:  # noqa: BLE001  a table not published yet: said, not a broken page
@@ -503,7 +534,8 @@ def about():
         held += p.row(HELD.get(name, name), (w.day(last) if last is not None and pd.notna(last) else 'No date') + (f', {age} days old' if age > 3 else ''), '', f'{len(t):,} records', f'{n:,} removed: repeats, replaced or outside our dates' if n else '')
     unread = len(facts.shared(ctx)['unread'])
     gaps = ([(f'{plural(unread, "company has", "companies have")} a BSE pledge filing nobody has read', 'So “no pledge” is never proven for them.')] if unread else []) + [
-        ('Results filed only with BSE are not read', 'The company’s page says so where it applies.'), (f'{len(fl.UNREAD_HOUSES)} fund houses’ portfolios are not read: {", ".join(fl.UNREAD_HOUSES)}', 'Their buying is missing from every fund count.'),
+        *([(f'{plural(nr, "company", "companies")} filed results only with BSE, as a document we have not read', 'The company’s page says so where it applies.')] if (nr := _not_read(ctx, c.key(ctx))) else []), (f'{len(fl.UNREAD_HOUSES)} fund houses’ portfolios are not read: {", ".join(fl.UNREAD_HOUSES)}', 'Their buying is missing from every fund count.'),
+        *[(f'{plural(len(g), "fund house has", "fund houses have")} months we could not get', f'{esc(", ".join(g))}. No buying or selling is shown for them in those months.') for g in [_month_gaps(store.table('mf_scheme_coverage'))] if g],
         ('Debt and cash are not collected', 'You need them before you buy.'), ('What each company does is not written anywhere', 'Only its sector and industry.')]
     words = [p.row(esc(t['term']), det=f'<p class="t" style="margin: 0 0 12px">{esc(t["plain"])} {esc(t["here"])}</p>') for t in glossary._terms() if t['group'] != 'Evidence labels']
     with p.page():
