@@ -1097,6 +1097,17 @@ def mf_flows(r2) -> int:
     for m in ms:
         y = x[x['month'] == m]
         print(f'{m} | {sebi.get(m, float("nan")):10,.0f} ({days.get(m, 0):2d}) | {y["gross"].sum():11,.0f} | {y["net"].sum():11,.0f} | {tot.at[m, "hedged"]:11,.0f} | {tot.at[m, "value"]:12,.0f} | {int(tot.at[m, "houses"])}')
+    # the site's own table: it takes shares given for shares (a demerger, a merger) off both ends, the sums above do not, so a split
+    # company's new shares look bought there (Vedanta, April 2026)
+    st = read_parquet(r2, 'clean/current/mf_stock_month.parquet')
+    st = st[st['house_kind'].eq('mf')]
+    new = st['new_issue'].fillna(False).astype(bool)
+    print('\n--- month | SEBI net | the site: traded, filed shares | new issues | hedges off\n' + pd.DataFrame({
+        'sebi': sebi, 'traded': st[~new].groupby('month')['filed_net_cr'].sum(), 'new': st[new].groupby('month')['filed_net_cr'].sum(),
+        'hedges_off': st.groupby('month')['all_net_cr'].sum()}).round(0).to_string())
+    for m in ms[-8:]:
+        b = st[~new & st['month'].eq(m)]
+        print(f'\n--- {m}: largest on the site (traded, filed shares)\n' + b.reindex(b['filed_net_cr'].abs().sort_values(ascending=False).index).head(12)[['name', 'filed_net_cr', 'all_net_cr']].round(0).to_string(index=False))
     val = hv.pivot_table(index='amc', columns='month', values='val', aggfunc='sum')
     hed = hv.pivot_table(index='amc', columns='month', values='hv', aggfunc='sum')
     for m in ms[-12:]:
