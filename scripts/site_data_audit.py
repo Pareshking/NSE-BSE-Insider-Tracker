@@ -624,7 +624,9 @@ class Audit:
         self.check(t, 'a first buy the house held before', e, e['side'].eq('in') & (e['first_held'].astype(str) < e['month'].astype(str)), [*c, 'first_held'])
         self.check(t, 'sold all, yet in the house\'s file', e, e['kind'].eq('exit') & e['filed_now'].notna(), [*c, 'filed_now'])
         self.check(t, 'over 10% of the company', E, num(E['pct_of_company']).gt(10), c)
-        self.check(t, 'no price or no share count', E, num(E['value_cr']).isna() | num(E['pct_of_company']).isna(), c)
+        self.check(t, 'no price', E, num(E['value_cr']).isna(), c)
+        # a company listed in the window files its first count after the next quarter-end; only an older one without a count is a fault
+        self.check(t, 'no share count, though not newly listed', E, num(E['pct_of_company']).isna() & ~E['listed_new'].fillna(False).astype(bool), c)
 
     def t_mf_reading(self):
         t, V = 'mf_scheme_coverage', self.read('clean/current/mf_scheme_coverage.parquet')

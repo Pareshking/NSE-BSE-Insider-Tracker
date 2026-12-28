@@ -30,6 +30,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from .rights_terms import correct
+
 STRUCTURAL = 0.05      # |f - 1| above this = a large base-price reset (config)
 MINOR = 0.001          # |f - 1| above this but below STRUCTURAL = minor
 RATIO_TOL = 0.015      # a reset within 1.5% of a clean split/bonus ratio counts as one
@@ -123,7 +125,7 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     cols = ['isin', 'ex_date', 'expected', 'split_bonus', 'scheme', 'demerger', 'rights_new', 'rights_price']
     if actions is None or actions.empty or not {'isin', 'purpose', 'ex_date'} <= set(actions.columns):
         return pd.DataFrame(columns=cols)
-    a = actions.copy()
+    a = correct(actions).copy()
     a['ex_date'] = pd.to_datetime(a['ex_date'], errors='coerce').dt.normalize()
     a = a.dropna(subset=['isin', 'ex_date'])
     a = a[a['isin'].astype(str).str.strip() != '']

@@ -60,3 +60,22 @@ def test_dividend_amounts_as_nse_prints_them():
     assert dividend_amount('Distribution - Rs 3.60 Per Unit') == 3.6
     assert dividend_amount('Distribution - Rs 1.556 Consisting Of Dividend - Rs 1.40 Per Unit/ Interest - Rs 0.156 Per Unit') == 1.556
     assert dividend_amount('Dividend') is None
+
+
+def test_a_ratio_the_exchange_typed_wrong_is_put_right():
+    """Sical, 18 Feb 2026: both lists say 11:5; the company offered 2 for every 9 and its share count rose 22%."""
+    from insiders_clean.rights_terms import correct
+    a = act(isin='INE075B01020', ratio='11:5', rights_issue_price=64.0)
+    stats = {}
+    assert correct(a, stats)['ratio'].tolist() == ['2:9'] and stats == {'rights_ratio_corrected': 1} and a['ratio'].tolist() == ['11:5']
+    assert adjust.expected_factors(a).at[0, 'rights_new'] == pytest.approx(2 / 9)
+    assert correct(act(isin='INE075B01020', ex_date='2027-02-18', ratio='11:5'))['ratio'].tolist() == ['11:5']     # another issue is left
+    assert correct(act())['ratio'].tolist() == ['3:1'] and correct(None) is None
+
+
+def test_the_audit_sets_a_filed_ratio_against_the_shares_added():
+    from scripts.site_data_audit import rights_against_shares
+    a = pd.concat([act(isin='INE075B01020', ratio='11:5'), act(isin='INE075B01020', ratio='2:9'), act()], ignore_index=True).assign(symbol='S')
+    h = pd.DataFrame({'isin': 'INE075B01020', 'quarter_end': ['2025-12-31', '2026-03-31'], 'total_shares': [900, 1100]})
+    r = rights_against_shares(a, h)
+    assert r['off'].tolist() == [True, False, False] and r['added'].round(4).tolist()[:2] == [.2222, .2222] and pd.isna(r['added'].iloc[2])

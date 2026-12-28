@@ -88,6 +88,7 @@ from collectors.nse_events import parsers as nse_parsers
 from insiders_clean import archive, bse_events, promoter_group, public_holders
 from insiders_clean import depository as depository_rules
 from insiders_clean import sast as sast_rules
+from insiders_clean.rights_terms import correct
 
 STREAMS = ('sast', 'actions', 'meetings', 'shareholding')
 DATE_COLUMN = {'sast': 'trade_date_to', 'actions': 'ex_date', 'meetings': 'meeting_date', 'shareholding': 'quarter_end'}
@@ -838,7 +839,7 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             except Exception as exc:  # noqa: BLE001 -- never costs the actions table
                 report['notes'].append(f'rights terms: not updated ({type(exc).__name__}: {exc})')
                 terms = store.cw.read_parquet(store.r2, rights.KEY)
-            clean = rights.fill_all(clean, terms, stats)
+            clean = correct(rights.fill_all(clean, terms, stats), stats)
         if stream == 'sast':   # threshold crossings the depositories report and no filing we hold covers (27 Dec 2026)
             extra = stats['depository'] = {}
             try:
