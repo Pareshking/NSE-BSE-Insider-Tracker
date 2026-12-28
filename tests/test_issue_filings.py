@@ -267,3 +267,10 @@ def test_qip_rows_show_allotments_and_open_approvals_once():
     buyers = cr.allottee_rows(allottees, {'elm-park-fund-limited'})
     assert one(buyers, allottee='Elm Park Fund Limited')['client_id'] == 'elm-park-fund-limited'
     assert buyers['client_id'].notna().sum() == 1             # names with no page of their own stay plain text
+
+
+def test_a_mistyped_relevant_date_does_not_stop_the_share_issues():
+    """28 Dec 2026: one BSE filing's unreadable date read as NaT, not None, and the whole table was not rebuilt that night."""
+    from insiders_clean.dates import parse_dates
+    assert issues._one_date('31/02/2026') is None and issues._one_date('3034-01-01') is None
+    assert parse_dates(pd.Series(['x'])).tolist() == [None]

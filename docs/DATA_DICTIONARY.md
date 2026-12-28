@@ -85,6 +85,7 @@ NSE and BSE publish nothing else about the client.
 | `investor_group`, `investor_group_id` | One investor across spellings, share classes and series; never merges entity IDs. From `insiders_clean/investor_aliases.csv` (each line with its reason) or a suffix rule |
 | `investor_group_rule` | `alias`, `share class`, `series`, or blank (the name itself) |
 | `two_way_bought`, `two_way_sold` | (19 Nov 2026) Set when the client bought and sold this security the same day in amounts more than 1% apart: the day's gross shares bought and sold. The leg itself is then the net (larger side, scaled to the difference at its own price); the smaller side's legs are removed, reason `same_day_both_sides_netted` (`docs/CLEAN_LAYER.md`). Empty on one-sided legs and market makers |
+| `same_group` | (28 Dec 2026) The leg is half of a matched pair between two arms of one group: the two names open with the same distinctive word, neither is a person, and it is not a fund house's scheme against its sister insurer (`deals.one_group`). Nobody bought and nobody sold, so `is_primary` is false on both legs and no total counts them; both stay in the table and the pages list them as a group transfer. Counted in `tables.deals.same_group_transfers` |
 | `matched_pair`, `matched_client` | (13 Nov 2026) One buyer and one seller, different clients, same exchange, security and day, the same quantity at the same price (within 0.05%): one transfer. Both legs carry the shared pair id and the other side's name. Pages call it a group transfer when both legs are `client_is_promoter`, else a negotiated cross. Counted in `tables.deals.matched_pairs` |
 
 The cleaning report counts rows by type and confidence under `tables.deals.participants`.
@@ -334,7 +335,8 @@ Table IV C (depository-receipt custodian, employee benefit trusts) is not public
 | `holders_check` | `ok`; `unmapped` (the filing also names holders in a section not read); `over_category` (a category's named holders add up to more than its filed total; never seen in 128 real filings) |
 | `xbrl_sha256`, `parsed_on` | As in `promoter_group` |
 
-Change since the last quarter (`public_holders.changes`, computed on the page, not stored): per company and
+Change since the last quarter (`public_holders.changes`, computed on the page, not stored; since 28 Dec 2026 a holder on both
+lists under two spellings is one holder, `public_holders.respelled`): per company and
 `holder_key`, its latest quarter in the table against the one before: `new` (named now, not before: crossed 1%),
 `exited` (named before, not now: under 1% or sold out; the filing does not say which), `added`, `cut`, `same`, or
 `no_previous` (only one quarter read: nothing compared); `shares_change` in shares, `pct_change` in points of the

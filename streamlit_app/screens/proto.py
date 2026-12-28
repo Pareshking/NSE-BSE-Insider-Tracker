@@ -637,7 +637,7 @@ def _deal_rows(d):
                 continue
             b, s_ = g[g['side'] == 'BUY'].iloc[0], g[g['side'] == 'SELL'].iloc[0]
             used.update(g.index)
-            grp = bool(b.get('client_is_promoter')) and bool(s_.get('client_is_promoter'))
+            grp = (bool(b.get('client_is_promoter')) and bool(s_.get('client_is_promoter'))) or bool(b.get('same_group') is True or str(b.get('same_group')) == 'True')
             rows.append(dict(_v=b['value'], date=b['date'], isin=b['isin'], company=b['company'], sym=b.get('nse_symbol') or b.get('symbol'),
                              kind=_chip('Group transfer', '') if grp else _chip('Negotiated cross', 'wn'),
                              who=f'{esc(str(s_["client_name"]))} <span class="mute">→</span> {esc(str(b["client_name"]))}',
@@ -758,8 +758,8 @@ def deals():
     st.html('<h2 class="dt-h2">Every deal <span>largest first · a block bought or sold by three or more clients at one price is one line</span></h2>')
     st.html(_deal_table(rows, names, now=moves.lookups(ctx)[0]))
     note = '' if 'matched_pair' in ctx.deals else ' Matched pairs show as one line once the nightly clean has run with the new rule.'
-    v4.foot(f'<p class="dt-foot">A group transfer is a matched buyer and seller who are both the company\'s promoters; a negotiated cross is '
-            f'a matched pair that is not. {len(rows) - 80 if len(rows) > 80 else 0} more deals not shown.{note}</p>')
+    v4.foot(f'<p class="dt-foot">A group transfer is a matched buyer and seller who are both the company\'s promoters, or two arms of one group; '
+            f'a negotiated cross is a matched pair that is not. {len(rows) - 80 if len(rows) > 80 else 0} more deals not shown.{note}</p>')
 
 
 # ---- Stakes: SAST crossings and pledges ---------------------------------------------------------------------------------

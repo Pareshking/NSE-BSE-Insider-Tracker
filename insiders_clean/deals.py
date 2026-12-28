@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,7 @@ from .dates import parse_dates
 from .entities import add_entity_columns, per_group
 from .insider import VALUE_SHARE_OF_MCAP_REVIEW, _col, _num
 from .missing import as_flag, present
+from .participants import classify
 from .securities import SecurityMaster, display_name
 
 MAX_COUNTERPARTIES = 5
@@ -144,6 +146,24 @@ def _net_two_way_days(legs: pd.DataFrame, report) -> pd.DataFrame:
     legs['signed_value'] = legs['value'] * legs['side'].map({'BUY': 1, 'SELL': -1})
     legs['pct_of_mcap'] = market_cap.share_of_company(legs['quantity'], legs['value'], legs)
     return legs.loc[~smaller_leg].reset_index(drop=True)
+
+
+# First words that say nothing about who the client is ("The MTBJ Ltd", "Shree ...", "India ...").
+_NO_NAME = {'the', 'of', 'and', 'for', 'm', 's', 'ms', 'a', 'shree', 'shri', 'sri', 'sai', 'om', 'jai', 'new', 'india', 'indian', 'global', 'national', 'bank', 'life',
+            'capital', 'small', 'first', 'united', 'universal', 'international', 'asia', 'asian', 'emerging', 'government'}
+_OTHERS_MONEY = {'mutual_fund', 'insurer', 'pension'}
+
+
+def one_group(a, b) -> bool:
+    """Do two client names open with the same distinctive word, neither of them a person's? Only asked of a matched pair (one
+    buyer, one seller, the same shares at the same price): then it is one arm of a group handing shares to another
+    ("Citigroup Global Markets Mauritius" to "... Singapore", 28 Dec 2026). A fund house's scheme and its sister insurer
+    hold different people's money, so those stay two parties."""
+    word = lambda n: next((w for w in re.sub(r'[^a-z0-9]+', ' ', str(n).lower()).split() if w not in _NO_NAME and len(w) > 1), None)  # noqa: E731
+    if word(a) is None or word(a) != word(b):
+        return False
+    x, y = classify(a)[0], classify(b)[0]
+    return 'individual' not in (x, y) and (x == y or not {x, y} & _OTHERS_MONEY)
 
 
 def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
@@ -339,6 +359,12 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     legs['is_primary'] = True
     legs['primary_id'] = None
     legs['listed_on'] = legs['exchange']
+    # One arm of a group to another: nobody bought and nobody sold, so neither leg counts (`is_primary` false). Both stay in
+    # the table, the pages show them as one group transfer (28 Dec 2026: WF Asian, Rs 597 Cr of Aptus; Valiant, 24 Dec; Japan's
+    # pension fund changing trustee on 24 Jun, 17 stocks. All were on the lists as a buyer and a seller).
+    legs['same_group'] = [bool(present(o)) and one_group(n, o) for n, o in zip(legs['client_name'], legs['matched_client'])]
+    legs.loc[legs['same_group'], 'is_primary'] = False
+    t['same_group_transfers'] = int(legs['same_group'].sum()) // 2
     twin_key = ['isin', 'client_id', 'date', 'side', 'quantity']
     keyed = legs.dropna(subset=['isin', 'client_id', 'date', 'side', 'quantity'])
     both = keyed.groupby(twin_key)['exchange'].transform('nunique') > 1
@@ -371,7 +397,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
             'isin', 'security_match', 'company', 'nse_symbol', 'bse_code', 'symbol',
             'client_id', 'client_name', 'client_is_market_maker', 'side', 'quantity', 'price', 'value', 'signed_value',
             'trades', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'pct_of_mcap',
-            'same_size_on_other_exchange', 'counterparties', 'matched_pair', 'matched_client', 'source_ids',
+            'same_size_on_other_exchange', 'counterparties', 'matched_pair', 'matched_client', 'same_group', 'source_ids',
             'two_way_bought', 'two_way_sold', 'flags', 'needs_review']
     out = legs[cols].reset_index(drop=True)
     t['output_rows'] += len(out)

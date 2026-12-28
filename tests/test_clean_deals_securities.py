@@ -287,3 +287,21 @@ def test_a_matched_buyer_and_seller_are_one_pair(master, report):
     assert 'Pi Opportunities' in str(sell['matched_client']) or 'PI OPPORTUNITIES' in str(sell['matched_client']).upper()
     assert out.loc[out['client_name'].str.upper().str.contains('OTHER FUND'), 'matched_pair'].isna().all()
     assert report.data['tables']['deals']['matched_pairs'] == 1
+
+
+def test_one_arm_of_a_group_selling_to_another_is_not_buying_or_selling(master, report):
+    """28 Dec 2026: Citigroup Mauritius to Citigroup Singapore, WF Asian (Rs 597 Cr of Aptus), Valiant and Japan's pension fund
+    changing trustee stood on the lists as a buyer and a seller. Both legs stay, neither counts."""
+    from insiders_clean.deals import one_group
+    rows = [bse_deal('599999', 'ACMEUNIV', 'VALIANT MAURITIUS PARTNERS LIMITED', 'SELL', 1000000, 366.0),
+            bse_deal('599999', 'ACMEUNIV', 'VALIANT CAPITAL MASTER FUND L P', 'BUY', 1000000, 366.0),
+            bse_deal('599999', 'ACMEUNIV', 'OTHER FUND', 'BUY', 120000, 366.0)]
+    out = clean_deals(canonical('bse', 'bulk_deals', rows), master, report, RUN_DATE)
+    inside = out[out['same_group']]
+    assert len(out) == 3 and set(inside['side']) == {'BUY', 'SELL'} and not inside['is_primary'].any()
+    assert out.loc[~out['same_group'], 'is_primary'].all() and report.data['tables']['deals']['same_group_transfers'] == 1
+    assert one_group('Citigroup Global Markets Mauritius Private Limited', 'Citigroup Global Markets Singapore Pte Limited')
+    assert one_group('The MTBJ LTD. AS TRST For Govrnmnt Pension Invstmnt Fund MTBJ1', 'The MTBJ LTD. AS TRST For Govrnmnt Pension Invstmnt Fund Mutb2')
+    assert not one_group('RAJESH KUMAR SHAH', 'RAJESH MOHAN GUPTA')                      # two people
+    assert not one_group('HDFC MUTUAL FUND', 'HDFC LIFE INSURANCE COMPANY LIMITED')      # other people's money, two owners
+    assert not one_group('BANK OF AMERICA', 'BANK OF INDIA') and not one_group('PRAZIM TRADING', 'PI OPPORTUNITIES AIF V LLP')
