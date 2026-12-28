@@ -655,7 +655,7 @@ _Read from http://localhost:8765 on the test folder by `scripts/site_headings.py
 | `qip_allottees` | capital_raises, filings_all, investors | – | not in the dictionary under this name |
 | `promoter_group` | company, company_glance, evidence, facts, kit, more_pages, moves, page_charts, proto, search | 9 | `member_no`, `member_name_filed`, `member_alt_id`, `members_check` |
 | `public_holders` | company, entity, evidence, foreign_investors | 9 | – |
-| `results` | app, capital_raises, common, company, ctx, dashboard, evidence_more, facts, filings_read, glossary, hub, ideas_page, more_pages, plain, proto, results | 14 | `quarter_unit_factor`, `quarter_revenue_typed` |
+| `results` | app, capital_raises, common, company, ctx, dashboard, evidence_more, facts, filings_read, glossary, hub, ideas_page, more_pages, plain, proto, results | 18 | `quarter_unit_factor`, `quarter_revenue_typed`, `replacement_held` |
 | `encumbrances` | company, ctx, evidence, evidence_more, facts, ideas_page, more_pages, moves, proto | – | not in the dictionary under this name |
 | `bse_results_filed` | company, evidence_more, facts, ideas_page | – | not in the dictionary under this name |
 | `bse_reg31` | company, facts, ideas_page, proto | – | not in the dictionary under this name |
