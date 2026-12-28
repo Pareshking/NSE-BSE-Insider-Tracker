@@ -1029,6 +1029,18 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         df.loc[b_idx, 'is_primary'] = False
         df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
         df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
+    # A second BSE copy of an NSE row already paired, under another label (TICL's sales of 3 and 4 Dec 2025: 'market' at NSE, 'other' at BSE
+    # on 29 Jan 2026; NCL Industries 19 Nov 2025): the passes above only look at NSE rows with no copy yet.
+    again = 0
+    for pair in (lambda a, b: _pair_other_wording(a, b, True), _pair_same_move):
+        n_rows = df[df['exchange'].eq('nse') & df['is_primary'] & df['listed_on'].eq('bse,nse')]
+        got = pair(n_rows, df[df['exchange'].eq('bse') & df['is_primary']])
+        if got:
+            n_idx, b_idx = (list(x) for x in zip(*got))
+            df.loc[b_idx, 'is_primary'] = False
+            df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+            df.loc[b_idx, 'listed_on'] = 'bse,nse'
+            again += len(got)
     # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
     spell = {}
     for i, j in respelled:
@@ -1052,7 +1064,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             if 'person_role_source' in df:
                 df.at[i, 'person_role_source'] = 'bse_copy'
             roles += 1
-    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'rows_given_nse_spelling': renamed,
+    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'second_copy_other_label': again, 'rows_given_nse_spelling': renamed,
                                   'kind_from_bse_copy': kinds, 'role_from_bse_copy': roles}
     bse_night = df['exchange'].eq('bse') & ~df['_bse_csv']
     t['nse_bse_copies'] = {'linked': len(pairs),

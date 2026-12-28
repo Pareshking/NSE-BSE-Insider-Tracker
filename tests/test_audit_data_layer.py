@@ -161,6 +161,17 @@ def test_a_trade_bse_files_again_is_a_copy_too(master, calendar, report, hcl):
     assert report.data['tables']['insider_trades']['nse_bse_copies']['bse_refiled'] == 1
 
 
+def test_a_second_bse_copy_under_another_label_is_a_copy(master, calendar, report, hcl):
+    """TICL, 4 Dec 2025: 14,454 shares sold, 'Market Sale' at both exchanges, then BSE again on 29 Jan 2026 as 'Others' at another value."""
+    code = hcl['bse_code']
+    again = {**bse(code, 'Shiv Nadar', 14_454, 393_727, '02/09/2026'), 'broadcast_date': '2026-10-01T00:00:00'}
+    again.update({k: 'Others' for k in again if 'mode' in k.lower()})
+    out = run(master, calendar, report, [nse('Shiv Nadar', 14_454, 399_219, '2026-09-02', '2026-09-02')],
+              [bse(code, 'Shiv Nadar', 14_454, 399_219, '02/09/2026'), again])
+    assert set(out['kind']) == {'market', 'other'} and out['is_primary'].sum() == 1
+    assert report.data['tables']['insider_trades']['nse_bse_other_wording']['second_copy_other_label'] == 1
+
+
 def test_two_trades_of_one_size_on_both_exchanges_stay_two(master, calendar, report, hcl):
     code = hcl['bse_code']
     out = run(master, calendar, report, [nse('Shiv Nadar', 50_000, 75_000_000, '2026-09-02', '2026-09-02', app='9010'),
