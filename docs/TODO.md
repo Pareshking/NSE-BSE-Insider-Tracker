@@ -34,7 +34,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [x] Depository trade reports (promoters and 5%+ holders, every trade): collected, and the crossings no filing covers join the SAST table.
 - [x] 28 Dec: insider filings checked against the depositories' record row by row. No double count: filed holdings run on from one row to the next; the depositories leave out members under 5%. Fixed there: shares that come back within 15 days (107 flagged rows), promoter to promoter (543 rows, a transfer), promoters reported as ordinary holders.
-- [x] 28 Dec: results typed in the wrong unit (crores as lakhs) put right when revenue and shares implied by EPS agree on the factor (`results.wrong_unit`), or the year's own sum says so (Navneet, #409).
+- [x] 28 Dec: results typed in the wrong unit (crores as lakhs) put right when revenue and shares implied by EPS agree on the factor (`results.wrong_unit`), or the year's own sum says so (Navneet, #409). Ten times out needs a proof with no share count in it: three right filings had been changed (#410).
 - [x] 28 Dec: 18 more insider rows counted on both exchanges (Siemens' 1,160 Cr sale, IndoStar's 257 Cr allotment: another name and another kind) joined (#407). Five of Sasken's staff sales stay apart: name or value differs.
 - [x] 28 Dec: fund futures under a company's other name or older ISIN matched (Eternal / Zomato, NBCC, REC, Ambuja, Kotak Bank; #408); TRUST's March 2026 file read again (5 equity schemes, not 1).
 - [ ] Baroda BNP Paribas, Oct 2025 - Sep 2026: not to be had (`docs/WORKAROUNDS.md`, Still shut).
