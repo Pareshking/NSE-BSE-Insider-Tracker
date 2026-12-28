@@ -348,10 +348,24 @@ def fetch_xbrls(bse, todo: list, workers: int | None = None, client_factory=None
     return out
 
 
+def nse_gaps(nse: pd.DataFrame | None) -> frozenset:
+    """(ISIN, quarter) of the filings NSE's table holds with no promoter figure, its file read and refused or missing at NSE: Canara
+    Bank Dec 2025, Five-Star Mar 2026, Tube Investments Jun 2026 and nine more (28 Dec 2026). BSE's filing of that quarter is read."""
+    if nse is None or not {'isin', 'quarter_end', 'promoter_holding_pct', 'xbrl_status'} <= set(nse.columns):
+        return frozenset()
+    d = nse[nse['promoter_holding_pct'].isna() & nse['isin'].notna() & ~nse['xbrl_status'].astype('string').eq('pending').fillna(False)]
+    return frozenset(zip(d['isin'].astype(str), pd.to_datetime(d['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')))
+
+
+def _in_gap(rows: pd.DataFrame, gaps: frozenset) -> pd.Series:
+    q = pd.to_datetime(rows['quarter_end'], errors='coerce').dt.strftime('%Y-%m-%d')
+    return pd.Series([(str(i), d) in gaps for i, d in zip(rows['isin'], q)], index=rows.index, dtype=bool)
+
+
 def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | None, stats: dict,
                       max_xbrl: int, members: list, run_date: str,
                       nse_isins: frozenset = frozenset(), workers: int | None = None,
-                      holders: list | None = None) -> tuple[pd.DataFrame, bool]:
+                      holders: list | None = None, gaps: frozenset = frozenset()) -> tuple[pd.DataFrame, bool]:
     """(rows with their XBRL facts, refused). Facts already parsed are carried
     over; archive rows still `pending` are retried even when tonight's list no
     longer holds them (unless NSE's shareholding table has the company by
@@ -386,6 +400,7 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
         for c in ('xbrl_status', 'members_status', 'categories_status'):
             rows.at[i, c] = status
 
+    gap = _in_gap(rows, gaps) if gaps and 'isin' in rows else pd.Series(False, index=rows.index)
     todo = []   # (row index, url, covers), in the order they are read
     for i, r in order.sort_values(['_q', '_s'], ascending=False, kind='stable').iterrows():
         eid = r['event_id']
@@ -403,7 +418,7 @@ def shareholding_xbrl(bse: BSEClient, rows: pd.DataFrame, known: pd.DataFrame | 
                 if c in prev.columns:
                     rows.at[i, c] = prev.at[eid, c]
             continue
-        if isinstance(r.get('isin'), str) and r['isin'] in nse_isins:
+        if isinstance(r.get('isin'), str) and r['isin'] in nse_isins and not gap[i]:
             rows.at[i, 'xbrl_status'] = 'on_nse'
             continue
         if not isinstance(r['xbrl_url'], str) or not r['xbrl_url']:
@@ -618,7 +633,7 @@ def listed_from_raw(store) -> tuple[pd.DataFrame, dict]:
 
 def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats: dict, run_date: str,
                  members: list, nse_isins: frozenset = frozenset(), from_raw: bool = False,
-                 holders: list | None = None) -> tuple[pd.DataFrame, bool]:
+                 holders: list | None = None, gaps: frozenset = frozenset()) -> tuple[pd.DataFrame, bool]:
     """BSE's filings list for the period `flag`, BSE-only companies kept (with
     a master; a dry run keeps all), their XBRL read. (rows, refused). A
     company is left to NSE's collector when its ISIN is in NSE's shareholding
@@ -647,6 +662,9 @@ def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats:
         nse = listing['nse_symbol'].notna()
         in_table = listing['isin'].isin(nse_isins)
         skip = in_table if nse_isins else nse
+        if gaps:   # NSE has the filing and no figures in it
+            stats['read_for_an_nse_gap'] = int((skip & _in_gap(listing, gaps)).sum())
+            skip &= ~_in_gap(listing, gaps)
         stats['dual_listed_skipped'] = int((nse & skip).sum())
         stats['isin_in_nse_table_skipped'] = int((~nse & skip).sum())
         stats['dual_listed_kept'] = int((nse & ~skip).sum())
@@ -659,7 +677,7 @@ def shareholding(store, bse: BSEClient, master, flag: int, max_xbrl: int, stats:
         listing.loc[skip, 'left_to_nse'] = LEFT_IN_TABLE if nse_isins else LEFT_NSE_SYMBOL
         stats['archived_left_to_nse'] = int(skip.sum())
     stats['fetched'] = len(listing) - stats.get('archived_left_to_nse', 0)
-    return shareholding_xbrl(bse, listing, known, stats, max_xbrl, members, run_date, nse_isins, holders=holders)
+    return shareholding_xbrl(bse, listing, known, stats, max_xbrl, members, run_date, nse_isins, holders=holders, gaps=gaps)
 
 
 def write_promoter_group(store, batch: list, master, now: datetime) -> dict:
@@ -865,7 +883,7 @@ def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats
         try:
             rows, blocked = shareholding(store, bse, get_master(), SHP_FLAG_HISTORY if history else SHP_FLAG_NIGHTLY,
                                          max_xbrl, stats, run_date, members, nse_isins, from_raw and store is not None,
-                                         holders=holders)
+                                         holders=holders, gaps=nse_gaps(nse))
         except Blocked as exc:
             blocked, rows = True, None
             stats['stopped_at'] = {'chunk': 'filings list', 'reason': str(exc)}

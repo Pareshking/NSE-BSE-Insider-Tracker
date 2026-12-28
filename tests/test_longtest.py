@@ -135,3 +135,38 @@ def test_a_scheme_is_a_demerger_only_when_the_fall_is_past_any_band():
     f = f[f['date'].eq(days[2])].set_index('isin')
     assert f.at['BIG', 'kind'] == 'demerger' and f.at['BIG', 'factor'] == 0.4
     assert f.at['SMALL', 'kind'] != 'demerger'
+
+
+def test_a_split_only_bse_lists_is_added_once():
+    """Avantel, on BSE alone in August 2023: NSE lists nothing. A bonus both list is applied once."""
+    import research_test as rt
+    nse = pd.DataFrame({'isin': ['INE001A01036'], 'purpose': ['bonus'], 'ex_date': ['2024-05-02'], 'ratio': ['1:1']})
+    bse = pd.DataFrame({'isin': ['INE001A01036', 'INE005B01027', None, 'INE005B01027'], 'purpose': ['bonus', 'split', 'split', 'other'],
+                        'ex_date': ['2024-05-03', '2023-08-14', '2023-08-14', '2023-08-14'], 'ratio': ['1:1', None, None, None]})
+    out = rt.with_bse_actions(nse, bse)
+    assert out[['isin', 'purpose']].values.tolist() == [['INE001A01036', 'bonus'], ['INE005B01027', 'split']]
+
+
+def test_an_sme_fall_past_the_band_is_a_split_and_a_main_board_one_is_not():
+    days = pd.bdate_range('2024-06-03', periods=4)
+    def line(isin, series, closes):
+        return pd.DataFrame({'exchange': 'NSE', 'isin': isin, 'symbol': isin[3:7], 'series': series, 'date': days, 'close': closes,
+                             'prev_close': [np.nan, *closes[:-1]], 'value': 1.0})
+    px = pd.concat([line('INE0O5T01014', 'SM', [7200., 7228, 2146, 2100]), line('INE528G01035', 'EQ', [40., 36.8, 16.2, 17]),
+                    line('INE149K01016', 'EQ', [3100., 3116, 1183, 1200]), line('INE0O5T01022', 'ST', [100., 100, 82, 80])])
+    acts = pd.DataFrame({'isin': ['INE149K01016'], 'ex_date': [days[2]], 'purpose': ['rights'], 'subject': ['Right Issue of Equity Shares'],
+                         'ratio': [None], 'symbol': ['SAND']})
+    p, f = lt.adjusted(lt.one_series(px[px['isin'].ne('INE0O5T01022')], None), acts)
+    first = p.sort_values('date').groupby('isin')['adj'].first()
+    basis = f[f['date'].eq(days[2])].set_index('isin')['kind_basis']
+    assert basis['INE0O5T01'] == 'past_band' and abs(first['INE0O5T01'] - 7200 * 2146 / 7228) < 1e-6
+    assert basis['INE149K01'] == 'rights_no_terms' and first['INE528G01'] == 40      # Yes Bank's fall was real
+
+
+def test_a_bse_print_far_from_nse_on_both_sides_is_left_out_and_a_split_is_not():
+    days = pd.bdate_range('2021-02-03', periods=4)
+    row = lambda ex, isin, d, c: {'exchange': ex, 'isin': isin, 'symbol': isin[3:7], 'series': 'EQ', 'date': days[d], 'close': c, 'prev_close': np.nan, 'value': 1.0}  # noqa: E731
+    nse = pd.DataFrame([row('NSE', 'INE398B01018', 0, 34.4), row('NSE', 'INE398B01018', 2, 36.0), row('NSE', 'INE001A01036', 0, 100.), row('NSE', 'INE001A01036', 3, 51.)])
+    bse = pd.DataFrame([row('BSE', 'INE398B01018', 1, 21.7), row('BSE', 'INE001A01036', 1, 50.), row('BSE', 'INE398B01018', 3, 22.0)])
+    p = lt.one_series(nse, bse).groupby('isin')['close'].apply(list)
+    assert p['INE398B01'] == [34.4, 36.0, 22.0] and p['INE001A01'] == [100.0, 50.0, 51.0]

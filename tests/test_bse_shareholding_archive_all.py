@@ -142,3 +142,20 @@ def test_backfill_from_raw_lists_adds_the_filings_the_archive_lacks_without_aski
     assert (kept['xbrl_status'].astype(str) == before['xbrl_status'].astype(str)).all()
     assert raw_objects(r2) == raw_before   # raw only read
     pd.testing.assert_frame_equal(clean_table(r2), clean_before)
+
+
+def test_a_quarter_nse_has_no_figures_for_is_read_from_bse_and_shown_once(master):
+    v = listed()
+    v = v[v['bse_code'].astype(str).eq('542910')].sort_values('submission_date').iloc[-1]
+    q = pd.Timestamp(v['quarter_end'])
+    nse = pd.DataFrame({'isin': 'INE08RT01016', 'symbol': 'VALENCIA', 'quarter_end': [q, q - pd.DateOffset(months=3)],
+                        'promoter_holding_pct': [None, 60.0], 'xbrl_status': ['failed: ValueError', 'ok']})
+    assert events.nse_gaps(nse) == {('INE08RT01016', f'{q:%Y-%m-%d}')}
+    assert not events.nse_gaps(nse.assign(xbrl_status='pending'))      # tonight's filing, not read yet
+    r2, bse = FakeR2(), SHP()
+    put_nse_table(r2, nse)
+    s = run(r2, bse, master, date(2026, 10, 12))['streams']['shareholding']
+    assert s['read_for_an_nse_gap'] >= 1 and '542910' in bse.files
+    extra = pd.DataFrame({'isin': 'INE08RT01016', 'quarter_end': [q, q - pd.DateOffset(months=3)], 'promoter_holding_pct': [55.0, 61.0], 'on_nse': False})
+    got = bse_events.with_bse(nse, extra).sort_values('quarter_end')
+    assert got['promoter_holding_pct'].tolist() == [60.0, 55.0]

@@ -2,6 +2,7 @@
 
     python scripts/research_save.py --what nse      # NSE prices, index closes, corporate actions
     python scripts/research_save.py --what bse      # BSE prices
+    python scripts/research_save.py --what bse-actions   # BSE's corporate actions, for the years a company was on BSE alone
     python scripts/research_save.py --what nse-early    # NSE, 2010-2015, under research/early/ so that no test from 2016 reads it
 
 Writes only under research/ (docs/CLEAN_LAYER.md, Backfill), one file per month, company shares only, prices as printed on
@@ -184,6 +185,33 @@ def save_actions(client, bucket, start, end, nse=None, log=print) -> int:
     return n
 
 
+def save_bse_actions(client, bucket, start: date, end: date, bse=None, log=print) -> int:
+    """Every corporate action BSE lists, by ex-date, a month a call, one file a year. NSE's list has nothing for the years a
+    company was on BSE alone: 28 Dec 2026, some 450 one-day falls of 40% and more were left in the ten-year prices, Avantel's
+    split and bonus of 2023 and Waaree Renewable's split of 2024 among them. A year is written only when every month answered."""
+    from collectors.bse.client import BSEClient
+    from collectors.bse.parsers import parse_actions
+    bse, n = bse or BSEClient(allow_in_page=False, pace=(1.5, 2.5)), 0
+    for y in range(start.year, end.year + 1):
+        k = f'research/bse/actions/{y}.parquet'
+        if exists(client, bucket, k) and (y < date.today().year or fresh(client, bucket, k)):
+            continue
+        frames, got = [], []
+        for m in range(1, 13):
+            a = date(y, m, 1)
+            if a > end:
+                break
+            b = min(date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1), end)
+            rows = bse.actions(a, b)
+            got.append(len(rows))
+            frames.append(parse_actions(rows, keep_all=True)[0])
+        df = pd.concat([f for f in frames if len(f)], ignore_index=True).drop_duplicates('event_id', keep='last')
+        put(client, bucket, k, df)
+        n += len(df)
+        log(f'  BSE actions {y}: {len(df)} rows, listed by month {got}, {df["purpose"].value_counts().to_dict()}', flush=True)
+    return n
+
+
 def save_issues(client, bucket, start: date, end: date, nse=None, log=print) -> int:
     """NSE's own lists of preferential issues, rights and QIPs, both stages, half a year at a time (no XBRL: a list row has the category, amount, offer
     price and shares). One file a list; a list is written only when every window answered."""
@@ -208,7 +236,7 @@ def save_issues(client, bucket, start: date, end: date, nse=None, log=print) -> 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--what', choices=('nse', 'bse', 'nse-early', 'nse-issues'), required=True)
+    ap.add_argument('--what', choices=('nse', 'bse', 'bse-actions', 'nse-early', 'nse-issues'), required=True)
     ap.add_argument('--from', dest='start', type=date.fromisoformat)
     ap.add_argument('--to', dest='end', type=date.fromisoformat)
     a = ap.parse_args(argv)
@@ -223,6 +251,13 @@ def main(argv=None) -> int:
         try:
             return save_issues(client, bucket, date(2022, 12, 1), date(2025, 9, 30))      # nothing before Dec 2022 (asked from 2016, 27 Dec 2026)
         except Blocked as e:
+            print(f'STOPPED: {e}')
+            return 1
+    if a.what == 'bse-actions':
+        from collectors.bse.client import Blocked as Refused
+        try:
+            return 0 if save_bse_actions(client, bucket, START, date.today()) >= 0 else 1
+        except Refused as e:
             print(f'STOPPED: {e}')
             return 1
     s = requests.Session()

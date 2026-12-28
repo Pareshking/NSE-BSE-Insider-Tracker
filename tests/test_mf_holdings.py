@@ -786,3 +786,14 @@ def test_company_shares_of_a_month_before_the_isin_changed():
     t = m.company_shares(sh, None, ['2025-11', '2026-04'], ch)
     assert t[(t['isin'] == 'OLD') & (t['month'] == '2025-11')]['total_shares'].tolist() == [1988]
     assert t[(t['isin'] == 'NEW')]['total_shares'].tolist() == [1988, 9946]
+
+
+def test_a_scheme_short_a_future_takes_nothing_off_the_other_schemes():
+    """Tata, Dec 2025: Tata Arbitrage is short Airtel against the partly paid shares; the other schemes hold what they hold."""
+    h = pd.DataFrame({'amc': ['tata'], 'month': ['2025-12'], 'isin': ['A'], 'shares': [70.0], 'active_shares': [50.0], 'value_lakh': [700.0], 'kind': ['mf']})
+    sc = pd.DataFrame({'amc': 'tata', 'month': '2025-12', 'isin': 'A', 'name': 'Bharti Airtel', 'scheme': ['Tata Large Cap Fund', 'Tata Nifty 50 Index Fund', 'Tata Arbitrage Fund'],
+                       'scheme_key': ['largecap', 'nifty50index', 'arbitrage'], 'passive': [False, True, False], 'shares': [80.0, 20.0, -30.0],
+                       'value_lakh': [800.0, 200.0, -300.0]})
+    out, s = m.net_hedges(h, sc, None)
+    assert out[['shares', 'active_shares', 'value_lakh']].iloc[0].tolist() == [100.0, 80.0, 1000.0]
+    assert s['shares'].tolist() == [80.0, 20.0, 0.0]

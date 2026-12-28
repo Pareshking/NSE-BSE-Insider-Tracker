@@ -34,6 +34,8 @@ SALES = ('promoter_sell', 'officer_sell', 'fund_sell')
 # A share's own market. NSE also prints other windows under the same ISIN (IL, foreign institutions trading at a premium: HDFCBANK 2016 at
 # 1,146 beside 984 in EQ); they stand only when none of these printed that day.
 MAIN_SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ')
+SME_SERIES = ('SM', 'ST', 'SZ')
+PAST_BAND = 0.75           # close / previous close under this in one session: past the widest daily band (20%), so the share count changed
 LARGE_DIVIDEND = 0.10       # of the last close: money back to the holder, not a fall
 # Taken from the owner's other project (Pareshking/Paresh: data/nse_prices/notes.json and its long price file, checked there against several sources),
 # found by comparing 28.5 lakh closes on 26 Dec 2026: actions that NSE's list lacks or files without saying what they were.
@@ -61,8 +63,16 @@ def one_series(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.DataFrame:
         parts.append(b[b['isin'].isin(set(n['isin']))])
     p = pd.concat(parts, ignore_index=True)
     main = p['series'].astype(str).str.strip().str.upper().isin(MAIN_SERIES) if 'series' in p else True
+    p['sme'] = p['series'].astype(str).str.strip().str.upper().isin(SME_SERIES) if 'series' in p else False
     p = p[p['close'] > 0].assign(_r=np.where(p['src'].ne('NSE'), 2, np.where(main, 0, 1))[p['close'] > 0], value=lambda d: d['value'].fillna(0))
     p = p.sort_values(['isin', 'date', '_r', 'value'], ascending=[True, True, True, False]).drop_duplicates(['isin', 'date'])
+    # A thinly traded share's BSE print between two NSE sessions that agree with each other and not with it (Mro-Tek, 5 Feb 2021: 21.70
+    # on BSE, 36 and 34 on NSE around it) is another market's price, not a fall and a rise.
+    on = p['src'].eq('NSE')
+    last = p['close'].where(on).groupby(p['isin']).ffill()
+    after = p['close'].where(on).groupby(p['isin']).bfill()
+    apart = lambda a, b: (a / b - 1).abs()  # noqa: E731
+    p = p[on | last.isna() | after.isna() | ~(apart(after, last).le(0.2) & apart(p['close'], last).gt(0.25) & apart(p['close'], after).gt(0.25))]
     return p.drop(columns='_r').assign(exchange='NSE', series='EQ').reset_index(drop=True)
 
 
@@ -87,7 +97,7 @@ DIVIDEND = re.compile(r'r[se]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*per\s*sh', re.I)
 def history_factors(f: pd.DataFrame, px: pd.DataFrame, acts: pd.DataFrame | None) -> pd.DataFrame:
     f = f.sort_values(['isin', 'date']).reset_index(drop=True)
     if {'full', 'src'} <= set(px):
-        f = f.merge(px[['isin', 'date', 'full', 'src']], on=['isin', 'date'], how='left')
+        f = f.merge(px[['isin', 'date', 'full', 'src', *(['sme'] if 'sme' in px else [])]], on=['isin', 'date'], how='left')
         same = f['full'].eq(f.groupby('isin')['full'].shift()) & f['src'].eq('NSE')
         f.loc[same & f['kind_basis'].eq('ratio'), ['kind', 'kind_basis']] = 'other_large', 'nothing_filed'
         f = f.drop(columns=['full', 'src'])
@@ -119,6 +129,22 @@ def history_factors(f: pd.DataFrame, px: pd.DataFrame, acts: pd.DataFrame | None
                 x, basis = x * now / (now + d), basis + ['large_dividend']
             if basis:
                 f.loc[i, ['factor', 'kind', 'kind_basis']] = x, 'split_bonus', '+'.join(basis)
+        r = pd.DataFrame({'isin': acts['isin'], 'ex': pd.to_datetime(acts['ex_date'], errors='coerce').dt.normalize()})
+        r = r[acts['purpose'].eq('rights')].dropna().drop_duplicates()
+        unread = pd.MultiIndex.from_frame(f[['isin', 'date']]).isin(pd.MultiIndex.from_frame(r))
+    else:
+        unread = np.zeros(len(f), dtype=bool)
+    # NSE lists no splits or bonuses for most of its SME board, and BSE's rights lines carry no terms (Sandur Manganese, 26 Jul 2022).
+    # A close more than 25% down in one session is past any daily band there, so the whole fall is taken as the share count's; the
+    # day's own move, 20% at most, goes with it. The main board is left alone: shares with futures have no band (Yes Bank, March 2020).
+    fell = f['close'] / f['last_close'] < PAST_BAND
+    fell &= (f['date'] - f.groupby('isin')['date'].shift()).dt.days.le(10) & ~f['kind'].isin(adjust.KIND_ADJUSTED)
+    small = f['sme'].fillna(False).astype(bool) if 'sme' in f else pd.Series(False, index=f.index)
+    small &= small.groupby(f['isin']).shift(fill_value=False)
+    for hit, basis in ((fell & small, 'past_band'), (fell & unread, 'rights_no_terms')):
+        f.loc[hit, 'factor'] = f['close'] / f['last_close']
+        f.loc[hit, ['kind', 'kind_basis']] = 'split_bonus', basis
+    f = f.drop(columns='sme', errors='ignore')
     day = f['date'].dt.strftime('%Y-%m-%d')
     sym = f['symbol'].astype(str) if 'symbol' in f else pd.Series('', index=f.index)
     want = {d for _, d in (*KNOWN, *KNOWN_BY_SYMBOL)}

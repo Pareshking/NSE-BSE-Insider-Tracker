@@ -149,7 +149,7 @@ def test_the_nightly_writes_the_snapshot_with_nse_and_bse_only_shareholding(caps
     bse = pd.DataFrame({'isin': [C], 'symbol': ['500999'], 'quarter_end': pd.to_datetime(['2026-09-30']), 'promoter_holding_pct': [70.0],
                         'mf_pct': [1.5], 'on_nse': [False]})
     sec = pd.DataFrame({'isin': [A], 'display_name': ['Display A']})
-    clean = {'shareholding': holdings(), 'bse_shareholding': bse, 'insider_trades': trades(), 'securities': sec}
+    clean = {'shareholding': holdings()[lambda d: d['isin'].ne(C)], 'bse_shareholding': bse, 'insider_trades': trades(), 'securities': sec}
     client = _Client()
     nightly.company_snapshot(client, 'bkt', summary(), clean, {A, B, C})
     body = client.put[('bkt', nightly.SNAPSHOT_KEY)]
