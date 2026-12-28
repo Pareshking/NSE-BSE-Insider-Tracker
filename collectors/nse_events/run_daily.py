@@ -790,7 +790,8 @@ def fetch_results_xbrl(nse: NSEClient, raw: RawStore | None, rows: pd.DataFrame,
     rows = rows.copy()
     prev = known.set_index('event_id') if known is not None and not known.empty else None
     if prev is not None:
-        pending = known[known['xbrl_status'].astype('string').eq('pending').fillna(False)
+        # a file that failed to load or to read is asked for again too: 13 results of July 2025 (L&T's March quarter) failed once and stayed blank
+        pending = known[known['xbrl_status'].astype('string').str.match('pending$|failed').fillna(False)
                         & ~known['event_id'].isin(rows['event_id'])]
         rows = pd.concat([rows, pending[[c for c in results.FILING_COLUMNS if c in pending.columns]]], ignore_index=True)
     rows['xbrl_status'] = rows['xbrl_status'].astype(object)
@@ -1160,7 +1161,9 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             clean, entry['percent_from_shares'] = sast_rules.pledge_percents(
                 clean, *(read_parquet(r2, f'clean/current/{x}.parquet') for x in ('shareholding', 'bse_shareholding')))
         if stream == 'shareholding':
-            clean, entry['passing_jumps_held'] = ownership.hold_passing_jumps(clean_shareholding(clean), 'symbol')
+            clean = clean_shareholding(clean)
+            entry['promoter_pct_from_filing'] = ownership.fresh_promoter_pct(clean, 'symbol')
+            clean, entry['passing_jumps_held'] = ownership.hold_passing_jumps(clean, 'symbol')
             entry['coverage'] = shareholding_coverage(clean)
             report['pending_xbrl'] = entry['coverage']['pending_xbrl']
             report['pending_members'] = entry['coverage']['pending_members']

@@ -649,7 +649,11 @@ def lock_in_lines(df: pd.DataFrame, facts: dict) -> pd.DataFrame:
                 'allotment_date': r.get('allotment_date'), 'trading_approval_date': tad}
         filed = [(_clean_text(g.get('PeriodOfLockInShares')), _one_num(g.get('NumberOfLockInShares')))
                  for g in groups_of(facts.get(('preferential', 'listing', str(r['app_id']))), 'Option')]
-        filed = [(t, n) for t, n in filed if t is not None or n is not None]
+        filed = [(t, None if n == 0 else n) for t, n in filed if t is not None or n]   # nil shares: not filled in
+        once = list({(str(t).casefold(), n): (t, n) for t, n in reversed(filed)}.values())[::-1]
+        allotted = pd.to_numeric(r.get('shares_allotted'), errors='coerce')
+        if len(once) < len(filed) and sum(n or 0 for _, n in filed) > allotted:   # one line twice, in capitals the second time (NIBE)
+            filed = once
         for text, n in filed:
             months = lock_in_months(text)
             whole = months is not None and float(months).is_integer()

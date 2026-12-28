@@ -478,6 +478,21 @@ def _pair_same_figures(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
     return [(i, j) for i, j in hits if sum(x == i for x, _ in hits) == 1 and sum(y == j for _, y in hits) == 1]
 
 
+def _pair_pledge_wrong_quantity(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
+    """Pledges whose BSE copy carries another number of shares (Jayaswal Neco, 2 Jan 2026: six rows, each with the total 4,17,86,820):
+    company, person, kind, dates, value and the holdings before and after all agree. One row a side only."""
+    key = ['isin', 'person_id', 'kind', 'value', 'holding_before', 'holding_after']
+    n, b = (d[d['kind'].isin(PLEDGE_KINDS) & _present_all(d, key) & _true(d['value'] > 0) & _true(d['holding_before'] > 0)] for d in (nse, bse))
+    if n.empty or b.empty:
+        return []
+    groups = {k: g for k, g in b.groupby(key, sort=False)}
+    hits = [(i, j) for k, g in n.groupby(key, sort=False) if k in groups for i in g.index for j in groups[k].index
+            if _dates_agree(g.at[i, 'trade_date_from'], g.at[i, 'trade_date_to'], groups[k].at[j, 'trade_date_from'], groups[k].at[j, 'trade_date_to'],
+                            not groups[k].at[j, '_bse_csv'] if '_bse_csv' in groups[k] else True)]
+    return [(i, j) for i, j in hits if sum(x == i for x, _ in hits) == 1 and sum(y == j for _, y in hits) == 1]
+
+
+PLEDGE_KINDS = ('pledge_create', 'pledge_revoke', 'pledge_invoke')
 MOVE_KINDS = ('market', 'off_market', 'inter_se', 'other', 'missing')
 
 
@@ -915,6 +930,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     checked = day_range.check(df['price'].where(df['side'].notna() & ~df['kind'].str.startswith('pledge')), rng,
                               value=df['value'])
     df['day_low'], df['day_high'], df['price_check'] = rng['day_low'], rng['day_high'], checked['price_check']
+    df['price_check'] = day_range.long_spans(df, price_ranges)
     market, pc = df['is_market'].astype(bool), df['price_check']
     fixed = day_range.repair(df['value'], df['quantity'], pc, checked['unit_power'], market)
     df['value_filed'] = df['value']
@@ -1084,6 +1100,13 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
                 df.at[i, 'person_id'], df.at[i, 'person_name'] = df.at[j, 'person_id'], df.at[j, 'person_name']
         respelled += [(i, j) for i, j in same_figures if df.at[i, 'person_id'] != df.at[j, 'person_id']]
         reworded += [(i, j) for i, j in same_figures if df.at[i, 'person_id'] == df.at[j, 'person_id']]
+    pledges = _pair_pledge_wrong_quantity(df[df['exchange'].eq('nse') & df['is_primary']], df[df['exchange'].eq('bse') & df['is_primary']])
+    if pledges:
+        n_idx, b_idx = (list(x) for x in zip(*pledges))
+        df.loc[b_idx, 'is_primary'] = False
+        df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+        df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
+    t['pledges_copied_with_another_quantity'] = len(pledges)
     # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
     spell = {}
     for i, j in respelled:

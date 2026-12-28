@@ -497,6 +497,9 @@ def same_result_twice(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+NIL_QUARTER_YTD = 100e7   # Rs 100 Cr of revenue in the year to date: a nil quarter beside it is an empty column
+
+
 def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
     """A profit the filing itself contradicts is blanked, so nothing ranks or grows on it: the figure stays in
     `quarter_profit_filed` / `ytd_profit_filed` and the reason in `figures_doubt` (whole-site audit, 27 Dec 2026).
@@ -521,6 +524,12 @@ def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
         name = {'quarter': 'quarter', 'ytd': 'year to date'}[a]
         for m, why in ((sign, 'profit and earnings per share have opposite signs'), (unit, 'profit above the whole income, not explained by the profit before tax')):
             reason = reason.mask(m, reason.where(reason.eq(''), reason + '; ') + f'{name}: {why}')
+    # no revenue in the quarter though the year to date has over Rs 100 Cr: the quarter's column was left at nil (Punj Lloyd)
+    if {'quarter_revenue', 'ytd_revenue'} <= set(df.columns):
+        nil = num('quarter_revenue').eq(0) & num('ytd_revenue').gt(NIL_QUARTER_YTD)
+        df['quarter_revenue_filed'] = num('quarter_revenue')
+        df['quarter_revenue'] = num('quarter_revenue').mask(nil)
+        reason = reason.mask(nil, reason.where(reason.eq(''), reason + '; ') + 'quarter: revenue filed as nil, the year to date is not')
     df['figures_doubt'] = reason.where(reason.ne(''), None)
     return df
 

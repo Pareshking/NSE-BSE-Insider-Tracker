@@ -273,6 +273,9 @@ route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_marke
   in `rights_entitlement_rows`. The rows stay in the table.
 - **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording` (`same_move`: same person, day and odd share count, price within 10%). `same_figures`: name and kind both differ, or NSE gave no name, and every figure agrees (value to 1 in 10,000).
 - **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
+- **Pledges whose BSE copy has another number of shares** (28 Dec 2026): `pledges_copied_with_another_quantity`. Company, person, kind, dates, value and both holdings agree; NSE's row stands.
+- **A market trade over more than 31 days** is price-checked against its last month only, and held only at three times outside it (`day_range.long_spans`).
+- **Promoter % on NSE's list left over from the filing before**: the filing's own shares are used when the list repeats the last figure and the shares moved over a point (`ownership.fresh_promoter_pct`, counted `promoter_pct_from_filing`).
 - **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them). Where neither agrees with it and the gap is not a split ratio, shares x close itself (`market_cap_from_shares`).
   An exchange counts only the shares listed on it, so a company with shares not yet listed (HMT, SEPC, CALSOFT) reads lower there than shares x close.
 - **Shareholding**: a filing out of line with the ones before and after it, which agree with each other, is held (`figures_doubt`; as filed in

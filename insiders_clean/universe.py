@@ -18,6 +18,15 @@ MIN_MARKET_CAP = 100e7   # Rs 100 Cr
 COLUMNS = ['isin', 'company', 'nse_symbol', 'bse_code', 'market_cap', 'in_universe', 'why']
 
 
+PARTLY_PAID = 'partly paid shares of a listed company'
+
+
+def partly_paid(s: pd.DataFrame) -> pd.Series:
+    """A rights issue's partly paid shares: an ISIN of their own (IN9...) and a BSE code from 890001 up. Not a company of their own (Ola
+    Electric showed twice, the second time at Rs 8,463 Cr). A share with other voting rights (IN9155A01020) has an ordinary code and stays."""
+    return s['isin'].astype(str).str.startswith('IN9') & s['bse_code'].astype(str).str.fullmatch(r'890\d{3}(?:\.0)?')
+
+
 def table(securities: pd.DataFrame) -> pd.DataFrame:
     """securities (one row per ISIN, with market_cap) -> the universe table."""
     if securities is None or securities.empty:
@@ -30,8 +39,9 @@ def table(securities: pd.DataFrame) -> pd.DataFrame:
             s[c] = None
     mcap = pd.to_numeric(s['market_cap'], errors='coerce')
     s['market_cap'] = mcap
-    s['in_universe'] = mcap.ge(MIN_MARKET_CAP).fillna(False).astype(bool)
-    s['why'] = ['no market cap' if pd.isna(m) else '' if m >= MIN_MARKET_CAP else 'under Rs 100 Cr' for m in mcap]
+    part = partly_paid(s)
+    s['in_universe'] = mcap.ge(MIN_MARKET_CAP).fillna(False).astype(bool) & ~part
+    s['why'] = [PARTLY_PAID if p else 'no market cap' if pd.isna(m) else '' if m >= MIN_MARKET_CAP else 'under Rs 100 Cr' for m, p in zip(mcap, part)]
     return s[COLUMNS].reset_index(drop=True)
 
 

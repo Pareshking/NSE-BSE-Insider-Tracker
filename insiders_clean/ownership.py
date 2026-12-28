@@ -44,6 +44,25 @@ JUMPS = (('promoter_holding_pct', 20.0), ('mf_pct', 10.0), ('fpi_pct', 15.0))   
 SHARES_JUMP = 3.0
 
 
+def fresh_promoter_pct(df: pd.DataFrame, by: str) -> int:
+    """The list's promoter % left over from the filing before, though this filing's own shares moved (Rubfila, Sep 2026: 58.47% listed twice,
+    57.19% by the filing's count; Malu Paper 69.80% against 72.90%): the filing's own figure is used, in place. Only where the listed % is the
+    earlier filing's to the paisa and the shares are not: elsewhere the list is the corrected one (Neogen, DEE Development). Returns the rows."""
+    if df.empty or not {by, 'quarter_end', 'promoter_holding_pct', 'promoter_shares', 'total_shares'} <= set(df.columns):
+        return 0
+    s = df.assign(_q=pd.to_datetime(df['quarter_end'], errors='coerce')).sort_values([by, '_q'], kind='stable')
+    num = lambda c: pd.to_numeric(s[c], errors='coerce').astype(float)   # noqa: E731
+    base = num('pct_base_shares').fillna(num('total_shares')) if 'pct_base_shares' in s else num('total_shares')
+    own, listed = num('promoter_shares') / base.where(base > 0) * 100, num('promoter_holding_pct')
+    before = lambda x: x.groupby(s[by]).shift()   # noqa: E731
+    old = (own - listed).abs().gt(1) & own.between(0, 100, inclusive='right') & (listed - before(listed)).abs().lt(.005) & (own - before(own)).abs().gt(1)
+    hit = s.index[old]
+    df.loc[hit, 'promoter_holding_pct'] = own[hit].round(2)
+    if 'public_holding_pct' in df:
+        df.loc[hit, 'public_holding_pct'] = (100 - own[hit]).round(2)
+    return len(hit)
+
+
 def hold_passing_jumps(df: pd.DataFrame, by: str) -> tuple[pd.DataFrame, int]:
     """(table, rows held). One filing between two that agree with each other and not with it (28 Dec 2026, about 34 rows: a promoter
     stake of 37.5%, 94.2%, 37.5%; a share count five times smaller for one filing) is a slip in that filing, not a sale and a purchase.
