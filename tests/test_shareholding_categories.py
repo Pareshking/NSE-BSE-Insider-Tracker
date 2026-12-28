@@ -245,3 +245,18 @@ def test_reparse_also_rewrites_the_promoter_group_members_over_an_old_wrong_pars
     cats = parsers.parse_shp_categories((EV / 'shp_ZEEL_2026Q2.xml').read_text(encoding='utf-8'))
     assert zeel['pct_of_company'].sum() == pytest.approx(cats['promoter_pct'], abs=0.01)    # members add up to the filing's promoter %
     assert r2.objects[old_key] == buf.getvalue()                                          # the old batch is never rewritten
+
+
+def test_reparse_reads_the_totals_of_a_filing_that_failed_before(stored):
+    r2, run_daily = stored
+    key = 'archive/nse_events/shareholding/year=2026.parquet'
+    part = pd.read_parquet(io.BytesIO(r2.objects[key]))
+    part['xbrl_status'] = ['failed: ValueError', 'ok', 'failed: ValueError']
+    part['xbrl_error'], part['promoter_shares'], part['total_shares'] = ['total shares not found', None, 'x'], [None, 5.0, None], [None, 9.0, None]
+    buf = io.BytesIO()
+    part.to_parquet(buf, index=False)
+    r2.objects[key] = buf.getvalue()
+    assert run_daily.reparse_shareholding_raw(r2, workers=2)['totals_read_now'] == 1
+    got = pd.read_parquet(io.BytesIO(r2.objects[key])).set_index('event_id')
+    assert got.loc['e1', 'xbrl_status'] == 'ok' and pd.isna(got.loc['e1', 'xbrl_error']) and got.loc['e1', 'total_shares'] > 8e9
+    assert got.loc['e2', 'total_shares'] == 9 and got.loc['e3', 'xbrl_status'].startswith('failed')      # no raw copy: left
