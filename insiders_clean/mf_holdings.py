@@ -79,7 +79,7 @@ _STATEMENT_OF = re.compile(r'^\W*(?:monthly |fortnightly |half[- ]yearly )?portf
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
-    first, long_first, stated, index = None, None, None, None
+    first, long_first, stated, index, house = None, None, None, None, None
     for r in rows[:SCHEME_SCAN]:
         cells = [c for c in r if _norm(c)]
         for i, c in enumerate(cells):
@@ -95,6 +95,10 @@ def _scheme(rows: list) -> str | None:
             if of and not _HOUSE_TITLE.search(_norm(of[1])) and _norm(of[1]) not in ('scheme', 'schemes'):
                 stated = stated or of[1].strip()
             if re.search(r'\bindex$', t) and re.search(r'nifty|sensex|\bbse\b', t) and 'benchmark' not in t:   # 'Groww Nifty India Railways PSU Index'
+                index = index or str(c).strip()
+            if t.endswith(' mutual fund'):
+                house = house or t.split()[0]
+            elif house and re.match(re.escape(house) + r' (?:nifty|sensex|bse)\b', t):   # 'Navi Nifty SmallCap250 Momentum Qlty 100' under 'NAVI MUTUAL FUND'
                 index = index or str(c).strip()
             if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
                     'mutual fund',) and not _HOUSE_TITLE.search(t) and not _RULE_TITLE.search(t) and 'portfolio' not in t \
@@ -1676,7 +1680,7 @@ OVER_FILED = 1.1        # our houses' shares over 110% of the filed figure: one 
 # Fund houses whose portfolios we cannot read (collectors/mf_portfolios/houses.py NOT_COLLECTED, the ones with equity),
 # and the word each is named by in a shareholding filing's list of mutual funds over 1%. A word, never a similarity.
 UNREAD_HOUSES = {'Navi': r'\bNAVI\b', 'Union': r'\bUNION\b', 'Angel One': r'\bANGEL\s*ONE\b'}   # WhiteOak, Bajaj Finserv,
-# Edelweiss and Kotak are read since 28 Dec 2026
+# Edelweiss and Kotak are read since 28 Dec 2026; Navi for November 2026 on, so it stays here for the quarters before
 
 
 def _same_company(ch: pd.DataFrame, securities: pd.DataFrame | None) -> dict:

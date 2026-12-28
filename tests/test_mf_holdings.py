@@ -710,6 +710,8 @@ def test_the_name_inside_the_statement_s_title_is_the_scheme():
     assert s('MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 ETF OCTOBER 2026') == 'ZERODHA CASE NIFTY 50 ETF'
     assert s('IB31-Groww Nifty India Railways PSU Index', 'Portfolio as on 30-NOV-2026') == 'IB31-Groww Nifty India Railways PSU Index'
     assert s('HSBC Mutual Fund\nHSBC Nifty 50 Index Fund\nHSBC Nifty 50 Index Fund(An open-ended scheme; portfolio of the investment manager)') == 'HSBC Nifty 50 Index Fund'
+    navi = s('NAVI MUTUAL FUND', 'Navi Nifty SmallCap250 Momentum Qlty 100', 'Monthly Portfolio Statement for the month ended 30 Nov 2026')   # no 'fund' in it
+    assert navi == 'Navi Nifty SmallCap250 Momentum Qlty 100' and m.PASSIVE.search(navi)
     assert s('Benchmark: Nifty 50 Index', 'Groww Value Fund') == 'Groww Value Fund'
     assert s('Monthly portfolio statement of the scheme as on 30 Nov 2026') is None
 
