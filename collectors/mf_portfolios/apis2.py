@@ -506,11 +506,24 @@ def abakkus(month: str) -> list[tuple[str, str]]:
 # as on 30th November 2026") beside its link, whose own text is only "Download" and whose file name carries no year
 # ("Monthly_Portfolio_BOBBNPMF_30th_Nov_21254.xls", Nov 2026) -----------------------------------------------------------
 BARODABNP = 'https://www.barodabnpparibasmf.in/downloads/monthly-portfolio-scheme'
+BARODABNP_OLDER = 'https://www.barodabnpparibasmf.in/archivedownload/monthly-portfolio-scheme'
 
 
 def barodabnp(month: str) -> list[tuple[str, str]]:
+    """The page holds the latest month; its Archive page (another address of the same shape, 28 Dec 2026) the earlier ones."""
+    out = _baroda_page(BARODABNP)
+    if any(calendar.month_name[_ym(month)[1]].lower()[:3] in t.lower() and str(_ym(month)[0]) in t for t, _ in out):
+        return out
+    try:
+        return out + _baroda_page(BARODABNP_OLDER)
+    except Exception as exc:  # noqa: BLE001  the archive refused: the month stays named missing
+        print(f'barodabnp archive page: {type(exc).__name__}: {str(exc)[:120]}')
+        return out
+
+
+def _baroda_page(page: str) -> list[tuple[str, str]]:
     from bs4 import BeautifulSoup
-    r = _session().get(BARODABNP, timeout=TIMEOUT)
+    r = _session().get(page, timeout=TIMEOUT)
     raise_for_status(r)
     out = []
     for li in BeautifulSoup(r.text, 'lxml').find_all('li'):
@@ -519,5 +532,6 @@ def barodabnp(month: str) -> list[tuple[str, str]]:
             continue
         for a in li.find_all('a', href=True):
             if a['href'].strip() not in ('', '#') and not a['href'].startswith('javascript'):
-                out.append((f'{name.get_text(" ", strip=True)} {a.get_text(" ", strip=True)}', urljoin(BARODABNP, a['href'].strip())))
-    return out + links_plain(BARODABNP)   # the page's links as before too: the name beside them only adds
+                out.append((f'{name.get_text(" ", strip=True)} {a.get_text(" ", strip=True)}', urljoin(page, a['href'].strip())))
+    print(f'{page}: {len(out)} files', [t[:70] for t, _ in out[:4] + out[-2:]])
+    return out + links_plain(page)   # the page's links as before too: the name beside them only adds
