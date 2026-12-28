@@ -104,3 +104,36 @@ def test_a_wild_price_over_a_ten_year_span_is_caught():
     r = pd.DataFrame({'isin': 'INE987B01026', 'date': pd.to_datetime(['2026-10-12', '2026-10-13']), 'low': [850.0, 860.0], 'high': [880.0, 890.0]})
     d = pd.DataFrame({'isin': 'INE987B01026', 'trade_date_from': '2016-10-12', 'trade_date_to': '2026-10-13', 'price': [32.0, 600.0, 875.0], 'price_check': 'span_too_long'})
     assert day_range.long_spans(d, r).tolist() == ['far_below', 'span_too_long', 'span_too_long']
+
+
+# ---- what the independent audit of the same day found in the fixes themselves
+
+def test_a_filing_nobody_could_read_does_not_replace_one_that_was_read():
+    base = {'symbol': 'LT', 'period_end': '2025-03-31', 'consolidated': 'Consolidated'}
+    d = results.mark_superseded(pd.DataFrame([
+        base | {'event_id': 'a', 'broadcast_at': '2025-05-09T18:00:00+05:30', 'quarter_revenue': 7.4e11},
+        base | {'event_id': 'b', 'broadcast_at': '2025-07-03T18:00:00+05:30', 'quarter_revenue': None},
+        base | {'symbol': 'X', 'event_id': 'c', 'broadcast_at': '2025-05-09T18:00:00+05:30', 'quarter_revenue': None},
+        base | {'symbol': 'X', 'event_id': 'd', 'broadcast_at': '2025-07-03T18:00:00+05:30', 'quarter_revenue': None},
+        base | {'symbol': 'Y', 'event_id': 'e', 'broadcast_at': '2025-05-09T18:00:00+05:30', 'quarter_revenue': 1.0},
+        base | {'symbol': 'Y', 'event_id': 'f', 'broadcast_at': '2025-07-03T18:00:00+05:30', 'quarter_revenue': 2.0}]))
+    assert d['superseded'].tolist() == [False, True, True, False, True, False]
+    assert d['revision_unread'].tolist() == [True, False, False, False, False, False]
+
+
+def test_a_quarter_without_sales_but_with_expenses_is_a_real_nil():
+    d = results.hold_doubtful(pd.DataFrame({'quarter_revenue': [0.0, 0.0], 'ytd_revenue': 5e9, 'quarter_total_income': [2e7, 0.0], 'quarter_total_expenses': [3e8, 0.0]}))
+    assert d['quarter_revenue'].isna().tolist() == [False, True]
+
+
+def test_a_house_that_sold_the_demerged_share_is_not_given_it_back():
+    rows = [('x', '2026-03', OLD, 100.0), ('y', '2026-03', OLD, 100.0), ('y', '2026-04', NEW, 100.0), ('x', '2026-06', NEW, 10.0), ('y', '2026-05', NEW, 100.0), ('y', '2026-06', NEW, 100.0)]
+    sw = {'2026-04': pd.DataFrame([{'month': '2026-04', 'old': OLD, 'new': NEW, 'ratio': 1.0, 'kind': 'demerger', 'houses': 6, 'agree': 6}])}
+    sc = _sc(rows)
+    assert mh.carry_demerged(_h(sc), sc, {}, sw)[2] == []
+
+
+def test_a_long_purchase_is_judged_by_its_whole_span():
+    r = pd.DataFrame({'isin': 'I', 'date': pd.to_datetime(['2026-01-12', '2026-10-12']), 'low': [28.0, 105.0], 'high': [32.0, 130.0]})
+    d = pd.DataFrame({'isin': 'I', 'trade_date_from': '2026-01-10', 'trade_date_to': '2026-10-13', 'price': [30.0, 5.0], 'price_check': 'span_too_long'})
+    assert day_range.long_spans(d, r).tolist() == ['span_too_long', 'far_below']
