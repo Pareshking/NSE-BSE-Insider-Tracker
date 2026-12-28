@@ -316,7 +316,7 @@ def load_market_cap_daily(client, run_day: date, notes: list):
 
 
 def load_bse_caps(client, run_day: date, notes: list):
-    """(shares in issue by quarter, BSE closes) for the market cap of a company NSE does not list on a trade's day, read
+    """(shares in issue by quarter, BSE closes, filed splits and bonuses) for the market cap of a company NSE does not list on a trade's day, read
     only: the shareholding tables of the last run and the BSE price layer. Returns (tuple or None, info for the report)."""
     try:
         shares = market_cap.shares_frame(read_parquet(client, 'clean/current/bse_shareholding.parquet'),
@@ -329,7 +329,10 @@ def load_bse_caps(client, run_day: date, notes: list):
     if closes is None or shares.empty:
         notes.append('no BSE closes or no shares in issue: a BSE-only company keeps the latest market cap')
         return None, info
-    return (shares, closes), info
+    acts = [a for a in (read_parquet(client, f'clean/current/{t}.parquet') for t in ('actions', 'bse_actions')) if a is not None and not a.empty]
+    steps = market_cap.split_steps(pd.concat(acts, ignore_index=True) if acts else None)
+    info['splits_and_bonuses'] = len(steps)
+    return (shares, closes, steps), info
 
 
 def main():

@@ -139,9 +139,9 @@ def pre_public_move(df: pd.DataFrame) -> pd.Series:
     return out
 
 
-def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to') -> pd.Series:
+def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to', of: str = 'price') -> pd.Series:
     """insiders_clean.slim.split_since (the rule lives there since 17 Dec 2026, for the nightly cards step)."""
-    return slim.split_since(df, prices, date_col)
+    return slim.split_since(df, prices, date_col, of)
 
 
 def with_split_factors(elig: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -255,7 +255,7 @@ def lock_in_calendar(records: pd.DataFrame, prices: pd.DataFrame, today: pd.Time
                     for b, s in zip(rows['basis'], rows['shares'])]
     rows = with_prices(rows, prices)
     # Shares restated for any split or bonus since trading approval, so the value is at today's price (audit W10).
-    shares_now = pd.to_numeric(rows['shares'], errors='coerce') / split_since(rows, prices, ['trading_approval_date', 'allotment_date'])
+    shares_now = pd.to_numeric(rows['shares'], errors='coerce') / split_since(rows, prices, ['trading_approval_date', 'allotment_date'], of='shares')
     rows['at_market'] = shares_now * pd.to_numeric(rows['latest_close'], errors='coerce')
     return rows.sort_values('expires').reset_index(drop=True)
 

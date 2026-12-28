@@ -203,7 +203,8 @@ def _offers(_ctx, ref_key: str) -> dict:
             floor = r.get('offer_type') == 'delisting' and num(r.get('accepted_price')) is None
             offer = num(r.get('accepted_price')) if r.get('offer_type') == 'delisting' and not floor else num(r.get('offer_price'))
             now, times = c.close(ctx, r.get('isin')), num(r.get('times_tendered'))
-            prem = (offer / now - 1) * 100 if offer and now else None
+            on_today = offer * float(cx.split_since(pd.DataFrame({'isin': [r.get('isin')], 'd': [r['_o']]}), ctx.prices, 'd').iloc[0]) if offer else None
+            prem = (on_today / now - 1) * 100 if on_today and now and on_today == on_today else None
             took = min(1.0, 1 / times) if times and times > 0 and r.get('offer_type') != 'delisting' else None
             nm = c.name(ctx, r.get('isin'), r.get('company'))
             days = [d for d in rec.get(str(r.get('symbol')).upper(), []) if pd.notna(r['_o']) and d <= r['_o'] and (r['_o'] - d).days <= 60]

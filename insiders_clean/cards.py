@@ -193,7 +193,7 @@ def _flags(trad: pd.DataFrame | None) -> dict:
             for i, v in zip(t['isin'], t['trade_flags'])}
 
 
-def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timestamp, days: int) -> pd.DataFrame:
+def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timestamp, days: int, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """Net bulk/block buying per company and client over `days`, % of the company (value over market cap): primary rows,
     market makers and promoters out, a deal that is an insider's own filed trade left to the insider rows."""
     cols = ['isin', 'client_name', 'client_type', 'net_pct', 'net_value', 'price', 'last', 'company', 'nse_symbol', 'market_cap', 'sellers']
@@ -208,8 +208,9 @@ def _deal_net(deals: pd.DataFrame | None, t: pd.DataFrame | None, ref: pd.Timest
     if d.empty:
         return pd.DataFrame(columns=cols)
     sign = d['side'].map({'BUY': 1.0, 'SELL': -1.0})
+    on_today = slim.split_since(d, prices, 'date')        # the price paid, on the basis of the close it is set against
     d = d.assign(_p=pd.to_numeric(d['pct_of_mcap'], errors='coerce') * sign, _v=pd.to_numeric(d['value'], errors='coerce') * sign,
-                 _q=pd.to_numeric(d['quantity'], errors='coerce') * sign, _pv=pd.to_numeric(d['value'], errors='coerce'),
+                 _q=pd.to_numeric(d['quantity'], errors='coerce') * sign, _pv=pd.to_numeric(d['value'], errors='coerce') * on_today,
                  _pq=pd.to_numeric(d['quantity'], errors='coerce'))
     if 'client_type' not in d:
         d['client_type'] = None
@@ -359,7 +360,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
     sells = ideas.decisions(t, ref, 'SELL', sh, days) if t is not None and not t.empty else pd.DataFrame()
     clus, spot = ideas.marked(t, ref) if t is not None and not t.empty else (set(), set())
     then = off_high_when_public(t, ref, days, history) if history is not None and len(history) and t is not None and not t.empty else None
-    dn = _deal_net(deals, t, ref, DEAL_WINDOW)
+    dn = _deal_net(deals, t, ref, DEAL_WINDOW, prices)
     rounds = back_and_forth(t, deals, ref, buys['isin'].dropna().unique()) if not buys.empty else {}
     fell, new_listing, unread = sharp_fall(history), listed_months(history, ref), pledges_unread or {}
     # results cut once to the companies that can get a card, one frame each (a scan of the whole table per company took
@@ -380,7 +381,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
 
     def best(signals_):
         return min((ev_of(x) for x in signals_), key=lambda e: (_RANK.get(e['kind'], 9), e['signal'] not in BUY_KINDS, -(e['m6'] if e['m6'] is not None else -99)))
-    supply = _deal_net(deals, t, ref, SUPPLY_WINDOW)
+    supply = _deal_net(deals, t, ref, SUPPLY_WINDOW, prices)
     sold_by_others = supply[supply['net_pct'] < 0].groupby('isin').agg(pct=('net_pct', 'sum'), value=('net_value', 'sum'))
     sold_by_others = sold_by_others[sold_by_others['pct'] <= -SUPPLY_MIN_PCT]   # others' net selling of 1%+ of the company
     cards: dict[str, list] = {}

@@ -187,7 +187,7 @@ def render():
     f = split_since(buys, ctx.prices)
     paid = pd.to_numeric(buys['price'], errors='coerce') * f
     now = pd.to_numeric(buys['latest_close'], errors='coerce')
-    shares = pd.to_numeric(buys['quantity'], errors='coerce') / f
+    shares = pd.to_numeric(buys['quantity'], errors='coerce') / split_since(buys, ctx.prices, of='shares')
     ok = shares.gt(0) & paid.gt(0) & now.gt(0)
     cost, worth = (shares * paid)[ok].sum(), (shares * now)[ok].sum()
     pnl = (kit.Tile('Open-market buys, P&L', kit.pct((worth / cost - 1) * 100, 1, signed=True),

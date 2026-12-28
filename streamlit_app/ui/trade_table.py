@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from insiders_clean import slim
 from ui.table import Col
 
 
@@ -27,7 +28,9 @@ def trade_frame(df: pd.DataFrame, prices: pd.DataFrame | None = None, date_col: 
     if prices is not None and not prices.empty and 'isin' in df and {'isin', 'latest_close'} <= set(prices.columns):
         now = df['isin'].map(prices.drop_duplicates('isin').set_index('isin')['latest_close'])
     out['now'] = pd.to_numeric(now, errors='coerce')
-    out['since'] = ((out['now'] / out['price'] - 1) * 100).where(out['price'] > 0)
+    # the price paid put on the basis of today's close: a split, bonus, demerger or rights issue since
+    paid = out['price'] * slim.split_since(df, prices, date_col)
+    out['since'] = ((out['now'] / paid - 1) * 100).where(paid > 0)
     return out
 
 

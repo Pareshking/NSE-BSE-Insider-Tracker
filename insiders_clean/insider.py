@@ -711,6 +711,12 @@ def same_trade_two_names(df: pd.DataFrame, limit: int = 20) -> dict:
     return out
 
 
+def _counted(df: pd.DataFrame) -> pd.Series:
+    """The filing's own holding before and after differ by exactly the shares traded."""
+    before, after, q = (pd.to_numeric(df[c], errors='coerce') for c in ('holding_before', 'holding_after', 'quantity'))
+    return ((after - before).abs() - q).abs().le(1) & q.gt(0)
+
+
 def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, report, run_date,
                   price_ranges: pd.DataFrame | None = None,
                   market_cap_daily: pd.DataFrame | None = None, bse_caps: tuple | None = None,
@@ -810,8 +816,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # issue size x close); `market_cap` stays the latest (audit W1).
     at = market_cap.at_trade_date(df['nse_symbol'], df['trade_date_to'], market_cap_daily, df['market_cap'],
                                   fallback_symbols=df['symbol'].where(df['exchange'].eq('nse')))
-    if bse_caps is not None:   # a company NSE does not list: shares in issue x the BSE close of the day (market_cap.from_shares)
-        at = market_cap.from_shares(at, df['isin'], df['trade_date_to'], bse_caps[0], bse_caps[1], df['nse_symbol'].isna())
+    if bse_caps is not None:   # a company NSE did not list that day: shares in issue x the BSE close of the day (market_cap.from_shares)
+        at = market_cap.from_shares(at, df['isin'], df['trade_date_to'], *bse_caps[:2], steps=bse_caps[2] if len(bse_caps) > 2 else None)
     for c in at.columns:
         df[c] = at[c].to_numpy()
     t['market_cap_basis'] = _counts(df['market_cap_basis'])
@@ -823,7 +829,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
     df['holding_change_pct'] = ((df['holding_after'] - df['holding_before']) / df['holding_before'] * 100
                                 ).where(df['holding_before'] >= HOLDING_BASE_MIN)
-    df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df)
+    df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _counted(df))
     sign = df['side'].map({'BUY': 1, 'SELL': -1})
     df['signed_value'] = df['value'] * sign
 
@@ -959,7 +965,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     df.loc[done, 'quantity'] = fixed.loc[done, 'quantity']
     if done.any():
         df['price'] = (df['value'] / df['quantity']).where(df['quantity'] > 0)
-        df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df)
+        df['pct_of_mcap'] = market_cap.share_of_company(df['quantity'], df['value'], df, _counted(df))
         df['signed_value'] = df['value'] * sign
 
     flags = [[] for _ in range(len(df))]

@@ -15,7 +15,7 @@ from data import store
 
 from insiders_clean import ideas
 from screens import moves, page_charts
-from screens.ctx import load, looking_from, need_data
+from screens.ctx import load, looking_from, need_data, split_since
 from ui import charts, dates, kit, v4
 from ui.kit import esc
 
@@ -55,6 +55,13 @@ def _num(v, fmt='{:,.2f}', dash='–'):
 
 def _chip(text: str, tone: str = '') -> str:
     return f'<span class="dt-chip {tone}">{esc(text)}</span>'
+
+
+def _today(ctx, r: dict, price, day):
+    """A price filed on `day` on the basis of today's close (a split, bonus, demerger or rights issue since)."""
+    if kit._finite(price) is None:
+        return None
+    return price * float(split_since(pd.DataFrame({'isin': [r.get('isin')], 'd': [day]}), ctx.prices, 'd').iloc[0])
 
 
 def _company(name, sym) -> str:
@@ -522,7 +529,8 @@ def situations():
         if r.get('offer_type') == 'buyback' and pd.notna(r['_open']):
             cands = [d for d in rec.get(str(r.get('symbol') or '').upper(), []) if d <= r['_open'] and (r['_open'] - d).days <= 60]
             rd = max(cands) if cands else None
-        spread = (offer / close - 1) * 100 if kit._finite(offer) is not None and kit._finite(close) else None
+        offer_now = _today(ctx, r, offer, r['_open'])
+        spread = (offer_now / close - 1) * 100 if kit._finite(offer_now) is not None and kit._finite(close) else None
         times = r.get('times_tendered')
         acc = min(1.0, 1 / times) * 100 if kit._finite(times) and times > 0 and r.get('offer_type') != 'delisting' else None
         left = _days_left(r['_close'], ref)
@@ -557,7 +565,8 @@ def situations():
         for r in rt.to_dict('records'):
             p = px.get(r.get('isin')) or {}
             close, offer = p.get('latest_close'), r.get('offer_price')
-            disc = (offer / close - 1) * 100 if kit._finite(offer) is not None and kit._finite(close) else None
+            offer_now = _today(ctx, r, offer, r['_a'])
+            disc = (offer_now / close - 1) * 100 if kit._finite(offer_now) is not None and kit._finite(close) else None
             base, new = r.get('shares_listed'), r.get('shares_allotted')
             dil, est = None, False
             try:
@@ -587,7 +596,8 @@ def situations():
         for r in q.to_dict('records'):
             p = px.get(r.get('isin')) or {}
             close = p.get('latest_close')
-            since = (close / r['issue_price'] - 1) * 100 if kit._finite(close) and kit._finite(r.get('issue_price')) else None
+            paid = _today(ctx, r, r.get('issue_price'), r['_a'])
+            since = (close / paid - 1) * 100 if kit._finite(close) and kit._finite(paid) else None
             qrows.append({'co': _company(names.get(r['isin']) or r['company'], r.get('symbol')),
                           'floor': _num(r.get('floor_price'), '₹{:,.2f}'), 'price': _num(r.get('issue_price'), '₹{:,.2f}'),
                           'vs': _num(r.get('issue_vs_floor'), '{:+.2f}%'), 'close': _num(close, '₹{:,.2f}'),
@@ -608,7 +618,8 @@ def situations():
             p = px.get(r.get('isin')) or {}
             close = p.get('latest_close')
             price = r.get('offer_price')
-            since = (close / price - 1) * 100 if kit._finite(close) and kit._finite(price) and price > 0 else None
+            paid = _today(ctx, r, price, r['_a'])
+            since = (close / paid - 1) * 100 if kit._finite(close) and kit._finite(paid) and paid > 0 else None
             prows.append({'co': _company(names.get(r['isin']) or r['company'], r.get('symbol')),
                           'to': esc({'PROMOTER': 'Promoters', 'NON_PROMOTER': 'Non-promoters', 'MIXED': 'Both'}.get(r.get('allottee_category'), '–')),
                           'price': _num(price, '₹{:,.2f}'), 'vs': _num(r.get('vs_icdr_min'), '{:+.1f}%'),
