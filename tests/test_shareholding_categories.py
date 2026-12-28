@@ -260,3 +260,14 @@ def test_reparse_reads_the_totals_of_a_filing_that_failed_before(stored):
     got = pd.read_parquet(io.BytesIO(r2.objects[key])).set_index('event_id')
     assert got.loc['e1', 'xbrl_status'] == 'ok' and pd.isna(got.loc['e1', 'xbrl_error']) and got.loc['e1', 'total_shares'] > 8e9
     assert got.loc['e2', 'total_shares'] == 9 and got.loc['e3', 'xbrl_status'].startswith('failed')      # no raw copy: left
+
+
+def test_share_counts_kept_as_text_in_one_year_and_numbers_in_another_make_one_table():
+    """28 Dec 2026: the rebuild stopped on '37871225.0' beside a number."""
+    from collectors.nse_events.run_daily import clean_shareholding
+    a = pd.DataFrame({'symbol': ['A', 'B'], 'quarter_end': ['2025-12-31'] * 2, 'submission_date': ['2026-01-10'] * 2, 'xbrl_status': 'ok',
+                      'promoter_pledged_shares': pd.Series(['37871225.0', None], dtype='string'), 'no_promoter_group': pd.Series(['False', 'True'], dtype='string')})
+    b = a.assign(quarter_end='2026-03-31', submission_date='2026-04-10', promoter_pledged_shares=[5.0, None], no_promoter_group=[False, True])
+    got = clean_shareholding(pd.concat([a, b], ignore_index=True))
+    got.to_parquet(io.BytesIO(), index=False)
+    assert got['promoter_pledged_shares'].sum() == 37871230 and got['no_promoter_group'].sum() == 2
