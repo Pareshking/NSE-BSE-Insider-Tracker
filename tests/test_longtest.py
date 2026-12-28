@@ -135,3 +135,13 @@ def test_a_scheme_is_a_demerger_only_when_the_fall_is_past_any_band():
     f = f[f['date'].eq(days[2])].set_index('isin')
     assert f.at['BIG', 'kind'] == 'demerger' and f.at['BIG', 'factor'] == 0.4
     assert f.at['SMALL', 'kind'] != 'demerger'
+
+
+def test_a_split_only_bse_lists_is_added_once():
+    """Avantel, on BSE alone in August 2023: NSE lists nothing. A bonus both list is applied once."""
+    import research_test as rt
+    nse = pd.DataFrame({'isin': ['INE001A01036'], 'purpose': ['bonus'], 'ex_date': ['2024-05-02'], 'ratio': ['1:1']})
+    bse = pd.DataFrame({'isin': ['INE001A01036', 'INE005B01027', None, 'INE005B01027'], 'purpose': ['bonus', 'split', 'split', 'other'],
+                        'ex_date': ['2024-05-03', '2023-08-14', '2023-08-14', '2023-08-14'], 'ratio': ['1:1', None, None, None]})
+    out = rt.with_bse_actions(nse, bse)
+    assert out[['isin', 'purpose']].values.tolist() == [['INE001A01036', 'bonus'], ['INE005B01027', 'split']]

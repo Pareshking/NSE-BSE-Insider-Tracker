@@ -90,6 +90,29 @@ def load_prices(st: Store) -> tuple[pd.DataFrame, pd.DataFrame]:
     return nse, bse.assign(exchange='BSE')
 
 
+def load_actions(st: Store) -> pd.DataFrame:
+    """NSE's corporate actions, and BSE's for what NSE does not list: a company on BSE alone at the time. A BSE row is left out
+    when NSE has the same kind of action for the company within 15 days, so no split is applied twice."""
+    nse = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    more = st.many('research/bse/actions/')
+    if not more:
+        return nse
+    s = st.read('clean/current/securities.parquet', ['isin', 'bse_code']).dropna()
+    b = pd.concat(more, ignore_index=True)
+    b['isin'] = b['bse_code'].astype(str).map(dict(zip(s['bse_code'].astype(str).str.replace(r'\.0$', '', regex=True), s['isin'])))
+    return with_bse_actions(nse, b)
+
+
+def with_bse_actions(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
+    b = bse[bse['purpose'].isin(['split', 'bonus', 'rights', 'dividend']) & bse['isin'].notna()].reset_index(drop=True)
+    k = lambda d: pd.DataFrame({'line': lt.line_of(d['isin']), 'purpose': d['purpose'], 'ex': pd.to_datetime(d['ex_date'], errors='coerce')})  # noqa: E731
+    near = k(b).assign(i=b.index).merge(k(nse).dropna(), on=['line', 'purpose'], suffixes=('', '_n'))
+    held = set(near.loc[(near['ex'] - near['ex_n']).abs().dt.days.le(15), 'i'])
+    add = b[~b.index.isin(held)]
+    say(f'corporate actions: NSE {len(nse)}; from BSE {len(add)} it does not list ({add["purpose"].value_counts().to_dict()})')
+    return pd.concat([nse, add], ignore_index=True)
+
+
 def _clean_part(raw):
     rep = Report('2026-12-26')
     out = clean_insider(raw, W['master'], W['cal'], rep, '2026-12-26', price_ranges=W['ranges'], market_cap_daily=W['caps'],
@@ -215,7 +238,7 @@ def splits(st: Store) -> None:
     move of over 40% that is left after adjusting."""
     nse, bse = load_prices(st)
     names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
-    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    acts = load_actions(st)
     px, _ = lt.adjusted(lt.one_series(nse, bse), acts)
     a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce'))
     low = a['subject'].astype(str).str.lower()
@@ -253,7 +276,7 @@ def against(st: Store) -> None:
     b = pd.read_parquet(io.BytesIO(urllib.request.urlopen(THEIRS, timeout=120).read()))
     nse, bse = load_prices(st)
     names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol']
-    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    acts = load_actions(st)
     px, f = lt.adjusted(lt.one_series(nse, bse), acts)
     kinds = f.dropna(subset=['factor']).set_index(['isin', 'date'])[['kind', 'kind_basis', 'factor']]
     a = acts.assign(line=lt.line_of(acts['isin']), ex_date=pd.to_datetime(acts['ex_date'], errors='coerce')).dropna(subset=['ex_date'])
@@ -568,7 +591,7 @@ def run(st: Store, alone: str = '') -> pd.DataFrame | None:
     names = nse.assign(line=lt.line_of(nse['isin'])).drop_duplicates('line', keep='last').set_index('line')['symbol'].to_dict()
     SYMBOL.update(names)
     sme = nse[nse['series'].isin(['SM', 'ST', 'SZ'])].assign(line=lambda d: lt.line_of(d['isin'])).groupby('line')['date'].max().to_dict()
-    acts = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    acts = load_actions(st)
     px = lt.one_series(nse, bse)
     del nse, bse
     px, f = lt.adjusted(px, acts)
