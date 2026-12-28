@@ -20,6 +20,7 @@ guessed here.
 from __future__ import annotations
 
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from datetime import timedelta, timezone
@@ -279,15 +280,42 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
 ADDITIVE = [k for k in SUMMARY if not k.startswith('eps_')]
 
 
+def _unit_by_year_sum(df: pd.DataFrame) -> pd.Series:
+    """The power of ten a whole filing is out by, from the year's own sum: the year to date before it, plus its quarter, is its
+    year to date only when both are multiplied by it (Navneet Education: 1,291 Cr to December + 100 x 4.30 = 100 x 17.21, to
+    0.5%). The quarter's revenue against the company's other filings must say the same, so a right filing after a wrong one is
+    left alone. NaN where nothing is out, or it cannot be told."""
+    out = pd.Series(float('nan'), index=df.index)
+    if df.empty or not {'symbol', 'consolidated', 'period_end', 'ytd_start', 'quarter_revenue', 'ytd_revenue'} <= set(df.columns):
+        return out
+    q, y = (pd.to_numeric(df[c], errors='coerce') for c in ('quarter_revenue', 'ytd_revenue'))
+    end, start = (pd.to_datetime(df[c], errors='coerce') for c in ('period_end', 'ytd_start'))
+    basis = df['consolidated'].astype(str).str.strip().str.lower()
+    x = pd.DataFrame({'q': q, 'y': y, 'end': end, 'start': start})
+    for _, g in x.groupby([df['symbol'].astype(str).str.upper(), basis]):
+        for i, r in g[(g['q'] > 0) & (g['y'] > g['q'])].iterrows():
+            before = g[g['start'].eq(r['start']) & g['end'].between(r['end'] - pd.Timedelta(days=100), r['end'] - pd.Timedelta(days=80)) & (g['y'] > 0)]
+            rest = g.drop(i)['q']
+            rest = rest[rest > 0]
+            if before['y'].nunique() != 1 or len(rest) < 3:
+                continue
+            f = before['y'].iloc[0] / (r['y'] - r['q'])
+            power = round(math.log10(f))
+            if power != 0 and abs(f / 10.0 ** power - 1) <= .005 and .4 <= rest.median() / r['q'] / 10.0 ** power <= 2.5:
+                out[i] = 10.0 ** power
+    return out
+
+
 def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
     """A filing typed in another unit (crores entered as lakhs: Navneet Education's March 2026 sales, 4.3 Cr for 430 Cr, with the
     right earnings per share; Metro Brands, Sep 2025) is put right when two things that do not depend on each other give the
     same power of ten: its revenue against the median of the company's other filings on that basis (within 2.5 times), and the
     shares its profit and earnings per share imply against the median of theirs (within 15%). A split moves the second alone, a
     bad quarter the first alone. The factor is in `quarter_unit_factor` / `ytd_unit_factor`, the revenue and profit as typed in
-    `..._revenue_typed` and `..._profit_typed`. Three other filings are needed; nothing else is touched."""
-    import math
+    `..._revenue_typed` and `..._profit_typed`. Three other filings are needed; nothing else is touched.
+    Where the earnings per share is itself off, the year's own sum is the second witness (`_unit_by_year_sum`)."""
     df = df.copy()
+    by_year = _unit_by_year_sum(df)
     for a in ('quarter', 'ytd'):
         df[f'{a}_unit_factor'] = float('nan')
         need = {'symbol', 'consolidated', f'{a}_revenue', f'{a}_profit', f'{a}_eps_basic'}
@@ -310,6 +338,7 @@ def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
                         or not (.4 <= by_revenue / 10.0 ** power <= 2.5 or a == 'ytd' and df.at[i, 'quarter_unit_factor'] == 10.0 ** power):
                     continue
                 df.loc[i, f'{a}_unit_factor'] = 10.0 ** power
+        df[f'{a}_unit_factor'] = df[f'{a}_unit_factor'].fillna(by_year)
         f = df[f'{a}_unit_factor']
         if f.notna().any():
             for k in ('revenue', 'profit'):
