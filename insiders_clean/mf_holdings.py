@@ -1171,6 +1171,9 @@ def _with_rows(h: pd.DataFrame, sc: pd.DataFrame, add: pd.DataFrame) -> tuple[pd
     return pd.concat([h[~hit], both[h.columns]], ignore_index=True), pd.concat([sc, add[sc.columns]], ignore_index=True)
 
 
+CARRY_KEPT = 0.5   # the first list must show at least this share of what the house was given
+
+
 def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | None, swaps: dict | None) -> tuple[pd.DataFrame, pd.DataFrame | None, list]:
     """A demerger's new shares a house was given but did not list until they traded: its holding of the old share times the ratio stands in,
     marked `carried`, for the month-ends before the house's first list with them. Vedanta, April 2026: HDFC, Tata, UTI, Kotak and JM listed the
@@ -1184,7 +1187,7 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
     p = h[h['value_lakh'].gt(0) & h[gross].gt(0)].groupby(['month', 'isin'])[['value_lakh', gross]].sum()
     price = p['value_lakh'] / p[gross]
     months, names = sorted(h['month'].unique()), h.drop_duplicates('isin').set_index('isin')['name']
-    rows, done = [], []
+    rows, done, first_list = [], [], sc.groupby(['amc', 'month', 'isin'])[gross].sum().to_dict()
     for m, table in swaps.items():
         i = months.index(m) if m in months else 0
         for s in table[table['kind'].eq('demerger')].itertuples() if i and len(table) else []:
@@ -1195,6 +1198,8 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
                 if first is None or first == m or months.index(first) - i > CARRY_MONTHS:
                     continue
                 x = x.assign(isin=s.new, name=names.get(s.new), **{c: x[c] * s.ratio for c in qty})
+                if first_list.get((amc, first, s.new), 0.0) < CARRY_KEPT * x[gross].sum():   # far fewer than it was given: some were sold, when is not known
+                    continue
                 for step in months[i:months.index(first)]:
                     f = (factors or {}).get(step)
                     if step != m and f is not None and len(f):

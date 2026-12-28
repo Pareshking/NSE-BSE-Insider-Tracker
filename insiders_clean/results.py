@@ -489,8 +489,12 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
     at = _moments(df['broadcast_at'])
     key = [df['symbol'].astype(str).str.upper(), df['period_end'].astype(str),
            df['consolidated'].astype(str).str.strip().str.lower()]
-    latest = at.groupby(key).transform('max')
-    df['superseded'] = (at < latest).fillna(False).astype(bool)
+    # A filing nothing could be read from does not replace one that was read (L&T, March 2025: filed again in July 2025 with no data
+    # file at NSE, and the May filing's figures vanished with it); `revision_unread` says a later filing exists (28 Dec 2026).
+    read = df[[c for c in df.columns if c.startswith(('quarter_', 'ytd_')) and c not in ('ytd_start', 'ytd_disagrees', 'quarter_derived')]].notna().any(axis=1)
+    latest = at.where(read).groupby(key).transform('max').fillna(at.groupby(key).transform('max'))
+    df['superseded'] = ((at < latest) | (at.gt(latest) & ~read)).fillna(False).astype(bool)
+    df['revision_unread'] = (at.eq(latest) & read & at.groupby(key).transform('max').gt(latest)).fillna(False).astype(bool)
     # sent twice at the same moment (28 Dec 2026, 16 rows of BSE's): the one with more figures read stays, then the last by id
     last = df[~df['superseded'] & at.notna()]
     if 'event_id' in df and len(last):
@@ -572,7 +576,9 @@ def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
             reason = reason.mask(m, reason.where(reason.eq(''), reason + '; ') + f'{name}: {why}')
     # no revenue in the quarter though the year to date has over Rs 100 Cr: the quarter's column was left at nil (Punj Lloyd)
     if {'quarter_revenue', 'ytd_revenue'} <= set(df.columns):
-        nil = num('quarter_revenue').eq(0) & num('ytd_revenue').gt(NIL_QUARTER_YTD)
+        # ...with nothing else in the column: a quarter with its own income and expenses had no sales (Nagarjuna Fertilizers, March 2025)
+        empty = num('quarter_total_income').fillna(0).eq(0) & num('quarter_total_expenses').fillna(0).eq(0)
+        nil = num('quarter_revenue').eq(0) & num('ytd_revenue').gt(NIL_QUARTER_YTD) & empty
         df['quarter_revenue_filed'] = num('quarter_revenue')
         df['quarter_revenue'] = num('quarter_revenue').mask(nil)
         reason = reason.mask(nil, reason.where(reason.eq(''), reason + '; ') + 'quarter: revenue filed as nil, the year to date is not')

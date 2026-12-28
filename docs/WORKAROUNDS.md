@@ -99,3 +99,9 @@ and add a line the same day a new one works. A workaround finds the real figure 
 ## Are quiet days of the depositories' trade list quiet, or short?
 The holder's stake after one trade must be the stake before the next. Over the thin days 18.5% of 168 pairs did not join, against 20.7% over ordinary days (28 Dec 2026, Clean peek
 `DEPOSITORY_DAYS`): the days were quiet, nothing is missing. A small sample, so a check and not a proof.
+
+## No daily buyback reports before August 2026
+Not a gap. SEBI closed the open-market route on the exchange in April 2025 and opened it again from 1 August 2026, so there was nothing to report in between (`daily_buybacks` begins 13 Aug 2026).
+
+## A result filed again with no data file (L&T, March 2025)
+NSE lists a July 2025 re-filing without a file. The May filing's figures stay live and `revision_unread` marks that a later filing exists.

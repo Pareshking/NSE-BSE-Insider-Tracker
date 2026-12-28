@@ -168,7 +168,7 @@ LONG_SPAN_FAR = 3.0   # a price this many times outside the last month's range i
 
 
 def long_spans(df: pd.DataFrame, ranges: pd.DataFrame | None) -> pd.Series:
-    """`price_check` with the trades of over MAX_SPAN_DAYS looked at too, loosely: against the range of the span's last MAX_SPAN_DAYS days,
+    """`price_check` with the trades of over MAX_SPAN_DAYS looked at too, loosely: against the whole span's range as far as we hold prices,
     far_below / far_above only when LONG_SPAN_FAR times outside it (Natco Pharma, 13 Oct 2026: 'from' typed as 2016 and Rs 32 a share)."""
     out = df['price_check'].copy()
     p = pd.to_numeric(df['price'], errors='coerce').astype(float)
@@ -176,7 +176,10 @@ def long_spans(df: pd.DataFrame, ranges: pd.DataFrame | None) -> pd.Series:
     if x.empty:
         return out
     to = pd.to_datetime(x[['trade_date_from', 'trade_date_to']].apply(pd.to_datetime, errors='coerce').max(axis=1))
-    r = attach(x.assign(_to=to, _from=to - pd.Timedelta(days=MAX_SPAN_DAYS)), ranges, 'isin', '_from', '_to')
+    frm = pd.to_datetime(x[['trade_date_from', 'trade_date_to']].apply(pd.to_datetime, errors='coerce').min(axis=1))
+    if ranges is not None and not ranges.empty:   # shares bought at Rs 30 in January are not wrong because they are at Rs 110 in October
+        frm = frm.clip(lower=pd.Timestamp(ranges['date'].min()))
+    r = attach(x.assign(_to=to, _from=frm.where(frm <= to, to)), ranges, 'isin', '_from', '_to', 4000)
     out.loc[x.index[p[x.index] * LONG_SPAN_FAR < r['day_low']]] = 'far_below'
     out.loc[x.index[p[x.index] > r['day_high'] * LONG_SPAN_FAR]] = 'far_above'
     return out
