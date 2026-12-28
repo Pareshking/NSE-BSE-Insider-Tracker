@@ -112,3 +112,10 @@ Not a gap. SEBI closed the open-market route on the exchange in April 2025 and o
 
 ## A result filed again with no data file (L&T, March 2025)
 NSE lists a July 2025 re-filing without a file. The May filing's figures stay live and `revision_unread` marks that a later filing exists.
+
+## Fund buying above SEBI's figure in June and July 2026
+SEBI counts trades on the exchange. Shares a company gives to funds in a placement (QIP) are in the funds' portfolios but never in SEBI's count, and the QIP listing filings name each
+fund and its shares (`qip_allottees`), so they are taken off by name (`mf_stock_month.placed_cr`). Measured 28 Dec 2026 (Clean peek `MF_SEBI`): June ours 62,750 Cr, SEBI 50,643, placements
+4,462, left 7,645; July 31,250, 11,598, 11,952, left 7,701. SEBI's own list also has days too small to be a full day's trades: 15 May (93 Cr), 27 May (2,163), 31 July (84), 5 August (451),
+29 September (1,513), 19 October (166), and none for 24 July and 6 November; the page says so. What is left cannot be named from any filing: units of ETFs made from shares handed over are one
+possible cause, not proved. Not adjusted, said on the page.

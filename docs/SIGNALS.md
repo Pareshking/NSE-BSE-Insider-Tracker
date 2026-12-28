@@ -120,7 +120,7 @@ thresholds are one week's hand reading, not fitted; a change bumps `CARDS_VERSIO
 
 The site's first page. Not a measured signal: rules chosen by the invited fund manager and investor, shown with their own words and no past returns.
 - In: a market buy by an owner, their group, a director or a senior officer made public in the last 7 days; the size adds up 30 days. Companies of Rs 500 Cr and up.
-- Six checks, each Strong (2), Partly (1), Weak (0) or Not known: size of bet, who bought, other buyers, price against theirs, business, easy to sell. The limits are constants at the top of the file and are printed on the page ("How we judge these").
+- Six checks, each Strong (2), Partly (1), Weak (0) or Not known: size of bet, who bought, other buyers, price against theirs, business, easy to sell. The limits are constants at the top of the file and are printed on the page ("How we judge these"). Price against theirs: strong up to 20% above what they paid, partly to 35% (3% and 15% until 28 Dec 2026; the owner: a strong signal may already have had a good run). The points no longer tell a price at theirs from one 20% above, so the row always shows where today's price stands against theirs.
 - Stopped, whatever the points: half or more of the owners' shares pledged, a round trip with one holder, a net seller over the 90 days before, a fall of 20% or more within a week, an exchange watch list, shares from a lender or the own family. These go to "Be careful".
 - At least 8 of 12 points to be listed, four at most, one of them opened. None is a normal answer.
 - "Be careful" also holds: 10% of the company or more coming free within 30 days, 10% newly pledged, a price 20% or more under a recent large deal.

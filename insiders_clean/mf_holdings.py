@@ -809,6 +809,23 @@ def new_issues(stock: pd.DataFrame, h: pd.DataFrame, first_traded: pd.Series, sw
                       for l, m, i in zip(late, stock['month'], stock['isin'])], index=stock.index, dtype=bool)
 
 
+def placed_with_funds(stock: pd.DataFrame, allottees: pd.DataFrame | None) -> pd.Series:
+    """Rs Cr, at the month's price, of the shares a listed company gave mutual funds in a placement (QIP) that month: the listing filing names
+    each buyer, its kind and its shares (`qip_allottees`). They reach a portfolio without a trade on the exchange, so SEBI's fund figure
+    leaves them out (July 2026: 11,952 Cr at the issue prices, Adani Enterprises alone 7,020). 0 where no filing names a fund; pension funds'
+    rows are 0, their kind is filed apart. A new issue is out already (`new_issue`)."""
+    none = pd.Series(0.0, index=stock.index)
+    if allottees is None or allottees.empty or stock.empty:
+        return none
+    a = allottees[allottees['category'].astype('string').str.contains('mutual', case=False).fillna(False).astype(bool)]
+    a = a.assign(_m=pd.to_datetime(a['allotment_date'], errors='coerce').dt.strftime('%Y-%m'), _s=pd.to_numeric(a['shares'], errors='coerce'))
+    n = {}
+    for c in [c for c in ('isin_filed', 'isin') if c in a]:      # the funds' month-end may carry the company's ISIN of that day
+        n |= a.dropna(subset=[c, '_m']).groupby(['_m', c])['_s'].sum().to_dict()
+    got = pd.Series([n.get(k, 0.0) for k in zip(stock['month'], stock['isin'])], index=stock.index, dtype=float)
+    return (got * pd.to_numeric(stock['price'], errors='coerce') / 1e7).where(stock['house_kind'].eq('mf'), 0.0).fillna(0.0)
+
+
 def month_end(month: str) -> pd.Timestamp:
     return (pd.Period(month, 'M').end_time).normalize()
 

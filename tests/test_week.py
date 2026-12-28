@@ -29,10 +29,10 @@ def test_the_page_opens_with_the_strongest_case_we_know_enough_about():
 
 
 def test_a_quiet_week_opens_with_nothing():
-    p = week.pick([ONIX, dict(SUPREME, mcap=300e7), dict(SUPREME, isin='T', margin=1.7), dict(SUPREME, isin='U', move=22)])
+    p = week.pick([ONIX, dict(SUPREME, mcap=300e7), dict(SUPREME, isin='T', margin=1.7), dict(SUPREME, isin='U', move=36)])
     assert p['first'] is None and p['look'] == [] and len(p['weak']) == 3
     said = ' '.join(w for x in p['weak'] for w in x['weak'])
-    assert 'under ₹500 Cr' in said and 'under ₹2 of every ₹100' in said and '22% more' in said
+    assert 'under ₹500 Cr' in said and 'under ₹2 of every ₹100' in said and '36% more' in said
     assert week.pick([]) == {'first': None, 'look': [], 'weak': [], 'stopped': [], 'counted': 0}
 
 
@@ -44,3 +44,10 @@ def test_careful_is_one_row_a_company_worst_first():
     assert [r['name'] for r in rows] == ['Onix', 'Kronox', 'Arihant', 'Gayatri']
     assert rows[2]['text'].count('Also:') == 1 and rows[2]['kinds'] == ['fell', 'below']
     assert '94% of' in rows[0]['big'] + ' ' + rows[0]['text'] and 'sold more than this' in rows[0]['text']
+
+
+def test_a_run_of_up_to_20_percent_since_they_bought_stays_strong():
+    """Owner, 28 Dec 2026: a strong signal may already have had a good run."""
+    got = [week.checks(dict(SUPREME, move=m))['price'] for m in (-5, 3.5, 19.9, 20, 20.1, 35, 35.1)]
+    assert got == [2, 2, 2, 2, 1, 1, 0]
+    assert week.judge(dict(SUPREME, move=18))['points'] == week.judge(SUPREME)['points']

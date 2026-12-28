@@ -26,7 +26,7 @@ WORDS = {2: 'Strong', 1: 'Partly', 0: 'Weak', None: 'Not known'}
 WINDOW = 30            # days of insider filings a company's buying is added up over
 FRESH = 7              # ... of which at least one buy made public in the last FRESH days
 SIZE_STRONG, SIZE_PARTLY = 0.5, 0.1
-PRICE_STRONG, PRICE_PARTLY = 3.0, 15.0
+PRICE_STRONG, PRICE_PARTLY = 20.0, 35.0     # 3 and 15 until 28 Dec 2026 (owner: a strong signal may already have had a good run)
 SELL_STRONG, SELL_PARTLY = 1.0, 5.0     # Rs 1 lakh as % of an average day's trading
 FUND_MIN_CR = 1.0      # funds' net in the month under this is no move
 FPI_MIN_PTS = 0.2      # foreign holders' change in the quarter under this is no move
@@ -41,7 +41,7 @@ BELOW_DEAL_PCT, DEAL_DAYS = -20.0, 21    # price now against a large deal's pric
 
 RULE = (f'<b>Size of bet:</b> strong at {SIZE_STRONG}% of the company or more, partly from {SIZE_PARTLY}%. <b>Who bought:</b> strong when owners or their '
         'companies bought on the market, partly for a director or officer. <b>Other buyers:</b> strong when mutual funds or foreign investors clearly '
-        f'added and the other did not cut. <b>Price vs theirs:</b> strong when you pay at most {PRICE_STRONG:.0f}% more than they did. <b>Business:</b> strong '
+        f'added and the other did not cut. <b>Price vs theirs:</b> strong when you pay at most {PRICE_STRONG:.0f}% more than they did, partly up to {PRICE_PARTLY:.0f}%. <b>Business:</b> strong '
         'when sales and profit both grew on a year ago and profit has not fallen two quarters running. <b>Easy to sell:</b> strong when ₹1 lakh is under '
         f'{SELL_STRONG:.0f}% of a normal day’s trading.')
 

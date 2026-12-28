@@ -933,6 +933,7 @@ def rebuild(r2) -> dict:
         tot = mf_holdings.company_shares(both(sh, bse_sh), acts, months, chg if 'isin_before' in chg else None)
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
         stock['new_issue'] = mf_holdings.new_issues(stock, h, first_traded(r2, months), pd.concat(swaps.values(), ignore_index=True))
+        stock['placed_cr'] = mf_holdings.placed_with_funds(stock, read_parquet(r2, 'clean/current/qip_allottees.parquet'))
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
     amfi = _concat(r2, AMFI_ARCHIVE)

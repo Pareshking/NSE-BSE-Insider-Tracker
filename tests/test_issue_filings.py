@@ -214,6 +214,16 @@ def test_qip_amount_far_from_shares_times_price_is_held_back():
     assert rep['amount_unreliable'] == 1
 
 
+def test_a_qip_allotted_months_before_its_listing_was_typed_wrong():
+    rows = load('qip_listing.json')
+    asked = pd.to_datetime(rows[0]['dateOfSubmission'], dayfirst=True)
+    bad = dict(rows[0], appId='99998', dtOfAllotmentOfShares=(asked - pd.Timedelta(83, unit='D')).strftime('%d-%b-%Y'))
+    q, _, rep = issues.clean_qip(issues.filing_rows('qip', 'listing', [rows[0], bad]).assign(xbrl_status='pending'))
+    b, ok = one(q, app_id='99998'), one(q, app_id=str(rows[0]['appId']))
+    assert b['allotment_date'] == b['submitted_on'] and str(b['allotment_date_filed']) == str((asked - pd.Timedelta(83, unit='D')).date())
+    assert rep['allotment_date_typed_wrong'] == 1 and pd.isna(ok['allotment_date_filed'])
+
+
 def test_rights_take_window_filings_too():
     r, rep = issues.clean_issues(None, 'rights', filings())
     jk = one(r, app_id='72319')

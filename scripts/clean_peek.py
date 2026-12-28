@@ -1534,6 +1534,9 @@ def main() -> int:
             print('>>', one)
             rows_peek.rows(r2, one)
         return None
+    if syms == ['MF_SEBI']:   # SEBI's thin days, placements and index funds apart (28 Dec 2026)
+        import mf_sebi_peek
+        return mf_sebi_peek.run(r2)
     if syms == ['MF_GAP']:   # what each month's gap to SEBI's figure is made of (27 Dec 2026)
         import mf_gap_peek
         return mf_gap_peek.run(r2)
