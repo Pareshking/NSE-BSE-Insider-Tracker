@@ -147,7 +147,7 @@ def _funds(f, isin, sh, sym=None) -> str:
 
 
 def _years(ctx, isin, e) -> str:
-    y = company_past.yearly(store.past('past_years', isin) if store.has_past() else pd.DataFrame(), e)
+    y = company_past.yearly(store.past('years', isin) if store.has_past() else pd.DataFrame(), e)
     y = [(r['label'], r['value'] / 1e7) for r in y if r['value']]
     if not y:
         return p.h2('Owners’ buying and selling by year') + '<p class="t">No market trade by an owner, director or officer in any year we hold.</p>'

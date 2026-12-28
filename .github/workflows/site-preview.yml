@@ -42,13 +42,15 @@ jobs:
             --server.headless true > streamlit.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8501/_stcore/health && break; sleep 2; done
       - name: Screenshot every page
-        run: python scripts/site_screenshots.py http://localhost:8501 screenshots
+        run: SITE_PID=$(pgrep -f "streamlit run streamlit_app/app.py" | head -1) python scripts/site_screenshots.py http://localhost:8501 screenshots
       - name: Memory of the site after every page
         if: always()
         continue-on-error: true
         run: |
           pid=$(pgrep -f "streamlit run streamlit_app/app.py" | head -1)
           grep -E '^Vm(RSS|HWM)' /proc/$pid/status | tee screenshots/memory.txt
+          sleep 140; curl -s http://localhost:8501/ > /dev/null   # a closed tab's session is kept two minutes
+          echo "with every tab closed for two minutes:"; grep -E '^VmRSS' /proc/$pid/status | tee -a screenshots/memory.txt
       - name: Profile each page (time, memory, hot functions)
         if: always()
         continue-on-error: true

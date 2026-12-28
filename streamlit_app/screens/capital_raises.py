@@ -189,7 +189,8 @@ def render():
                 kit.Col('rights_issue_price', 'Rights price', 'price', phone=False),
                 kit.Col('dividend_per_share', 'Dividend/share', 'price', phone=False),
                 kit.Col('record_date', 'Record date', 'date', phone=False)], limit=150)
-            kit.caption("Rights price = face value + the premium NSE lists; BSE's list gives no rights ratio or price. "
+            kit.caption("Rights price = face value + the premium NSE lists; BSE's list gives no rights ratio or price, so those are from the "
+                        "company's filing or, where it has none, a public list of rights issues. "
                         "An action on both exchanges is shown once (NSE's row); BSE rows are tagged BSE. Buyback price and "
                         "route are not in either corporate-actions feed; the Buybacks list above takes them from NSE's "
                         "tender-offer list and daily buyback reports.")

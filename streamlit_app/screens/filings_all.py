@@ -579,6 +579,7 @@ def _action_facts(x: dict, extra: dict) -> str:
     return facts([('As filed', _txt(x.get('subject'))), ('Ex-date', _d(x.get('ex_date'))),
                   ('Record date', _d(x.get('record_date'))), ('Ratio', _txt(x.get('ratio'))), ('Face value', fv),
                   ('Rights price', _price(x.get('rights_issue_price'))),
+                  ('Rights terms from', 'a public list of rights issues, not the company\'s filing' if x.get('rights_terms_basis') == 'public_list' else ''),
                   ('Dividend per share', _price(x.get('dividend_per_share'))),
                   ('Announced', _d(x.get('broadcast_date'))), ('Listed on', _txt(x.get('listed_on')).upper())])
 

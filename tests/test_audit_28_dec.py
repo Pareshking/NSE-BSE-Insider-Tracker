@@ -140,11 +140,12 @@ def test_a_long_purchase_is_judged_by_its_whole_span():
 
 
 def test_one_filing_under_an_old_and_a_new_symbol_counts_once():
+    # nse_symbol is the company's symbol today on both rows; only `symbol`, the filing's own, differs (live table, 28 Dec 2026)
     from insiders_clean.insider import renamed_twice
-    base = {'exchange': 'nse', 'isin': 'I', 'person_id': 'p', 'side': 'SELL', 'kind': 'off_market', 'value': 5.0, 'trade_date_from': '2026-06-29', 'trade_date_to': '2026-06-29', 'holding_after': 0.0}
-    d = pd.DataFrame([base | {'app_id': '1513', 'nse_symbol': 'OLD', 'quantity': 10.0}, base | {'app_id': '1513', 'nse_symbol': 'NEW', 'quantity': 10.0},
-                      base | {'app_id': '1513', 'nse_symbol': 'NEW', 'quantity': 10.0}, base | {'app_id': '1200', 'nse_symbol': 'NEW', 'quantity': 7.0},
-                      base | {'app_id': '9', 'nse_symbol': 'Z', 'quantity': 7.0, 'isin': 'J'}])
+    base = {'exchange': 'nse', 'isin': 'I', 'person_id': 'p', 'side': 'SELL', 'kind': 'off_market', 'value': 5.0, 'trade_date_from': '2026-06-29', 'trade_date_to': '2026-06-29', 'holding_after': 0.0, 'nse_symbol': 'NEW'}
+    d = pd.DataFrame([base | {'app_id': '1513', 'symbol': 'OLD', 'quantity': 10.0}, base | {'app_id': '1513', 'symbol': 'NEW', 'quantity': 10.0},
+                      base | {'app_id': '1513', 'symbol': 'NEW', 'quantity': 10.0}, base | {'app_id': '1200', 'symbol': 'NEW', 'quantity': 7.0},
+                      base | {'app_id': '9', 'symbol': 'Z', 'quantity': 7.0, 'isin': 'J'}])
     assert renamed_twice(d) == {0: 1}
 
 

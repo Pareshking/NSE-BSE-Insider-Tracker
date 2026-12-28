@@ -499,17 +499,18 @@ MOVE_KINDS = ('market', 'off_market', 'inter_se', 'other', 'missing')
 def renamed_twice(df: pd.DataFrame) -> dict:
     """{row: the row that stays} for one NSE filing listed under a company's old and new symbol (Sanginita, now Agastya Energy: five sales of
     June 2026 counted twice after NSE's history was fetched again on 28 Dec 2026). Same filing number, company, person and figures; the
-    symbol most of the company's rows carry stays, and lots alike inside one symbol stay apart."""
+    row filed under today's symbol stays (`symbol` is the filing's, `nse_symbol` the company's today), and lots alike inside one symbol
+    stay apart."""
     key = ['app_id', 'isin', 'person_id', 'side', 'kind', 'quantity', 'value', 'trade_date_from', 'trade_date_to', 'holding_after']
-    if not {*key, 'nse_symbol', 'exchange'} <= set(df.columns):
+    if not {*key, 'symbol', 'nse_symbol', 'exchange'} <= set(df.columns):
         return {}
-    d = df[df['exchange'].eq('nse') & _present_all(df, ['app_id', 'isin', 'person_id', 'nse_symbol'])]
-    d = d[d.groupby('isin')['nse_symbol'].transform('nunique').gt(1)]
+    d = df[df['exchange'].eq('nse') & _present_all(df, ['app_id', 'isin', 'person_id', 'symbol'])]
+    d = d[d.groupby('isin')['symbol'].transform('nunique').gt(1)]
     if d.empty:
         return {}
-    d = d.assign(_lot=d.groupby([*key, 'nse_symbol'], dropna=False).cumcount(), _rows=d.groupby(['isin', 'nse_symbol'])['app_id'].transform('size'))
+    d = d.assign(_lot=d.groupby([*key, 'symbol'], dropna=False).cumcount(), _now=d['symbol'].eq(d['nse_symbol']))
     out = {}
-    for _, g in d.sort_values(['_rows', 'nse_symbol']).groupby([*key, '_lot'], dropna=False, sort=False):
+    for _, g in d.sort_values(['_now', 'symbol']).groupby([*key, '_lot'], dropna=False, sort=False):
         out.update({i: g.index[-1] for i in g.index[:-1]})
     return out
 

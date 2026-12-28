@@ -86,6 +86,7 @@ and add a line the same day a new one works. A workaround finds the real figure 
 | JioBlackRock before April 2026 | The page's month list shows one financial year; file names are random | Its "View by fiscal year" list, set to 2025-2026, gives the six files (`houses.JIO_2025_26`) |
 | Abakkus January 2026, SBI Pension February 2026 | The month's file has another name: inside the scheme dashboard; "Website_Report_Feb26" | Named one by one as `House.stand_in` after opening each (ISIN, quantity, date) |
 | ICICI Pension July 2026 | The site's own word for that month is "july", not "jul" | Both words are asked (`apis.nps_icici`) |
+| A rights issue whose filing gives no ratio or price (64 of BSE's rows) | BSE's list has the date only | A public list of rights issues (chittorgarh.com), marked `public_list`; prices move on it only when the exchange's own fall that day agrees, and the company's filing replaces it (`rights.fill_all`) |
 | The site went over its host's memory (28 Dec 2026) | Tables grew and each was read again every ten minutes beside its old copy | Read again only when the file's tag changes, one copy held, freed memory handed back (`store._keep`, `give_back`). Each site change's check prints the memory (`site_profile.py`) |
 
 ## Still shut

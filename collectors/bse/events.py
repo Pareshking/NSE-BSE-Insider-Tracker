@@ -838,7 +838,7 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             except Exception as exc:  # noqa: BLE001 -- never costs the actions table
                 report['notes'].append(f'rights terms: not updated ({type(exc).__name__}: {exc})')
                 terms = store.cw.read_parquet(store.r2, rights.KEY)
-            clean = rights.fill(clean, terms, stats)
+            clean = rights.fill_all(clean, terms, stats)
         if stream == 'sast':   # threshold crossings the depositories report and no filing we hold covers (27 Dec 2026)
             extra = stats['depository'] = {}
             try:
