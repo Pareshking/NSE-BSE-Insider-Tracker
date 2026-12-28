@@ -96,6 +96,9 @@ def _scheme(rows: list) -> str | None:
                 stated = stated or of[1].strip()
             if re.search(r'\bindex$', t) and re.search(r'nifty|sensex|\bbse\b', t) and 'benchmark' not in t:   # 'Groww Nifty India Railways PSU Index'
                 index = index or str(c).strip()
+            # a scheme whose title has none of those words: 'LIC MF Unit Linked Insurance Scheme', 'HDFC ELSS TaxSaver' (sheet codes until 28 Dec 2026)
+            if re.search(r'\belss\b|insurance scheme\b|\binfrastructure$', t) and 'portfolio' not in t and 10 < len(t) < 200:
+                index = index or str(c).strip()
             if t.endswith(' mutual fund'):
                 house = house or t.split()[0]
             elif house and re.match(re.escape(house) + r' (?:nifty|sensex|bse)\b', t):   # 'Navi Nifty SmallCap250 Momentum Qlty 100' under 'NAVI MUTUAL FUND'

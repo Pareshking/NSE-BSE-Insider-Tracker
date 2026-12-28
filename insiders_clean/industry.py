@@ -15,8 +15,8 @@ Both exchanges publish the same four-level scheme (macro-economic sector > secto
   19 Nov 2026 (`INDUSTRY` null; the CSV's last five columns blank), so it is read for the list only.
 * `paresh` (28 Dec 2026, the owner's decision): reference_data/paresh_industry.csv, copied from the owner's Paresh repository
   (data/reference/nse_classification.csv, 2,438 companies, all four levels in NSE's words, read there from Screener's company pages
-  between 24 Nov and 24 Dec 2026). Only for a company neither exchange has classified yet; of 87 checked against NSE's own answers
-  on 28 Dec, 2 differed, so NSE's answer replaces it as soon as there is one.
+  between 24 Nov and 24 Dec 2026). Only for a company neither exchange has classified yet; of 384 checked against NSE's own answers
+  on 28 Dec, 26 differed, so NSE's answer replaces it as soon as there is one.
 * `nse_index` (28 Dec 2026): the member lists of NSE's own index company (niftyindices.com, `ind_niftysmelist.csv` with 532 SME
   companies, `ind_niftytotalmarket_list.csv`), one level, the sector, in NSE's words. For companies that trade on NSE only,
   which its quote page would class but refuses to our runners. The macro sector follows from the sector (each sector of the
