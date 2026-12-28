@@ -48,3 +48,35 @@ def test_stake_filed_again_with_the_percentage_rounded_another_way():
                        {**row, 'shares_traded': -5.0, 'percent_equity_traded': 0.0, 'broadcast_ts': '12-Oct-2026 12:36'}])
     out, n = parsers.drop_sast_refilings(df)
     assert n == 1 and sorted(out['percent_equity_traded']) == [-23.09, 0.0]
+
+
+def test_another_name_and_another_kind_with_every_figure_the_same_is_one_trade(master, calendar, report, hcl):
+    """IndoStar, 20 Dec 2025: 'Preferential Offer' at NSE, 'Allotment' and a longer name at BSE: Rs 257 Cr counted twice."""
+    out = run(master, calendar, report, [nse('BCP Multiple Holdings', 50_000, 9_200_000, '2026-09-02', '2026-09-02', mode='Preferential Offer')],
+              [bse(hcl['bse_code'], 'BCP V Multiple Holdings Pte', 50_000, 9_200_000, '02/09/2026', mode='Allotment')])
+    p = out[out['is_primary']]
+    assert p['exchange'].tolist() == ['nse'] and out['person_id'].nunique() == 1
+
+
+def test_a_second_bse_copy_under_another_spelling_is_a_copy(master, calendar, report, hcl):
+    code = hcl['bse_code']
+    out = run(master, calendar, report, [nse('Siemens International Holding', 50_000, 75_000_000, '2026-09-02', '2026-09-02')],
+              [bse(code, 'Siemens International Holding', 50_000, 75_000_000, '02/09/2026'),
+               {**bse(code, 'Siemens Internationl Holding', 50_000, 75_000_000, '02/09/2026'), 'broadcast_date': '2026-10-01T00:00:00'}])
+    assert out['is_primary'].sum() == 1
+
+
+def test_an_nse_row_with_no_name_takes_it_from_the_bse_copy(master, calendar, report, hcl):
+    out = run(master, calendar, report, [nse('', 848, 141_484, '2026-09-02', '2026-09-02')], [bse(hcl['bse_code'], 'Shiv Nadar', 848, 141_484, '02/09/2026')])
+    p = out[out['is_primary']]
+    assert p['exchange'].tolist() == ['nse'] and p['person_id'].tolist() == ['shiv-nadar']
+
+
+def test_two_staff_selling_the_same_shares_the_same_day_stay_two(master, calendar, report, hcl):
+    """Sasken, 29 May 2026: 500 of 500 shares, one paired on both exchanges, the other a different person or another value."""
+    code = hcl['bse_code']
+    out = run(master, calendar, report, [nse('Asha Rao', 500, 1_132_500, '2026-09-02', '2026-09-02', b=500, tt='Disposal', mode='Market Sale')],
+              [bse(code, 'Asha Rao', 500, 1_132_500, '02/09/2026', b=500, tt='DISPOSAL', mode='Market Sale'),
+               bse(code, 'Vikram Shah', 500, 1_132_500, '02/09/2026', b=500, tt='DISPOSAL', mode='Market Sale'),
+               bse(code, 'Asha R Rao', 500, 1_096_936, '02/09/2026', b=500, tt='DISPOSAL', mode='Market Sale')])
+    assert out['is_primary'].sum() == 3

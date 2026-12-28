@@ -271,7 +271,7 @@ route. Counts are in `tables.*.market_cap_basis`; the layer's read is `bse_marke
   ISIN is refused under the same test. A trust we have no list for stays `unmatched`.
 - **Rights entitlements** (`-RE`, `-RE1`) are not the share: `security_match = rights_entitlement`, no ISIN, flag of the same name, counted
   in `rights_entitlement_rows`. The rows stay in the table.
-- **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording` (`same_move`: same person, day and odd share count, price within 10%).
+- **One trade on two exchanges in other words** (kind, or the spelling of the person's name): one row; report key `nse_bse_other_wording` (`same_move`: same person, day and odd share count, price within 10%). `same_figures`: name and kind both differ, or NSE gave no name, and every figure agrees (value to 1 in 10,000).
 - **Pledges and stake filings sent twice**: `refiled_removed`. A stake whose percentage differs only in its rounding is the same filing.
 - **Market cap**: NSE's, unless it is over 15% from BSE's and only BSE's agrees with shares x close (`market_cap_from_bse` counts them). Where neither agrees with it and the gap is not a split ratio, shares x close itself (`market_cap_from_shares`).
   An exchange counts only the shares listed on it, so a company with shares not yet listed (HMT, SEPC, CALSOFT) reads lower there than shares x close.

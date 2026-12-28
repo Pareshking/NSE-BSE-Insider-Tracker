@@ -27,6 +27,7 @@ What a row gains:
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 
@@ -444,6 +445,37 @@ def _pair_other_wording(nse: pd.DataFrame, bse: pd.DataFrame, same_person: bool)
                     continue
             pairs.append((i, j))
     return pairs
+
+
+def _names_close(a, b) -> bool:
+    """One person's name on two exchanges: one of them blank, one's words within the other's, or nearly the same letters."""
+    if not _present(a) or not _present(b):
+        return True
+    x, y = (set(str(v).split('-')) for v in (a, b))
+    return x <= y or y <= x or difflib.SequenceMatcher(None, str(a), str(b)).ratio() >= .75
+
+
+def _pair_same_figures(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
+    """Copies that differ in both the name and the kind, a further BSE copy under another spelling, or an NSE row with no
+    name (28 Dec 2026: 23 rows; Siemens 17 Dec 2025, IndoStar 20 Dec 2025, Aurum March 2026). Everything counted must agree:
+    company, side, shares, the holding before (not nil) and after, the dates and the value to 1 in 10,000, and the names must
+    be close. Two staff who each sell 500 of 500 shares (Sasken, 29 May 2026) stay two. One row a side only."""
+    key = ['isin', 'side', 'quantity', 'holding_before', 'holding_after']
+    n, b = (d[_present_all(d, key) & _true(d['quantity'] > 0) & _true(d['holding_before'] > 0)] for d in (nse, bse))
+    if n.empty or b.empty:
+        return []
+    groups = {k: g for k, g in b.groupby(key, sort=False)}
+    hits = []
+    for k, g in n.groupby(key, sort=False):
+        cand = groups.get(k)
+        for i in (g.index if cand is not None else []):
+            for j in cand.index:
+                va, vb = (0.0 if pd.isna(v) else float(v) for v in (g.at[i, 'value'], cand.at[j, 'value']))
+                if (abs(va - vb) <= 1e-4 * max(abs(va), abs(vb)) and _names_close(g.at[i, 'person_id'], cand.at[j, 'person_id'])
+                        and _dates_agree(g.at[i, 'trade_date_from'], g.at[i, 'trade_date_to'], cand.at[j, 'trade_date_from'], cand.at[j, 'trade_date_to'],
+                                         not cand.at[j, '_bse_csv'] if '_bse_csv' in cand else True)):
+                    hits.append((i, j))
+    return [(i, j) for i, j in hits if sum(x == i for x, _ in hits) == 1 and sum(y == j for _, y in hits) == 1]
 
 
 MOVE_KINDS = ('market', 'off_market', 'inter_se', 'other', 'missing')
@@ -1041,6 +1073,17 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
             df.loc[b_idx, 'listed_on'] = 'bse,nse'
             again += len(got)
+    same_figures = _pair_same_figures(df[df['exchange'].eq('nse') & df['is_primary']], df[df['exchange'].eq('bse') & df['is_primary']])
+    if same_figures:
+        n_idx, b_idx = (list(x) for x in zip(*same_figures))
+        df.loc[b_idx, 'is_primary'] = False
+        df.loc[b_idx, 'primary_id'] = df.loc[n_idx, 'trade_id'].to_numpy()
+        df.loc[n_idx + b_idx, 'listed_on'] = 'bse,nse'
+        for i, j in same_figures:   # NSE's row left the name out: BSE's copy has it
+            if not _present(df.at[i, 'person_id']) and _present(df.at[j, 'person_id']):
+                df.at[i, 'person_id'], df.at[i, 'person_name'] = df.at[j, 'person_id'], df.at[j, 'person_name']
+        respelled += [(i, j) for i, j in same_figures if df.at[i, 'person_id'] != df.at[j, 'person_id']]
+        reworded += [(i, j) for i, j in same_figures if df.at[i, 'person_id'] == df.at[j, 'person_id']]
     # One person in one company goes by NSE's spelling on both exchanges, so a buyer is never counted as two people.
     spell = {}
     for i, j in respelled:
@@ -1064,7 +1107,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
             if 'person_role_source' in df:
                 df.at[i, 'person_role_source'] = 'bse_copy'
             roles += 1
-    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'second_copy_other_label': again, 'rows_given_nse_spelling': renamed,
+    t['nse_bse_other_wording'] = {'another_kind': len(reworded), 'another_spelling': len(respelled), 'same_move': len(same_move), 'second_copy_other_label': again, 'same_figures': len(same_figures), 'rows_given_nse_spelling': renamed,
                                   'kind_from_bse_copy': kinds, 'role_from_bse_copy': roles}
     bse_night = df['exchange'].eq('bse') & ~df['_bse_csv']
     t['nse_bse_copies'] = {'linked': len(pairs),
