@@ -24,6 +24,24 @@ def test_a_merger_is_not_a_sale_and_a_purchase():
     assert ch.at['h1', 'kind'] == 'held' and ch.at['h5', 'kind'] == 'added'
 
 
+def test_a_merger_most_houses_traded_through_is_read_from_the_schemes():
+    houses = [f'h{n}' for n in range(6)]
+    # each house has two schemes that only got the merger's shares and one that also bought: no house total shows 51 for 100
+    keys = [(a, k) for a in houses for k in 'xyz']
+    held = {(a, k): 10000 + 700 * i for i, (a, k) in enumerate(keys)}
+    got = {(a, k): held[a, k] * 51 // 100 + (3000 * (1 + houses.index(a)) if k == 'z' else 0) for a, k in keys}
+    sch = lambda m, i, d: pd.DataFrame([{'amc': a, 'scheme_key': k, 'month': m, 'isin': i, 'shares_gross': float(v)} for (a, k), v in d.items()])  # noqa: E731
+    sc0, sc1 = sch('2026-06', OLD, held), sch('2026-07', TGT, got)
+    tot = lambda m, i, d: _h(m, [(a, i, sum(v for (b, _), v in d.items() if b == a)) for a in houses])  # noqa: E731
+    prev, cur = tot('2026-06', OLD, held), tot('2026-07', TGT, got)
+    assert M.share_swaps(cur, prev, None).empty
+    sw = M.share_swaps(cur, prev, None, (sc1, sc0))
+    assert sw[['old', 'new', 'ratio', 'kind']].values.tolist() == [[OLD, TGT, .51, 'merger']] and sw['agree'].iat[0] >= 12
+    assert (M.changes(cur, prev, swaps=sw)['change'] > 0).all()        # what they bought on top stays bought
+    odd = sc1.assign(shares_gross=[1000.0 + 977 * i for i in range(len(sc1))])   # shares bought in no one proportion
+    assert M.share_swaps(cur, prev, None, (odd, sc0)).empty
+
+
 def test_a_demerger_gives_shares_and_needs_the_filed_action():
     houses = [f'h{n}' for n in range(6)]
     prev = _h('2026-03', [(a, OLD, 100 * (n + 1)) for n, a in enumerate(houses)])

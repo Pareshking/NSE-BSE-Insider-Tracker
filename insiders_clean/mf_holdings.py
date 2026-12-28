@@ -523,7 +523,7 @@ SWAP_AGREE = 0.6        # ...and, for a demerger, this share of those that have 
 SWAP_NEAR = 0.01        # the same ratio, to within this
 SWAP_LEFT = 0.1         # a merger's old share: houses still showing it, at most this share of those that held it
 SWAP_MERGER = 0.3       # ...and this share of them with one ratio
-SWAP_SURE = 8           # houses with one ratio when no demerger is filed
+SWAP_SURE = 8           # houses with one ratio when no demerger is filed; schemes, when a merger is read from them
 SWAP_BACK = 120         # days back from the later month-end a demerger's ex-date is looked for (the new share is credited weeks later)
 SWAP_COLS = ['month', 'old', 'new', 'ratio', 'kind', 'houses', 'agree']
 
@@ -542,13 +542,36 @@ def _one_ratio(old: pd.Series, got: pd.Series) -> tuple[float, int]:
     return (float(f) if f and abs(float(f) / x - 1) < 1e-3 else x), n
 
 
-def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | None) -> pd.DataFrame:
+def _merger_by_scheme(old: str, targets, cur: pd.DataFrame, prev: pd.DataFrame, month: str) -> dict | None:
+    """A merger's new share and ratio from the schemes that held the old one (see `share_swaps`); None when they do not show one."""
+    if not len(targets) or cur.empty or prev.empty:
+        return None
+    q = 'shares_gross' if 'shares_gross' in cur and 'shares_gross' in prev else 'shares'
+    by = ['isin', 'amc', 'scheme_key']
+    had = prev[prev['isin'].eq(old) & prev[q].gt(0)].groupby(by[1:])[q].sum()
+    keep = set(targets)
+    up = cur[cur['isin'].isin(keep)].groupby(by)[q].sum().sub(prev[prev['isin'].isin(keep)].groupby(by)[q].sum(), fill_value=0)
+    best = None
+    for new in targets:
+        got = up.loc[new] if new in up.index.get_level_values(0) else pd.Series(dtype=float)
+        held = had.reindex(got.index)
+        ratio, k = _one_ratio(held, got[got > 0])
+        f = Fraction(ratio).limit_denominator(100)
+        same = held.index[((got / held / ratio - 1).abs() < SWAP_NEAR)] if ratio else held.index[:0]
+        if k >= SWAP_SURE and f and abs(float(f) / ratio - 1) < 1e-3 and same.get_level_values('amc').nunique() >= SWAP_HOUSES and (best is None or k > best['agree']):
+            best = {'month': month, 'old': old, 'new': new, 'ratio': float(f), 'kind': 'merger', 'houses': len(had), 'agree': k}
+    return best
+
+
+def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | None, schemes: tuple | None = None) -> pd.DataFrame:
     """Shares the houses were given for shares they held, between two month-ends (`SWAP_COLS`): `ratio` new shares for one old. Two kinds:
     'merger' (nearly every house's old share is gone: J.B. Chemicals into Torrent Pharma, Jul 2026) and 'demerger' (the old share kept and one
     no house had before is there: Vedanta's four, Apr 2026). Not bought and not sold: no trade, so SEBI's figure has none of it. Read from the
     houses' own counts, only when enough of them show one ratio (to SWAP_NEAR); else left as it is.
     Merger: SWAP_MERGER of the houses that held the old share, SWAP_HOUSES at least; the others traded one of the two that month, and what they
-    traded stays a trade. Demerger: SWAP_AGREE of the houses that have both, counted against the old share at either month-end (a house that
+    traded stays a trade. A house's total hides the ratio when one of its schemes traded, so with `schemes` (this month's scheme rows, the
+    earlier month's) a merger too few houses show is read from the schemes: SWAP_SURE of them, in SWAP_HOUSES houses, on a ratio of whole
+    numbers up to 100 (J.B. Chemicals: 4 houses of 27 showed 51 for 100). Demerger: SWAP_AGREE of the houses that have both, counted against the old share at either month-end (a house that
     traded it before the record date matches the later one); with no demerger filed, only SWAP_SURE houses on a ratio of small whole numbers,
     since index funds hold every index share in one proportion."""
     q = 'shares_gross' if 'shares_gross' in cur and 'shares_gross' in prev else 'shares'
@@ -575,13 +598,15 @@ def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | N
             continue
         held = a.loc[old]
         x = up[up.index.get_level_values('amc').isin(held.index) & (up.index.get_level_values(0) != old)]
-        n, best = x.groupby(level=0).size(), None
+        n, best = x.groupby(level=0).size().sort_values(ascending=False), None
         need = max(SWAP_HOUSES, SWAP_MERGER * len(held))
         for new in n.index[n.ge(need)]:
             got = x.loc[new]
             r, k = _one_ratio(held.reindex(got.index), got)
             if k >= need and (best is None or k > best['agree']):
                 best = {'month': month, 'old': old, 'new': new, 'ratio': r, 'kind': 'merger', 'houses': len(held), 'agree': k}
+        if best is None and schemes is not None:
+            best = _merger_by_scheme(old, n.index[n.ge(SWAP_HOUSES)], *schemes, month)
         if best:
             out.append(best)
     # demergers: a share no house had before, held in one proportion to a share kept
