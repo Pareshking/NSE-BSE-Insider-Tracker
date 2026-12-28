@@ -128,3 +128,14 @@ falls, bonuses guessed in penny shares where nothing was filed, and 13 actions N
 history only (`longtest.history_factors`, `KNOWN`); the live site's adjustment is unchanged. 99 are left, 92 of them Hatsun's partly paid share set beside its ordinary
 one, the rest under 25% in six shares. **No verdict changed**: near high +11.5, cluster +6.7, one person +4.1, owner +3.8.
 The live site still leaves rights issues as falls: open.
+
+## Run again with BSE's splits and bonuses, 28 Dec 2026 (run 52278898371)
+
+Reason: 471 one-day moves over 40% at Rs 5 or more were left in the prices, mostly splits and bonuses of years a company was on BSE alone, of SME
+shares, and rights issues listed without terms. With BSE's own action list from 2016 (1,265 splits, bonuses and rights NSE does not list) and the
+two rules of `docs/WORKAROUNDS.md`, 170 were left, then BSE prints far from NSE's on both sides were taken out as well. Against the owner's Paresh
+file 95 of 28.5 lakh moves differ by over 5%, 87 of them Hatsun's partly paid share. The cleaning of filings had also changed since 26 Dec.
+
+**One verdict changed: one person buying 0.15%+ no longer holds** (+3.8 over ten years, but in 2022-25 +1.6 with a range that touches zero, -0.0
+to +3.4). It was already kept out of "Worth reading" (above). The other three hold: near high +11.3 (7.8 to 15.2), cluster +6.5 (3.6 to 9.8),
+owner +3.5 (1.7 to 5.5). Director buy +4.3, owner sale -3.0, control 0.0. The numbers on the site are this run's.
