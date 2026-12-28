@@ -95,7 +95,7 @@ from r2_writer import BUCKET, SECURITY_MASTER_PATH, r2_client
 
 from collectors.nse_events import parsers
 from collectors.nse_events.client import Blocked, NSEClient
-from insiders_clean import archive, buybacks, issues, ownership, promoter_group, public_holders, raw_store, results, units
+from insiders_clean import archive, buybacks, issues, ownership, promoter_group, public_holders, raw_store, results, rights_terms, units
 from insiders_clean import sast as sast_rules
 from insiders_clean.raw_store import RawStore
 from insiders_clean.securities import SecurityMaster, bse_list_frame, nse_list_frame
@@ -1146,6 +1146,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             clean['instrument'] = filed.where(filed.notna(), clean['raw_json'].map(parsers.sast_instrument))
             entry['instrument'] = clean['instrument'].fillna('not filed').value_counts().to_dict()
         if stream == 'actions':   # rows stored before trusts' distributions were read (27 Dec 2026): the amount is in the line itself
+            clean = rights_terms.correct(clean, entry)
             blank = clean['purpose'].eq('dividend') & pd.to_numeric(clean['dividend_per_share'], errors='coerce').isna()
             clean.loc[blank, 'dividend_per_share'] = pd.to_numeric(clean.loc[blank, 'subject'].map(parsers.dividend_amount), errors='coerce')
             entry['dividend_amount_read_from_line'] = int((blank & clean['dividend_per_share'].notna()).sum())

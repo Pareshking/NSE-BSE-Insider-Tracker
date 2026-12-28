@@ -103,6 +103,10 @@ and add a line the same day a new one works. A workaround finds the real figure 
 - **Aditya Birla's futures of April 2026**: that one file gives a price and the margin, no quantity and no share of net assets, so its balanced advantage and equity savings funds
   are shown as filed for the month (its arbitrage fund is wholly hedged as always). Not estimated.
 
+## Is a rights ratio typed wrong by the exchange?
+Compare it with the company's own share counts before and after (`SITE_AUDIT:actions`): 11:5 would have added 220% to Sical, its count rose 22.3%, which is 2:9 as in its notice. Correct only where the terms and the
+counts both say so (`reference_data/rights_ratio_corrected.csv`). A lower count alone is no fault: late allotment, partly taken up, or promoters who stay out.
+
 ## Are quiet days of the depositories' trade list quiet, or short?
 The holder's stake after one trade must be the stake before the next. Over the thin days 18.5% of 168 pairs did not join, against 20.7% over ordinary days (28 Dec 2026, Clean peek
 `DEPOSITORY_DAYS`): the days were quiet, nothing is missing. A small sample, so a check and not a proof.

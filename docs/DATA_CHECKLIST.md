@@ -39,6 +39,7 @@ Row counts were taken on 28 December, evening.
 | `mf_holdings` | What each fund house holds, month by month | The houses' own files | 250,419 | 1,525 | 2025-10-01 | 2026-11-01 | Fault mended and checked | JioBlackRock Oct 2025 to Mar 2026, Abakkus Jan, SBI Pension Feb and ICICI Pension Jul 2026 added. Houses not read yet are listed below |
 | `mf_changes` | What each house bought and sold | Worked out from holdings | 237,616 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended and checked | A fund short a future took shares off its house's other funds; shares carried into a month with no file (Edelweiss, May 2026) read as sold and bought back |
 | `mf_stock_month` | All houses together, by share and month | Worked out | 19,477 | 1,521 | 2025-11-01 | 2026-11-01 | Fault mended and checked | "% of the company" was blank for months before an ISIN change (Kotak Bank) |
+| `mf_entries_exits` | First buys, full exits and cuts of 70% or more, by fund house | Worked out | 5,569 |  | 2025-11-01 | 2026-11-01 | Fault mended and checked | Old cuts were told again every month with the whole fall in rupees (7,177 rows to 5,569). 23 rows match the houses' own files (PPFAS, Quant, DSP). 69 rows have no share of the company yet, nearly all new listings |
 | `mf_scheme_changes` | The same, fund by fund | Worked out | 1,140,599 | 1,521 | 2025-11-01 | 2026-11-01 | Checked | Adds up to the houses |
 | `mf_scheme_month` | Each fund's month | Worked out | 16,619 |  | 2025-11-01 | 2026-11-01 | Checked | Large months checked against the files (HDFC Flexi Cap, Feb 2026) |
 | `mf_scheme_moves` | The site's copy of the moves | Worked out | 214,240 | 1,255 | 2025-12-01 | 2026-11-01 | Checked |  |
@@ -55,7 +56,7 @@ Row counts were taken on 28 December, evening.
 | `bse_results_filed` | Results filings as listed | BSE | 23,611 | 4,759 | 2025-10-08 | 2026-12-26 | Checked | 1,423 of 23,611 are companies on no list we hold (not on the site) |
 | `meetings` | Board meetings | NSE | 15,569 | 2,474 | 2025-07-01 | 2027-02-12 | Checked |  |
 | `bse_meetings` | Board meetings | BSE | 29,943 | 4,908 | 2025-07-01 | 2027-02-12 | Checked |  |
-| `actions` | Dividends, splits, bonuses, rights | NSE | 2,365 | 1,568 | 2025-10-08 | 2026-12-24 | Checked |  |
+| `actions` | Dividends, splits, bonuses, rights | NSE | 2,365 | 1,568 | 2025-10-08 | 2026-12-24 | Fault mended and checked | Sical's rights ratio typed wrong at both exchanges (11:5 for 2:9) |
 | `bse_actions` | Dividends, splits, bonuses, rights | BSE | 2,694 | 1,840 | 2025-10-09 | 2026-12-24 | Fault mended and checked | Rights issues without terms: 55 filled from a public list, used on prices only where the exchange own move agrees; 8 partly paid issues and one withdrawn left out |
 | `announcement_reads` | Announcements read by the model | NSE, BSE | 4,045 | 1,604 | 2026-09-01 | 2026-10-21 | Stopped | Reader parked since 21 Oct 2026 |
 | `announcement_reads_history` | The same, earlier | NSE, BSE | 10,590 | 464 | 2026-01-01 | 2026-08-21 | Stopped | Reader parked |
@@ -118,7 +119,7 @@ Row counts were taken on 28 December, evening.
 | Edelweiss funds | May 2026 | The month's file |
 | Aditya Birla | April 2026 futures | The month's derivatives sheet |
 | Pension funds: Kotak, UTI, Tata | All months | The monthly holdings from each site; Kotak and UTI show a browser check, not got round; Tata's list does not load |
-| Shareholding | 12 company-quarters with no figures file at NSE | BSE's filing for the same quarter |
+| Shareholding | Omkar Speciality Chemicals, June 2026 (the other 11 quarters NSE has no figures for are read from BSE) | A filing at either exchange; none is there |
 | Mutual fund flows by day | 24 Jul, 6 Nov, 1, 4 and 18 Dec blank at SEBI | Nothing to fetch; asked again each night |
 | Domestic flows by day | Before about mid October 2026 | NSE gives the current day only; no official past list found |
 | Announcement reader | After 21 Oct 2026 | Parked by the owner |

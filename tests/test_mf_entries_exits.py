@@ -251,7 +251,7 @@ def test_the_audit_reads_it_again_from_the_holdings():
     for table, faults in ((e, 0), (e.assign(isin=Z), 2)):   # Z is held by both in every month: no first buy and no exit
         a = s.Audit(lambda p, t=table: t if 'entries' in p else house(sc), out=lambda *_: None)
         a.run(['mf_entries_exits'])
-        assert len(a.found) == 5 and sum(f[2] > 0 for f in a.found) == faults, a.found
+        assert len(a.found) == 6 and sum(f[2] > 0 for f in a.found) == faults, a.found
 
 
 def test_a_cut_is_told_in_the_month_it_passes_the_line_and_not_again():
