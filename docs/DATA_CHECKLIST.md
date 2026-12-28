@@ -114,7 +114,7 @@ Row counts were taken on 28 December before the missing months were filled.
 | Baroda BNP funds | Oct 2025 to Sep 2026 | The house's "Monthly Portfolio - all funds" Excel for each month (with quantities; the "Holdings and Exposure" sheet has percentages only). Ask its investor service by email, or download on a phone |
 | Union, Angel One funds | All months | The monthly portfolio Excel of each fund; factsheets carry percentages only |
 | Navi funds | Before Nov 2026 | One link of any fund a month is enough to find that month's others |
-| Bandhan funds | Oct 2025 to Jan 2026 | Being read from its own page, one visitor at a time |
+| Bandhan funds | Two funds of Dec 2025 (Innovation, Multi Asset Allocation) | Their page gives no file; November's holdings stand in, marked |
 | Edelweiss funds | May 2026 | The month's file |
 | JioBlackRock funds | Before Apr 2026 | The months' files |
 | Abakkus funds | Jan 2026 | The month's file |
