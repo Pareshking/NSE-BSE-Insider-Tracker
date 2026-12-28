@@ -76,7 +76,7 @@ and add a line the same day a new one works. A workaround finds the real figure 
 - **Invesco's list** (`/api/CompleteMonthlyHoldings`): 403 from this container and, on 27 Dec 2026, from GitHub, with a current browser's name too. Not asked
   again that day. It answered on 19 November; if it refuses in January its month is named missing.
 - **Baroda BNP Paribas, October 2025 to September 2026**: its page offers the latest month alone; only October and November 2026 are held. On 28 Dec 2026 the site
-  timed out for GitHub, reset this container and answered 503 to a reader's fetch, and the public web archive cannot be reached from here. The house stays unseen in those
+  timed out for GitHub, reset this container and answered 503 to a reader's fetch, and the public web archive cannot be reached from here. Its archive page (`/archivedownload/monthly-portfolio-scheme`, which may list these months) could not be opened either: no connection from GitHub in twelve tries on 28 Dec, nor from here. The house stays unseen in those
   months, never counted as a sale. December's file is taken in January's run as usual.
 - **Aditya Birla's futures of April 2026**: that one file gives a price and the margin, no quantity and no share of net assets, so its balanced advantage and equity savings funds
   are shown as filed for the month (its arbitrage fund is wholly hedged as always). Not estimated.
