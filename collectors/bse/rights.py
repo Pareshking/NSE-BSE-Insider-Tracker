@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pandas as pd
 
@@ -20,6 +21,7 @@ from collectors.bse.client import Failed, Missing
 KEY = 'archive/bse_events/rights_terms/all.parquet'
 SINCE = pd.Timestamp('2025-09-01')   # listing filings of issues with an ex-date from 8 Oct 2025, and a month before
 NEAR_DAYS = 4
+FOUND = Path(__file__).resolve().parents[2] / 'reference_data' / 'rights_terms_found.csv'
 MAX_PER_RUN = 120
 FIELDS = {'isin': 'ISIN', 'bse_code': 'ScripCode', 'record_date': 'RecordDate', 'ratio_filed': 'RightRatio',
           'issue_price': 'OfferPricePerSecurity', 'allotted_on': 'DateOfAllotmentOfShares',
@@ -78,6 +80,26 @@ def update(store, bse, run_date: str, stats: dict, limit: int = MAX_PER_RUN) -> 
     if rows:
         store.cw.put_parquet(store.r2, KEY, out)
     return out
+
+
+def found() -> pd.DataFrame:
+    """Terms read from a public list of rights issues (28 Dec 2026), for issues whose own filing gives none. Fully paid issues only; each row
+    has its page. The price is adjusted on them only where the exchange's own move that day agrees (insiders_clean/adjust.py)."""
+    t = pd.read_csv(FOUND, dtype={'bse_code': str})
+    return t.assign(isin=None, issue_price=pd.to_numeric(t['issue_price']))
+
+
+def fill_all(actions: pd.DataFrame, terms: pd.DataFrame | None, stats: dict | None = None) -> pd.DataFrame:
+    """The company's own filing first; the public list only for a row still without terms, marked `rights_terms_basis` 'public_list'."""
+    a = fill(actions, terms, stats)
+    if a is None or a.empty or 'purpose' not in a:
+        return a
+    b = fill(a, found())
+    new = b['rights_issue_price'].notna() & (pd.to_numeric(a['rights_issue_price'], errors='coerce').isna() if 'rights_issue_price' in a else True)
+    b['rights_terms_basis'] = pd.Series(None, index=b.index, dtype=object).mask(b['rights_issue_price'].notna(), 'filing').mask(new, 'public_list')
+    if stats is not None:
+        stats['rights_terms_public_list'] = int(new.sum())
+    return b
 
 
 def fill(actions: pd.DataFrame, terms: pd.DataFrame | None, stats: dict | None = None) -> pd.DataFrame:

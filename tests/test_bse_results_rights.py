@@ -136,6 +136,12 @@ def test_rights_terms_reach_the_price_factor():
     both = pd.concat([a.iloc[[0]].assign(ratio=None, rights_issue_price=None), a.iloc[[0]]], ignore_index=True)
     e = adjust.expected_factors(both).iloc[0]
     assert e['rights_new'] == pytest.approx(19 / 295) and e['rights_price'] == 215
+    # an issue whose filing gives none: the public list, marked, and never over the filing's own
+    marut = {'isin': 'INE0JSJ01014', 'bse_code': '543464', 'purpose': 'rights', 'ex_date': '2026-03-12', 'ratio': None, 'rights_issue_price': None}
+    f = rights.fill_all(pd.concat([acts, pd.DataFrame([marut])], ignore_index=True), pd.DataFrame([got]), st)
+    assert f['rights_terms_basis'].fillna('').tolist() == ['filing', '', 'public_list'] and f.loc[2, 'ratio'] == '3:1' and st['rights_terms_public_list'] == 1
+    own = pd.DataFrame([got | {'isin': 'INE0JSJ01014', 'bse_code': '543464', 'record_date': '2026-03-12', 'ratio': '2:1'}])
+    assert rights.fill_all(pd.DataFrame([marut]), own).loc[0, 'ratio'] == '2:1'
     # two filings that disagree: neither is used
     assert pd.isna(rights.fill(acts, pd.DataFrame([got, got | {'ratio': '1:2'}])).loc[0, 'rights_issue_price'])
 

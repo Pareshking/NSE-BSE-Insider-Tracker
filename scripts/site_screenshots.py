@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -49,6 +50,15 @@ RUN_FINISHED = "() => document.querySelector('[data-testid=\"stApp\"]')?.dataset
 ERROR_MARKERS = ('Traceback (most recent call last)', 'This app has encountered an error', 'Error running app')
 
 
+def memory_mb() -> float | None:
+    """What the site's own process holds, when it runs on this machine (SITE_PID)."""
+    try:
+        lines = Path(f"/proc/{os.environ['SITE_PID']}/status").read_text().splitlines()
+        return round(int(next(ln for ln in lines if ln.startswith('VmRSS')).split()[1]) / 1024)
+    except (KeyError, OSError, StopIteration):
+        return None
+
+
 async def main(base: str, out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     problems, timings = [], []
@@ -83,7 +93,7 @@ async def main(base: str, out: Path) -> int:
                         await page.wait_for_timeout(1500)
                     except Exception as e:  # noqa: BLE001
                         problems.append({'page': name, 'width': label, 'error': f'could not press {CLICK[name]!r}: {e}'})
-                timings.append({'page': name, 'width': label, 'seconds': round(time.monotonic() - t0, 1)})
+                timings.append({'page': name, 'width': label, 'seconds': round(time.monotonic() - t0, 1)} | ({'site_mb': mb} if (mb := memory_mb()) else {}))
                 if name in TALL:
                     await page.set_viewport_size({'width': w, 'height': TALL[name] if label == 'desktop' else int(TALL[name] * 1.6)})
                     await page.wait_for_timeout(1500)

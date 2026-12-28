@@ -223,6 +223,9 @@ ONLY = {'results': ('isin', 'period_end', 'consolidated', 'ytd_revenue', 'ytd_to
                          'post_event_holding_pct', 'promoter_id', 'broadcast_date', 'attachment'),
         'promoter_group': ('isin', 'symbol', 'quarter_end', 'member_name', 'sub_category', 'shares', 'pct_of_company',
                            'pledged_shares'),   # the company page's card; the whole table was 76 MB in memory
+        # the largest table the site holds (232,000 rows): four columns no page reads are left out (28 Dec 2026)
+        'mf_changes': ('amc', 'month', 'isin', 'name', 'shares', 'active_shares', 'shares_gross', 'shares_before', 'active_before',
+                       'change', 'active_change', 'kind', 'house_kind'),
         # the company page's "Who holds over 1%?" and a holder's companies on the person / fund page
         'public_holders': ('isin', 'symbol', 'quarter_end', 'type', 'holder_name', 'holder_key', 'shares',
                            'pct_of_company')}
@@ -371,6 +374,8 @@ def has_past() -> bool:
 @st.cache_data(ttl=1800, max_entries=200, show_spinner=False)
 def past(name: str, isin: str) -> pd.DataFrame:
     """One company's rows of 'moves', 'years' or 'prices', by its ISIN before or after a split; empty when it has none."""
+    if name not in ('moves', 'years', 'prices'):   # the company page asked for 'past_years' and read "no trade in any year" (28 Dec 2026)
+        raise KeyError(name)
     body = _past_file(name)
     return pd.read_parquet(io.BytesIO(body), filters=[('line', '==', str(isin)[:9])]) if body else pd.DataFrame()
 
