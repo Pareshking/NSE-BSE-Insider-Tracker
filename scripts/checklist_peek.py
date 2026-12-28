@@ -4,10 +4,12 @@ Prints counts and dates only, never a person's name."""
 from __future__ import annotations
 
 import io
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 HERE = Path(__file__).resolve().parent
 DATES = ('date', 'transaction_date', 'trade_date', 'txn_date', 'deal_date', 'filed_at', 'filing_time', 'broadcast_at', 'disclosed_at', 'submission_date', 'ex_date',
@@ -15,6 +17,8 @@ DATES = ('date', 'transaction_date', 'trade_date', 'txn_date', 'deal_date', 'fil
 FILED = ('broadcast_ts', 'broadcast_at', 'filed_at', 'filing_time', 'disclosed_at', 'submission_date', 'reporting_date', 'made_public', 'announced_at')
 HAPPENED = ('transaction_date', 'trade_date_to', 'trade_date', 'date', 'ex_date', 'meeting_date', 'allotment_date', 'event_date', 'offer_open', 'report_date', 'month', 'quarter_end', 'period_end')
 DAILY = ('prices', 'price_history', 'deals', 'insider_trades', 'market_flows', 'depository_trades', 'sast', 'bse_sast')
+
+ROLLING = ('price_history',)
 
 
 def line(key: str, body: bytes, days: set) -> str:
@@ -33,6 +37,17 @@ def line(key: str, body: bytes, days: set) -> str:
         gone = sorted(x for x in days if max(min(got), min(days)) <= x <= max(got) and x not in got)
         miss = f'{len(gone)} trading days with no row' + (': ' + ', '.join(map(str, gone[:12])) if gone else '')
     return out + f'|{col}|{min(got) if got else ""}|{max(got) if got else ""}|{int(v.isna().sum())} without a date; {miss}'
+
+
+def fell(now: dict[str, int], text: str) -> list[str]:
+    """Tables with fewer rows than docs/DATA_CHECKLIST.md last wrote down. On 28 Dec 2026 the depository trades fell from
+    1,06,092 to 1,01,376 in a day and only a reader of two lists saw it. A table that keeps the last 13 months falls by itself."""
+    out = []
+    for name, was in re.findall(r'^\| `(\w+)` \|[^|]*\|[^|]*\| ([\d,]+) \|', text, re.M):
+        was = int(was.replace(',', ''))
+        if name in now and now[name] < was and name not in ROLLING:
+            out.append(f'{name}|{was}|{now[name]}|{now[name] - was}')
+    return out
 
 
 def run(r2) -> int:
@@ -56,6 +71,9 @@ def run(r2) -> int:
             print(line(k, bodies[k], days))
         except Exception as e:  # noqa: BLE001
             print(f'{k}|unreadable: {type(e).__name__}: {str(e)[:120]}')
+    held = {k.rsplit('/', 1)[-1][:-8]: pq.read_metadata(io.BytesIO(bodies[k])).num_rows for k in keys if bodies[k]}
+    print('FEWER ROWS THAN IN docs/DATA_CHECKLIST.md (a fault until explained): table|was|now|change')
+    print('\n'.join(fell(held, (HERE.parent / 'docs' / 'DATA_CHECKLIST.md').read_text())) or 'none')
     print('ROWS BY MONTH, Oct 2025 on (a table that begins late or has a hole):')
     months = pd.period_range('2025-10', '2026-12', freq='M')
     print('table|date|' + '|'.join(m.strftime('%b%y') for m in months))

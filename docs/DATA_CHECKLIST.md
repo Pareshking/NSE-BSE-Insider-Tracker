@@ -6,7 +6,7 @@ Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_
 
 Row counts were taken on 28 December, evening.
 
-59 tables: 42 checked with nothing left to mend, 14 with a fault mended and checked again, 0 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
+59 tables: 41 checked with nothing left to mend, 15 with a fault mended and checked again, 0 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
 
 ## What insiders, big holders and large investors did
 
@@ -15,8 +15,8 @@ Row counts were taken on 28 December, evening.
 | `insider_trades` | Insider filings (promoters, directors, staff) | NSE, BSE | 29,765 | 1,805 | 2025-10-08 | 2026-12-28 | Fault mended and checked | NSE filings of 3 May to 9 June 2026 were never fetched; filings over 90 days late were dropped; a renamed company's filings counted twice (Sanginita, now Agastya) |
 | `deals` | Bulk and block deals | NSE, BSE | 36,794 | 3,115 | 2025-10-08 | 2026-12-28 | Fault mended and checked | BSE deals began only on 31 Aug 2026; now from Oct 2025 |
 | `sast` | Stake filings of 5%+ holders | NSE | 5,495 | 1,132 | 2021-03-31 | 2026-12-22 | Fault mended and checked | Held only from Sept 2026; now from Oct 2025. The same trade filed twice is one row |
-| `bse_sast` | Stake filings, BSE, and crossings the depositories report | BSE, NSDL and CDSL | 12,275 | 2,380 | 2025-01-16 | 2026-12-24 | Checked | BSE keys few in by hand from Dec 2026; the depositories' reports cover the rest |
-| `depository_trades` | Every trade by promoters and 5%+ holders | NSDL and CDSL, through BSE | 101,376 | 1,822 | 2025-10-08 | 2026-12-25 | Checked | Thin 12 to 16 Oct 2026 at the source |
+| `bse_sast` | Stake filings, BSE, and crossings the depositories report | BSE, NSDL and CDSL | 12,506 | 2,395 | 2025-01-16 | 2026-12-24 | Checked | BSE keys few in by hand from Dec 2026; the depositories' reports cover the rest |
+| `depository_trades` | Every trade by promoters and 5%+ holders | NSDL and CDSL, through BSE | 106,092 | 1,867 | 2025-10-08 | 2026-12-25 | Fault mended and checked | Keyed by the trade since 28 Dec: BSE's own row numbers are given out afresh and had overwritten 4,700 trades (read again, 1,06,092). Thin 12 to 16 Oct 2026 at the source |
 | `encumbrances` | Promoter pledges | NSE | 981 | 207 | 2023-06-03 | 2026-12-02 | Checked | NSE's list says nothing after 2 Dec 2026; BSE's covers it |
 | `bse_encumbrances` | Promoter pledges only on BSE | BSE | 1,015 | 136 | 2025-10-08 | 2026-12-26 | Checked |  |
 | `bse_reg31` | Pledge filings as listed | BSE | 2,018 | 268 | 2025-10-08 | 2026-12-26 | Checked | 3 of 2,018 match no company |
