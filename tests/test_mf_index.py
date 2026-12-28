@@ -87,3 +87,28 @@ def test_a_house_without_index_is_unchanged(monkeypatch):
     h = House('x', 'X Mutual Fund', 'https://x.example/')
     out = mp.collect_house(h, ['2025-10'])
     assert out == [{'house': 'x', 'month': '2025-10', 'found': False, 'why': 'page not read (ConnectionError: down)'}]
+
+
+def test_one_file_at_two_addresses_is_counted_once(monkeypatch):
+    """Bandhan posted September 2026's Innovation Fund twice, the same bytes at two addresses (28 Dec 2026)."""
+    import pandas as pd
+    urls = ['https://x.example/a/fund.xlsx', 'https://x.example/b/fund.xlsx', 'https://x.example/other.xlsx']
+    bodies = dict(zip(urls, (b'one', b'one', b'two')))
+    monkeypatch.setattr(mp, '_download', lambda u, timeout=180: (bodies[u], None, 200))
+    monkeypatch.setattr('raw_capture.capture', lambda *a, **k: None)
+    monkeypatch.setattr(find, 'candidates', lambda links, month, house: urls)
+
+    def parsed(body, u, unit):
+        df = pd.DataFrame([{'sheet': 's', 'scheme': body.decode(), 'isin': 'INE001A01010', 'name': 'A', 'quantity': 10.0, 'value_lakh': 1.0}])
+        return df, {}, None, pd.DataFrame()
+    monkeypatch.setattr(mp, 'file_lines', parsed)
+    monkeypatch.setattr(mp.mf_holdings, 'hedges', lambda *a, **k: (pd.DataFrame(columns=mp.mf_holdings.HEDGE_COLS), {}))
+    h = House('x', 'X Mutual Fund', 'https://x.example/', api=lambda m: [('t', u) for u in urls])
+    r = mp.collect_house(h, ['2026-09'])[0]
+    assert list(r['rows']['scheme']) == ['one', 'two'] and r['same_file_twice'] == 1
+
+    recs = [{'url': u, 'http_status': 200, 'sha256': bodies[u].decode(), 'blob_key': u, 'covers': {'month': '2026-09'}} for u in urls]
+    monkeypatch.setattr(mp, 'raw_records', lambda r2, house: recs)
+    monkeypatch.setattr('clean_writer.get_blob', lambda r2, k: bodies[k])
+    monkeypatch.setattr(mp.mf_holdings, 'parse_workbook', lambda b, name, unit: parsed(b, name, unit)[:2])
+    assert list(mp.raw_rows(None, h, {'2026-09'})['2026-09']['scheme']) == ['one', 'two']
