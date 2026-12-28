@@ -1495,8 +1495,24 @@ def promoter_pct(r2) -> int:
     return 0
 
 
+def links_answer(urls: list[str]) -> int:
+    """LINKS|url|url: each address asked once from here; prints the answer, its size and its first bytes, keeps nothing."""
+    import time
+    import requests
+    for u in urls[:8]:
+        try:
+            r = requests.get(u, timeout=40, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36'})
+            print(r.status_code, len(r.content), r.headers.get('content-type'), r.headers.get('server'), r.content[:4], u.rsplit('/', 1)[-1])
+        except requests.RequestException as e:
+            print(type(e).__name__, u.rsplit('/', 1)[-1])
+        time.sleep(2)
+    return 0
+
+
 def main() -> int:
     r2 = r2_client()
+    if os.environ.get('SYMBOLS', '').startswith('LINKS|'):   # does a house's file server answer GitHub (nothing kept)
+        return links_answer(os.environ['SYMBOLS'].split('|')[1:])
     syms = [x.strip().upper() for x in os.environ.get('SYMBOLS', '').split(',') if x.strip()]
     if syms == ['ERRORS_27DEC']:   # the rows behind the site errors listed on 27 Dec (docs/TODO.md)
         import errors_peek
