@@ -18,6 +18,7 @@ Every one of these trades stays in the trades table.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 
@@ -61,8 +62,25 @@ def _side(text: str, before, after) -> str | None:
     return 'BUY' if re.match(r'acq', text, re.I) else 'SELL' if re.match(r'(?:sale|dispos)', text, re.I) else None
 
 
+def event_ids(t: pd.DataFrame) -> list[str]:
+    """A trade's id, from the trade itself (SAME). BSE's own number (RTAReg29Id) is given out afresh when it rebuilds its list:
+    on 28 Dec 2026 the numbers of 4,700 older trades came back on other trades and took their place in the archive."""
+    day = pd.to_datetime(t['trade_date'], errors='coerce').dt.strftime('%Y-%m-%d').fillna('')
+    num = lambda c: pd.to_numeric(t[c], errors='coerce').map(lambda v: '' if pd.isna(v) else f'{v:.3f}')   # noqa: E731
+    text = lambda c: t[c].map(lambda v: '' if v is None or v != v else str(v))   # noqa: E731
+    parts = zip(text('isin_filed'), text('holder_id'), day, text('type_filed'), num('shares'), num('shares_after'))
+    return ['bse:sdd:' + hashlib.sha256('|'.join(p).encode()).hexdigest()[:20] for p in parts]
+
+
+def once(t: pd.DataFrame) -> pd.DataFrame:
+    """Every trade once: the row sent last, with the first day it was made public; a promoter's if either of BSE's lists says so."""
+    t = t.reset_index(drop=True)
+    g = t.groupby('event_id')
+    return t.assign(made_public=g['made_public'].transform('min'), is_promoter=g['is_promoter'].transform('max').astype(bool)).drop_duplicates('event_id', keep='last').reset_index(drop=True)
+
+
 def parse(rows: list[dict]) -> pd.DataFrame:
-    """BSE's rows (sddsastPM) as sent, one row an id, in COLUMNS (identity still empty)."""
+    """BSE's rows (sddsastPM) as sent, in COLUMNS (identity still empty)."""
     if not rows:
         return pd.DataFrame(columns=COLUMNS)
     r = pd.DataFrame(rows)
@@ -71,7 +89,7 @@ def parse(rows: list[dict]) -> pd.DataFrame:
     who, kind = text('PromName'), text('TransType')
     reg = text('reg29_1_2').str.extract(r'29\((\d)\)')[0]
     df = pd.DataFrame({
-        'event_id': 'bse:sdd:' + r['RTAReg29Id'].astype(str), 'isin_filed': text('ProISIN').str.upper().replace('', None),
+        'isin_filed': text('ProISIN').str.upper().replace('', None),
         'company': text('ComName').str.replace(LISTING_WORDS, '', regex=True).replace('', None), 'holder_name': who.map({v: entity_display(v) for v in who.unique()}),
         'holder_id': who.map({v: entity_key(v) for v in who.unique()}), 'is_promoter': text('Promoter_NonPromoter').str.lower().eq('promoter'),
         'trade_date': pd.to_datetime(r['DATETrans'], errors='coerce'),
@@ -83,7 +101,7 @@ def parse(rows: list[dict]) -> pd.DataFrame:
     df['side'] = [_side(k, b, a) for k, b, a in zip(kind, df['shares_before'], df['shares_after'])]
     for c in ('group_shares_after', 'group_pct_after'):
         df[c] = df[c].where(df[c] > 0)
-    return df.reindex(columns=COLUMNS).drop_duplicates('event_id').reset_index(drop=True)
+    return df.assign(event_id=event_ids(df)).reindex(columns=COLUMNS).reset_index(drop=True)
 
 
 def clean(arch: pd.DataFrame | None, master: SecurityMaster, since: pd.Timestamp) -> tuple[pd.DataFrame, dict]:
