@@ -828,14 +828,19 @@ def share_factors(actions: pd.DataFrame | None, prev_month: str, cur_month: str)
     return (1 / e.groupby('isin')['expected'].prod()).rename('factor').reset_index()
 
 
-def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | None, months: list[str]) -> pd.DataFrame:
+def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | None, months: list[str],
+                   renamed: pd.DataFrame | None = None) -> pd.DataFrame:
     """(month, isin, total_shares, total_shares_quarter, total_shares_factor): the company's shares in issue on the
     same basis as the houses' month-end counts. The latest shareholding filing at or before the month-end gives the
     count; a bonus or split with an ex-date after that quarter end and on or before the month-end multiplies it, as
     `share_factors` multiplies the houses' earlier counts. Without it a split read wrong (Nov 2026, JSW Dulux: Rs 10
     shares split into Re 1 on 22 Oct 2026, the Sep quarter's 45.5m shares against the houses' post-split counts) shows
     "+3.16% of the company bought" where 0.316% was bought. A company with no filing at or before the month-end has no
-    row: no share is stated, rather than one from a later count."""
+    row: no share is stated, rather than one from a later count.
+
+    `renamed` (isin_before, isin): a share whose ISIN changed. Filings are keyed to today's ISIN and the funds' earlier
+    month-ends to the one before, so those months had no count (Kotak Bank before its split of January 2026):
+    the filings are read under the earlier ISIN too."""
     cols = ['month', 'isin', 'total_shares', 'total_shares_quarter', 'total_shares_factor']
     if shareholding is None or shareholding.empty or not {'isin', 'quarter_end', 'total_shares'} <= set(shareholding.columns):
         return pd.DataFrame(columns=cols)
@@ -843,6 +848,11 @@ def company_shares(shareholding: pd.DataFrame | None, actions: pd.DataFrame | No
     sh = shareholding.assign(_q=pd.to_datetime(shareholding['quarter_end'], errors='coerce').dt.normalize(),
                              _t=pd.to_numeric(shareholding['total_shares'], errors='coerce'))
     sh = sh.dropna(subset=['isin', '_q', '_t'])
+    if renamed is not None and len(renamed):
+        r = renamed[['isin_before', 'isin']].dropna().drop_duplicates('isin_before')
+        r = r[~r['isin_before'].isin(sh['isin'])]
+        sh = pd.concat([sh, r.merge(sh[['isin', '_q', '_t']], on='isin').drop(columns='isin').rename(columns={'isin_before': 'isin'})],
+                       ignore_index=True)
     sh = sh[sh['_t'].gt(0)].sort_values('_q').drop_duplicates(['isin', '_q'], keep='last')[['isin', '_q', '_t']]
     e = expected_factors(actions)
     e = e[e['split_bonus'] & e['expected'].gt(0)] if len(e) else e

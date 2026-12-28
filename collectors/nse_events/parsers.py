@@ -440,7 +440,8 @@ _TOTAL_CTX = 'ShareholdingPattern_ContextI'
 
 
 def _fact(xml: str, tag: str, ctx: str):
-    m = re.search(rf'<in-bse-shp:{tag}\b[^>]*contextRef="{ctx}"[^>]*>([^<]*)<', xml)
+    # BSE Ltd files the same contexts under `in-capmkt` (its four quarters to June 2026 read as failed until 28 Dec 2026)
+    m = re.search(rf'<in-(?:bse-shp|capmkt):{tag}\b[^>]*contextRef="{ctx}"[^>]*>([^<]*)<', xml)
     return _num(m.group(1)) if m else None
 
 
@@ -582,7 +583,7 @@ PROMOTER_SECTIONS = {
     'NonResidentIndividualsOrForeignIndividuals': 'Non-resident or foreign individual',
     'OtherForeignShareholders': None,          # the filed category: Bodies Corporate, Overseas Corporate Bodies, ...
 }
-_FACT = re.compile(r'<in-bse-shp:(\w+)\b[^>]*?contextRef="([^"]+)"[^>]*>([^<]*)<')
+_FACT = re.compile(r'<in-(?:bse-shp|capmkt):(\w+)\b[^>]*?contextRef="([^"]+)"[^>]*>([^<]*)<')
 _MEMBER_CTX = re.compile(r'^D_(\w+?)_Context(\d+)$')
 
 
@@ -717,7 +718,7 @@ SHP_PROMOTER_PARTS = {'Indian', 'Foreign', 'IndividualsOrHinduUndividedFamily', 
                       'OtherForeignShareholders'}
 _SHP_TOTALS = {'ShareholdingPattern', 'ShareholdingOfPromoterAndPromoterGroup', 'PublicShareholding',
                'SharesHeldByNonPromoterNonPublicShareholders'}
-_CATEGORY_FACT = re.compile(r'<in-bse-shp:NumberOfShares\b[^>]*?contextRef="(\w+?)_ContextI"[^>]*>([^<]*)<')
+_CATEGORY_FACT = re.compile(r'<in-(?:bse-shp|capmkt):NumberOfShares\b[^>]*?contextRef="(\w+?)_ContextI"[^>]*>([^<]*)<')
 _SHP_KNOWN = (_SHP_TOTALS | SHP_PROMOTER_PARTS | set(SHP_PUBLIC) | set(SHP_NON_PUBLIC)
               | {c for parts in SHP_PUBLIC.values() for c in parts})
 

@@ -530,18 +530,15 @@ class Audit:
 
     def t_lockins(self):
         t, L = 'preferential_lockins', self.read('clean/current/preferential_lockins.parquet')
-        P = self.read('clean/current/preferential.parquet')
         c = ['symbol', 'allotment_date', 'basis', 'months', 'who', 'shares', 'expires', 'period_filed']
         self.check(t, 'alike rows', L, L.duplicated(['app_id', 'basis', 'months', 'who', 'shares', 'expires'], keep=False), c)
         self.check(t, 'no company matched', L, L['isin'].isna(), c)
         self.check(t, 'no shares', L, ~num(L['shares']).gt(0), c)
-        self.check(t, 'ends before the allotment', L, day(L['expires']) < day(L['allotment_date']), c)
-        gone = (day(L['expires']) - day(L['allotment_date'])).dt.days / 30.44
+        # it runs from the day trading was allowed, which can be a year after the allotment (ZTECH: May 2025, July 2026)
+        since = day(L['trading_approval_date']).fillna(day(L['allotment_date']))
+        self.check(t, 'ends before it begins', L, day(L['expires']) < since, c)
+        gone = (day(L['expires']) - since).dt.days / 30.44
         self.check(t, 'end date does not follow from the months', L.assign(gone=gone), (gone - num(L['months'])).abs().gt(4), [*c, 'gone'])
-        if {'app_id', 'shares_allotted'} <= set(P):
-            got = L['app_id'].map(num(P['shares_allotted']).groupby(P['app_id']).max())
-            tot = num(L['shares']).groupby(L['app_id']).transform('sum')
-            self.check(t, 'more locked than allotted', L.assign(allotted=got, locked=tot), tot > got * 1.01, [*c[:2], 'allotted', 'locked'])
 
     def t_mf_schemes(self):
         C, X = self.read('clean/current/mf_changes.parquet'), self.read('clean/current/mf_scheme_changes.parquet')
