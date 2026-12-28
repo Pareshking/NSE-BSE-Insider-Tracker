@@ -643,3 +643,24 @@ def test_futures_under_a_companys_other_name_or_its_older_isin_are_matched():
 def test_only_the_empty_rows_at_the_end_are_dropped():
     assert m._to_last_filled([('a', None), (None, None), ('b', 1), (None, None), (None, None)]) == [('a', None), (None, None), ('b', 1)]
     assert m._to_last_filled([(None,)]) == []
+
+
+def test_a_misspelt_month_is_still_the_month():
+    from collectors.mf_portfolios.find import month_tokens
+    name = 'in_mf_monthly_portfolio_apirl_2026_samcomulticapfund_1778319351.xlsx'      # Samco, 9 May 2026: eight of its files
+    assert month_tokens('2026-04').search(name)
+    assert not any(month_tokens(f'2026-{m:02d}').search(name) for m in range(1, 13) if m != 4)
+    assert month_tokens('2026-02').search('portfolio febuary 2026') and month_tokens('2026-10').search('ocotber-2026')
+    assert not month_tokens('2026-03').search('may 2026') and not month_tokens('2026-06').search('july 2026')
+
+
+def test_wealth_company_reads_every_page_of_its_list(monkeypatch):
+    import types
+    import requests
+    from collectors.mf_portfolios import find, houses
+    row = '{"name":"%s","download_category":null,"attachment":{"id":2,"url":"/uploads/%s.xlsx"}}'
+    pages = {1: row % ('Monthly - The Wealth Company Liquid Fund - Nov 30, 2026', 'a'), 2: row % ('Monthly The Wealth Company Flexicap Fund - December 31, 2025', 'b')}
+    monkeypatch.setattr(requests, 'get', lambda url, params=None, **k: types.SimpleNamespace(
+        text=pages[(params or {}).get('page', 1)] + '"pageCount":2,', raise_for_status=lambda: None))
+    links = houses._wealthco('2025-12')
+    assert find.candidates(links, '2025-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']

@@ -37,15 +37,22 @@ def _choice(month: str) -> list[tuple[str, str]]:
 
 def _wealthco(month: str) -> list[tuple[str, str]]:
     """The Wealth Company: the page's script data holds each file's name (scheme and date) and its upload address,
-    newest first (the first 25, about two months); the visible links are buttons without addresses."""
+    25 a page (`?page=2` and on, back to its launch, not in date order); the visible links are buttons without addresses."""
     import re
     import requests
     page = 'https://www.wealthcompanyamc.in/literature-forms/portfolio-documents/monthly/'
-    r = requests.get(page, timeout=60, headers={'User-Agent': UA})
-    r.raise_for_status()
-    t = r.text.replace('\\"', '"')
-    return [(name, 'https://www.wealthcompanyamc.in' + url) for name, url in
-            re.findall(r'"name":"([^"]+)","download_category[^{}]*?"attachment":\{[^{}]*?"url":"(/uploads/[^"]+)"', t)]
+    out, n = [], 1
+    while True:
+        r = requests.get(page, params={'page': n} if n > 1 else None, timeout=60, headers={'User-Agent': UA})
+        r.raise_for_status()
+        t = r.text.replace('\\"', '"')
+        got = [(name, 'https://www.wealthcompanyamc.in' + url) for name, url in
+               re.findall(r'"name":"([^"]+)","download_category[^{}]*?"attachment":\{[^{}]*?"url":"(/uploads/[^"]+)"', t)]
+        out += got
+        pages = re.search(r'"pageCount":(\d+)', t)
+        if not got or n >= int(pages[1] if pages else 1):
+            return out
+        n += 1
 
 
 def _zerodha(month: str) -> list[tuple[str, str]]:
@@ -134,7 +141,7 @@ HOUSES = [
           click=[c for y in (_YEAR, _YEAR - 1) for c in [f'select:0:{y}'] + [f'select:1:{m}' for m in calendar.month_name[1:]]]),
     House('choice', 'Choice Mutual Fund', 'https://choicemf.com/disclosures/monthly-portfolio', mode='all', api=_choice),
     House('wealthco', 'The Wealth Company Mutual Fund', 'https://www.wealthcompanyamc.in/literature-forms/portfolio-documents/monthly/',
-          mode='all', must=r'^monthly - ', api=_wealthco),
+          mode='all', must=r'^monthly\b', api=_wealthco),
     House('samco', 'Samco Mutual Fund', 'https://www.samcomf.com/StatutoryDisclosure', mode='all',
           must=r'media\.samcomf\.com/\S*in_mf_monthly_portfolio'),   # each file is also linked via a redirect; keep one
     House('unifi', 'Unifi Mutual Fund', 'https://unifimf.com/statutorydocuments/', mode='all',

@@ -50,10 +50,18 @@ class House:
                                  # and another statement of the house for the same day holds every scheme
 
 
+def misspelt(name: str) -> str:
+    """A month's full name, or with two neighbouring letters swapped or one letter left out, as a regex. Samco filed eight of its thirteen
+    April 2026 workbooks as 'Apirl' and they read as not there. The first letter stands; March and shorter names lose no letter."""
+    swaps = {name[:i] + name[i + 1] + name[i] + name[i + 2:] for i in range(1, len(name) - 1)} if len(name) >= 5 else set()
+    drops = {name[:i] + name[i + 1:] for i in range(1, len(name))} if len(name) >= 6 else set()
+    return '(?:' + '|'.join([name, *sorted((swaps | drops) - {name})]) + ')'
+
+
 def month_tokens(month: str) -> re.Pattern:
     """A regex that matches a reference to the month-end of `month` ('2026-10')."""
     y, m = (int(x) for x in month.split('-'))
-    full, short = calendar.month_name[m].lower(), calendar.month_abbr[m].lower()
+    full, short = misspelt(calendar.month_name[m].lower()), calendar.month_abbr[m].lower()
     last = calendar.monthrange(y, m)[1]
     yy = f'{y % 100:02d}'
     if m == 9:
