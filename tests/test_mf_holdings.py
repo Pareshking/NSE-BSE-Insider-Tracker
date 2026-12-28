@@ -659,11 +659,11 @@ def test_wealth_company_reads_every_page_of_its_list(monkeypatch):
     import requests
     from collectors.mf_portfolios import find, houses
     row = '{"name":"%s","download_category":null,"attachment":{"id":2,"url":"/uploads/%s.xlsx"}}'
-    pages = {1: row % ('Monthly - The Wealth Company Liquid Fund - Nov 30, 2026', 'a'), 2: row % ('Monthly The Wealth Company Flexicap Fund - December 31, 2025', 'b')}
+    pages = {1: row % ('Monthly - The Wealth Company Liquid Fund - Nov 30, 2026', 'a'), 2: row % ('Monthly The Wealth Company Flexicap Fund - December 31, 2026', 'b')}
     monkeypatch.setattr(requests, 'get', lambda url, params=None, **k: types.SimpleNamespace(
         text=pages[(params or {}).get('page', 1)] + '"pageCount":2,', raise_for_status=lambda: None))
-    links = houses._wealthco('2025-12')
-    assert find.candidates(links, '2025-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']
+    links = houses._wealthco('2026-12')      # a month with no saved list
+    assert find.candidates(links, '2026-12', houses.BY_KEY['wealthco']) == ['https://www.wealthcompanyamc.in/uploads/b.xlsx']
 
 
 def test_edelweiss_files_come_from_the_link_index(monkeypatch):

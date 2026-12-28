@@ -39,6 +39,9 @@ def _wealthco(month: str) -> list[tuple[str, str]]:
     25 a page (`?page=2` and on, back to its launch, not in date order); the visible links are buttons without addresses."""
     import re
     import requests
+    kept = apis2.saved_list('wealthco', month)     # the site did not answer GitHub on 28 Dec 2026; months to Aug 2026 were read elsewhere
+    if kept:
+        return kept
     page = 'https://www.wealthcompanyamc.in/literature-forms/portfolio-documents/monthly/'
     out, n = [], 1
     while True:
