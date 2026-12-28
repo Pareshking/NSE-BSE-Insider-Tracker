@@ -55,6 +55,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [ ] Depository trades from 2018 (2.7 lakh rows on BSE) for the research files; no page shows the daily trades below a threshold yet.
 - [x] Preferential issues of BSE-only companies (`collectors/bse/issues.py`). QIPs are not worth a reader: 3 of BSE's 52 since Oct 2025 are of companies not on NSE.
 - [ ] SEBI's fund page blank on 25 Sep, 14 Oct, 23 Nov, 21-24 Dec 2026; NSE's FII/DII on 3 Dec 2026.
+- [x] 28 Dec, live pages read against the tables by three helpers: block sales shown as purchases (ITC, Paytm, Adani), lenders' pledge filings shown as stake buys, profits blank or wrongly held (L&T, Swiggy, Dalmia), LIC and fund houses "new above 1%", Vedanta against its undivided self, shares passed to an owner read as holders selling, oil and gas split in two, Navi called unread, two different "years of profit": fixed (`docs/CLEAN_LAYER.md`, last section). Next: rebuild results and SAST, then read the pages again.
 
 ## Redesign by three specialists, 27 Dec 2026 (owner: "Must have a quant fund manager"; "un learn Backtest etc" for now; "don't drop anything without asking"; the invited specialists decide)
 

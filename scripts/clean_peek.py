@@ -1530,9 +1530,12 @@ def main() -> int:
     if syms == ['DEPOSITORY']:   # insider and SAST rows against the depositories' own reports (28 Dec 2026)
         import depository_peek
         return depository_peek.run(r2)
-    if syms == ['NEW_HOLDERS']:   # results read, but no revenue or profit in the table (28 Dec 2026)
-        import results_blank_peek
-        return results_blank_peek.run(r2)
+    if syms == ['NEW_HOLDERS']:   # holders "new above 1%" beside one that left (28 Dec 2026)
+        import new_holders_peek
+        return new_holders_peek.run(r2)
+    if syms == ['PROFIT_HELD']:   # profits held back, and those the filing proves (28 Dec 2026)
+        import new_holders_peek
+        return new_holders_peek.profits(r2)
     if syms == ['DEPOSITORY_DAYS']:   # are the thin days thin, or are trades missing (28 Dec 2026)
         import depository_peek
         return depository_peek.days(r2)

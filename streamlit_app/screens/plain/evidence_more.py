@@ -365,9 +365,11 @@ def _results(_ctx, ref_key: str) -> dict:
     for q in evidence._funds(ctx, ref_key).get('rows', []):
         if q['tag'] == 'buy' and (num(q['% of company']) or 0) >= .5:
             busy[q['isin']] = f'Funds bought {w.pct(q["% of company"])}' + (' too' if q['isin'] in busy else '')
+    whole, ends = facts.year_profits(ctx.results)
     rows = []
     def row(q, tag):
-        yrs = num(q['market_cap']) / (q['profit'] * 4) if num(q['market_cap']) and num(q['profit']) and q['profit'] > 0 else None
+        year = whole.get((q['isin'], bool(q['_cons'])), (num(q['profit']) or 0) * 4) if q.get('_end') == ends.get((q['isin'], bool(q['_cons']))) else (num(q['profit']) or 0) * 4
+        yrs = num(q['market_cap']) / year if num(q['market_cap']) and year > 0 and num(q['profit']) is not None else None
         mg = num(q['margin'])
         return {'tag': tag, 'isin': q['isin'], 'sym': q['symbol'], 'name': c.name(ctx, q['isin'], q.get('company')), 'right': f'{yrs:.0f} years' if yrs else 'at a loss' if num(q['profit']) is not None and q['profit'] <= 0 else '', 'mid': p.pair(q['rev_yoy_'], q['profit_yoy']),
                 'a': (f'Keeps ₹{mg:.0f} of every ₹100 sold' if mg >= 0 else f'Loses ₹{-mg:.0f} on every ₹100 sold') if mg is not None and abs(mg) <= 100 else '', 'b': busy.get(q['isin'], '') if tag == 'act' else 'Back to profit' if q['to_profit'] else 'Now at a loss' if q['to_loss'] else '', 'warn': bool(q['to_loss']), 'href': c.href(ctx, q['isin'], q['symbol']),
@@ -534,8 +536,9 @@ def about():
         n = sum(q.get('count', 0) for q in gone.values() if isinstance(q, dict)) if isinstance(gone, dict) else 0
         held += p.row(HELD.get(name, name), (w.day(last) if last is not None and pd.notna(last) else 'No date') + (f', {age} days old' if age > 3 else ''), '', f'{len(t):,} records', f'{n:,} removed: repeats, replaced or outside our dates' if n else '')
     unread = len(facts.shared(ctx)['unread'])
+    gone = fl.unread_now(store.table('mf_scheme_coverage'))
     gaps = ([(f'{plural(unread, "company has", "companies have")} a BSE pledge filing nobody has read', 'So “no pledge” is never proven for them.')] if unread else []) + [
-        *([(f'{plural(nr, "company", "companies")} filed results only with BSE, as a document we have not read', 'The company’s page says so where it applies.')] if (nr := _not_read(ctx, c.key(ctx))) else []), (f'{len(fl.UNREAD_HOUSES)} fund houses’ portfolios are not read: {", ".join(fl.UNREAD_HOUSES)}', 'Their buying is missing from every fund count.'),
+        *([(f'{plural(nr, "company", "companies")} filed results only with BSE, as a document we have not read', 'The company’s page says so where it applies.')] if (nr := _not_read(ctx, c.key(ctx))) else []), (f'{len(gone)} fund houses’ portfolios are not read: {", ".join(gone)}', 'Their buying is missing from every fund count.'),
         *[(f'{plural(len(g), "fund house has", "fund houses have")} months we could not get', f'{esc(", ".join(g))}. No buying or selling is shown for them in those months.') for g in [_month_gaps(store.table('mf_scheme_coverage'))] if g],
         ('Debt and cash are not collected', 'You need them before you buy.'), ('What each company does is not written anywhere', 'Only its sector and industry.')]
     words = [p.row(esc(t['term']), det=f'<p class="t" style="margin: 0 0 12px">{esc(t["plain"])} {esc(t["here"])}</p>') for t in glossary._terms() if t['group'] != 'Evidence labels']

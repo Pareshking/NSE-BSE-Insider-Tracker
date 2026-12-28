@@ -119,6 +119,33 @@ def mark_promoters(df: pd.DataFrame, known: set, who: str = 'acquirer_id', name:
     return int(hit.sum())
 
 
+PASS_DAYS = 3
+
+
+def passed_to_owner(df: pd.DataFrame, others: pd.DataFrame | None = None) -> int:
+    """In place: `passed_to_owner` on a holder's sale off the exchange whose exact number of shares one of the company's promoters took within
+    PASS_DAYS days, in this table or in `others` (Niraj Cement, 18-20 Nov 2026: 21.44% and 19.60% went to the owner, and the pages
+    read two large holders selling out). Run after mark_promoters."""
+    df['passed_to_owner'] = False
+    need = {'isin', 'shares_sold', 'shares_acquired', 'trade_date_to', 'is_promoter'}
+    if df.empty or not need <= set(df.columns):
+        return 0
+    day = lambda d: pd.to_datetime(d['trade_date_to'], errors='coerce', format='mixed')  # noqa: E731
+    owner = lambda d: d['is_promoter'].astype('boolean').fillna(False).astype(bool)  # noqa: E731
+    took: dict = {}
+    for d in (df, others):
+        if d is None or d.empty or not need <= set(d.columns):
+            continue
+        n = _num(d, 'shares_acquired')
+        for i, q, t in zip(d['isin'][owner(d) & n.gt(0)], n[owner(d) & n.gt(0)], day(d)[owner(d) & n.gt(0)]):
+            took.setdefault((i, q), []).append(t)
+    sold = _num(df, 'shares_sold')
+    market = df['is_market'].astype('boolean').fillna(False).astype(bool) if 'is_market' in df else pd.Series(False, index=df.index)
+    df['passed_to_owner'] = [bool(q > 0 and not o and not m and any(abs((t - x).days) <= PASS_DAYS for x in took.get((i, q), []) if pd.notna(x) and pd.notna(t)))
+                             for i, q, o, m, t in zip(df['isin'], sold, owner(df), market, day(df))]
+    return int(df['passed_to_owner'].sum())
+
+
 def figures_disagree(df: pd.DataFrame) -> pd.Series:
     """True where shares moved / shares after x stake after is over twice, or under half, the percentage filed (moves of 0.1% and more)."""
     shares = _num(df, 'shares_acquired').where(lambda v: v > 0).fillna(_num(df, 'shares_sold'))

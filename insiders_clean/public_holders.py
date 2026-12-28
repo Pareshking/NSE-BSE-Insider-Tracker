@@ -110,23 +110,40 @@ def _same_words(a: str, b: str) -> bool:
     return True
 
 
+_HOUSE = {'magnum': 'sbi', 'isif': 'icici', 'life': 'lic', 'lici': 'lic'}
+_NOT_HOUSE = {'nps', 'mutual', 'trustee', 'the'}   # NPS Trust files for ten managers
+_LIC = re.compile(r'^(?:lici?-|life-insurance-corporation)')
+
+
+def _one_house(a: str, b: str, kind_a, kind_b, times: float) -> bool:
+    """A mutual fund house files its whole holding under whichever scheme it likes, and LIC under one policy or another: Bharti Airtel, HUL and
+    others showed LIC, SBI and ICICI as "new above 1%" (28 Dec 2026). Same house, both of one type, and the shares close."""
+    if kind_a != kind_b:
+        return False
+    if kind_a == 'insurance':
+        return bool(_LIC.match(a) and _LIC.match(b)) and .5 <= times <= 2
+    first = lambda k: _HOUSE.get(k.split('-')[0], k.split('-')[0])  # noqa: E731
+    return kind_a == 'mf' and first(a) == first(b) and first(a) not in _NOT_HOUSE and .8 <= times <= 1.25
+
+
 def respelled(gone: pd.DataFrame, joined: pd.DataFrame) -> dict:
     """(isin, the key before) -> the key now, for a holder on both of a company's lists under two spellings: 3M India showed one
     trustee as "left" and "new" side by side, and 1,168 of 4,468 joined-or-left holders were such a pair or close to it
     (28 Dec 2026). A pair is one holder when the shares are within half a percent and at least half the words agree, or when the names
     differ only by filler, a slip or a cut end (`_same_words`) and the shares are within half to double. One to one, the
-    nearest shares first; two different schemes of one house with different holdings stay two."""
+    nearest shares first. One fund house (or LIC) named by another scheme with close shares is one too (`_one_house`)."""
+    kinds = lambda g: g['type'] if 'type' in g else [None] * len(g)  # noqa: E731
     now, out = {i: g for i, g in joined.groupby('isin')}, {}
     for i, g in gone.groupby('isin'):
         if i not in now:
             continue
         pairs = []
-        for a, s in zip(g['holder_key'], g['shares']):
-            for b, t in zip(now[i]['holder_key'], now[i]['shares']):
+        for a, s, ka in zip(g['holder_key'], g['shares'], kinds(g)):
+            for b, t, kb in zip(now[i]['holder_key'], now[i]['shares'], kinds(now[i])):
                 if not (s and t and s > 0 and t > 0):
                     continue
                 x, y, times = set(a.split('-')), set(b.split('-')), t / s
-                if (abs(times - 1) <= .005 and len(x & y) / len(x | y) >= .5) or (.5 <= times <= 2 and _same_words(a, b)):
+                if (abs(times - 1) <= .005 and len(x & y) / len(x | y) >= .5) or (.5 <= times <= 2 and _same_words(a, b)) or _one_house(a, b, ka, kb, times):
                     pairs.append((abs(times - 1), a, b))
         used_a, used_b = set(), set()
         for _, a, b in sorted(pairs):

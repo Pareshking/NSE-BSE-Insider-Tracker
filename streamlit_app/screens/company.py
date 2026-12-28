@@ -221,17 +221,18 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
     rows.extend(blocks)
     for r in (d.to_dict('records') if not d.empty else []):
         buy = r['side'] == 'BUY'
-        rows.append(_row(r.get('date'), f'{str(r.get("feeds") or "bulk").title()} deal', str(r.get('client_name') or ''),
+        rows.append(_row(r.get('date'), f'{str(r.get("feeds") or "bulk").split(",")[0].strip().title()} deal', str(r.get('client_name') or ''),
                          'also filed as an insider trade' if r.get('also_filed') else '',
                          'bought' if buy else 'sold',
                          r.get('value'), _signed(r), [('Side', 'Buy' if buy else 'Sell')], qty=r.get('quantity'), price=r.get('price')))
     for r in own(ctx.sast).to_dict('records'):
         name = str(r.get('acquirer_name') or '')
-        lender = bool(ideas.SECURITY_HOLDER.search(name))
+        lender = r.get('holder_kind') == 'lender' or r.get('held_back_reason') in ('lender_or_trustee', 'encumbrance_mode') or \
+            ('holder_kind' not in r and bool(ideas.SECURITY_HOLDER.search(name)))
         net = r.get('percent_equity_traded')
         rows.append(_row(r.get('broadcast_date') if pd.notna(pd.to_datetime(r.get('broadcast_date'), errors='coerce')) else r.get('transaction_date'),
                          'SAST', name, "lender's trustee or agent: shares held as security" if lender else ('promoter' if r.get('is_promoter') else ''),
-                         f'{str(r.get("action_type") or "").lower()} · now holds {kit.pct(r.get("post_stake_pct"))}', None, net,
+                         ' · '.join(q for q in (str(r.get('action_type') or '').lower(), f'now holds {kit.pct(r.get("post_stake_pct"))}' if kit._finite(r.get('post_stake_pct')) is not None else '') if q), None, net,
                          [('Bought', kit.pct(r.get('pct_acquired'))), ('Sold', kit.pct(r.get('pct_sold'))),
                           ('Mode as filed', str(r.get('mode') or '')), ('Traded to', kit.day(r.get('transaction_date')) if pd.notna(pd.to_datetime(r.get('transaction_date'), errors='coerce')) else '')],
                          _link(r.get('attachment'))))

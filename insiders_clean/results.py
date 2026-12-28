@@ -219,6 +219,19 @@ def same_period(parsed: dict, ctx: str | None) -> dict:
     return {**out, **facts.get(ctx, {})}
 
 
+def old_names(row: dict, out: dict, prefix: str) -> None:
+    """Filings before the Ind AS form was renamed (to mid 2025; L&T, March 2025) give no ProfitLossForPeriod: `ProfitLossForThePeriod` is
+    what is left after the minority's share, and `ProfitLossForPeriodBeforeMinorityInterest` plus the associates' share is the whole
+    profit (28 Dec 2026, 226 results without a profit)."""
+    if out[f'{prefix}_profit'] is not None:
+        return
+    n = lambda t: v if isinstance(v := row.get(t), float) else None  # noqa: E731
+    last, before = n('ProfitLossForThePeriod'), n('ProfitLossForPeriodBeforeMinorityInterest')
+    out[f'{prefix}_profit'] = before + (n('ShareOfProfitLossOfAssociates') or 0.0) if before else last
+    if before and out[f'{prefix}_profit_owners'] is None:
+        out[f'{prefix}_profit_owners'] = last
+
+
 def _days(c: dict) -> int:
     try:
         return (pd.Timestamp(c['end']) - pd.Timestamp(c['start'])).days
@@ -246,6 +259,8 @@ def summary(parsed: dict, kind: str | None = None) -> dict:
         for name, tag in tags.items():
             v = row.get(tag)
             out[f'{prefix}_{name}'] = v if isinstance(v, float) else None
+        if kind and kind not in PROFIT:
+            old_names(row, out, prefix)
     out['revenue_basis'] = basis if out['quarter_revenue'] is not None or out['ytd_revenue'] is not None else None
     out['ytd_start'] = parsed['contexts'][ytd]['start'] if ytd else None
     return out
@@ -500,12 +515,31 @@ def same_result_twice(df: pd.DataFrame) -> pd.DataFrame:
 NIL_QUARTER_YTD = 100e7   # Rs 100 Cr of revenue in the year to date: a nil quarter beside it is an empty column
 
 
+def _usual_shares(df: pd.DataFrame, shares: pd.Series) -> pd.Series:
+    """True where profit / earnings per share gives a share count that two other periods of the company give too, to 5%."""
+    if not {'symbol', 'period_end'} <= set(df.columns):
+        return pd.Series(False, index=df.index)
+    sym, end, out = df['symbol'].astype(str).str.upper(), df['period_end'].astype(str), pd.Series(False, index=df.index)
+    for _, i in shares.dropna().groupby(sym).groups.items():
+        s, e = shares[i], end[i]
+        for j in i:
+            out[j] = e[(s / s[j]).between(.95, 1.05) & e.ne(e[j])].nunique() >= 2
+    return out
+
+
 def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
     """A profit the filing itself contradicts is blanked, so nothing ranks or grows on it: the figure stays in
     `quarter_profit_filed` / `ytd_profit_filed` and the reason in `figures_doubt` (whole-site audit, 27 Dec 2026).
     - the sign of the profit (the owners' share where filed) is not the sign of the earnings per share: about 170 rows;
     - the profit is above the whole income and as far from the profit before tax: a tax or total typed in another unit (Salasar
-      Techno, Sep 2026: tax of -774 Cr on 17 Cr before tax, so a 791 Cr profit on 430 Cr of income)."""
+      Techno, Sep 2026: tax of -774 Cr on 17 Cr before tax, so a 791 Cr profit on 430 Cr of income).
+    Kept where the filing itself proves the profit (28 Dec 2026):
+    - the slip is in the owners' share: the profit has the sign of the earnings per share (Dalmia Bharat, Sep 2025); the owners' share
+      is blanked instead;
+    - the slip is in the earnings per share: the profit is what is left of income after expenses, one-offs and tax, and the owners'
+      share has its sign (Swiggy, June 2025: a loss of 1,197 Cr beside +5.04 a share);
+    - a profit above the income that agrees with its earnings per share at the company's usual number of shares (a gain on a business
+      sold, shown outside the income line)."""
     if df.empty:
         return df
     df = df.copy()
@@ -519,6 +553,18 @@ def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
         base = own.where(own.notna() & own.ne(0), p)
         sign = (base * eps < 0) & base.abs().gt(1e7) & eps.abs().gt(.1)
         unit = p.abs().gt(1e7) & (p.abs() > income) & ((p - before).abs() > income) & ~sign
+        owners_slip = sign & own.notna() & own.ne(0) & (p * eps > 0)
+        worked = num(f'{a}_total_income') - num(f'{a}_total_expenses')
+        near = lambda x, y: (x - y).abs() <= pd.concat([y.abs() * .02, income * .002], axis=1).max(axis=1)   # noqa: E731
+        one_off = num(f'{a}_exceptional_items').fillna(0)
+        adds = (near(worked, before) | near(worked + one_off, before) | near(worked - one_off, before)) & near(before - num(f'{a}_tax'), p)
+        eps_slip = sign & ~owners_slip & adds & (own.isna() | own.eq(0) | (own * p > 0))
+        usual = unit & _usual_shares(df, (base / eps).where(eps.abs().gt(.1) & (base * eps > 0)))
+        for m, why in ((owners_slip, 'the owners’ share has the wrong sign'), (eps_slip, 'the earnings per share has the wrong sign')):
+            reason = reason.mask(m, reason.where(reason.eq(''), reason + '; ') + {'quarter': 'quarter', 'ytd': 'year to date'}[a] + ': ' + why + ', the profit stands')
+        if owners_slip.any():
+            df[f'{a}_profit_owners'] = own.mask(owners_slip)
+        sign, unit = sign & ~owners_slip & ~eps_slip, unit & ~usual
         df[f'{a}_profit_filed'] = p
         df[f'{a}_profit'] = p.mask(sign | unit)
         name = {'quarter': 'quarter', 'ytd': 'year to date'}[a]

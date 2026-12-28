@@ -161,9 +161,13 @@ def _filings(ctx, sym, t, d, raises) -> pd.DataFrame:
     for r in tl.to_dict('records') if len(tl) else []:
         k, who = str(r['what']), w.person(r['who'], 60)
         v, px = c.num(r['value']), c.num(r['price'])
-        buy = 'buy' in k or 'bought' in str(r['text'])
+        buy = 'buy' in k or str(r['text']).startswith('bought')   # a block's text is "sold … · bought by …"
         title = f'{who} {"bought" if buy else "sold"}' if k in ('Insider buy', 'Insider sell', 'Staff trade', 'Bulk deal', 'Block deal') and who else 'Results, ' + str(r['who']).replace('Quarter to', 'quarter to') if k == 'Results' else \
             f'{who}: stake change' if k == 'SAST' else who if k == 'Corporate action' else f'{k}: {who}' if who else k
+        if k in ('Bulk deal', 'Block deal') and ' to ' in who and who.endswith(('buyer', 'buyers')):
+            title = f'{who.rpartition(" to ")[0]} sold to {who.rpartition(" to ")[2]}'
+        if k == 'SAST' and 'security' in str(r.get('sub') or ''):   # a lender's trustee: a pledge, not a purchase
+            title = f'{who}: shares held as loan security'
         if k == 'Staff trade':
             title = f'{who}, staff'
         if k == 'Results' and r.get('sub'):   # two filings of one quarter, told apart
