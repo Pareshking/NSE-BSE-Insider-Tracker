@@ -1,54 +1,26 @@
-"""RESULTS_BLANK: results filings with revenue and no profit in the table: can the profit be added up from the file's own lines (28 Dec 2026)?
-Tried first on the filings that give the total. Read only; companies, dates, tags and figures only."""
+"""NEW_HOLDERS: institutions "new above 1%" beside one that left with about the same shares: one holder under two spellings? (28 Dec 2026)
+Read only; funds, insurers and banks only, never a person."""
 import io
-import json
 
 import pandas as pd
-from clean_writer import list_keys
 from r2_writer import BUCKET
 
-from insiders_clean import results
-
-CONT, DISC = 'ProfitLossForPeriodFromContinuingOperations', 'ProfitLossFromDiscontinuedOperationsAfterTax'
-SHARE = 'ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod'
+from insiders_clean import public_holders as ph
 
 
 def run(r2) -> int:
-    pd.set_option('display.width', 250, 'display.max_columns', 40, 'display.max_rows', 200)
-    get = lambda k: pd.read_parquet(io.BytesIO(r2.get_object(Bucket=BUCKET, Key=k)['Body'].read()))   # noqa: E731
-    a = pd.concat([get(k) for k in list_keys(r2, 'archive/nse_events/results/') if k.endswith('.parquet')], ignore_index=True)
-    a = a[a['xbrl_status'].eq('ok')]
-    out, tags = [], {}
-    for r in a.itertuples():
-        p = json.loads(r.xbrl_json)
-        for part, ctx in zip(('quarter', 'ytd'), results.periods(p)):
-            f = results.same_period(p, ctx)
-            if CONT not in f and 'RevenueFromOperations' not in f:
-                continue
-            n = lambda t: f.get(t) if isinstance(f.get(t), float) else None   # noqa: E731
-            row = {'symbol': r.symbol, 'end': r.period_end, 'basis': r.consolidated, 'part': part, 'total': n('ProfitLossForPeriod'), 'cont': n(CONT), 'disc': n(DISC),
-                   'share': n(SHARE), 'net': n('NetMovementInRegulatoryDeferralAccountBalancesRelatedToProfitOrLossAndTheRelatedDeferredTaxMovement'), 'owners': n('ProfitOrLossAttributableToOwnersOfParent'),
-                   'tci': n('ComprehensiveIncomeForThePeriod'), 'oci': n('OtherComprehensiveIncomeNetOfTaxes'), 'eps': n('BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations')}
-            out.append(row)
-            if row['total'] is None:
-                for t, v in f.items():
-                    if 'Profit' in t or 'Comprehensive' in t:
-                        tags[t] = tags.get(t, 0) + 1
-                if r.symbol in ('LT', 'SWIGGY', 'DALBHARAT') and part == 'quarter':
-                    print(r.symbol, r.period_end, r.consolidated, {t: v for t, v in f.items() if 'Profit' in t or 'Comprehensive' in t or 'Earning' in t})
-    d = pd.DataFrame(out)
-    print('periods', len(d), 'with a total', int(d['total'].notna().sum()), 'without', int(d['total'].isna().sum()))
-    z = d.fillna({'disc': 0., 'share': 0., 'net': 0., 'oci': 0.})
-    has = z[z['total'].notna() & z['cont'].notna()]
-    for name, s in (('continuing + discontinued', has['cont'] + has['disc']), ('+ associates', has['cont'] + has['disc'] + has['share']), ('all income - other', has['tci'] - has['oci'])):
-        ok = (s - has['total']).abs() <= (has['total'].abs() * .001).clip(lower=1.1e5)
-        print(name, 'equals the total in', int(ok.sum()), 'of', len(has), round(ok.mean(), 4), '; with associates not nil', round(ok[has['share'].ne(0)].mean(), 4), int(has['share'].ne(0).sum()))
-    m = z[z['total'].isna()]
-    print('\nwithout a total: with continuing', int(m['cont'].notna().sum()), 'with all income', int(m['tci'].notna().sum()))
-    s1, s2 = m['cont'] + m['disc'], m['cont'] + m['disc'] + m['share']
-    t2 = m['tci'] - m['oci']
-    near = lambda x, y: ((x - y).abs() <= (y.abs() * .001).clip(lower=1.1e5))   # noqa: E731
-    print('cont+disc agrees with all income - other:', int(near(s1, t2).sum()), '; with associates:', int(near(s2, t2).sum()), 'of', int(t2.notna().sum()))
-    print(m[~near(s1, t2) & ~near(s2, t2)].head(40).to_string())
-    print(sorted(tags.items(), key=lambda kv: -kv[1])[:40])
+    H = pd.concat([pd.read_parquet(io.BytesIO(r2.get_object(Bucket=BUCKET, Key=f'clean/current/{t}.parquet')['Body'].read())) for t in ('public_holders', 'bse_public_holders')], ignore_index=True)
+    print(H['type'].value_counts().to_dict())
+    c = ph.changes(H[H['type'].isin(['mf', 'insurance', 'banks_fi', 'fpi', 'aif', 'pension'])])
+    print(c['change'].value_counts().to_dict())
+    new, gone = c[c['change'].eq('new')], c[c['change'].eq('exited')]
+    m = new.merge(gone, on=['isin', 'type'], suffixes=('', '_g'))
+    m['r'] = m['shares'] / m['prev_shares_g']
+    m = m[m['r'].between(.7, 1.4)]
+    m['word'] = m['holder_key'].str.split('-').str[0].eq(m['holder_key_g'].str.split('-').str[0])
+    print('pairs', len(m), 'first word same', int(m['word'].sum()))
+    for w, g in m.groupby('word'):
+        print('\nfirst word same' if w else '\nfirst word differs', g['type'].value_counts().to_dict())
+        for r in g.sort_values('pct_of_company', ascending=False).head(70 if w else 45).itertuples():
+            print(f'{str(r.symbol)[:11]:12}{r.type:10}{r.r:.3f}  {r.holder_key_g[:62]:63}-> {r.holder_key[:62]}')
     return 0
