@@ -1337,12 +1337,23 @@ def _shortened(a: list[str], b: list[str]) -> bool:
     return len(a) == len(b) or len(a[-1]) < len(b[len(a) - 1])
 
 
+# One company under its old and new name, the share by one and its future by the other (keys of `name_key`; Sundaram, JM and
+# ICICI files, 28 Dec 2026). Each is an official change of name of the same listed company.
+RENAMED = {'zomato': 'eternal', 'gujaratambujacement': 'ambujacements', 'nationalbuildingconstruction': 'nbcc', 'ruralelectrification': 'rec',
+           'ltimindtree': 'ltm', 'vedantapresesasterlite': 'vedanta'}
+
+
+def _match_key(name) -> str:
+    k = name_key(name)
+    return next((new for old, new in RENAMED.items() if k == old or (len(old) > 14 and k.startswith(old))), k)   # a long name is often cut mid-date
+
+
 def _match(futures: pd.DataFrame, equity: pd.DataFrame, symbols: dict | None = None) -> pd.DataFrame:
     """ISIN and the scheme's shares for each future, by `name_key` against the same scheme's equity lines; then by the exchange's ticker
-    (`symbols`: ticker -> ISIN; Aditya Birla files 'M&M_(27/01/2026)'), then by a name cut short (`_shortened`)."""
-    eq = equity.assign(_k=equity['name'].map(name_key))
+    (`symbols`: ticker -> its ISINs; Aditya Birla files 'M&M_(27/01/2026)'), then by a name cut short (`_shortened`)."""
+    eq = equity.assign(_k=equity['name'].map(_match_key))
     by = eq.groupby(['scheme', '_k']).agg(isin=('isin', 'first'), scheme_shares=('quantity', 'sum')).reset_index()
-    f = futures.assign(_k=futures['future'].map(name_key)).merge(by, on=['scheme', '_k'], how='left')
+    f = futures.assign(_k=futures['future'].map(_match_key)).merge(by, on=['scheme', '_k'], how='left')
     # a misspelt or shortened name ('Divis Labarotories', 'Eicher Motor'): one equity line in the same scheme only
     for i in f.index[f['isin'].isna()]:
         hit = by[(by['scheme'] == f.at[i, 'scheme']) & by['_k'].map(lambda k: _close_key(f.at[i, '_k'], k))]
@@ -1354,7 +1365,8 @@ def _match(futures: pd.DataFrame, equity: pd.DataFrame, symbols: dict | None = N
         if g is None:
             continue
         ticker = re.sub(r'\s+(?:ltd|limited)\W*$', '', _CONTRACT.sub(' ', str(f.at[i, 'future'])).strip(' ._'), flags=re.I).strip().upper()
-        hit = g[g['isin'].eq((symbols or {}).get(ticker))]
+        own = (symbols or {}).get(ticker) or ()   # a split gives a company a new ISIN: every one it has had
+        hit = g[g['isin'].isin([own] if isinstance(own, str) else list(own))]
         if hit.empty:
             w = _words(f.at[i, 'future'])
             hit = g[g['name'].map(lambda n: _shortened(w, _words(n)))]

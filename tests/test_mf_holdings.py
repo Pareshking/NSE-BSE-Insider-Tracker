@@ -630,6 +630,16 @@ def test_futures_named_by_ticker_or_cut_short_are_matched():
     assert not m._shortened(m._words('Tata Motors Limited 27/01/2026'), m._words('Tata Motors Passenger Vehicles Limited'))
 
 
+def test_futures_under_a_companys_other_name_or_its_older_isin_are_matched():
+    """Sundaram holds 'Zomato Ltd' and sells 'Eternal Ltd ( Previously named as Zomato Ltd )'; Kotak Bank's ISIN changed at its split of January 2026."""
+    eq = pd.DataFrame([('F', 'INE758T01015', 'Zomato Ltd', 700.0), ('F', 'INE079A01024', 'Ambuja Cements Ltd', 50.0), ('F', 'INE095N01031', 'NBCC (India) Limited', 9.0),
+                       ('F', 'INE020B01018', 'REC Limited', 8.0), ('F', 'INE237A01028', 'Kotak Mahindra Bank Limited', 7.0)], columns=['scheme', 'isin', 'name', 'quantity'])
+    names = ['Eternal Ltd ( Previously named as Zomato Ltd ) FEB-2026', 'Gujarat Ambuja Cement Co.Ltd FEB-2026', 'National Building Construction Corp Ltd. 27/01/2',
+             'Rural Electrification Corpor Mar26', 'KOTAKBANK_(30/12/2025)']
+    f = pd.DataFrame({'scheme': 'F', 'future': names, 'futures_qty': -5.0})
+    assert m._match(f, eq, {'KOTAKBANK': ['INE237A01028', 'INE237A01036']})['isin'].tolist() == eq['isin'].tolist()
+
+
 def test_only_the_empty_rows_at_the_end_are_dropped():
     assert m._to_last_filled([('a', None), (None, None), ('b', 1), (None, None), (None, None)]) == [('a', None), (None, None), ('b', 1)]
     assert m._to_last_filled([(None,)]) == []
