@@ -2,6 +2,7 @@
 
     ROWS|clean/current/bse_results.parquet|isin=INE701G01012;INE094B01013|period_end;xbrl_status
     ROWS|clean/current/bse_sast.parquet|isna=isin;group=company
+    ROWS|archive/mf_schemes/||xtab=amc;month;scheme_key
     BIG_NO_RESULT      every large NSE company without a September 2026 result: what BSE's archive holds of it
 
 Logs are public: columns that can name a person are never printed.
@@ -19,7 +20,17 @@ NAMES = re.compile(r'person|holder|client|acquirer|seller|name|pan|address|json|
 
 def rows(r2, spec: str) -> None:
     _, key, where, cols = (spec.split('|') + ['', ''])[:4]
-    df = read_parquet(r2, key)
+    if key.endswith('/'):      # every file under it, `file` and `folder` as columns
+        from concurrent.futures import ThreadPoolExecutor
+
+        from clean_writer import list_keys
+        keys = [k for k in list_keys(r2, key) if k.endswith('.parquet')]
+        with ThreadPoolExecutor(16) as ex:
+            got = list(ex.map(lambda k: read_parquet(r2, k), keys))
+        df = pd.concat([d.assign(file=k.rsplit('/', 1)[1][:-8], folder=k.rsplit('/', 2)[1]) for k, d in zip(keys, got) if d is not None and len(d)],
+                       ignore_index=True)
+    else:
+        df = read_parquet(r2, key)
     if df is None:
         print(f'{key}: not there')
         return
@@ -30,6 +41,9 @@ def rows(r2, spec: str) -> None:
         for part in where.split('&'):      # month=2026-07&isin=A;B : every part must hold
             col, vals = part.split('=', 1)
             df = df[df[col].astype(str).isin(re.split('[;,]', vals))]
+    if cols.startswith('xtab='):       # xtab=amc;month;scheme_key : for each amc and month, how many different scheme_key
+        r, c, v = re.split('[;,]', cols[5:])
+        return print(df.groupby([r, c])[v].nunique().unstack(fill_value=0).to_string(max_rows=None))
     if where.startswith('group='):     # how many rows each value of a column has
         return print(df.groupby(re.split('[;,]', where[6:]), dropna=False).size().sort_values(ascending=False).head(80).to_string())
     keep = [c for c in (re.split('[;,]', cols) if cols else df.columns) if c in df.columns and not NAMES.search(c)]

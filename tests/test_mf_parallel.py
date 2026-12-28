@@ -126,9 +126,9 @@ def test_houses_that_use_the_browser_are_named():
 
     from collectors.mf_portfolios import apis2
     from collectors.mf_portfolios.houses import BY_KEY
-    for k in ('sbi', 'nps_lic', 'bandhan', 'mahindra', 'edelweiss', 'jmf'):
+    for k in ('sbi', 'nps_lic', 'bandhan', 'mahindra', 'jmf'):
         assert mp.uses_browser(BY_KEY[k]), k
-    for k in ('hdfc', 'canara', 'invesco', 'hsbc', 'sundaram', 'icici', 'nippon', 'nps_sbi', 'bajaj', 'whiteoak'):
+    for k in ('hdfc', 'canara', 'invesco', 'hsbc', 'sundaram', 'icici', 'nippon', 'nps_sbi', 'bajaj', 'whiteoak', 'edelweiss'):
         assert not mp.uses_browser(BY_KEY[k]), k
     # every apis2 function that opens the browser is one of BROWSER_READERS or called only by one
     src = inspect.getsource(apis2)

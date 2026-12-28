@@ -50,10 +50,18 @@ class House:
                                  # and another statement of the house for the same day holds every scheme
 
 
+def misspelt(name: str) -> str:
+    """A month's full name, or with two neighbouring letters swapped or one letter left out, as a regex. Samco filed eight of its thirteen
+    April 2026 workbooks as 'Apirl' and they read as not there. The first letter stands; March and shorter names lose no letter."""
+    swaps = {name[:i] + name[i + 1] + name[i] + name[i + 2:] for i in range(1, len(name) - 1)} if len(name) >= 5 else set()
+    drops = {name[:i] + name[i + 1:] for i in range(1, len(name))} if len(name) >= 6 else set()
+    return '(?:' + '|'.join([name, *sorted((swaps | drops) - {name})]) + ')'
+
+
 def month_tokens(month: str) -> re.Pattern:
     """A regex that matches a reference to the month-end of `month` ('2026-10')."""
     y, m = (int(x) for x in month.split('-'))
-    full, short = calendar.month_name[m].lower(), calendar.month_abbr[m].lower()
+    full, short = misspelt(calendar.month_name[m].lower()), calendar.month_abbr[m].lower()
     last = calendar.monthrange(y, m)[1]
     yy = f'{y % 100:02d}'
     if m == 9:
@@ -89,6 +97,8 @@ def candidates(links: list[tuple[str, str]], month: str, house: House) -> list[s
         score = (2 if 'monthly' in hay else 0) + (2 if re.search(r'all[ -_]?schemes?|consolidat|combined', hay) else 0) \
             + (1 if 'portfolio' in hay else 0)
         scored.append((score, href))
+    if any(FILE.search(h) for _, h in scored):      # 360 ONE, April and June 2026: 'Notice - Monthly Portfolio' (a PDF) came before the workbook
+        scored = [(s, h) for s, h in scored if not re.search(r'\.pdf(?:\?|#|$)', h, re.I)]
     seen, out = set(), []
     for _, h in sorted(scored, key=lambda x: -x[0]):
         if h not in seen:
@@ -161,7 +171,7 @@ def links_plain(url: str, session=None, timeout: int = 60) -> list[tuple[str, st
 
 # The process's one headless browser. Playwright's sync API runs its event loop on the calling thread, so a second
 # sync_playwright() while one is started raises "It looks like you are using Playwright Sync API inside the asyncio
-# loop": the collector's browser (render=True houses) and the list readers that drive a page (Edelweiss, Bandhan,
+# loop": the collector's browser (render=True houses) and the list readers that drive a page (Bandhan,
 # Mahindra Manulife in apis2.py) must share one, never start their own beside it.
 _PW: dict = {}
 
