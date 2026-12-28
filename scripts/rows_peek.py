@@ -37,6 +37,9 @@ def rows(r2, spec: str) -> None:
     if df is None:
         print(f'{key}: not there')
         return
+    for c in ('date', 'trade_date', 'transaction_date', 'trade_date_to', 'broadcast_ts'):     # `ym`: the row's month, for xtab and group
+        if c in df and 'ym' not in df:
+            df = df.assign(ym=pd.to_datetime(df[c], errors='coerce').dt.strftime('%Y-%m'))
     if where.startswith('isna='):
         col, _, where = where[5:].partition(';')
         df = df[df[col].isna()]
