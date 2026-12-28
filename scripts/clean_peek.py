@@ -7,6 +7,7 @@ Prints only; writes nothing to R2, calls no exchange.
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
