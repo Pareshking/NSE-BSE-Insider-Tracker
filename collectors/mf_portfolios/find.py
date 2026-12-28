@@ -42,6 +42,8 @@ class House:
     pages: Callable[[str], list] | None = None   # month -> page addresses, for a page that lists one month at a time
                                  # (its links name no month, so the month is added to their text)
     browser_fetch: bool = False  # download through the browser (a site whose certificate chain only a browser completes)
+    own_name: bool = False       # ask under the client's own name (python-requests), not as a browser: the site refuses a
+                                 # script that says it is a browser and serves one that says what it is (HDFC Pension)
     needs_india_runner: bool = False   # the site answers machines in India only (geography, not a bot check): left out
                                  # of the default run; read by hand with --house from a runner located in India
     index: str | None = None     # the house's name in Advisorkhoj's link index (INDEX), the second place to look when
@@ -156,11 +158,11 @@ def raise_for_status(r) -> None:
     r.raise_for_status()
 
 
-def links_plain(url: str, session=None, timeout: int = 60) -> list[tuple[str, str]]:
+def links_plain(url: str, session=None, timeout: int = 60, ua: str | None = UA) -> list[tuple[str, str]]:
     import requests
     from bs4 import BeautifulSoup
     s = session or requests.Session()
-    r = s.get(url, headers={'User-Agent': UA}, timeout=timeout)
+    r = s.get(url, headers={'User-Agent': ua} if ua else None, timeout=timeout)
     raise_for_status(r)
     soup = BeautifulSoup(r.text, 'lxml')
     out = [(a.get_text(' ', strip=True), urljoin(r.url, a['href'])) for a in soup.find_all('a', href=True)]

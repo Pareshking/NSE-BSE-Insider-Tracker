@@ -119,3 +119,10 @@ fund and its shares (`qip_allottees`), so they are taken off by name (`mf_stock_
 4,462, left 7,645; July 31,250, 11,598, 11,952, left 7,701. SEBI's own list also has days too small to be a full day's trades: 15 May (93 Cr), 27 May (2,163), 31 July (84), 5 August (451),
 29 September (1,513), 19 October (166), and none for 24 July and 6 November; the page says so. What is left cannot be named from any filing: units of ETFs made from shares handed over are one
 possible cause, not proved. Not adjusted, said on the page.
+
+## HDFC Pension refused us, DSP Pension was never on our list (28 Dec 2026)
+- **HDFC Pension** (hdfcpension.com, robots.txt allows everything) answers 403 to a script that says it is a browser and 200 to one under its own name. `House.own_name` asks as python-requests.
+  14 of 14 months read (67,958 Cr of shares in October 2025, 95,571 Cr in November 2026). Its sheets sometimes carry another sheet's title, so the scheme is the tab's name.
+- **DSP Pension** is on NPS Trust's list (npstrust.org.in/pfs-under-nps) and lists every month at dsppension.com/public-disclosures: 14 of 14 (3,059 Cr to 3,528 Cr).
+- **Max Life Pension** is not on that list any more, so nothing is missing there. **Kotak and UTI** show a browser check: stopped. **Tata**: the Portfolio tab stays on "Loading documents".
+Lesson: read the regulator's list again before calling a house missing.

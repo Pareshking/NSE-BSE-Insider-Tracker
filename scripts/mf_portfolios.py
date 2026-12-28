@@ -177,7 +177,7 @@ def run_houses(houses, work, workers: int | None = None) -> list:
 SAVED_FILES = Path(find.__file__).parent / 'saved_files'
 
 
-def _download(url: str, timeout: int = 180) -> tuple[bytes, str | None, int]:
+def _download(url: str, timeout: int = 180, ua: str | None = find.UA) -> tuple[bytes, str | None, int]:
     """The file's bytes, type and HTTP status. A house whose file server refuses this machine (Edelweiss, 28 Dec 2026): the file as it was
     downloaded from the same address in a cloud session, when it is in saved_files (scripts/mf_saved_lists.py; never in main)."""
     import requests
@@ -185,7 +185,7 @@ def _download(url: str, timeout: int = 180) -> tuple[bytes, str | None, int]:
     kept = SAVED_FILES / unquote(url.split('?')[0].rsplit('/', 1)[-1])
     if kept.is_file():
         return kept.read_bytes(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 200
-    r = requests.get(url, headers={'User-Agent': find.UA}, timeout=timeout)
+    r = requests.get(url, headers={'User-Agent': ua} if ua else None, timeout=timeout)
     return r.content, r.headers.get('Content-Type'), r.status_code
 
 
@@ -196,6 +196,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
     out = []
     links = []
     page_error = None
+    own = {'ua': None} if house.own_name else {}   # asked under the client's own name
     index: dict = {}   # the index's links (find.INDEX), read once, the first time the house's own page gives no file
 
     def from_index(month: str) -> tuple[list[str], str | None]:
@@ -208,7 +209,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
 
     if house.api is None and house.pages is None:
         try:
-            links = find.links_rendered(house.page, browser, house.click) if house.render else find.links_plain(house.page)
+            links = find.links_rendered(house.page, browser, house.click) if house.render else find.links_plain(house.page, **own)
         except Exception as exc:  # noqa: BLE001
             page_error = f'page not read ({type(exc).__name__}: {exc})'[:300]
             if not house.index:
@@ -251,7 +252,7 @@ def collect_house(house, months: list[str], browser=None) -> list[dict]:
         read: dict = {}   # each file's bytes once: a house can post one file at two addresses (Bandhan, September 2026)
         for u in urls:
             try:
-                body, ctype, status = find.fetch_rendered(u, browser) if house.browser_fetch else _download(u)
+                body, ctype, status = find.fetch_rendered(u, browser) if house.browser_fetch else _download(u, **own)
             except Exception as exc:  # noqa: BLE001
                 reports.append({'url': u, 'error': f'{type(exc).__name__}: {exc}'[:200]})
                 continue

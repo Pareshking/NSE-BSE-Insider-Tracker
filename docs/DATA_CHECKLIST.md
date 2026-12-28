@@ -117,7 +117,7 @@ Row counts were taken on 28 December, evening.
 | Bandhan funds | Two funds of Dec 2025 (Innovation, Multi Asset Allocation) | Their page gives no file; November's holdings stand in, marked |
 | Edelweiss funds | May 2026 | The month's file |
 | Aditya Birla | April 2026 futures | The month's derivatives sheet |
-| Pension funds: HDFC, UTI, Max Life, Kotak, Tata | All months | The monthly holdings from each site; UTI shows a browser check, not got round |
+| Pension funds: Kotak, UTI, Tata | All months | The monthly holdings from each site; Kotak and UTI show a browser check, not got round; Tata's list does not load |
 | Shareholding | 12 company-quarters with no figures file at NSE | BSE's filing for the same quarter |
 | Mutual fund flows by day | 24 Jul, 6 Nov, 1, 4 and 18 Dec blank at SEBI | Nothing to fetch; asked again each night |
 | Domestic flows by day | Before about mid October 2026 | NSE gives the current day only; no official past list found |

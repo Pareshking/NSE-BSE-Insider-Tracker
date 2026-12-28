@@ -797,3 +797,25 @@ def test_a_scheme_short_a_future_takes_nothing_off_the_other_schemes():
     out, s = m.net_hedges(h, sc, None)
     assert out[['shares', 'active_shares', 'value_lakh']].iloc[0].tolist() == [100.0, 80.0, 1000.0]
     assert s['shares'].tolist() == [80.0, 20.0, 0.0]
+
+
+def test_hdfc_pension_schemes_go_by_the_sheet_not_a_left_over_title():
+    """HDFC Pension, October 2026: the Sanchay sheet still says 'SCHEME NPS VATSALYA'; every sheet's first line names the manager."""
+    def sheet(title, q):
+        return [[], ['PENSION FUND MANAGER NAME :   HDFC PENSION FUND MANAGEMENT LIMITED '], ['STATEMENT AS ON : 31 OCTOBER 2026'],
+                ['DETAILS OF PORTFOLIO  FOR  - ' + title],
+                ['PARTICULARS', 'ISIN NO.', 'INDUSTRY', 'QUANTITY', 'TOTAL MARKET VALUE', '% OF PORTFOLIO', 'RATINGS'],
+                ['ICICI Bank Ltd', 'INE090A01021', 'Banks', q, q * 1398, 0.05]]
+    df, _ = m.parse_workbook(_book({'Scheme Vatsalya': sheet('SCHEME NPS VATSALYA', 46584), 'Scheme Sanchay': sheet('SCHEME NPS VATSALYA', 477)}),
+                             'monthly-website-forms-oct-26.xlsx', value_unit='rupee')
+    assert df.set_index('scheme')['quantity'].to_dict() == {'Scheme Vatsalya': 46584, 'Scheme Sanchay': 477}
+
+
+def test_hdfc_pension_is_asked_under_our_own_name(monkeypatch):
+    from collectors.mf_portfolios import find
+    from collectors.mf_portfolios.houses import HOUSES
+    import scripts.mf_portfolios as mp
+    asked = {}
+    monkeypatch.setattr(find, 'links_plain', lambda url, **k: asked.update(k) or [])
+    mp.collect_house(next(h for h in HOUSES if h.key == 'nps_hdfc'), ['2026-10'])
+    assert asked == {'ua': None}
