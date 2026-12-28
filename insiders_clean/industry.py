@@ -2,9 +2,11 @@
 
 Both exchanges publish the same four-level scheme (macro-economic sector > sector > industry > basic industry):
 
-* NSE: `/api/quote-equity?symbol=SYM`, key `industryInfo` with `macro`, `sector`, `industry`, `basicIndustry`.
-  One call per symbol. NSE refused this code's container (Akamai 403, 19 Nov 2026), so it is read from GitHub's
-  runners like every other NSE collector.
+* NSE: the address its quote page uses since the page was rebuilt, `/api/NextApi/apiClient/GetQuoteApi` with
+  `functionName=getMetaData&symbol=SYM` (its series) and `functionName=getSymbolData&marketType=N&series=EQ&symbol=SYM`:
+  `equityResponse[0].secInfo` has `macro`, `sector`, `industryInfo` and `basicIndustry` (28 Dec 2026; a wrong series is a
+  404). The old `/api/quote-equity` (`industryInfo` as a block) answers 403 everywhere and is read from raw only. What the
+  runners were refused was read in a cloud session and is in reference_data/nse_industry.csv (`saved_rows`).
 * BSE: `ComHeadernew/w?quotetype=EQ&scripcode=CODE&seriesid=`, the header of BSE's quote page, with `Sector`,
   `IndustryNew`, `IGroup`, `ISubGroup` (ABB, 500002: Industrials / Capital Goods / Electrical Equipment / Heavy
   Electrical Equipment, the same four names as NSE's). One call per scrip, fetched 19 Nov 2026 (fixtures in
@@ -58,6 +60,13 @@ def parse_nse(payload, symbol: str) -> dict:
     """One quote-equity answer -> an archive row (without fetched_at)."""
     row = {'nse_symbol': str(symbol).strip().upper(), 'isin': None, **{k: None for k in LEVELS}, 'status': 'error'}
     if not isinstance(payload, dict):
+        return row
+    if 'equityResponse' in payload:        # the quote page's address since 2026
+        one = (payload['equityResponse'] or [None])[0]
+        meta, sec = ((one or {}).get(k) if isinstance((one or {}).get(k), dict) else {} for k in ('metaData', 'secInfo'))
+        row.update(isin=_v(meta.get('isinCode')), macro=_v(sec.get('macro')), sector=_v(sec.get('sector')), industry=_v(sec.get('industryInfo')),
+                   basic_industry=_v(sec.get('basicIndustry')))
+        row['status'] = 'not_found' if not one else OK if any(row[k] for k in LEVELS) else 'no_industry'
         return row
     info = payload.get('info') if isinstance(payload.get('info'), dict) else {}
     meta = payload.get('metadata') if isinstance(payload.get('metadata'), dict) else {}
@@ -126,7 +135,8 @@ def parse_raw(exchange: str, record: dict, body: bytes | None) -> dict | None:
     except ValueError:
         payload = None   # an HTML page where JSON was due: the fetch recorded it as `error` too
     if exchange == 'nse':
-        if '/api/quote-equity' not in str(record.get('url') or ''):
+        url = str(record.get('url') or '')
+        if '/api/quote-equity' not in url and 'functionName=getSymbolData' not in url:
             return None
         key = _v(covers.get('symbol')) or _v(_key_from_url(record.get('url'), 'symbol'))
         row = parse_nse(payload, key) if key else None
@@ -172,6 +182,15 @@ def merge(old: pd.DataFrame | None, new: pd.DataFrame | None, key: str, columns)
     df['fetched_at'] = pd.to_datetime(df['fetched_at'])
     df[key] = df[key].astype(str)
     return df.sort_values('fetched_at', kind='stable').drop_duplicates(key, keep='last').reset_index(drop=True)
+
+
+def saved_rows(path) -> pd.DataFrame | None:
+    """reference_data/nse_industry.csv (NSE's answers read in a cloud session, `read_on` a day each) as archive rows."""
+    from pathlib import Path
+    if not Path(path).exists():
+        return None
+    d = pd.read_csv(path, dtype=str)
+    return d.assign(status=OK, fetched_at=pd.to_datetime(d['read_on'])).reindex(columns=NSE_ARCHIVE_COLUMNS)
 
 
 def _letters(x) -> str:

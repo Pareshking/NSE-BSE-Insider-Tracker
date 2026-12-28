@@ -19,6 +19,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
+import industry as industry_run  # noqa: E402
+
 from insiders_clean import industry as I  # noqa: E402
 
 FIX = ROOT / 'tests' / 'fixtures' / 'industry'
@@ -439,3 +441,34 @@ def test_index_lists_are_kept_when_the_site_does_not_answer(tmp_path, monkeypatc
     assert rep['nse_index']['ind_niftysmelist.csv'] == 2 and 'not read' in rep['nse_index']['ind_niftytotalmarket_list.csv']
     ind.index_lists(r2, {}, lambda u: type('R', (), {'status_code': 403, 'content': b''})())
     assert len(_pq(r2, ind.INDEX_KEY)) == 2
+
+
+def test_the_quote_pages_own_address_gives_four_levels():
+    """28 Dec 2026: NSE's rebuilt quote page asks GetQuoteApi; an SME share answers under its own series (SM), EQ is a 404."""
+    answer = {'equityResponse': [{'metaData': {'isinCode': 'INE124401014', 'symbol': 'AARADHYA', 'series': 'SM'},
+                                  'secInfo': {'macro': 'Commodities', 'sector': 'Forest Materials', 'industryInfo': 'Paper Forest & Jute Products', 'basicIndustry': 'Paper & Paper Products'}}]}
+    r = I.parse_nse(answer, 'AARADHYA')
+    assert [r[k] for k in ('isin', 'status', *I.LEVELS)] == ['INE124401014', 'ok', 'Commodities', 'Forest Materials', 'Paper Forest & Jute Products', 'Paper & Paper Products']
+    assert I.parse_nse({'equityResponse': []}, 'X')['status'] == 'not_found'
+    asked = []
+
+    class NSE:
+        _warm, calls, s = True, 0, type('S', (), {'headers': {}})()
+
+        def get(self, url, **k):
+            asked.append(url)
+            return {'activeSeries': ['SM']} if 'getMetaData' in url else answer
+    df = industry_run.fetch_nse(['AARADHYA'], {}, float('inf'), nse=NSE())
+    assert df['basic_industry'].tolist() == ['Paper & Paper Products'] and 'series=SM' in asked[1]
+    rec = {'http_status': 200, 'url': asked[1], 'covers': {}, 'fetched_at_utc': '2026-12-28T05:00:00+00:00'}
+    assert I.parse_raw('nse', rec, json.dumps(answer).encode())['nse_symbol'] == 'AARADHYA'
+    assert I.parse_raw('nse', {**rec, 'url': asked[0]}, b'{}') is None
+
+
+def test_the_list_read_in_a_cloud_session_fills_the_archive_and_a_later_answer_wins(tmp_path):
+    f = tmp_path / 'x.csv'
+    f.write_text('nse_symbol,isin,macro,sector,industry,basic_industry,read_on\nABC,INE000A01001,M,S,I,B,2026-12-28\n')
+    old = I.saved_rows(f)
+    assert old['status'].tolist() == ['ok'] and I.saved_rows(tmp_path / 'none.csv') is None
+    new = old.assign(basic_industry='B2', fetched_at=pd.Timestamp('2027-02-01'))
+    assert I.merge(old, new, 'nse_symbol', I.NSE_ARCHIVE_COLUMNS)['basic_industry'].tolist() == ['B2']
