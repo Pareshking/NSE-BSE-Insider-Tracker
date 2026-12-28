@@ -105,6 +105,9 @@ def _scheme(rows: list) -> str | None:
                     long_first = long_first or str(c).strip()
     if stated and (first is None or re.match(r'\W*an? open', first, re.I)):   # a description under the title is not the name
         return stated
+    if not (first or long_first or index):   # one cell of several lines: 'HSBC Mutual Fund\nHSBC Nifty 50 Index Fund\n...(An open-ended ...' (June 2026 on)
+        lined = [[x] for r in rows[:SCHEME_SCAN] for c in r if isinstance(c, str) and '\n' in c.strip() for x in c.splitlines()]
+        return _scheme(lined) if lined else None
     return first or long_first or index
 
 
