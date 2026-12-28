@@ -219,3 +219,16 @@ def test_issue_tables_take_the_symbols_current_isin():
     assert list(p['isin']) == ['INE086A01029', 'INE467B01029', 'INE000X01011']   # a symbol not in the list stays as filed
     assert p.loc[0, 'isin_filed'] == 'INE086A01011' and pd.isna(p.loc[1, 'isin_filed'])
     assert tables['preferential_allottees'].loc[0, 'isin'] == 'INE086A01029'
+
+
+def test_issue_tables_leave_a_replaced_isin_of_a_bse_only_or_renamed_company():
+    """A BSE-only row's symbol is its BSE code; a renamed company's is its old symbol (28 Dec 2026)."""
+    sec = pd.DataFrame({'nse_symbol': [None, None, 'NEWNAME', 'NEWNAME', None], 'bse_code': ['512038', '512038', '539807', '539807', '500001'],
+                        'isin': ['INE887D01024', 'INE887D01016', 'INE483S01038', 'INE483S01020', 'INE000Z01011'],
+                        'market_cap': [5e9, None, 7e9, None, None]})
+    tables = {'preferential': pd.DataFrame({'app_id': ['1', '2', '3', '4'], 'symbol': ['512038', 'OLDNAME', '500001', '512038'],
+                                            'isin': ['INE887D01016', 'INE483S01020', 'INE000Z01011', 'INE887D01024']})}
+    assert issues.current_isins(tables, sec) == {'preferential': 2}
+    p = tables['preferential']
+    assert list(p['isin']) == ['INE887D01024', 'INE483S01038', 'INE000Z01011', 'INE887D01024']   # no live row: as filed
+    assert p.loc[0, 'isin_filed'] == 'INE887D01016' and pd.isna(p.loc[3, 'isin_filed'])
