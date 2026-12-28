@@ -62,3 +62,6 @@ and add a line the same day a new one works. A workaround finds the real figure 
 ## Still shut
 - **Invesco's list** (`/api/CompleteMonthlyHoldings`): 403 from this container and, on 27 Dec 2026, from GitHub, with a current browser's name too. Not asked
   again that day. It answered on 19 November; if it refuses in January its month is named missing.
+- **Baroda BNP Paribas, October 2025 to September 2026**: its page offers the latest month alone; only October and November 2026 are held. On 28 Dec 2026 the site
+  timed out for GitHub, reset this container and answered 503 to a reader's fetch, and the public web archive cannot be reached from here. The house stays unseen in those
+  months, never counted as a sale. December's file is taken in January's run as usual.
