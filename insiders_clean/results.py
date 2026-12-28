@@ -280,30 +280,74 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
 ADDITIVE = [k for k in SUMMARY if not k.startswith('eps_')]
 
 
-def _unit_by_year_sum(df: pd.DataFrame) -> pd.Series:
-    """The power of ten a whole filing is out by, from the year's own sum: the year to date before it, plus its quarter, is its
-    year to date only when both are multiplied by it (Navneet Education: 1,291 Cr to December + 100 x 4.30 = 100 x 17.21, to
-    0.5%). The quarter's revenue against the company's other filings must say the same, so a right filing after a wrong one is
-    left alone. NaN where nothing is out, or it cannot be told."""
-    out = pd.Series(float('nan'), index=df.index)
+def _year_links(df: pd.DataFrame) -> tuple[list, pd.Series, pd.Series]:
+    """What the year's own sums say each filing is out by: [set of factors, one a neighbour], with its basis and end. The year to date
+    of one filing plus the next filing's quarter is the next one's year to date; the factor that makes it so (to 0.5%) is 1 when both
+    are in one unit. A first quarter is its own year to date."""
+    said = [set() for _ in range(len(df))]
+    basis = df['consolidated'].astype(str).str.strip().str.lower() if 'consolidated' in df else pd.Series('', index=df.index)
+    end = pd.to_datetime(df['period_end'], errors='coerce') if 'period_end' in df else pd.Series(pd.NaT, index=df.index)
     if df.empty or not {'symbol', 'consolidated', 'period_end', 'ytd_start', 'quarter_revenue', 'ytd_revenue'} <= set(df.columns):
-        return out
+        return said, basis, end
     q, y = (pd.to_numeric(df[c], errors='coerce') for c in ('quarter_revenue', 'ytd_revenue'))
-    end, start = (pd.to_datetime(df[c], errors='coerce') for c in ('period_end', 'ytd_start'))
-    basis = df['consolidated'].astype(str).str.strip().str.lower()
-    x = pd.DataFrame({'q': q, 'y': y, 'end': end, 'start': start})
-    for _, g in x.groupby([df['symbol'].astype(str).str.upper(), basis]):
-        for i, r in g[(g['q'] > 0) & (g['y'] > g['q'])].iterrows():
-            before = g[g['start'].eq(r['start']) & g['end'].between(r['end'] - pd.Timedelta(days=100), r['end'] - pd.Timedelta(days=80)) & (g['y'] > 0)]
-            rest = g.drop(i)['q']
-            rest = rest[rest > 0]
-            if before['y'].nunique() != 1 or len(rest) < 3:
+    first = y.isna() & pd.to_datetime(df['ytd_start'], errors='coerce').isna()
+    start = pd.to_datetime(df['ytd_start'], errors='coerce')
+    if 'period_start' in df:
+        start = start.where(~first, pd.to_datetime(df['period_start'], errors='coerce'))
+    x = pd.DataFrame({'q': q, 'y': y.where(~first, q), 'end': end, 'start': start, 'n': range(len(df))})
+    x = x[(x['q'] > 0) & (x['y'] > 0) & x['start'].notna() & x['end'].notna()]
+    for _, g in x.groupby([df['symbol'].astype(str).str.upper().reindex(x.index), basis.reindex(x.index), x['start']]):
+        rows = list(g.itertuples())
+        for late in rows:
+            rest = late.y - late.q
+            if rest <= 0:
                 continue
-            f = before['y'].iloc[0] / (r['y'] - r['q'])
-            power = round(math.log10(f))
-            if power != 0 and abs(f / 10.0 ** power - 1) <= .005 and .4 <= rest.median() / r['q'] / 10.0 ** power <= 2.5:
-                out[i] = 10.0 ** power
+            for early in rows:
+                if not 80 <= (late.end - early.end).days <= 100:
+                    continue
+                f = early.y / rest                      # the later filing, multiplied by f, follows from the earlier one
+                power = round(math.log10(f))
+                if abs(f / 10.0 ** power - 1) <= .005:
+                    said[late.n].add(power)
+                    said[early.n].add(-power)
+    return said, basis, end
+
+
+def _unit_by_year_sum(df: pd.DataFrame, said: list, basis: pd.Series) -> pd.Series:
+    """The power of ten a whole filing is out by, from the year's own sum alone (Navneet Education: 1,291 Cr to December +
+    100 x 4.30 = 100 x 17.21). Its revenue against the company's other filings must say the same, so a right filing beside a
+    wrong one is left alone. NaN where nothing is out, or it cannot be told."""
+    out = pd.Series(float('nan'), index=df.index)
+    if 'quarter_revenue' not in df or not any(p - {0} for p in said):
+        return out
+    q = pd.to_numeric(df['quarter_revenue'], errors='coerce')
+    key = df['symbol'].astype(str).str.upper() + '|' + basis
+    for n, powers in enumerate(said):
+        if len(powers) != 1 or powers == {0}:
+            continue
+        i, power = df.index[n], next(iter(powers))
+        rest = q[(key == key[i]) & (q > 0)].drop(i, errors='ignore')
+        if len(rest) >= 3 and .4 <= rest.median() / q[i] / 10.0 ** power <= 2.5:
+            out[i] = 10.0 ** power
     return out
+
+
+def _tenfold_proved(df: pd.DataFrame, i, power: int, said: list, basis: pd.Series, end: pd.Series) -> bool:
+    """A filing ten times out looks just like a 1:10 split in a year of growth (Tata Investment, March 2025; E2E Networks, Sep 2026,
+    both right as filed), so it needs a proof that no share count enters: the year's own sum; or, when that is silent, another
+    filing of the same quarter (a revision, or the other basis) that agrees with the corrected figure and not with the typed one."""
+    p = said[df.index.get_loc(i)]
+    if 0 in p or (p and p != {power}):
+        return False
+    if p == {power}:
+        return True
+    q = pd.to_numeric(df['quarter_revenue'], errors='coerce')
+    same = (df['symbol'].astype(str).str.upper() == str(df.at[i, 'symbol']).upper()) & (end == end[i]) & (q > 0)
+    same[i] = False
+    ratio = q[same] / q[i]
+    if ((ratio > 1 / 4) & (ratio < 4)).any():
+        return False
+    return bool(((ratio / 10.0 ** power > 1 / 2.5) & (ratio / 10.0 ** power < 2.5)).any())
 
 
 def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
@@ -313,9 +357,11 @@ def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
     shares its profit and earnings per share imply against the median of theirs (within 15%). A split moves the second alone, a
     bad quarter the first alone. The factor is in `quarter_unit_factor` / `ytd_unit_factor`, the revenue and profit as typed in
     `..._revenue_typed` and `..._profit_typed`. Three other filings are needed; nothing else is touched.
-    Where the earnings per share is itself off, the year's own sum is the second witness (`_unit_by_year_sum`)."""
+    Where the earnings per share is itself off, the year's own sum is the second witness (`_unit_by_year_sum`).
+    Ten times out needs a proof of its own (`_tenfold_proved`): a 1:10 split looks the same."""
     df = df.copy()
-    by_year = _unit_by_year_sum(df)
+    said, basis, end = _year_links(df)
+    by_year = _unit_by_year_sum(df, said, basis)
     for a in ('quarter', 'ytd'):
         df[f'{a}_unit_factor'] = float('nan')
         need = {'symbol', 'consolidated', f'{a}_revenue', f'{a}_profit', f'{a}_eps_basic'}
@@ -336,6 +382,8 @@ def wrong_unit(df: pd.DataFrame) -> pd.DataFrame:
                 power = round(math.log10(by_shares))
                 if power == 0 or abs(by_shares / 10.0 ** power - 1) > .15 \
                         or not (.4 <= by_revenue / 10.0 ** power <= 2.5 or a == 'ytd' and df.at[i, 'quarter_unit_factor'] == 10.0 ** power):
+                    continue
+                if abs(power) == 1 and not _tenfold_proved(df, i, power, said, basis, end):
                     continue
                 df.loc[i, f'{a}_unit_factor'] = 10.0 ** power
         df[f'{a}_unit_factor'] = df[f'{a}_unit_factor'].fillna(by_year)

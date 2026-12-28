@@ -26,16 +26,19 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] Rights issues in prices, GICL's split and bonus, trust distributions, contradictory results and stake filings, repeated allotments (#387).
 - [x] Older trust distributions read from their stored line at every rebuild.
 - [ ] Rebuild after each merge: Clean only, NSE events (all), R2 storage (its BSE step), Precompute; then the audit again, before and after.
-- [ ] Shareholding: 3,028 NSE filings listed and not read; catch-up started 27 Dec, 300 a round.
+- [x] Shareholding: the 3,028 NSE filings listed and not read are read; none pending (12,406 of 12,440; the other 34 have no data file at NSE or a damaged one) (28 Dec, run 52206191414).
 - [x] Rights issues only BSE names: terms from the companies' listing filings on BSE (`collectors/bse/rights.py`).
 - [x] 28 Dec: NSE's own sector for its SME companies from the index company's member lists (532 companies).
 - [ ] Industry and basic industry of NSE-only companies (their sector is known now); NSE's quote page refuses our runners.
-- [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results). First catch-up to run after the merge.
+- [x] Results filed only with BSE: read from BSE's own XBRL (`collectors/bse/results.py`, workflow BSE results).
 - [x] Buyback prices and routes from the companies' own filings on BSE; pledges filed with BSE alone (`collectors/bse/offers.py`).
 - [x] Depository trade reports (promoters and 5%+ holders, every trade): collected, and the crossings no filing covers join the SAST table.
 - [x] 28 Dec: insider filings checked against the depositories' record row by row. No double count: filed holdings run on from one row to the next; the depositories leave out members under 5%. Fixed there: shares that come back within 15 days (107 flagged rows), promoter to promoter (543 rows, a transfer), promoters reported as ordinary holders.
-- [x] 28 Dec: results typed in the wrong unit (crores as lakhs) put right when revenue and shares implied by EPS agree on the factor (`results.wrong_unit`).
-- [x] 28 Dec: results of 843 BSE-only companies read (8,335 files, none failed); September 2026 missing for companies over Rs 500 Cr: 131 to 30, and those 30 are finance companies whose files were asked for at a wrong address (`readdress`, next BSE results run).
+- [x] 28 Dec: results typed in the wrong unit (crores as lakhs) put right when revenue and shares implied by EPS agree on the factor (`results.wrong_unit`), or the year's own sum says so (Navneet, #409). Ten times out needs a proof with no share count in it: three right filings had been changed (#410).
+- [x] 28 Dec: 18 more insider rows counted on both exchanges (Siemens' 1,160 Cr sale, IndoStar's 257 Cr allotment: another name and another kind) joined (#407). Five of Sasken's staff sales stay apart: name or value differs.
+- [x] 28 Dec: fund futures under a company's other name or older ISIN matched (Eternal / Zomato, NBCC, REC, Ambuja, Kotak Bank; #408); TRUST's March 2026 file read again (5 equity schemes, not 1).
+- [ ] Baroda BNP Paribas, Oct 2025 - Sep 2026: not to be had (`docs/WORKAROUNDS.md`, Still shut).
+- [x] 28 Dec: results of 843 BSE-only companies read (8,335 files, none failed); September 2026 missing for companies over Rs 500 Cr: 131 to 6, all newly listed.
 - [ ] 12-16 Oct 2026: BSE's depository list holds 81 trades for the week (a usual day has 130); the source itself is thin, asked again every Friday for 80 days.
 - [x] 28 Dec: 1,029 preferential issues at BSE-only companies; pledges of all 111 waiting BSE companies; partly paid lines (IN9...) joined to their company in the depository trades; a check of every date column.
 - [x] 28 Dec: BSE's stale results lists asked again until the due quarter is held; market cap of HMT and Shalimar Paints from all shares x price; old ISINs moved to today's.
@@ -82,7 +85,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
   - [x] April and May's 2.2 lakh Cr in "Which schemes": Motilal's 66 schemes read under one wrong name; the reader is fixed, its months are read again after the merge.
   - [ ] July 2026: ours stays well above SEBI's. Part is Adani Enterprises' 15,000 Cr sale to institutions (7 July), which no portfolio marks. The rest is not explained.
   - [ ] Invesco's site refuses us since 27 Dec (403): its December 2026 file may not come in January.
-- Open: results filed only with BSE; 63 companies with a BSE pledge filing not read; debt and cash are not collected.
+- Open: debt and cash are not collected.
 
 ## Everyone who is not an insider, 27 Dec 2026 (owner: "Have you checked what data we already have? How useful it is? Their Backtest?")
 
