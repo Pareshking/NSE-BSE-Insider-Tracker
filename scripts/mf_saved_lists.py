@@ -5,6 +5,10 @@
 Writes collectors/mf_portfolios/saved_lists.json, which the fund portfolio run reads (`houses._saved`): only addresses the
 house's own page gives, never a guessed one. A month a page has no file for is left out and named. WhiteOak's page draws its list
 from a JSON call; Bajaj's draws one month's links for each pick of its year and month lists, read in the installed browser.
+
+Edelweiss's file server refuses the runners too, so its file is downloaded here, into collectors/mf_portfolios/saved_files (ignored by
+git). Hand it to one run: commit it on a branch with `git add -f`, start "Mutual fund portfolios" on that branch (houses edelweiss, the
+month, refetch), then take the commit off the branch. It never goes to main.
 """
 from __future__ import annotations
 
@@ -56,21 +60,39 @@ def bajaj(month: str) -> list[str]:
     return find.candidates(links, month, find.House('bajaj', 'Bajaj', ''))
 
 
+def edelweiss(month: str) -> list[str]:
+    """Downloads the month's file; its name."""
+    from urllib.parse import unquote
+
+    import requests
+    from collectors.mf_portfolios.houses import BY_KEY
+    house, folder = BY_KEY['edelweiss'], LISTS.parent / 'saved_files'
+    folder.mkdir(exist_ok=True)
+    names = []
+    for u in find.candidates(house.api(month), month, house):
+        r = requests.get(u, headers={'User-Agent': find.UA}, timeout=180)
+        r.raise_for_status()
+        if r.content[:2] != b'PK':
+            raise ValueError('the answer is not a workbook')
+        names.append(unquote(u.rsplit('/', 1)[1]))
+        (folder / names[-1]).write_bytes(r.content)
+    return names
+
+
 def main(months: list[str]) -> int:
     lists = json.loads(LISTS.read_text())
     missing = 0
     for month in months:
-        for key, read in (('whiteoak', whiteoak), ('bajaj', bajaj)):
+        for key, read in (('whiteoak', whiteoak), ('bajaj', bajaj), ('edelweiss', edelweiss)):
             try:
                 urls = read(month)
             except Exception as exc:  # noqa: BLE001 -- one house's page must not cost the other's
                 urls, why = [], f'{type(exc).__name__}: {exc}'[:200]
             else:
                 why = 'no file for the month on the page'
-            if urls:
+            if urls and key != 'edelweiss':     # its file itself is kept, not the address
                 lists.setdefault(key, {})[month] = urls
-            else:
-                missing += 1
+            missing += not urls
             print(f'{key} {month}: ' + (f'{len(urls)} files' if urls else why))
     LISTS.write_text(json.dumps(lists, indent=1) + '\n')
     return 1 if missing else 0

@@ -216,7 +216,8 @@ EDELWEISS = 'https://www.edelweissmf.com/statutory/portfolio-of-schemes'   # ref
 # in turn; each file's address is the one its row starts downloading (the download itself is cancelled).
 BANDHAN = 'https://bandhanmutual.com/statutory-disclosures/scheme-portfolios/monthly-half-yearly'
 
-NO_SHARES = re.compile(r'fixed term|gilt|liquid|overnight|bond|debt|money|sdl|duration|floating|g-sec|gsec|banking (?:&|and) psu', re.I)
+NO_SHARES = re.compile(r'fixed term|gilt|liquid|overnight|bond|debt|money|sdl|duration|floating|g-sec|gsec|banking (?:&|and) psu'
+                       r'|(?:short|long|medium|dynamic).* term|credit risk|gold|silver', re.I)
 
 
 def saved_list(key: str, month: str) -> list[tuple[str, str]]:
@@ -228,7 +229,7 @@ def saved_list(key: str, month: str) -> list[tuple[str, str]]:
             for u in lists.get(key, {}).get(month, [])]
 
 
-def bandhan(month: str) -> list[tuple[str, str]]:
+def bandhan(month: str, shares_only: bool = False) -> list[tuple[str, str]]:
     from urllib.parse import parse_qs, urlparse
     y, m = _ym(month)
     out = saved_list('bandhan', month)   # past months, read once scheme by scheme (28 Dec 2026)
@@ -284,7 +285,8 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                     break
             else:   # a list that stays empty is the page, not the month: load it again (14 Dec 2026, Jan 2026)
                 raise ValueError(f'{bad} not offered on the page' if bad else 'no schemes listed for the month')
-            on, todo = schemes[0], list(schemes)   # the scheme shown on arrival
+            on, missing = schemes[0], []   # the scheme shown on arrival
+            todo = sorted((s for s in schemes if not (shares_only and NO_SHARES.search(s))), key=lambda s: bool(NO_SHARES.search(s)))
             for attempt in range(4):   # a pick that gets no answer is tried again on a later pass
                 missing = []
                 for s in todo:
@@ -319,7 +321,9 @@ def bandhan(month: str) -> list[tuple[str, str]]:
                       file=sys.stderr)
                 short = [s for s in missing if not NO_SHARES.search(s)]
                 if short:   # a month without its equity schemes would read as Bandhan having sold them
-                    raise ValueError(f'{len(short)} schemes that can hold shares gave no file: {", ".join(short)}'[:250])
+                    err = ValueError(f'{len(short)} schemes that can hold shares gave no file: {", ".join(short)}'[:250])
+                    err.got = out
+                    raise err
         finally:
             ctx.close()
     return list(dict.fromkeys(out))   # a scheme tried again adds its rows again
