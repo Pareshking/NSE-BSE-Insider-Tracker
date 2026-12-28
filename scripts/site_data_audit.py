@@ -55,6 +55,9 @@ class Audit:
             self.out('       ' + x.to_string(index=False, max_colwidth=34).replace('\n', '\n       '))
 
     def run(self, only=()):
+        unknown = sorted(set(only) - {n[2:] for n in dir(self) if n.startswith('t_')})
+        if unknown:   # '0 checks' would read as a clean result (28 Dec 2026)
+            raise SystemExit(f'no such check: {", ".join(unknown)}; nothing was checked')
         for name in [n for n in dir(self) if n.startswith('t_')]:
             if only and name[2:] not in only:
                 continue

@@ -58,7 +58,11 @@ and add a line the same day a new one works. A workaround finds the real figure 
 | A month of funds' buying far from SEBI's figure | SEBI counts trades on the exchanges; a portfolio also grows by placements (QIP), IPOs and shares received in a merger | Peek `MF_GAP` prints the QIPs of the month and shares moved beyond a quarter of the volume (July 2026: 8,509 Cr of placements and 7,216 Cr of new listings in a 21,584 Cr gap on the filed shares) |
 | Finding what BSE publishes as data | Pages are drawn by script, so their HTML is empty | The page's script files (`/assets/includenew/js/chunk-*.js`) name every address the site calls; preferential issues and QIPs are there too (`Pubissues_FurtherIssuesummary_Pref_isd_ng`, `..._QIP_isd_ng`) |
 | One trade told to both exchanges in different words | Kind or spelling of the name differs, so it read as two buyers | Same company, dates, shares and holding before and after: one trade (`insider._pair_other_wording`) |
+| One trade counted twice where both the name and the kind differ, or NSE left the name out (23 rows; Siemens Rs 1,160 cr sale 17 Dec 2025, IndoStar Rs 257 cr) | Each rule asked for the name or the kind to agree | Shares, day, holding before and after, and value to 1 in 10,000 all agree and the names are close or one is blank: one trade (`insider._pair_same_figures`). Two staff selling the same 500 shares stay two |
 
 ## Still shut
 - **Invesco's list** (`/api/CompleteMonthlyHoldings`): 403 from this container and, on 27 Dec 2026, from GitHub, with a current browser's name too. Not asked
   again that day. It answered on 19 November; if it refuses in January its month is named missing.
+- **Baroda BNP Paribas, October 2025 to September 2026**: its page offers the latest month alone; only October and November 2026 are held. On 28 Dec 2026 the site
+  timed out for GitHub, reset this container and answered 503 to a reader's fetch, and the public web archive cannot be reached from here. The house stays unseen in those
+  months, never counted as a sale. December's file is taken in January's run as usual.

@@ -482,3 +482,9 @@ def test_load_bse_closes_reads_the_months_it_finds_and_lists_the_rest():
     assert info['months_read'] == 1 and info['months_missing'] == ['prices/daily/bse/2026-09.parquet']
     none, info = market_cap.load_bse_closes(lambda k: None, ['2026-10'])
     assert none is None and info['months_read'] == 0
+
+
+def test_an_audit_of_a_check_that_does_not_exist_fails_instead_of_passing():
+    import site_data_audit
+    with pytest.raises(SystemExit, match='copies'):
+        site_data_audit.Audit(read=None).run(['copies'])
