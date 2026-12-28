@@ -69,10 +69,17 @@ _HOUSE_TITLE = re.compile(r' mutual fund\W*(?:\([^()]*\)\W*)?$')
 _RULE_TITLE = re.compile(r'^\W*(?:pursuant to|as per|in terms of|under)\b.*\bregulations?\b')
 
 
+# The scheme's name inside the statement's own title: 'PORTFOLIO STATEMENT OF EDELWEISS BSE TOP 10 BANK ETF AS ON NOVEMBER 30, 2026',
+# 'MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 INDEX FUND FOR OCTOBER 2026'. Until 28 Dec 2026 those houses' schemes went by
+# the sheet's code (EEBTBE, ZNFTY), so index funds and ETFs read as a manager's choice.
+_STATEMENT_OF = re.compile(r'^\W*(?:monthly |fortnightly |half[- ]yearly )?portfolio (?:statement )?of (?:the )?(.{6,}?)\s*'
+                           r'(?:\bas (?:on|at|of)\b|\bfor (?:the )?(?:month|period|fortnight|[a-z]+,? ?20\d\d)\b.*)', re.I)
+
+
 def _scheme(rows: list) -> str | None:
     """The scheme's name from the top of the sheet: the cell after 'Scheme name', or the first cell naming a fund
     (under 200 characters; a longer one, up to SCHEME_TITLE_MAX, only when the sheet has no shorter one)."""
-    first, long_first = None, None
+    first, long_first, stated = None, None, None
     for r in rows[:SCHEME_SCAN]:
         cells = [c for c in r if _norm(c)]
         for i, c in enumerate(cells):
@@ -84,6 +91,9 @@ def _scheme(rows: list) -> str | None:
                 tail = str(c).split(':', 1)[-1].strip()
                 if tail and _norm(tail) != t:
                     return tail
+            of = _STATEMENT_OF.match(re.sub(r'\s+', ' ', str(c)))
+            if of and not _HOUSE_TITLE.search(_norm(of[1])) and _norm(of[1]) not in ('scheme', 'schemes'):
+                stated = stated or of[1].strip()
             if ('fund' in t or 'plan' in t or 'etf' in t) and 10 < len(t) < SCHEME_TITLE_MAX and t not in (
                     'mutual fund',) and not _HOUSE_TITLE.search(t) and not _RULE_TITLE.search(t) and 'portfolio' not in t \
                     and 'investment manager' not in t:
@@ -91,6 +101,8 @@ def _scheme(rows: list) -> str | None:
                     first = first or str(c).strip()
                 else:
                     long_first = long_first or str(c).strip()
+    if stated and (first is None or re.match(r'\W*an? open', first, re.I)):   # a description under the title is not the name
+        return stated
     return first or long_first
 
 

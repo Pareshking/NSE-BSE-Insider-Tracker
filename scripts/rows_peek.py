@@ -44,6 +44,11 @@ def rows(r2, spec: str) -> None:
         for part in where.split('&'):      # month=2026-07&isin=A;B : every part must hold
             col, vals = part.split('=', 1)
             df = df[df[col].astype(str).isin(re.split('[;,]', vals))]
+    if cols.startswith('list='):       # list=amc;scheme;passive : the different values together, a line for each first one
+        r, *rest = re.split('[;,]', cols[5:])
+        for k, g in df[[r, *rest]].drop_duplicates().astype(str).groupby(r):
+            print(f'{k} ({len(g)}): ' + ' | '.join(g[rest].agg('/'.join, axis=1).str[:60])[:6000])
+        return None
     if cols.startswith('xtab='):       # xtab=amc;month;scheme_key : for each amc and month, how many different scheme_key
         r, c, v = re.split('[;,]', cols[5:])
         return print(df.groupby([r, c])[v].nunique().unstack(fill_value=0).to_string(max_rows=None))

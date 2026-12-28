@@ -686,6 +686,18 @@ def test_a_notice_is_not_the_workbook():
     assert find.candidates(links[:1], '2026-04', h) == ['https://x/Notice_Monthly_Portfolio_9e40.pdf']      # a house that files PDFs keeps them
 
 
+def test_the_name_inside_the_statement_s_title_is_the_scheme():
+    s = lambda *rows: m._scheme([[r] for r in rows])   # noqa: E731
+    bal = '(An open ended dynamic asset allocation fund investing in debt and equity instruments only)'
+    assert s('PORTFOLIO STATEMENT OF EDELWEISS BALANCED ADVANTAGE FUND AS ON NOVEMBER 30, 2026', bal) == 'EDELWEISS BALANCED ADVANTAGE FUND'
+    z = s('ZERODHA CASE MUTUAL FUND (FORMERLY KNOWN AS ZERODHA MUTUAL FUND)', 'MONTHLY PORTFOLIO STATEMENT OF ZERODHA CASE NIFTY 50 INDEX FUND FOR OCTOBER 2026')
+    assert z == 'ZERODHA CASE NIFTY 50 INDEX FUND' and m.PASSIVE.search(z)
+    etf = s('PORTFOLIO STATEMENT OF EDELWEISS BSE TOP 10 BANK ETF AS ON NOVEMBER 30, 2026', '(An open-ended exchange traded scheme replicating the index)')
+    assert m.PASSIVE.search(etf)
+    assert s('ITI MUTUAL FUND', 'Portfolio Statement of ITI Mutual Fund as on November 30, 2026', 'ITI Small Cap Fund') == 'ITI Small Cap Fund'
+    assert s('Monthly portfolio statement of the scheme as on 30 Nov 2026') is None
+
+
 def test_a_file_saved_here_is_read_in_place_of_a_refused_download(tmp_path, monkeypatch):
     import scripts.mf_portfolios as mp
     (tmp_path / 'EDEL Notes 30Nov.xlsx').write_bytes(b'PK-kept')
