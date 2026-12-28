@@ -34,6 +34,7 @@ def _reload_changed_pipeline_modules():
         return ({'insiders_clean': 0, 'data': 1, 'ui': 2, 'screens': 3}[top], 0 if n in ('ui.theme', 'ui.kit', 'screens.ctx') else 1, n)
     names = [n for n in list(sys.modules) if n.split('.')[0] in ('insiders_clean', 'data', 'ui', 'screens') and n != 'ui.nav'
              and (getattr(sys.modules.get(n), '__file__', '') or '').startswith(str(HERE.parent))]
+    changed = False
     for name in sorted(names, key=order):
         path = getattr(sys.modules.get(name), '__file__', None)
         if not path or not os.path.exists(path) or seen.get(name) == os.path.getmtime(path):
@@ -42,7 +43,11 @@ def _reload_changed_pipeline_modules():
             importlib.reload(sys.modules[name])
         except Exception:  # noqa: BLE001 -- a file mid-update: tried again on the next run
             continue
+        changed = changed or name in seen
         seen[name] = os.path.getmtime(path)
+    if changed:   # what the old code worked out is wrong to show and was never dropped: a copy stayed after every push (28 Dec)
+        st.cache_data.clear()
+        st.cache_resource.clear()
 
 
 _reload_changed_pipeline_modules()
@@ -252,3 +257,5 @@ if HERE_PLAIN and ctx.ref is not None:
 else:
     v4.footer([('glossary', 'Glossary'), ('method', 'Method'), ('data-health', 'Data health'), ('data', 'How clean is the data?')],
               'Public disclosures from NSE, BSE, NSDL, the companies and the fund houses, cleaned and sized here. A reading aid, not investment advice.')
+
+store.give_back(every=60)   # what this page worked out and dropped goes back to the system
