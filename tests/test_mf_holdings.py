@@ -819,3 +819,10 @@ def test_hdfc_pension_is_asked_under_our_own_name(monkeypatch):
     monkeypatch.setattr(find, 'links_plain', lambda url, **k: asked.update(k) or [])
     mp.collect_house(next(h for h in HOUSES if h.key == 'nps_hdfc'), ['2026-10'])
     assert asked == {'ua': None}
+
+
+def test_company_shares_of_an_isin_changed_after_the_last_month_end():
+    """Bosch, December 2026: the filings are keyed to the new ISIN, every fund file still has the old one, so no house's change links the two."""
+    sh = pd.DataFrame({'isin': ['INE323A01034', 'INE999Z01011'], 'quarter_end': ['2026-09-30'] * 2, 'total_shares': [29496100, 5]})
+    t = m.company_shares(sh, None, ['2026-11'], held=['INE323A01026', 'INE999Z01011', 'INE555Y01019']).set_index('isin')['total_shares']
+    assert t['INE323A01026'] == 29496100 and t['INE999Z01011'] == 5 and 'INE555Y01019' not in t.index

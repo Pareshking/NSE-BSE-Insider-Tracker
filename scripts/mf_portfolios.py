@@ -935,7 +935,7 @@ def rebuild(r2) -> dict:
         stock = mf_holdings.stock_months(chg)
         # The company's shares on the month-end's basis (a split or bonus since its last filing applied): what "% of
         # the company" divides by, so a split is never read as a large share of the company bought.
-        tot = mf_holdings.company_shares(both(sh, bse_sh), acts, months, chg if 'isin_before' in chg else None)
+        tot = mf_holdings.company_shares(both(sh, bse_sh), acts, months, chg if 'isin_before' in chg else None, held=h['isin'].unique())
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
         traded = traded_days(r2, months)
         stock['new_issue'] = mf_holdings.new_issues(stock, h, traded['first'], pd.concat(swaps.values(), ignore_index=True))
