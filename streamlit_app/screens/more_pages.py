@@ -178,6 +178,8 @@ def red_flags(_ctx, ref_key: str) -> pd.DataFrame:
     if snap.empty:
         return pd.DataFrame()
     d = snap[['isin', 'symbol', 'company', 'market_cap', 'mcap_bucket', 'pledge', 'promoter_sell_90d']].copy()
+    hold = moves.lookups(ctx)[1]   # the pledge as it stands now, not at the last quarter end
+    d['pledge'] = [hold[i]['promoter_pledge_pct'] if 'pledge_filed_pct' in (hold.get(i) or {}) else p for i, p in zip(d['isin'], d['pledge'])]
     fl = with_flags(d[['isin']])
     d['_flags'] = fl['trade_flags'].to_numpy() if 'trade_flags' in fl else None
     ev = moves.events(ctx, ref_key, 365)

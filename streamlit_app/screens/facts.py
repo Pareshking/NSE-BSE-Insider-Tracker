@@ -15,6 +15,7 @@ from screens.ctx import issue_rows, lock_in_calendar, with_flags
 from insiders_clean import cards, ideas, signals, week
 from insiders_clean import plain_words as w
 from insiders_clean.bse_events import unread_pledges
+from insiders_clean import owners_now
 from insiders_clean.results import owners_profit
 
 YEAR = 365
@@ -63,6 +64,8 @@ def _day(_ctx, ref_key: str) -> dict:
         syms = {i: (s if isinstance(s, str) and s else str(c).split('.')[0] if pd.notna(c) else None) for i, s, c in zip(sec['isin'], sec['nse_symbol'], code)}
     return {'px': px, 'hold': hold, 'names': names, 'syms': syms, 'isin_of': {str(v).upper(): k for k, v in syms.items() if v},
             'BUY': d['BUY'], 'SELL': d['SELL'], 'lock': lock, 'rounds': rounds, 'issues': iss,
+            'owner_sales': owners_now.sales(ctx.deals, ctx.trades, ref), 'depository_sales': owners_now.depository_sales(store.table('depository_trades'), ctx.trades, ctx.deals, ref),
+            'pledged_buys': owners_now.pledged_buys(ctx.encumbrances, ctx.eligible[ctx.eligible['side'].eq('BUY') & (pd.to_datetime(ctx.eligible['seen'], errors='coerce') > ref - pd.Timedelta(days=week.WINDOW))]) if not ctx.eligible.empty else {},
             'unread': unread_pledges(store.table('bse_reg31'), ctx.encumbrances, ctx.trades, ref),
             'has_flags': not store.table('tradability').empty, 'funds_known': not store.table('mf_stock_month').empty}
 
@@ -168,7 +171,12 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     f['watch_list'], f['band'] = _watch(fl['trade_flags'].iloc[0] if 'trade_flags' in fl else None)
     pl, ph = week.num(h.get('promoter_pledge_pct')), week.num(h.get('promoter_holding_pct'))
     f['pledge'], f['owners_pct'] = pl, ph
-    f['pledged_company'] = pl * ph / 100 if pl is not None and ph is not None else None
+    f['pledged_company'] = week.num(h.get('pledge_company')) if week.num(h.get('pledge_company')) is not None else pl * ph / 100 if pl is not None and ph is not None else None
+    f['pledge_day'], f['pledge_was'], f['pledged_buy'] = h.get('pledge_day'), week.num(h.get('pledge_filed_pct')), week.num(d['pledged_buys'].get(isin))
+    # tied up in some other way: an agreement not to sell, or a pledge the filing puts under "other" (NR Agarwal: 0% pledged, 99% encumbered)
+    en = week.num(h.get('promoter_encumbered_pct'))
+    f['tied'] = en if en is not None and en >= 5 and en - (week.num(h.get('pledge_filed_pct') if 'pledge_filed_pct' in h else pl) or 0) >= 5 else None
+    f['owner_sold'] = d['owner_sales'].get(isin) or d['depository_sales'].get(isin)
     f['unread'] = d['unread'].get(isin)
     # insiders: the last 30 days both ways, 12 months net
     b, s = _side(d['BUY'], isin), _side(d['SELL'], isin)
@@ -225,6 +233,8 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
         real = deals[deals['is_primary'].astype('boolean').fillna(False) & ~deals['client_is_market_maker'].astype('boolean').fillna(False)]
         if len(real):
             real = real[~signals.deals_also_filed(real, t).astype(bool)] if len(t) else real
+        if 'client_is_promoter' in real:   # the owner's own sale is said as the owner's, not as "others" (APL Apollo, 23 Nov 2026)
+            real = real[~real['client_is_promoter'].astype('boolean').fillna(False).astype(bool)]
         fl90 = cg.deal_flow(real, ref)
         f['sold_deals'], f['bought_deals'], f['deals_net'] = fl90['sell'], fl90['buy'], fl90['net']
         f['sold_deals_pct'] = -fl90['net_pct'] if week.num(fl90.get('net_pct')) is not None and fl90['net_pct'] < 0 else None

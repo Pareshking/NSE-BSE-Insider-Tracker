@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 from r2_writer import BUCKET, SECURITY_MASTER_PATH, TARGET_DATE, r2_client
 
-from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, symbols, trading_window, units
+from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, second_source, symbols, trading_window, units
 from insiders_clean.bse_events import with_bse
 from insiders_clean.calendar import Calendar, seed_state
 from insiders_clean.pipeline import PRODUCT_START, run
@@ -378,6 +378,13 @@ def main():
     tables, report = run(canonical, TARGET_DATE, calendar_state, vr_master=vr_master,
                          nse_lists=nse_lists(client, TARGET_DATE, notes), market_cap_rows=market_cap_rows,
                          price_ranges=ranges, promoter_group=group, market_cap_daily=mcap_daily, bse_caps=bse_caps, symbol_spans=spans)
+    if tables.get('insider_trades') is not None and len(tables['insider_trades']):
+        try:
+            tables['insider_trades'], report['route_from_second_source'] = second_source.correct_routes(
+                tables['insider_trades'], read_parquet(client, 'clean/current/depository_trades.parquet'), read_parquet(client, 'clean/current/tenders.parquet'))
+            print('route from a second source:', report['route_from_second_source'])
+        except Exception as exc:  # noqa: BLE001 -- the filing's own word stands
+            notes.append(f'routes not checked against the depositories ({type(exc).__name__}: {exc})')
     for name in ('insider_trades', 'deals'):
         if tables.get(name) is not None and 'security_match' in tables[name]:
             how = tables[name]['security_match'].value_counts().to_dict()

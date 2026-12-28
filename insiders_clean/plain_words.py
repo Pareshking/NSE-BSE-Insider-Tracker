@@ -179,6 +179,19 @@ def gov_said(f: dict) -> str:
     return f'The Government sold {rupees(g["value"])} of its shares' + (f', {pct(g["pct"])} of the company' if num(g.get('pct')) else '') + f', in an offer for sale filed on {day(g["day"])}.'
 
 
+def owner_said(f: dict) -> str:
+    """An owner's sale that only the large deals, or the depositories, show: no insider filing repeats it."""
+    o = f['owner_sold']
+    much = f'{rupees(o["value"])} of shares, {pct(o["pct"])} of the company,' if num(o.get('value')) else f'{pct(o["pct"])} of the company'
+    return f'{"An owner" if len(o.get("names") or []) < 2 else "Owners"} sold {much} {"in large deals" if num(o.get("value")) else "on the market"} in 12 months, last on {day(o["day"])}.'
+
+
+def owner_sold_more(f: dict) -> bool:
+    """Whether that sale is larger than what the insider filings add up to, either way."""
+    o = f.get('owner_sold')
+    return bool(o) and (not num(o.get('value')) or o['value'] > max(abs(num(f.get('year_net')) or 0), num(f.get('money_sold')) or 0))
+
+
 def say(f: dict) -> str:
     """The two or three sentences under the name."""
     out = []
@@ -186,6 +199,8 @@ def say(f: dict) -> str:
         out.append(f'The price fell {abs(f["fell"][0]):.0f}% within a week, to {day(f["fell"][1])}.')
     if bought(f):
         out.append(bought(f) + '.' + ('' if num(f.get('pct')) is None else f' That is {pct(f["pct"])} of the company.'))
+    elif owner_sold_more(f):
+        out.append(owner_said(f))
     elif num(f.get('money_sold')):
         out.append(f'{f.get("who_sold") or "Owners"} sold {rupees(f["money_sold"])} on the market in {WINDOW} days, last on {day(f.get("last_sold"))}.')
     elif num(f.get('year_net')):
@@ -195,7 +210,9 @@ def say(f: dict) -> str:
         out.append(gov_said(f) + ' No other owner, director or senior officer has traded on the market in 12 months.')
     else:
         out.append('No owner, director or senior officer has bought or sold on the market in 12 months.')
-    if f.get('round_trip'):
+    if bought(f) and owner_sold_more(f):
+        out.append('But ' + low(owner_said(f)))
+    elif f.get('round_trip'):
         out.append('But the owners and one client keep buying from and selling to each other.')
     elif f.get('net_seller'):
         out.append(f'But the same people sold {rupees(f.get("before_sold"))} in the 90 days before.')
@@ -215,7 +232,13 @@ def bad(f: dict) -> list[tuple[str, str]]:
         o.append(('The fall', f'{abs(f["fell"][0]):.0f}% within a week, to {day(f["fell"][1])}. Our files give no reason. Do not buy until you know why.'))
     pl, co = num(f.get('pledge')), num(f.get('pledged_company'))
     if pl and pl >= 1:
-        o.append(('Pledged', f'{pl:.0f}% of the owners’ shares' + (f', {pct(co)} of the company' if co else '') + ', as security for loans. If the price falls, the lender can sell them.'))
+        was, at = num(f.get('pledge_was')), f.get('pledge_day')
+        o.append(('Pledged', f'{pl:.0f}% of the owners’ shares' + (f', {pct(co)} of the company' if co else '') + ', as security for loans. If the price falls, the lender can sell them.'
+                  + (f' It was {was:.0f}% at the last quarter end; the change was filed on {day(at)}.' if was is not None and at is not None and abs(pl - was) >= 1 else '')))
+    if num(f.get('pledged_buy')):
+        o.append(('Bought, then pledged', f'{shares(f["pledged_buy"])} of the shares they bought were pledged to a lender within a month. The money may be borrowed.'))
+    if num(f.get('tied')):
+        o.append(('Tied up', f'{f["tied"]:.0f}% of the owners’ shares are under some agreement or charge, says the shareholding filing. It does not call it a pledge or say why.'))
     if f.get('round_trip'):
         o.append(('Same two sides', f'The owners and {person(f["round_trip"])} have bought from and sold to each other since {day(f.get("since"))}.'))
     if f.get('net_seller'):
@@ -224,6 +247,8 @@ def bad(f: dict) -> list[tuple[str, str]]:
         o.append(('Sold before', f'The same people also sold {rupees(f["before_sold"])} in the 90 days before.'))
     if num(f.get('money_sold')) and (num(f.get('pct_sold')) or 0) >= 0.1:
         o.append(('Owners sold', f'{f.get("who_sold") or "Owners"} sold {rupees(f["money_sold"])}, {pct(f["pct_sold"])} of the company, in {WINDOW} days.'))
+    if f.get('owner_sold'):
+        o.append(('Owner sold', owner_said(f)))
     if f.get('gov_sold'):
         o.append(('Owner sold', gov_said(f) + ' It is raising money, not judging the company, but more can follow.'))
     if f.get('unread'):
@@ -297,7 +322,7 @@ def good(f: dict) -> list[tuple[str, str]]:
         o.append(('Funds', funds_said(f)))
     if num(f.get('fpi_pts')) is not None and f['fpi_pts'] >= FPI_MIN_PTS:
         o.append(('Foreign funds', f'Went from {f["fpi_before"]:.1f}% to {f["fpi_now"]:.1f}% of the company in the last quarter filed.'))
-    if num(f.get('pledge')) == 0 and not f.get('unread') and not f.get('watch_list') and not f.get('late'):
+    if num(f.get('pledge')) == 0 and not num(f.get('tied')) and not f.get('unread') and not f.get('watch_list') and not f.get('late'):
         o.append(('Warnings', 'No pledge, watch list or late filing found.'))
     if num(f.get('adv')) and f['adv'] >= 2e6:
         o.append(('Easy to sell', f'About {rupees(f["adv"])} of shares trade on a normal day.'))

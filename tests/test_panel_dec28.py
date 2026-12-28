@@ -1,0 +1,122 @@
+"""The data panel's findings of 28 Dec 2026, each on the figures of its real case (docs/DATA_CHECKLIST.md)."""
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'streamlit_app'))
+from insiders_clean import ideas, insider, market_cap, second_source, slim  # noqa: E402
+from insiders_clean.securities import SecurityMaster, bse_list_frame, nse_list_frame  # noqa: E402
+
+T = pd.Timestamp
+
+
+def line():
+    """H: demerged on 7 Sep (0.4), K: split 1:5 on 10 Dec and rights before it, P: nothing."""
+    days = pd.to_datetime(['2026-09-04', '2026-09-07', '2026-12-09', '2026-12-10', '2026-12-28'])
+    raw = pd.DataFrame({'H': [500, 200, 300, 310, 340.], 'K': [600, 550, 580, 150, 151.], 'P': [10, 11, 12, 13, 14.]}, index=days)
+    close = raw.copy()
+    close.loc[days[0], 'H'] = 200.
+    close.loc[days[0], 'K'] = 600 * .9 * .2
+    close.loc[days[1:3], 'K'] = raw.loc[days[1:3], 'K'] * .2
+    f = pd.DataFrame({'isin': ['H', 'K', 'K'], 'date': [days[1], days[1], days[3]], 'factor': [.4, .9, .2], 'kind': ['demerger', 'rights', 'split_bonus'],
+                      'exchange': 'NSE'})
+    meta = pd.DataFrame({'isin': ['H', 'K', 'P'], 'symbol': ['H', 'K', 'P'], 'name': '', 'exchange': ['NSE', 'NSE', 'BSE']})
+    return close, raw, f, meta
+
+
+def test_price_paid_follows_every_step_of_the_line_and_shares_only_splits():
+    close, raw, f, meta = line()
+    s = slim.price_summary(close, meta, f, None, raw=raw)
+    t = pd.DataFrame({'isin': ['H', 'H', 'K', 'K', 'K', 'P', 'H'], 'trade_date_to': [T('2026-09-01'), T('2026-09-07'), T('2026-09-01'), T('2026-10-01'), T('2026-12-10'),
+                                                                                   T('2026-09-01'), pd.NaT]})
+    assert slim.split_since(t, s).round(6).tolist()[:6] == [.4, 1, .18, .2, 1, 1] and pd.isna(slim.split_since(t, s).iloc[6])
+    assert slim.split_since(t, s, of='shares').round(6).tolist()[:6] == [1, 1, .2, .2, 1, 1]
+
+
+def test_a_buyer_before_a_demerger_is_shown_against_what_is_left_of_the_share():
+    """HEG, demerged 7 Sep 2026: the promoters' average read -0.7% against the close, +51.9% is right."""
+    close, raw, f, meta = line()
+    s = slim.price_summary(close, meta, f, None, raw=raw)
+    e = pd.DataFrame({'isin': 'H', 'company': 'HEG', 'nse_symbol': 'H', 'person_id': 'p', 'person_name': 'P', 'person_role': 'promoter', 'side': 'BUY',
+                      'quantity': [1000, 1000], 'value': [500000., 300000.], 'pct_of_mcap': .5, 'trade_date_from': [T('2026-09-01'), T('2026-10-01')],
+                      'trade_date_to': [T('2026-09-01'), T('2026-10-01')], 'seen': [T('2026-09-02'), T('2026-10-02')], 'is_token': False})
+    e, _ = slim.with_split_factors(e, pd.DataFrame(), s)
+    r = ideas.decisions(e, T('2026-10-05'), 'BUY', None, 60).iloc[0]
+    assert r['shares'] == 2000 and r['value'] == 800000 and r['avg_price'] == pytest.approx((200 + 300) / 2) and r['split_adjusted']
+
+
+def test_company_size_is_the_masters_and_a_symbol_is_only_read_for_an_nse_line():
+    close, raw, f, meta = line()
+    mc = pd.DataFrame({'symbol': ['H', 'K', 'P'], 'market_cap': [100., 200., 999.]})
+    s = slim.price_summary(close, meta, f, mc, raw=raw, sizes=pd.DataFrame({'isin': ['H'], 'market_cap': [6163.]})).set_index('isin')['market_cap']
+    assert s['H'] == 6163 and s['K'] == 200 and pd.isna(s['P'])      # P: BSE only, NSE's P is another company
+
+
+def test_share_of_the_company_after_a_split_the_shareholding_does_not_hold_yet():
+    """Galaxy Agrico, 20 Nov 2026: 40.15% shown, 4.02% right (1 share made 10 after the September count)."""
+    steps = market_cap.split_steps(pd.DataFrame({'isin': ['INE803L01016', 'INE803L01024'], 'purpose': 'split', 'ex_date': '2026-11-10', 'ratio': None,
+                                                 'face_value_from': 10., 'face_value_to': 1., 'subject': 'Stock Split From Rs.10/- to Rs.1/-'}))
+    assert len(steps) == 1 and steps['times'].iloc[0] == 10
+    at = pd.DataFrame({'market_cap_at_trade': [1e9], 'market_cap_date': [pd.NaT], 'market_cap_basis': ['latest'], 'shares_at_trade': [float('nan')]})
+    out = market_cap.from_shares(at, pd.Series(['INE803L01024']), pd.Series([T('2026-11-20')]),
+                                 pd.DataFrame({'isin': ['INE803L01024'], 'quarter_end': [T('2026-09-30')], 'total_shares': [15.89e6]}),
+                                 pd.DataFrame({'isin': ['INE803L01024'], 'date': [T('2026-11-20')], 'close': [2.]}), steps=steps)
+    assert market_cap.share_of_company(pd.Series([6.38e6]), pd.Series([6.38e6 * 2]), out).iloc[0] == pytest.approx(4.015, abs=.01)
+    # a gift has no price: its shares are confirmed by the holdings
+    gift = market_cap.share_of_company(pd.Series([6.38e6]), pd.Series([0.]), out, pd.Series([True])).iloc[0]
+    assert gift == pytest.approx(4.015, abs=.01) and market_cap.share_of_company(pd.Series([6.38e6]), pd.Series([0.]), out).iloc[0] == 0
+
+
+def test_bse_only_size_counts_shares_not_yet_listed():
+    listed = [{'symbol': '523120', 'isin': 'INE875S01019', 'company_name': 'Advance', 'market_cap': 304e7, 'source': 'bse_list_securities', 'group': 'B'}]
+    m = SecurityMaster(vr_master=None, nse_list=nse_list_frame(), bse_list=bse_list_frame(listed), market_cap_rows=listed)
+    assert m.record('INE875S01019')['market_cap'] == 304e7
+    m.use_shares(pd.DataFrame({'isin': ['INE875S01019'], 'quarter_end': [T('2026-12-01')], 'total_shares': [1e7]}),
+                 pd.DataFrame({'isin': ['INE875S01019'], 'date': [T('2026-12-28')], 'close': [1029.]}))
+    assert m.record('INE875S01019')['market_cap'] == 1029e7
+    m.use_shares(pd.DataFrame({'isin': ['INE875S01019'], 'quarter_end': [T('2026-12-01')], 'total_shares': [1e7]}),
+                 pd.DataFrame({'isin': ['INE875S01019'], 'date': [T('2026-12-28')], 'close': [608.]}))
+    assert m.record('INE875S01019')['market_cap'] == 304e7      # exactly twice: a split on one side only, not new shares
+
+
+def rows(*r):
+    c = ['trade_id', 'exchange', 'person_id', 'side', 'quantity', 'holding_before', 'holding_after', 'trade_date_to', 'broadcast_date', 'price']
+    d = pd.DataFrame(r, columns=c)
+    d['trade_date_to'], d['broadcast_date'] = pd.to_datetime(d['trade_date_to']), pd.to_datetime(d['broadcast_date'])
+    return d.assign(isin='I', kind='market', is_primary=True, app_num=range(len(d)), person_role='promoter')
+
+
+def test_one_move_filed_under_two_dates_is_one_trade():
+    """Jindal Stainless, 8,15,607 shares: 20 Feb at NSE, 23 Feb at BSE, both made public on 24 Feb 2026."""
+    d = rows(('n', 'nse', 'a', 'BUY', 815607, 134792921, 135608528, '2026-02-20', '2026-02-24', 784.6),
+             ('b', 'bse', 'a', 'BUY', 815607, 134792921, 135608528, '2026-02-23', '2026-02-24', 784.6),
+             ('x', 'nse', 'z', 'BUY', 100, 1000, 1100, '2026-02-01', '2026-02-02', 10),        # sold back in between: two real buys
+             ('y', 'nse', 'z', 'SELL', 100, 1100, 1000, '2026-02-10', '2026-02-11', 10),
+             ('w', 'nse', 'z', 'BUY', 100, 1000, 1100, '2026-02-20', '2026-02-21', 10),
+             ('q', 'nse', 'k', 'BUY', 100, 0, 100, '2026-01-01', '2026-01-02', 10),            # months apart
+             ('r', 'nse', 'k', 'BUY', 100, 0, 100, '2026-06-01', '2026-06-02', 10))
+    assert insider.same_move_again(d) == {1: 0}
+
+
+def test_several_sellers_and_one_buyer_of_the_promoter_group_are_a_transfer():
+    """Genus Power, 24 Sep 2026: 24,82,501 bought = 14,15,000 + 10,67,501 sold, all at 318."""
+    d = rows(('a', 'nse', 'a', 'BUY', 2482501, 0, 2482501, '2026-09-24', '2026-09-25', 318), ('b', 'nse', 'b', 'SELL', 1415000, 2e6, 585000, '2026-09-24', '2026-09-25', 318),
+             ('c', 'nse', 'c', 'SELL', 1067501, 2e6, 932499, '2026-09-24', '2026-09-25', 318)).assign(trade_date_from=T('2026-09-24'))
+    d['value'] = d['quantity'] * d['price']
+    assert insider._promoter_group_transfers(d).all()
+    d.loc[2, 'quantity'] = 500000
+    d['value'] = d['quantity'] * d['price']
+    assert not insider._promoter_group_transfers(d).any()
+
+
+def test_the_depositories_and_the_tender_table_name_the_real_route():
+    d = rows(('p', 'nse', 'a', 'SELL', 900000, 2223308, 1323308, '2026-06-29', '2026-06-30', 1251), ('s', 'nse', 'b', 'BUY', 466116, 0, 466116, '2026-05-06', '2026-05-08', 2250),
+             ('m', 'nse', 'c', 'SELL', 5000, 9000, 4000, '2026-06-29', '2026-06-30', 1251)).assign(is_market=True, marks='')
+    d['trade_date_from'] = [T('2026-06-29'), T('2026-04-22'), T('2026-06-29')]
+    dep = pd.DataFrame({'isin': 'I', 'holder_id': ['a', 'c', 'c'], 'side': 'SELL', 'shares': [900000, 5000, 5000], 'trade_date': '2026-06-30', 'route': ['off_market', 'market', 'off_market']})
+    ten = pd.DataFrame({'isin': ['I'], 'offer_type': ['takeover'], 'offer_open': ['2026-04-22'], 'offer_close': ['2026-05-06'], 'offer_price': [2250.]})
+    out, rep = second_source.correct_routes(d, dep, ten)
+    assert out['kind'].tolist() == ['off_market', 'open_offer', 'market'] and out['is_market'].tolist() == [False, False, True]
+    assert rep == {'depository_off_market': 1, 'depository_pledge_invoked': 0, 'open_offer': 1} and 'route_from_depository' in out['marks'].iloc[0]

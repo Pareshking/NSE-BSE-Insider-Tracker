@@ -13,7 +13,7 @@ from ui import kit
 from ui.ds import Story
 from ui.kit import esc
 
-from insiders_clean import evidence, ideas, signals
+from insiders_clean import evidence, ideas, owners_now, signals
 from screens.ctx import looking_from, split_since, with_flags
 
 PLEDGE_KINDS = {'Pledge created', 'Pledge rising', 'Pledge invoked', 'Pledge released'}
@@ -55,8 +55,13 @@ def lookups(ctx) -> tuple[dict, dict, dict]:
     sh = ctx.shareholding
     if sh is not None and not sh.empty and 'isin' in sh:
         s = sh.assign(_q=pd.to_datetime(sh['quarter_end'], errors='coerce')).sort_values('_q')
-        cols = [c for c in ('isin', 'quarter_end', 'promoter_holding_pct', 'promoter_pledge_pct', 'total_shares') if c in s]
+        cols = [c for c in ('isin', 'quarter_end', 'promoter_holding_pct', 'promoter_pledge_pct', 'promoter_encumbered_pct', 'total_shares') if c in s]
         hold = {r['isin']: r for r in s[cols].dropna(subset=['isin']).to_dict('records')}
+        # pledges made and released since that quarter end (owners_now.py): 500399 pledged all its owners hold on 18 Nov 2026
+        own = owners_now.deal_rows(ctx.deals, ctx.trades)
+        sold = {i: list(zip(g['_day'], g['_s'])) for i, g in own.dropna(subset=['_s']).groupby('isin')} if not own.empty else {}
+        for i, n in owners_now.pledges(hold, ctx.encumbrances, ctx.ref, sold).items():
+            hold[i] = {**hold[i], 'pledge_filed_pct': hold[i].get('promoter_pledge_pct'), 'promoter_pledge_pct': n['pledge'], 'pledge_company': n['company'], 'pledge_day': n['day']}
     sec = ctx.securities
     names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and not sec.empty and {'isin', 'display_name'} <= set(sec) else {})
     return px, hold, names

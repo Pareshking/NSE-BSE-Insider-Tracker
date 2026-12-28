@@ -53,6 +53,9 @@ VALUE_SHARE_OF_MCAP_REVIEW = 0.25
 # A market trade that multiplies the person's holding by more than this is
 # almost never an open-market buy; held back until the filing is checked.
 HOLDING_MULTIPLE_REVIEW = 20
+DAY_RANGE_NARROW = 1.2      # the middle of the day's range stands for a sale's price where high is at most this times low
+PLEDGE_DATE_GAP = 75
+REPEAT_DAYS = 45             # one move of a holding filed again within this many days, under other dates, is one trade
 
 # Mode of acquisition -> kind. First match wins, so the more specific
 # phrases ('off market', 'pledge invo...') come before broader ones.
@@ -515,6 +518,37 @@ def renamed_twice(df: pd.DataFrame) -> dict:
     return out
 
 
+def same_move_again(df: pd.DataFrame) -> dict:
+    """{row: the row that stays} for one move of a holding filed more than once under other dates (data panel, 28 Dec 2026: 75 market rows,
+    Rs 159 Cr; Jindal Stainless, 8,15,607 shares dated 20 Feb at NSE and 23 Feb at BSE; NPST's revision of 16 Sep; Indo-MIM). Same company,
+    person, side, shares, holding before and holding after, the two differing by exactly those shares, within REPEAT_DAYS: a holding cannot go
+    from 100 to 150 twice unless it came back in between, so where the same person has the opposite trade in those days both rows stay, as
+    they do where the prices are more than 10% apart. NSE's latest filing stays, else the latest."""
+    key = ['isin', 'person_id', 'side', 'quantity', 'holding_before', 'holding_after']
+    d = df[df['is_primary'].astype(bool) & ~df['kind'].astype(str).str.startswith('pledge') & _present_all(df, key) & _counted(df)]
+    d = d[d.duplicated(key, keep=False)]
+    if d.empty:
+        return {}
+    seen = pd.to_datetime(d['broadcast_date'], errors='coerce')
+    d = d.assign(_seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'))
+    who = df[df['side'].notna() & ~df['kind'].astype(str).str.startswith('pledge')]
+    who = who.assign(_day=pd.to_datetime(who['trade_date_to'], errors='coerce'))
+    who = {k: g for k, g in who[who['isin'].isin(d['isin'])].groupby(['isin', 'person_id'])}
+    out, near = {}, pd.Timedelta(days=REPEAT_DAYS)
+    for (isin, person, side, *_), g in d.sort_values(['_nse', '_seen', 'app_num'], na_position='first').groupby(key, sort=False):
+        stay = g.index[-1]
+        others = who[(isin, person)]
+        others = others.loc[others['side'].ne(side), '_day'].dropna()
+        for i in g.index[:-1]:
+            days = sorted([g.at[i, '_day'], g.at[stay, '_day']])
+            close = days[1] - days[0] <= near or abs(g.at[i, '_seen'] - g.at[stay, '_seen']) <= near
+            back = bool(((others >= days[0]) & (others <= days[1])).any())
+            p, q = (pd.to_numeric(g.at[x, 'price'], errors='coerce') for x in (i, stay))
+            if close and not back and not (p > 0 and q > 0 and max(p, q) > 1.1 * min(p, q)):
+                out[i] = stay
+    return out
+
+
 def _pair_same_move(nse: pd.DataFrame, bse: pd.DataFrame) -> list[tuple]:
     """The last copies (28 Dec 2026, three left): one person, one company, one side, one day and one odd number of shares
     (not a multiple of 50) on each exchange, the price within 10%, the kind or the holdings typed differently (TICL,
@@ -598,6 +632,7 @@ def _refiled_with_other_holdings(order: pd.DataFrame, key_cols: list[str]) -> pd
 
 
 GROUP_TRANSFER_PRICE_GAP = 0.02
+GROUP_TRANSFER_SHARES_GAP = 0.02
 
 
 def _promoter_group_transfers(df: pd.DataFrame) -> pd.Series:
@@ -627,6 +662,15 @@ def _promoter_group_transfers(df: pd.DataFrame) -> pd.Series:
                     out.loc[[b.Index, s_.Index]] = True
                     sells.pop(k)
                     break
+    # Several to one (data panel, 28 Dec 2026: Genus Power, 24 Sep 2026, 24,82,501 shares bought = 14,15,000 + 10,67,501 sold, all at 318;
+    # Birlanu, 29 Dec 2025, one buyer and six sellers): the day's whole buying of the group equals its whole selling, all at one price.
+    left = m[~out.loc[m.index]]
+    for _, g in left.groupby(['exchange', 'isin', 'trade_date_to'], sort=False):
+        if g['side'].nunique() < 2 or len(g) < 3 or g['person_id'].nunique() != len(g) or g['gt_px'].isna().any():
+            continue
+        n = g.groupby('side')['quantity'].sum()
+        if abs(n['BUY'] - n['SELL']) <= GROUP_TRANSFER_SHARES_GAP * n.max() and g['gt_px'].max() <= (1 + GROUP_TRANSFER_PRICE_GAP) * g['gt_px'].min():
+            out.loc[g.index] = True
     return out
 
 
@@ -960,6 +1004,13 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     fixed = day_range.repair(df['value'], df['quantity'], pc, checked['unit_power'], market)
     df['value_filed'] = df['value']
     df['value_repair'] = fixed['how']
+    # A market sale filed with no value, its shares confirmed by the holdings before and after (MTAR Technologies, four promoter sales of 2026,
+    # about Rs 84 Cr, all held back): the value is the shares at the middle of the day's range, where that range is narrow. The filed 0 stays
+    # in `value_filed`. A purchase filed with no value is still held: it may be a gift, and a false purchase misleads more.
+    lo, hi = df['day_low'], df['day_high']
+    worked = _true(market & df['side'].eq('SELL') & ~(df['value'] > 0) & _counted(df) & (lo > 0) & (hi <= DAY_RANGE_NARROW * lo) & (rng['day_sessions'] <= 3))
+    fixed.loc[worked, 'value'] = (df['quantity'] * (lo + hi) / 2)[worked].astype(float)
+    fixed.loc[worked, 'how'] = 'day_price'
     done = fixed['how'].notna().to_numpy()
     df.loc[done, 'value'] = fixed.loc[done, 'value']
     df.loc[done, 'quantity'] = fixed.loc[done, 'quantity']
@@ -986,7 +1037,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
     flag(df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100, 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
-    flag(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW), 'holding_jump_on_market_trade')
+    jump = _true(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW))
+    # A family member's first large purchase is just what the site looks for, and 44 of them (Rs 656 Cr) were held back for their size (data
+    # panel, 28 Dec 2026: Ramco Systems, 3 Feb 2026, 10,20,000 shares at 500, the next quarter's promoter list has them; KPI Green, Birlanu).
+    # A jump whose price lies inside the day's range and whose holdings differ by exactly the shares traded is kept, marked.
+    sound = _true(_counted(df) & df['price_check'].eq('inside'))
+    flag(pd.Series(jump & ~sound, index=df.index), 'holding_jump_on_market_trade')
     # Data checks (docs/CLEAN_LAYER.md): holding after - holding before =
     # shares traded, up for a buy and down for a sale.
     df['holding_check'] = holding_check(df)
@@ -1029,6 +1085,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         marks[i].append('price_outside_day_range')
     for i in np.flatnonzero(done):
         marks[i].append('value_repaired')
+    for i in np.flatnonzero(jump & sound):
+        marks[i].append('holding_multiplied')
     for i in np.flatnonzero(group_transfer.to_numpy()):
         marks[i].append('promoter_group_transfer')
     for i in np.flatnonzero(gov_sale):
@@ -1190,6 +1248,38 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
         df['primary_id'] = df['primary_id'].map(lambda x: ids.get(x, x))
         df = df.drop(index=list(gone))
     t['same_filing_under_old_symbol'] = len(gone)
+
+    again = same_move_again(df)
+    if again:
+        other = {a: b for a, b in again.items() if df.at[a, 'exchange'] != df.at[b, 'exchange']}
+        drop = [a for a in again if a not in other]
+        ids = {df.at[a, 'trade_id']: df.at[b, 'trade_id'] for a, b in again.items()}
+        for a, b in other.items():
+            df.at[a, 'is_primary'], df.at[a, 'primary_id'] = False, df.at[b, 'trade_id']
+            df.loc[[a, b], 'listed_on'] = 'bse,nse'
+            for c in ('trade_date_from', 'trade_date_to'):
+                if not _present(df.at[b, c]):      # Eurobond, 23 Mar 2026: NSE's row has no trade date, BSE's has
+                    df.at[b, c] = df.at[a, c]
+        report.removed('insider_trades', 'repeat_filing', df.loc[drop, 'source_id'])
+        df['primary_id'] = df['primary_id'].map(lambda x: ids.get(x, x))
+        df = df.drop(index=drop)
+        t['same_move_again'] = {'other_exchange': len(other), 'same_exchange': len(drop)}
+
+    # A pledge or release NSE and BSE carry under different dates (V2 Retail, 30 and 31 Mar 2026; Essar Shipping's release dated 12 Oct at one and
+    # 10 Dec 2025 at the other): one row a side, same company, person, kind and shares, neither paired yet, within PLEDGE_DATE_GAP days.
+    lone = df[df['kind'].isin(['pledge_create', 'pledge_revoke', 'pledge_invoke']) & df['is_primary'].astype(bool) & df['listed_on'].eq(df['exchange'])
+              & _present_all(df, ['isin', 'person_id', 'quantity'])]
+    late = 0
+    for _, g in lone.groupby(['isin', 'person_id', 'kind', 'quantity'], sort=False):
+        if len(g) != 2 or g['exchange'].nunique() != 2:
+            continue
+        n, b = g.index[g['exchange'].eq('nse')][0], g.index[g['exchange'].eq('bse')][0]
+        days = pd.to_datetime(g['trade_date_to'].fillna(g['trade_date_from']), errors='coerce')
+        if abs(days[n] - days[b]) <= pd.Timedelta(days=PLEDGE_DATE_GAP):
+            df.at[b, 'is_primary'], df.at[b, 'primary_id'] = False, df.at[n, 'trade_id']
+            df.loc[[n, b], 'listed_on'] = 'bse,nse'
+            late += 1
+    t['pledges_paired_under_other_dates'] = late
 
     # Pledges netted per company and filing day (13 Nov 2026, from the raw exchange data): Embassy Developments' promoter
     # group released 9.79 cr shares and pledged 6.79 cr + 3.00 cr again on one filing, Rs 1,021.6 cr of rows whose pledged

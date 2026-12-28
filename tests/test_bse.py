@@ -471,7 +471,7 @@ def test_a_bse_only_insider_trade_takes_shares_times_the_bse_close_of_its_trade_
     assert plain['market_cap_basis'] == 'latest'
     got = clean_insider(raw, master, calendar, type(report)('2026-10-09'), '2026-10-09', bse_caps=(shares, closes)).iloc[0]
     assert got['market_cap_basis'] == 'shares_x_close' and got['market_cap_at_trade'] == pytest.approx(1e7 * 335.0)
-    assert got['pct_of_mcap'] == pytest.approx(got['value'] / (1e7 * 335.0) * 100)
+    assert got['pct_of_mcap'] == pytest.approx(got['quantity'] / 1e7 * 100)   # the holdings confirm the shares; the value as filed is ten times them
 
 
 def test_an_empty_bse_window_is_noted_not_assumed():

@@ -124,7 +124,7 @@ def judge(f: dict) -> dict:
     if mg is not None and mg < THIN_MARGIN:
         weak.append('it is losing money' if mg < 0 else f'it keeps under ₹{math.floor(mg) + 1} of every ₹100 sold')
     if c['biz'] == 0:
-        weak.append('sales and profit both fell on a year ago')
+        weak.append('sales fell and it makes a loss' if f.get('loss') and (num(f.get('profit_yoy')) is None or num(f.get('profit_yoy')) >= 0) else 'sales and profit both fell on a year ago')
     if c['price'] == 0:
         weak.append(f'you now pay {num(f.get("move")):.0f}% more than they did')
     if c['size'] == 0:
