@@ -117,3 +117,34 @@ def twice(r2) -> int:
         if rep:
             print('  ', k[len(pre):], '; '.join(' = '.join(x)[:160] for x in rep))
     return 0
+
+
+def link(urls: list[str]) -> int:
+    """MF_LINK:address ...: a fund house's file by its link: does it open from here, its sheets and first lines, and what the reader makes of
+    it. Nothing is stored. For a file that may stand in for a month's portfolio (Baroda BNP's "Portfolio Holdings and Exposure")."""
+    import time
+
+    import mf_portfolios as mp
+    from insiders_clean import mf_holdings as mh
+    for u in urls:
+        name, body = u.split('?')[0].rsplit('/', 1)[-1], None
+        for n in range(3):
+            try:
+                body, _, status = mp._download(u, timeout=40)
+                print(f'\n=== {name} http {status} {len(body)} bytes')
+                break
+            except Exception as e:  # noqa: BLE001
+                print(f'=== {name} try {n + 1}: {type(e).__name__}: {str(e)[:160]}')
+                time.sleep(5)
+        if not body or status != 200:
+            continue
+        for wb, data in mh._books(body, name):
+            sheets = list(mh._sheets(wb, data))
+            print(f'  {len(sheets)} sheets:', [s for s, _ in sheets][:60])
+            for sh, rs in sheets[:3]:
+                print(f'  -- {sh}: {len(rs)} lines; reader says: {mh.parse_rows(sh, rs)[1] or "read"}')
+                for x in rs[:14]:
+                    print('    ', ' | '.join(str(c)[:45] for c in x if c is not None and str(c).strip())[:300])
+        rows, rep = mh.parse_workbook(body, name)
+        print('  read:', len(rows), 'lines', {k: rep[k] for k in ('sheets', 'sheets_read', 'skipped')})
+    return 0

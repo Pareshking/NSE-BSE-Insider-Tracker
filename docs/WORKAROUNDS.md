@@ -82,7 +82,7 @@ and add a line the same day a new one works. A workaround finds the real figure 
 - **Baroda BNP Paribas, October 2025 to September 2026**: its page offers the latest month alone; only October and November 2026 are held. On 28 Dec 2026 the site
   timed out for GitHub, reset this container and answered 503 to a reader's fetch, and the public web archive cannot be reached from here. Its archive page (`/archivedownload/monthly-portfolio-scheme`) does not help: opened on the owner's phone on 28 Dec 2026, its years are 2012 to 2022, the old BNP Paribas files.
   The file names carry a running number (October 2026: 20825, November: 21254), so an address cannot be worked out, and no search engine lists one. Left to try, from a phone or a computer in India: the year list of `/downloads/monthly-portfolio-scheme`,
-  and the half-yearly statements for March and September 2026 (`/downloads/scheme-financials`). The house stays unseen in those
+  the monthly "Portfolio Holdings and Exposure" Excel files beside the factsheets (August, September, October 2026 found by the owner; not opened yet: no connection from GitHub in six tries, reset here), and the half-yearly statements for March and September 2026 (`/downloads/scheme-financials`). The house stays unseen in those
   months, never counted as a sale. December's file is taken in January's run as usual.
 - **Aditya Birla's futures of April 2026**: that one file gives a price and the margin, no quantity and no share of net assets, so its balanced advantage and equity savings funds
   are shown as filed for the month (its arbitrage fund is wholly hedged as always). Not estimated.

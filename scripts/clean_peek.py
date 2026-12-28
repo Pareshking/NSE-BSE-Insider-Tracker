@@ -1602,6 +1602,9 @@ def main() -> int:
             for text, url in got:
                 print(f'LIST|{month}|{text}|{url}')
         return 0
+    if syms and syms[0].startswith('MF_LINK:'):   # what a fund house's file holds, by its link (28 Dec 2026)
+        import mf_futures_peek
+        return mf_futures_peek.link([x.strip().split(':', 1)[1] for x in os.environ['SYMBOLS'].split(',') if x.strip().startswith('MF_LINK:')])
     if syms == ['MF_TWICE']:   # one file posted at two addresses for a house-month: is it counted twice? (28 Dec 2026)
         import mf_futures_peek
         return mf_futures_peek.twice(r2)
