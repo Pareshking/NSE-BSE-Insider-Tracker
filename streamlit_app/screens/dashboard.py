@@ -933,8 +933,10 @@ def _coming_tile(ctx, ref):
     import streamlit as st
 
     from screens import filings_all
+    from screens.ctx import looking_from
     from screens.proto import _company, _table
-    raw, _ = filings_all._upcoming(ctx, ctx.ref, filings_all._names(ctx))
+    ref = looking_from(ctx)
+    raw, _ = filings_all._upcoming(ctx, ref, filings_all._names(ctx))
     rows, counts = coming_up(raw, ctx.actions, ctx.meetings, ref)
     extra = []
     if counts['results_meetings']:

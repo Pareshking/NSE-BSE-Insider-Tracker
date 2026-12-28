@@ -6,6 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 from test_ui_pages import APP_PATHS, data_dir  # noqa: F401  (data_dir is the module fixture)
@@ -178,3 +179,20 @@ def test_sebi_note_compares_on_sebis_basis():
     assert 'counted the same way' in s and '7,213' in s and 'no figure for 24 Jul' in s and '25 Jul' not in s and 'Nov' not in s
     old = sebi_note(m, -5.0, None, [])
     assert 'sold in the market' in old and 'counted the same way' not in old and 'no figure' not in old
+
+
+def test_pages_that_look_ahead_count_from_today_not_the_last_filing():
+    """28 Dec 2026, a Monday: the last filing was Friday's, and the Calendar called Friday's events "today"."""
+    from types import SimpleNamespace
+
+    from screens.ctx import looking_from
+    ctx = SimpleNamespace(ref=pd.Timestamp('2026-12-25'))
+    assert looking_from(ctx, pd.Timestamp('2026-12-28 08:00', tz='Asia/Kolkata')) == pd.Timestamp('2026-12-28')
+    assert looking_from(ctx, pd.Timestamp('2027-03-01', tz='Asia/Kolkata')) == pd.Timestamp('2026-12-25')     # a copy too old to look ahead from
+    assert looking_from(ctx, pd.Timestamp('2026-12-01', tz='Asia/Kolkata')) == pd.Timestamp('2026-12-25')
+
+
+def test_a_price_from_before_a_split_says_what_it_is_now():
+    from screens.company import _since_split
+    assert '250' in _since_split({'offer_price': 2500.0, 'price_now_basis': 250.0}) and 'after the split' in _since_split({'offer_price': 2500.0, 'price_now_basis': 250.0})
+    assert _since_split({'offer_price': 2500.0, 'price_now_basis': 2500.0}) == '' == _since_split({'offer_price': None})

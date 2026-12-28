@@ -237,8 +237,8 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001 -- an audit, never a reason to leave the site's lines unwritten
         print(f'price jumps: FAILED ({type(e).__name__}: {e})')
     isins = set().union(*(set(clean[t]['isin'].dropna()) for t in ('insider_trades', 'deals') if t in clean))
-    if uni is not None:
-        isins &= uni
+    if uni is not None:   # every company the site draws has a page: ABB, 3M India and E2E had a price and no price line (28 Dec 2026)
+        isins = uni
     snapshot_failed = False
     try:
         company_snapshot(client, bucket, summary, clean, uni)
@@ -247,7 +247,7 @@ def main() -> int:
         snapshot_failed = True
     hist = slim.price_history(close, isins)
     put(client, bucket, HISTORY_KEY, hist)
-    print(f'history: isins {hist["isin"].nunique()} of {len(isins)} in filings, rows {len(hist)}')
+    print(f'history: isins {hist["isin"].nunique()} of {len(isins)}, rows {len(hist)}')
     summ = None
     ix = load_prefix(client, bucket, 'indices/daily/nse/')
     if len(ix):

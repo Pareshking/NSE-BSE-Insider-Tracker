@@ -292,3 +292,20 @@ def test_entity_page_finds_a_holder_by_its_key_or_its_name():
     assert list(by_id['company']) == ['ICICIBANK', 'ITC'] and by_id['type_label'].iloc[0] == 'Mutual fund'
     assert by_id['since'].iloc[0] == '—'                       # one quarter only: no change shown
     assert entity.holdings(t, 'nobody', 'Nobody At All', sec).empty
+
+
+def test_a_holder_whose_name_was_written_another_way_is_not_one_gone_and_one_new():
+    """28 Dec 2026: 3M India listed one trustee as "left" and "new" side by side; hundreds of holders were such pairs."""
+    def rows(q, held):
+        return [{'isin': 'INE1', 'symbol': 'X', 'quarter_end': q, 'holder_key': ph.holder_key(n), 'holder_name': n, 'type': 'mf', 'shares': s, 'pct_of_company': 1.5}
+                for n, s in held]
+    before = [('Nippon Life India Trustee Ltd-A/C Nippon India Small Cap', 1000), ('Canara Robeca Mutual Fund A/C Canara Robeco Mid Cap Fund', 500),
+              ('HDFC Trustee Company Ltd HDFC Large Cap Fund', 800), ('NPS Trust A/C HDFC Pension Fund Management Scheme E Tier I', 700),
+              ('Tata Mutual Fund Tata Value Fund', 400)]
+    after = [('Nippon Life India Trustee Ltd-A/C Nippon India Small Cap Fund', 974), ('Canara Robeco Mutual Fund A/C Canara Robeco Mid Cap Fund', 500),
+             ('HDFC Trustee Company Ltd A/C HDFC Large Cap Fund', 834), ('NPS Trust A/C HDFC Pension Fund Management Scheme E Tier II', 600),
+             ('Tata Mutual Fund Tata Digital Fund', 900)]
+    c = ph.changes(pd.DataFrame(rows('2026-06-30', before) + rows('2026-09-30', after))).set_index('holder_name')
+    assert list(c.loc[[a for a, _ in after[:3]], 'change']) == ['cut', 'same', 'added']
+    assert c.loc[after[0][0], 'shares_change'] == -26
+    assert (c['change'] == 'new').sum() == 2 and (c['change'] == 'exited').sum() == 2      # Tier I and II, Value and Digital: two each

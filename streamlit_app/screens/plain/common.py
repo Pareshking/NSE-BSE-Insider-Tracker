@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 from data import store
 from screens import facts
-from screens.ctx import load, need_data
+from screens.ctx import load, looking_from, need_data
 from ui import plain as p
 
 from insiders_clean import plain_words as w
@@ -21,7 +21,7 @@ def ready():
 
 
 def key(ctx) -> str:
-    return str(ctx.ref)
+    return f'{ctx.ref} {looking_from(ctx):%Y-%m-%d}'   # the pages that look ahead change with the day, not only with the data
 
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
@@ -67,7 +67,7 @@ def who_line(people, group: bool = False) -> str:
 def ahead(_ctx, ref_key: str) -> pd.DataFrame:
     """The next AHEAD days, in date order: kind (lock, meet, results, offer, other), date, isin, sym, name, what, pct (of the company)."""
     from screens import filings_all as fa
-    ctx, ref = _ctx, pd.Timestamp(_ctx.ref).normalize()
+    ctx, ref = _ctx, looking_from(_ctx)
     d = facts.shared(ctx)
     end, rows = ref + pd.Timedelta(days=AHEAD), []
     mine = facts.owners_locks(ctx)
@@ -108,7 +108,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
 
 def ribbon(ctx, x: pd.DataFrame) -> str:
     """Four weeks of coming-free shares: a bar's height is the share of the company; a diamond is a board meeting."""
-    ref = pd.Timestamp(ctx.ref).normalize()
+    ref = looking_from(ctx)
     lk = x[(x['kind'] == 'lock') & x['pct'].notna()]
     mt = x[x['kind'] == 'meet']
     if lk.empty and mt.empty:

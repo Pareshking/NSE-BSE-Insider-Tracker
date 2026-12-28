@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import re
+from difflib import SequenceMatcher
 
 import pandas as pd
 
@@ -86,6 +87,56 @@ def clean_holders(batches: list[pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
     return df[HOLDER_COLUMNS], rep
 
 
+_FILLER = {'ac', 'a', 'c', 'and', 'of', 'the', 'fund', 'funds', 'trustee', 'trusteeship', 'company', 'under', 'different', 'various', 'sub',
+           'account', 'accounts', 'scheme', 'through', 'its', 'lvf', 'mutual', 'inc', 'llc', 'llp', 'lp', 'plc', 'sa', 'pte'}
+
+
+def _same_words(a: str, b: str) -> bool:
+    """Two holder keys that differ only by filler words, a slip of spelling or a name cut short by the form."""
+    x, y = a.split('-'), b.split('-')
+    if len(min(a, b, key=len)) >= 24 and (a.startswith(b) or b.startswith(a)) and (len(a) in range(40, 60) or len(b) in range(40, 60)) \
+            and not re.search(r'-[ivx]+$', max(a, b, key=len)):   # Tier I is not Tier II cut short
+        return True                                    # the exchange form's own limit is about 50 letters
+    only_x, only_y = [w for w in x if w not in y and w not in _FILLER], [w for w in y if w not in x and w not in _FILLER]
+    if len(set(x) & set(y) - _FILLER) < 1 or len(only_x) != len(only_y):
+        return False
+    slip = lambda p, q: min(len(p), len(q)) >= 5 and SequenceMatcher(None, p, q).ratio() >= .8  # noqa: E731
+    left = list(only_y)
+    for w in only_x:
+        hit = next((q for q in left if slip(w, q)), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return True
+
+
+def respelled(gone: pd.DataFrame, joined: pd.DataFrame) -> dict:
+    """(isin, the key before) -> the key now, for a holder on both of a company's lists under two spellings: 3M India showed one
+    trustee as "left" and "new" side by side, and 1,168 of 4,468 joined-or-left holders were such a pair or close to it
+    (28 Dec 2026). A pair is one holder when the shares are within half a percent and at least half the words agree, or when the names
+    differ only by filler, a slip or a cut end (`_same_words`) and the shares are within half to double. One to one, the
+    nearest shares first; two different schemes of one house with different holdings stay two."""
+    now, out = {i: g for i, g in joined.groupby('isin')}, {}
+    for i, g in gone.groupby('isin'):
+        if i not in now:
+            continue
+        pairs = []
+        for a, s in zip(g['holder_key'], g['shares']):
+            for b, t in zip(now[i]['holder_key'], now[i]['shares']):
+                if not (s and t and s > 0 and t > 0):
+                    continue
+                x, y, times = set(a.split('-')), set(b.split('-')), t / s
+                if (abs(times - 1) <= .005 and len(x & y) / len(x | y) >= .5) or (.5 <= times <= 2 and _same_words(a, b)):
+                    pairs.append((abs(times - 1), a, b))
+        used_a, used_b = set(), set()
+        for _, a, b in sorted(pairs):
+            if a not in used_a and b not in used_b:
+                out[(i, a)] = b
+                used_a.add(a)
+                used_b.add(b)
+    return out
+
+
 def changes(holders: pd.DataFrame) -> pd.DataFrame:
     """Each company's latest quarter against its previous one, per holder_key: `new` (named now, not in the previous
     list: crossed 1%), `exited` (named before, not now: under 1% or sold out; the filing does not say which),
@@ -108,6 +159,10 @@ def changes(holders: pd.DataFrame) -> pd.DataFrame:
                   shares=('shares', 'sum'), pct_of_company=('pct_of_company', 'sum')))
     now = agg[agg['quarter_end'].eq(agg['isin'].map(last))]
     before = agg[agg['quarter_end'].eq(agg['isin'].map(prev))]
+    key = lambda d: pd.MultiIndex.from_frame(d[['isin', 'holder_key']])  # noqa: E731
+    same = respelled(before[~key(before).isin(key(now))], now[~key(now).isin(key(before))])
+    if same:
+        before = before.assign(holder_key=[same.get(k, k[1]) for k in zip(before['isin'], before['holder_key'])])
     out = now.merge(before[['isin', 'holder_key', 'holder_name', 'type', 'symbol', 'shares', 'pct_of_company']]
                     .rename(columns={'shares': 'prev_shares', 'pct_of_company': 'prev_pct', 'holder_name': 'prev_name',
                                      'type': 'prev_type', 'symbol': 'prev_symbol'}),

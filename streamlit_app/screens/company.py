@@ -189,6 +189,13 @@ def government_text(g: pd.DataFrame) -> str:
     return f'the Government sold {size} {how}{when}' + ('' if v.notna().all() else ' (the filing gives no usable price)')
 
 
+def _since_split(r) -> str:
+    """" (₹250.00 after the split or bonus since)" where the filed price is not on today's basis: E2E's 2,500 beside "42.8% below
+    the price now" of 437 read as a mistake (28 Dec 2026); the comparison was on 250."""
+    filed, now = kit._finite(r.get('offer_price')), kit._finite(r.get('price_now_basis'))
+    return f' ({kit.price(now)} after the split or bonus since)' if filed and now and abs(now / filed - 1) > .001 else ''
+
+
 def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
     """Every filing of the company, one row each, newest first: insider filings (one per trade, not per
     exchange copy), bulk and block deals, SAST disclosures, issues, buybacks, corporate actions, board
@@ -233,7 +240,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
             vs = kit._finite(r.get('vs_market'))
             rows.append(_row(r.get('posted_on'), label, str(r.get('status') or ''), str(r.get('allottee_label') or r.get('allottee_category') or '').title(),
                              (f'at {kit.price(r.get("offer_price"))}' if kit._finite(r.get('offer_price')) else 'price not filed')
-                             + (f', {kit.pct(vs, 1, signed=True)} vs the price now' if vs is not None else ''),
+                             + _since_split(r) + (f', {kit.pct(vs, 1, signed=True)} vs the price now' if vs is not None else ''),
                              r.get('amount'), None,
                              [('Shares', kit.shares(r.get('shares_allotted')) if kit._finite(r.get('shares_allotted')) is not None else ''),
                               ('Instruments', str(r.get('instruments') or '')),
@@ -244,7 +251,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
         vs = kit._finite(r.get('vs_market'))
         rows.append(_row(r.get('when'), 'Buyback', str(r.get('how') or 'route not on NSE'), '',
                          (f'at {kit.price(r.get("offer_price"))}' if kit._finite(r.get('offer_price')) else '')
-                         + (f', {kit.pct(vs, 1, signed=True)} vs the price now' if vs is not None else ''),
+                         + _since_split(r) + (f', {kit.pct(vs, 1, signed=True)} vs the price now' if vs is not None else ''),
                          r.get('offer_value'), None,
                          [('Record date', kit.day(r.get('record_date')) if pd.notna(r.get('record_date')) else ''),
                           ('Offer', f'{kit.day(r["offer_open"])} to {kit.day(r["offer_close"])}' if pd.notna(r.get('offer_open')) else '')]))

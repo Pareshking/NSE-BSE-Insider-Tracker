@@ -72,4 +72,6 @@ def parse_dates(values) -> pd.Series:
     rest = ~iso & text.notna() & (text != '').fillna(False)
     if rest.any():
         out.loc[rest] = to_datetime_day_first(text[rest])
-    return out.dt.date.where(out.notna(), None)
+    # as object first: pandas 2 keeps an all-unreadable column as NaT even after `where` (28 Dec 2026: one mistyped relevant
+    # date in a BSE filing gave NaT, which is not None, and stopped the whole share-issues table)
+    return out.dt.date.astype(object).where(out.notna(), None)

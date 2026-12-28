@@ -170,7 +170,8 @@ def _deals(ctx, since) -> tuple[pd.DataFrame, pd.DataFrame]:
     d = ctx.deals
     if d is None or d.empty:
         return pd.DataFrame(), pd.DataFrame(columns=COLUMNS)
-    d = d[_b(d['is_primary']) & (pd.to_datetime(d['date'], errors='coerce') >= since)].copy()
+    # a transfer inside one group (`same_group`) does not count as buying or selling, and is still a deal to list
+    d = d[(_b(d['is_primary']) | _b(_col(d, 'same_group', False))) & (pd.to_datetime(d['date'], errors='coerce') >= since)].copy()
     if d.empty:
         return d, pd.DataFrame(columns=COLUMNS)
     also = signals.deals_also_filed(d, ctx.trades)
@@ -186,7 +187,7 @@ def _deals(ctx, since) -> tuple[pd.DataFrame, pd.DataFrame]:
                      listed_on=d['listed_on'], who=d['client_name'], client_id=d['client_id'],
                      who_sub=typ.where(~unsure | typ.eq(''), typ + ' (by name, unsure)'),
                      what=d['feeds'].map(FEED_WORDS).fillna('Bulk or block deal'),
-                     what_sub=also.map({True: 'Same trade as an insider filing', False: ''}), side=d['side'],
+                     what_sub=also.map({True: 'Same trade as an insider filing', False: ''}).mask(_b(_col(d, 'same_group', False)), 'Passed inside one group, not a purchase'), side=d['side'],
                      value=pd.to_numeric(d['value'], errors='coerce'),
                      pct_of_mcap=pd.to_numeric(d['pct_of_mcap'], errors='coerce'),
                      role=[roles.get((i, c), 'Others') for i, c in zip(d['isin'], d['client_id'])],

@@ -9,6 +9,7 @@ import streamlit as st
 from data import store
 from screens import dashboard as dash
 from screens import facts
+from screens.ctx import looking_from
 from screens.plain import common as c
 from screens.plain.evidence import frame, plural
 from ui import plain as p
@@ -161,7 +162,7 @@ def dates():
     ctx = c.ready()
     if ctx is None:
         return
-    x, ref = c.ahead(ctx, c.key(ctx)), pd.Timestamp(ctx.ref)
+    x, ref = c.ahead(ctx, c.key(ctx)), looking_from(ctx)
     rows = []
     for r in x.to_dict('records'):
         big = num(r['pct'])
@@ -184,7 +185,7 @@ def dates():
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
 def _offers(_ctx, ref_key: str) -> dict:
     from screens import ctx as cx
-    ctx, ref = _ctx, pd.Timestamp(_ctx.ref).normalize()
+    ctx, ref = _ctx, looking_from(_ctx)
     t, bb = store.table('tenders'), store.table('buybacks')
     since = ref - pd.Timedelta(days=90)
     rows, back, live = [], [], []
