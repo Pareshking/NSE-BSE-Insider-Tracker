@@ -4,6 +4,8 @@ Every table the site reads, checked one by one on 28 December 2026 (owner: "prep
 
 Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_AUDIT` (what is wrong inside each table).
 
+Row counts were taken on 28 December before the missing months were filled.
+
 59 tables: 42 checked with nothing left to mend, 11 with a fault found and mended on 28 December whose rebuilt table is still to be checked, 4 partly complete, 2 stopped.
 
 ## What insiders, big holders and large investors did
