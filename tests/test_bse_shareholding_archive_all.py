@@ -166,3 +166,13 @@ def test_a_quarter_nse_has_no_line_for_is_a_gap_once_the_filing_is_old():
     rows = pd.DataFrame({'isin': 'INE1', 'quarter_end': ['2026-06-30', '2026-09-30', '2026-09-30', '2026-08-14'],
                          'submission_date': ['2026-07-10', '2026-10-15', pd.Timestamp.now().isoformat(), '2026-08-20']})
     assert events._in_gap(rows, gaps).tolist() == [False, True, False, False]
+
+
+def test_a_quarter_read_from_bse_for_an_nse_company_reaches_the_table():
+    """Tanfac Sep 2026 and Canara Bank Dec 2025 were read from BSE and then dropped with the whole company (28 Dec 2026)."""
+    nse = pd.DataFrame({'isin': ['INE1', 'INE1', 'INE2'], 'quarter_end': pd.to_datetime(['2026-06-30', '2025-12-31', '2026-09-30']),
+                        'promoter_holding_pct': [50.0, 62.9, 40.0], 'xbrl_status': ['ok', 'no_xbrl', 'ok']})
+    bse = pd.DataFrame({'isin': ['INE1', 'INE1', 'INE1', 'INE1', 'INE3'],
+                        'quarter_end': pd.to_datetime(['2026-06-30', '2025-12-31', '2026-09-30', '2026-07-01', '2026-09-30'])})
+    assert bse_events.left_to_nse(bse, nse).tolist() == [True, False, False, True, False]
+    assert bse_events.left_to_nse(bse, nse[['isin']]).tolist() == [True, True, True, True, False]

@@ -570,10 +570,10 @@ def holders_from_raw(store, stats: dict, run_date: str, workers: int = 16) -> li
     return holders
 
 
-def write_public_holders(store, batch: list, master, now: datetime, nse_isins: frozenset = frozenset()) -> dict:
+def write_public_holders(store, batch: list, master, now: datetime, nse_isins: frozenset = frozenset(), nse: pd.DataFrame | None = None) -> dict:
     """Public holders parsed tonight -> a new write-once batch file, then clean/current/bse_public_holders.parquet
     rebuilt from every batch: one holder list per company and quarter (public_holders.clean_holders), the identity
-    from the security master as for the promoter group, and a company NSE's shareholding table now holds left out
+    from the security master as for the promoter group, and a quarter NSE's shareholding table now holds left out
     (NSE's filing wins, as for the shareholding table itself)."""
     frames = [b for b in batch if b is not None and not b.empty]
     entry = {'filings_parsed': len(batch), 'holders_parsed': int(sum(len(b) for b in frames))}
@@ -589,7 +589,7 @@ def write_public_holders(store, batch: list, master, now: datetime, nse_isins: f
     entry.update(batches=len(keys), **counts)
     if not table.empty:
         table = bse_events.add_identity(table.assign(bse_code=table['symbol'].astype(str)), master)
-        on_nse = table['isin'].isin(nse_isins)
+        on_nse = table['isin'].isin(nse_isins) if nse is None or not nse_isins else bse_events.left_to_nse(table, nse)
         entry['left_to_nse'] = int(on_nse.sum())
         table = table[~on_nse].reset_index(drop=True)
         table['isin'] = table['isin'].astype('string')
@@ -882,11 +882,11 @@ def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats
         if store is None:
             return blocked
         nse_body = store.cw.get(store.r2, NSE_SHAREHOLDING)
-        nse_isins = frozenset() if not nse_body else frozenset(
-            pd.read_parquet(io.BytesIO(nse_body), columns=['isin'])['isin'].dropna().astype(str))
+        nse = pd.read_parquet(io.BytesIO(nse_body)) if nse_body else None
+        nse_isins = frozenset() if nse is None else frozenset(nse['isin'].dropna().astype(str))
         holders = holders_from_raw(store, stats, run_date)
         report['public_holders'] = write_public_holders(store, holders, get_master(),
-                                                        now or datetime.now(timezone.utc), nse_isins)
+                                                        now or datetime.now(timezone.utc), nse_isins, nse)
         return blocked
     nse_body = store.cw.get(store.r2, NSE_SHAREHOLDING) if store is not None else None
     nse = pd.read_parquet(io.BytesIO(nse_body)) if nse_body else None
@@ -929,7 +929,7 @@ def run_shareholding(store, bse, get_master, history: bool, max_xbrl: int, stats
         report['notes'].append(f'promoter_group: failed ({type(exc).__name__}: {exc})')
     try:  # nor the promoter group's
         report['public_holders'] = write_public_holders(store, holders, get_master(),
-                                                        now or datetime.now(timezone.utc), nse_isins)
+                                                        now or datetime.now(timezone.utc), nse_isins, nse)
     except Exception as exc:  # noqa: BLE001
         report['notes'].append(f'public_holders: failed ({type(exc).__name__}: {exc})')
     if stats.get('public_holders_unmapped'):

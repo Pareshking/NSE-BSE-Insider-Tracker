@@ -141,12 +141,11 @@ def clean(arch: pd.DataFrame | None, master: SecurityMaster, nse: pd.DataFrame |
     if stream == 'meetings':
         df, extra['moved_away'] = drop_moved(df)
     if stream == 'shareholding':
-        # NSE's filing wins for a company on both exchanges: told apart by the ISIN being in NSE's shareholding
-        # table. An NSE-listed company NSE's list does not carry (Abbott India, MCX: audit 22 Oct) stays; without
+        # NSE's filing wins for a company on both exchanges, quarter by quarter (`left_to_nse`). An NSE-listed company NSE's list does not carry (Abbott India, MCX: audit 22 Oct) stays; without
         # NSE's table, an NSE symbol alone leaves a company to NSE.
         nse_isins = set() if nse is None or 'isin' not in nse else set(nse['isin'].dropna().astype(str))
         on_nse_list = df['nse_symbol'].notna()
-        out = df['isin'].isin(nse_isins) if nse_isins else on_nse_list
+        out = left_to_nse(df, nse) if nse_isins else on_nse_list
         extra['dual_listed_left_out'] = int((out & on_nse_list).sum())
         extra['isin_in_nse_table_left_out'] = int((out & ~on_nse_list).sum())
         extra['dual_listed_kept'] = int((~out & on_nse_list).sum())
@@ -206,6 +205,21 @@ def unread_pledges(listed: pd.DataFrame | None, reg31: pd.DataFrame | None, trad
         if not near:
             out[i] = max(d, out.get(i, d))
     return out
+
+
+def left_to_nse(df: pd.DataFrame, nse: pd.DataFrame) -> pd.Series:
+    """Rows of a BSE shareholding (or holders) table that NSE's shareholding table answers for: the company is in it and NSE's filing
+    of that quarter was read. A quarter end NSE has no line for, or whose file is missing there, stays with BSE (28 Dec 2026: the
+    whole company was left out, so Canara Bank Dec 2025 and Tanfac Sep 2026 were read from BSE and then dropped). A date that is
+    not a quarter end stays only when NSE lists it without a file: the exchanges date one capital change a day apart."""
+    mine = df['isin'].isin(set(nse['isin'].dropna().astype(str)))
+    if 'quarter_end' not in nse or 'quarter_end' not in df or 'xbrl_status' not in nse:
+        return mine
+    pairs = lambda d: pd.MultiIndex.from_arrays([d['isin'].astype(str), _day(d['quarter_end'])])  # noqa: E731
+    bad = no_file(nse)
+    here, read = pairs(df), pairs(nse[~bad])
+    ends = pd.to_datetime(df['quarter_end'], errors='coerce').dt.is_quarter_end
+    return mine & (here.isin(read) | ~(ends.fillna(False) | here.isin(pairs(nse[bad]))))
 
 
 def no_file(sh: pd.DataFrame) -> pd.Series:
