@@ -879,7 +879,8 @@ def rebuild(r2) -> dict:
     fund = h[h['kind'].eq('mf')]
     for prev, cur in zip(months, months[1:]):
         factors[cur] = mf_holdings.share_factors(acts, prev, cur)
-        swaps[cur] = mf_holdings.share_swaps(fund[fund['month'] == cur], fund[fund['month'] == prev], acts)
+        swaps[cur] = mf_holdings.share_swaps(fund[fund['month'] == cur], fund[fund['month'] == prev], acts,
+                                             (sc[sc['month'] == cur], sc[sc['month'] == prev]) if len(sc) else None)
     lists = _concat(r2, SCHEME_LIST_ARCHIVE)
     h, sc, carried, not_carried = mf_holdings.carry_missing(h, sc, lists, factors, swaps)
     put_parquet(r2, CLEAN['holdings'], h)
