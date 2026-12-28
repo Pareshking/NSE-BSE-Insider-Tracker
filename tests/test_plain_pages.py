@@ -50,6 +50,7 @@ PAGES = [('home', 'render', ['One case stands out this week', 'Charlie Homes', '
          ('mine', 'render', ['Add the stocks you own']),
          ('evidence', 'insiders', ['shares now cost less than insiders paid', 'Net, day by day', 'Trade by trade']),
          ('evidence', 'funds', ['Mutual funds bought', 'Month by month', 'One fund house']),
+         ('fund_moves', 'render', ['Three fund houses new to Kilo Steel in November', 'the first time since April 2026', 'How we count', 'Bought by index funds only', 'Not compared: UTI']),
          ('evidence', 'foreign', ['Foreign money went into', 'Month by month', 'Which sectors they hold more of', 'Their large deals, day by day']),
          ('evidence', 'deals', ['Good Mutual Fund bought from', 'Who bought from whom']),
          ('evidence', 'warnings', ['owners who pledged over 90%', 'Echo Solar 94%']),
@@ -95,6 +96,21 @@ def test_a_fund_house_shows_all_it_holds(site, monkeypatch):
     box.set_value(box.options[0]).run()
     t = text(at)
     assert not at.exception and 'Net buying by month' in t and 'of its shares by value' in t
+
+
+def test_new_and_exits_lists_by_kind_and_waits_for_its_table(site, monkeypatch, tmp_path):
+    at, t = draw(site, monkeypatch, 'fund_moves', 'render')
+    pick = at.main.get('button_group')[0]
+    assert [o.content for o in pick.proto.options] == ['First buys', 'New listings', 'Sold all', 'Cut 70% or more']
+    assert re.search('Kilo Steel .*SBI, Axis and HDFC|Kilo Steel .*SBI, HDFC and Axis', t) and 'We have this house only from July 2026' in t
+    at.selectbox(key='ne_month').set_value('2026-09').run()
+    t2 = text(at)
+    assert not at.exception and 'end of September 2026' in t2 and 'Kilo Steel' not in t2
+    root = tmp_path / 'none'
+    shutil.copytree(site, root)
+    (root / 'clean' / 'current' / 'mf_entries_exits.parquet').unlink()
+    _, t = draw(root, monkeypatch, 'fund_moves', 'render')
+    assert 'Fills after the next monthly fund run' in t
 
 
 def test_every_drawing_goes_through_markdown_and_every_old_page_stays():

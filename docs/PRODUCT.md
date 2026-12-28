@@ -48,6 +48,11 @@ reader can't get by scrolling the exchange pages:
 
 ## Decisions (with dates)
 
+- **First buys and exits by fund house have their own page** (owner, 28 Dec 2026: "one tab for new /fresh mutual fund entries in company, a fund
+  entered first time. Similar exits where they fully exit /cut more then 70% past holding"). "First" is since our files start, said on the page, never
+  "ever"; the cut is measured from the house's highest month-end, so one made in stages is caught. A manager's choice only: index funds are counted
+  apart. Rules and limits: `docs/DATA_DICTIONARY.md`, `mf_entries_exits`. The Funds page keeps its month-on-month "New to a fund" and "Sold out".
+
 - **Strength, not count** (owner, 26 Dec 2026: "even 1 name is good if it's strong signal"; "signal strength is most important"). No list has a
   target length; every section is ordered by the measured strength of its signal.
 
@@ -265,7 +270,8 @@ orange sold or a warning, no scores and no past returns ("un learn Backtest" for
 | This week `/` | Is any company worth reading about, at most four, and which to be careful with? Rules: `insiders_clean/week.py`, `docs/SIGNALS.md` "This week" |
 | My stocks `/my-stocks` | Is anything wrong with what I own? The list is kept in the browser only |
 | Company `/company?symbol=` | What can go wrong, what is good, what to check, who owns it, every filing |
-| Evidence `/evidence` | One finding a page: Insiders, Funds, Foreign, Big deals, Investors, Sectors, Warnings, Stakes, Dates, Offers, All ideas, Results, Filings, About the data |
+| Evidence `/evidence` | One finding a page: Insiders, Funds, New and exits, Foreign, Big deals, Investors, Sectors, Warnings, Stakes, Dates, Offers, All ideas, Results, Filings, About the data |
+| New and exits `/new-and-exits` (28 Dec) | Which companies does a fund house hold for the first time since our files start (October 2025), and where did a house sell all, or 70% or more of the most it held? Active schemes, one month at a time |
 
 Every page below is kept, at its own address or with `-full` after it (`/insiders-full`), linked from the foot of the plain page. Old addresses with a date range go to the full page.
 

@@ -28,6 +28,9 @@ Then the clean tables are rebuilt from every archived month:
     clean/current/mf_scheme_moves.parquet  the site's slim cut: active schemes, rows that moved, the last 12 months
     clean/current/mf_scheme_coverage.parquet  per house-month: schemes read, equity schemes read, AMFI's open-ended equity
                                           schemes for the house that month-end (its NAV report), matched, flag
+    clean/current/mf_entries_exits.parquet  per month, house and company, the last 6 month-ends: a first buy since our data
+                                          starts, everything sold, or 70% or more of the peak holding cut, each row that
+                                          only looks like one kept with the reason (mf_holdings.entries_exits)
     clean/reports/mf_portfolios/{run date}.json   per house and month: found, file, sheets read, lines, ISINs, why not
 
 Scheme by scheme: every house-month collected is also kept as archive/mf_schemes/ and archive/mf_scheme_list/. For
@@ -83,7 +86,7 @@ CLEAN = {'holdings': 'clean/current/mf_holdings.parquet', 'changes': 'clean/curr
          'stock': 'clean/current/mf_stock_month.parquet', 'coverage': 'clean/current/mf_coverage.parquet',
          'scheme_changes': 'clean/current/mf_scheme_changes.parquet', 'scheme_month': 'clean/current/mf_scheme_month.parquet',
          'scheme_moves': 'clean/current/mf_scheme_moves.parquet', 'scheme_coverage': 'clean/current/mf_scheme_coverage.parquet',
-         'unread': 'clean/current/mf_unread.parquet'}
+         'unread': 'clean/current/mf_unread.parquet', 'entries_exits': 'clean/current/mf_entries_exits.parquet'}
 ADD_UP_TOLERANCE = 0.5   # shares: scheme rows summed per ISIN must equal the archived house row to within this
 IST = timezone(timedelta(hours=5, minutes=30))
 SYMBOLS: dict = {}   # ticker -> its ISINs, from the securities table (`main`): some houses name a future by its ticker
@@ -863,16 +866,17 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
     return out
 
 
-def first_traded(r2, months: list[str]) -> pd.Series:
-    """ISIN -> the first day it traded on NSE or BSE in the price files of `months` and the month before them."""
+def traded_days(r2, months: list[str]) -> pd.DataFrame:
+    """ISIN -> `first` and `last`, the days it first and last traded on NSE or BSE in the price files of `months`, the month before them and
+    the two after (a share with no trade after a month-end was merged or delisted by then)."""
     from clean_writer import read_parquet
-    parts = []
-    for m in [str(pd.Period(months[0], 'M') - 1), *months]:
+    parts, end = [], pd.Period(months[-1], 'M')
+    for m in [str(pd.Period(months[0], 'M') - 1), *months, str(end + 1), str(end + 2)]:
         for x in ('nse', 'bse'):
             p = read_parquet(r2, f'prices/daily/{x}/{m}.parquet')
             if p is not None and len(p):
-                parts.append(p.groupby('isin')['date'].min())
-    return pd.to_datetime(pd.concat(parts)).groupby(level=0).min() if parts else pd.Series(dtype='datetime64[ns]')
+                parts.append(p.assign(date=pd.to_datetime(p['date'])).groupby('isin')['date'].agg(first='min', last='max'))
+    return pd.concat(parts).groupby(level=0).agg({'first': 'min', 'last': 'max'}) if parts else pd.DataFrame(columns=['first', 'last'], dtype='datetime64[ns]')
 
 
 def rebuild(r2) -> dict:
@@ -924,7 +928,7 @@ def rebuild(r2) -> dict:
     bse_sh = read_parquet(r2, 'clean/current/bse_shareholding.parquet')   # companies listed on BSE alone (MCX, Abbott, Bayer)
     if bse_sh is not None and len(bse_sh) and sh is not None and len(sh):
         bse_sh = bse_sh[~bse_sh['isin'].isin(sh.loc[pd.to_numeric(sh['total_shares'], errors='coerce').gt(0), 'isin'])]
-    stock = pd.DataFrame()
+    stock, moves = pd.DataFrame(), pd.DataFrame()
     if len(chg):
         chg = mf_holdings.tag_house_kind(chg, h)
         put_parquet(r2, CLEAN['changes'], chg)
@@ -933,7 +937,8 @@ def rebuild(r2) -> dict:
         # the company" divides by, so a split is never read as a large share of the company bought.
         tot = mf_holdings.company_shares(both(sh, bse_sh), acts, months, chg if 'isin_before' in chg else None)
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
-        stock['new_issue'] = mf_holdings.new_issues(stock, h, first_traded(r2, months), pd.concat(swaps.values(), ignore_index=True))
+        traded = traded_days(r2, months)
+        stock['new_issue'] = mf_holdings.new_issues(stock, h, traded['first'], pd.concat(swaps.values(), ignore_index=True))
         stock['placed_cr'] = mf_holdings.placed_with_funds(stock, read_parquet(r2, 'clean/current/qip_allottees.parquet'))
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
@@ -967,6 +972,11 @@ def rebuild(r2) -> dict:
         unread = mf_holdings.unread_by_stock(chg, filings, named, read_parquet(r2, 'clean/current/securities.parquet'),
                                              holdings=h)
         put_parquet(r2, CLEAN['unread'], unread)
+    # A house's first buy of a company, and its exits: last, so that the tables above are written whatever happens here.
+    if len(chg):
+        moves = mf_holdings.entries_exits(h, sc if len(sc) else None, lists, factors, swaps, stock, acts, traded, amfi, mf_holdings.offer_months(
+            read_parquet(r2, 'clean/current/buybacks.parquet'), read_parquet(r2, 'clean/current/tenders.parquet'), tickers(read_parquet(r2, 'clean/current/securities.parquet'))), gaps)
+        put_parquet(r2, CLEAN['entries_exits'], moves)
     sch = {}
     if schemes:
         sc_ch, cv = schemes['scheme_changes'], schemes['scheme_coverage']
@@ -981,7 +991,8 @@ def rebuild(r2) -> dict:
                   'shares_off_by_month': x.groupby('month')['hedged'].sum().round().to_dict(),
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
-            'coverage': cov, 'schemes': sch, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
+            'coverage': cov, 'schemes': sch,
+            'entries_exits': {f'{m} {s} {why or "listed"}': int(n) for (m, s, why), n in moves.groupby(['month', 'side', 'left_out']).size().items()} if len(moves) else {}, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 

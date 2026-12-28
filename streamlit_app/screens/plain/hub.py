@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from screens.plain import common as c
-from screens.plain import evidence, evidence_more
+from screens.plain import evidence, evidence_more, fund_moves
 from ui import plain as p
 
-FIND = {'insiders': evidence.insiders_head, 'funds': evidence.funds_head, 'foreign-investors': evidence.foreign_head, 'deals': evidence.deals_head, 'investors': evidence_more.investors_head,
+FIND = {'insiders': evidence.insiders_head, 'funds': evidence.funds_head, 'new-and-exits': fund_moves.head, 'foreign-investors': evidence.foreign_head, 'deals': evidence.deals_head, 'investors': evidence_more.investors_head,
         'sectors': evidence_more.sectors_head, 'warnings': evidence.warnings_head, 'stakes': evidence.stakes_head, 'dates': evidence_more.dates_head, 'offers': evidence_more.offers_head,
         'ideas': evidence_more.ideas_head, 'results': evidence_more.results_head, 'filings-all': evidence_more.filings_head, 'about': lambda ctx: 'What we hold, and what is missing'}
 
