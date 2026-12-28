@@ -12,6 +12,8 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 DATES = ('date', 'transaction_date', 'trade_date', 'txn_date', 'deal_date', 'filed_at', 'filing_time', 'broadcast_at', 'disclosed_at', 'submission_date', 'ex_date',
          'meeting_date', 'announced_at', 'event_date', 'month', 'quarter_end', 'period_end', 'allotment_date', 'open_date', 'entry_date', 'signal_date')
+FILED = ('broadcast_ts', 'broadcast_at', 'filed_at', 'filing_time', 'disclosed_at', 'submission_date', 'reporting_date', 'made_public', 'announced_at')
+HAPPENED = ('transaction_date', 'trade_date_to', 'trade_date', 'date', 'ex_date', 'meeting_date', 'allotment_date', 'event_date', 'offer_open', 'report_date', 'month', 'quarter_end', 'period_end')
 DAILY = ('prices', 'price_history', 'deals', 'insider_trades', 'market_flows', 'depository_trades', 'sast', 'bse_sast')
 
 
@@ -54,6 +56,19 @@ def run(r2) -> int:
             print(line(k, bodies[k], days))
         except Exception as e:  # noqa: BLE001
             print(f'{k}|unreadable: {type(e).__name__}: {str(e)[:120]}')
+    print('ROWS BY MONTH, Oct 2025 on (a table that begins late or has a hole):')
+    months = pd.period_range('2025-10', '2026-12', freq='M')
+    print('table|date|' + '|'.join(m.strftime('%b%y') for m in months))
+    for k in sorted(keys):
+        try:
+            d = pd.read_parquet(io.BytesIO(bodies[k]))
+            for col in [c for c in FILED if c in d][:1] + [c for c in HAPPENED if c in d][:1]:
+                v = pd.to_datetime(d[col], errors='coerce', format='mixed') if d[col].dtype == object else pd.to_datetime(d[col], errors='coerce')
+                v = v.dt.tz_localize(None) if getattr(v.dt, 'tz', None) is not None else v
+                n = v.dropna().dt.to_period('M').value_counts()
+                print(f"{k.rsplit('/', 1)[-1][:-8]}|{col}|" + '|'.join(str(int(n.get(m, 0))) for m in months))
+        except Exception as e:  # noqa: BLE001
+            print(k, type(e).__name__, str(e)[:100])
     src = (HERE / 'site_data_audit.py').read_text()
     print('NO CHECK IN THE AUDIT:', ', '.join(sorted(k.rsplit('/', 1)[-1][:-8] for k in keys if f"'{k.rsplit('/', 1)[-1][:-8]}'" not in src and k.rsplit('/', 1)[-1][:-8] not in src)))
     return 0

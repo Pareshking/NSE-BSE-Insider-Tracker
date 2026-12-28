@@ -458,3 +458,13 @@ def test_results_xbrl_raw_is_stored_gzip_compressed():
     ds, body, kw = raw.calls[0]
     assert gzip.decompress(body) == b'<xbrl>x</xbrl>' and kw['params']['stored_as'] == 'gzip'
     assert raw.calls[1][1] == b'[]'
+
+
+def test_a_long_stake_window_is_asked_month_by_month():
+    from datetime import date
+
+    from collectors.nse_events.run_daily import month_windows
+    assert month_windows(date(2026, 12, 18), date(2026, 12, 28)) == [(date(2026, 12, 18), date(2026, 12, 28))]
+    w = month_windows(date(2025, 10, 8), date(2026, 12, 28))
+    assert w[0][0] == date(2025, 10, 8) and w[-1][1] == date(2026, 12, 28) and len(w) == 15
+    assert all((b[0] - a[1]).days == 1 for a, b in zip(w, w[1:]))
