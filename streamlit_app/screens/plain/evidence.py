@@ -335,7 +335,7 @@ def funds():
             sebi = dash.flow_days(store.table('market_flows'), 'sebi', 'mf', ('equity',))   # the regulator's own total beside ours, so a fault in ours shows
             sebi = sebi[sebi['date'].dt.strftime('%Y-%m').eq(d['month'])] if len(sebi) else sebi
             if len(sebi):
-                body += p.note(sebi_note(m, float(sebi['net_cr'].sum()), sebi_basis(d['month']), dash.blank_days(store.table('market_flows'), 'sebi', 'mf', 'equity')))
+                body += p.note(sebi_note(m, float(sebi['net_cr'].sum()), sebi_basis(d['month']), dash.blank_days(store.table('market_flows'), 'sebi', 'mf', 'equity', dash.trading_days(store.price_history()))))
             if len(d['months']) > 1:
                 body += p.h2('Month by month', 'All houses we read, net, ₹ Cr.') + p.columns(d['months'], 'Mutual funds net by month, crore', short)
             body += p.h2('Into which sectors?', f'{mon(m, "%B")}, net.') + p.divbars(d['sector']) if d['sector'] else ''

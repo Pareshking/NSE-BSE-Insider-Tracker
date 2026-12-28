@@ -169,10 +169,26 @@ def flow_days(df: pd.DataFrame | None, source: str, category: str, segments) -> 
     return pd.DataFrame(columns=['date', 'net_cr', 'segment'])
 
 
-def blank_days(df: pd.DataFrame | None, source: str, category: str, segment: str) -> list[pd.Timestamp]:
-    """The days the source lists with no trades reported (a blank net), oldest first."""
+def trading_days(hist: dict | None) -> set:
+    """The days the exchange was open, from the price history: those of the stock with the most closes."""
+    d = max((v[0] for v in (hist or {}).values()), key=len, default=())
+    return set(pd.to_datetime(d))
+
+
+def _open_days() -> set:
+    from data import store
+    return trading_days(store.price_history())
+
+
+def blank_days(df: pd.DataFrame | None, source: str, category: str, segment: str, traded=()) -> list[pd.Timestamp]:
+    """The days the source lists with no trades reported (a blank net) and, given the exchange's `traded` days, those it leaves off its
+    list altogether (SEBI: 25 Sep, 14 Oct and 23 Nov 2026), oldest first."""
     f = _flows(df)
-    return sorted(f.loc[(f['source'] == source) & (f['category'] == category) & (f['segment'] == segment) & f['net_cr'].isna(), 'date'].unique())
+    f = f[(f['source'] == source) & (f['category'] == category) & (f['segment'] == segment)]
+    if f.empty:
+        return []
+    have = set(f['date'])
+    return sorted(set(f.loc[f['net_cr'].isna(), 'date']) | {d for d in traded if d not in have and min(have) < d < max(have)})
 
 
 def flow_months(days: pd.DataFrame) -> pd.DataFrame:
@@ -773,7 +789,7 @@ def _flows_tile(flows):
            + (', bought and sold on the exchanges (IPOs, QIPs and other primary allotments left out); ' if secondary else '; ')
            + 'mutual funds from SEBI (some days behind); ')
     if grain == 'day':   # named, so a missing bar is not read as a net of zero
-        gone = [d for d in blank_days(flows, 'sebi', 'mf', 'equity') if m['start'].min() <= d <= newest]
+        gone = [d for d in blank_days(flows, 'sebi', 'mf', 'equity', _open_days()) if m['start'].min() <= d <= newest]
         if gone:
             why += f'SEBI shows no mutual fund share trades for {", ".join(kit.day(d, with_year=False) for d in gone)}, so no bar; '
     why += ('DIIs from NSE\'s provisional figures, which give only the latest day, so their bars start on '
