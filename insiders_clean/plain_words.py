@@ -238,7 +238,7 @@ def bad(f: dict) -> list[tuple[str, str]]:
     if num(f.get('pledged_buy')):
         o.append(('Bought, then pledged', f'{shares(f["pledged_buy"])} of the shares they bought were pledged to a lender within a month. The money may be borrowed.'))
     if num(f.get('tied')):
-        o.append(('Tied up', f'{f["tied"]:.0f}% of the owners’ shares are under some agreement or charge, says the shareholding filing. It does not call it a pledge or say why.'))
+        o.append(('Tied up', f'{f["tied"]:.0f}% of the owners’ shares are under some agreement or charge, says ' + ('the shareholding filing. It does not call it a pledge or say why.' if f.get('tied_day') is None else f'a filing on BSE of {day(f["tied_day"])}. It may be a pledge.')))
     if f.get('round_trip'):
         o.append(('Same two sides', f'The owners and {person(f["round_trip"])} have bought from and sold to each other since {day(f.get("since"))}.'))
     if f.get('net_seller'):

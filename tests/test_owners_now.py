@@ -50,6 +50,28 @@ def test_pledges_and_releases_after_the_quarter_end_are_counted():
     assert n['SOLD']['pledge'] == 100 and n['SOLD']['company'] == 30   # all of what they still hold
 
 
+def test_one_pledge_filed_for_two_lenders_or_by_three_owners_is_one():
+    e = pd.DataFrame([{**ev('NEW', 'Creation', '2026-11-03', 140), 'lender': x, 'encumbered_shares': 0} for x in 'ab']
+                     + [{**ev('OLD', 'Creation', '2026-12-11', 60, who=x), 'encumbered_shares': 50, 'listed_on': 'bse'} for x in 'abc'])
+    n = o.pledges(HOLD, e, REF)
+    assert round(n['NEW']['company'], 6) == 14 and round(n['OLD']['company'], 6) == 11
+
+
+def test_more_than_they_hold_means_a_release_we_lack():
+    h = {'T': {**HOLD['NEW'], 'promoter_pledge_pct': 80.0}}
+    e = pd.DataFrame([{**ev('T', 'Creation', '2026-11-12', 120), 'encumbered_shares': 280, 'post_event_holding_pct': 40.0}])
+    assert o.pledges(h, e, REF)['T']['pledge'] == 80      # Indo Tech Transformers: freed and pledged again, 57.93% before and after
+
+
+def test_what_only_bse_calls_a_pledge_is_not_proven_one():
+    e = pd.DataFrame([{**ev(i, 'Creation', '2026-10-21', 400), 'listed_on': 'bse'} for i in ('NEW', 'OTH')])
+    h = {**HOLD, 'OTH': {**HOLD['OTH'], 'promoter_encumbered_pct': 99.0}}
+    n = o.pledges(h, e, REF)
+    assert set(n) == {'NEW'} and not n['NEW']['sure']
+    dep = pd.DataFrame([{'isin': 'NEW', 'route': 'pledge', 'trade_date': '2026-10-22'}])
+    assert o.pledges(h, e, REF, depository=dep)['NEW']['sure']
+
+
 def test_the_page_says_a_changed_pledge_and_a_tied_up_holding():
     b = dict(w.bad({'pledge': 100.0, 'pledged_company': 74.6, 'pledge_was': 0.0, 'pledge_day': pd.Timestamp('2026-12-15')}))
     assert 'It was 0% at the last quarter end; the change was filed on 15 Dec.' in b['Pledged']

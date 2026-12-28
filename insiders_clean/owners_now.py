@@ -83,37 +83,55 @@ def depository_sales(depository, trades, deals, ref, days: int = YEAR) -> dict:
 
 
 def pledge_events(events: pd.DataFrame | None) -> pd.DataFrame:
-    """Pledge filings (not other undertakings), each event once: a filing sent again, or on both exchanges, has the same owner, kind, day
-    and shares."""
+    """Pledge filings (not other undertakings), each event once. One pledge is filed again for a second lender, on the other exchange, or by
+    several owners together: the same company, kind, day, shares and shares pledged before it (Kronox, 3 Nov 2026: 14% under two lenders)."""
     if events is None or events.empty or not {'isin', 'event_type', 'event_from', 'shares', 'broadcast_date', 'encumbrance_type'} <= set(events.columns):
         return pd.DataFrame()
     e = events[events['isin'].notna() & events['encumbrance_type'].astype(str).str.contains('pledge', case=False) & events['event_type'].isin(SIGN)]
-    e = e.assign(_on=pd.to_datetime(e['event_from'], errors='coerce').dt.normalize(), _pub=pd.to_datetime(e['broadcast_date'], errors='coerce').dt.normalize(), _n=_num(e['shares']))
-    keys = [k for k in ('isin', 'promoter_id', 'event_type', '_on', '_n', 'lender') if k in e]
-    return e.dropna(subset=['_on', '_n']).sort_values('_pub').drop_duplicates(keys)
+    get = lambda k: _num(e[k]) if k in e else pd.Series(float('nan'), index=e.index)  # noqa: E731
+    e = e.assign(_on=pd.to_datetime(e['event_from'], errors='coerce').dt.normalize(), _pub=pd.to_datetime(e['broadcast_date'], errors='coerce').dt.normalize(), _n=_num(e['shares']),
+                 _before=get('encumbered_shares'), _after=get('post_event_holding_pct'), _who=e['promoter_id'] if 'promoter_id' in e else '', _bse=e['listed_on'].eq('bse') if 'listed_on' in e else False)
+    e['_before'] = e['_before'].where(e['_before'].ne(e['_n']))      # BSE's form repeats the event's own shares there
+    e = e.dropna(subset=['_on', '_n']).sort_values(['_on', '_pub'])
+    e = e.drop_duplicates(['isin', '_who', 'event_type', '_on', '_n', '_before'], keep='last')
+    joint = e['_before'].gt(0) & e.duplicated(['isin', 'event_type', '_on', '_pub', '_n', '_before'])   # one filing for several owners (DevX, 11 Dec 2026)
+    return e[~joint]
 
 
-def pledges(hold: dict, events: pd.DataFrame | None, ref, sold: dict | None = None) -> dict:
+def pledges(hold: dict, events: pd.DataFrame | None, ref, sold: dict | None = None, depository: pd.DataFrame | None = None) -> dict:
     """{isin: {'pledge': % of the owners' shares pledged now, 'company': the same in % of the company, 'was': as filed for the quarter end,
-    'since': points of the company pledged (+) or released (-) after it, 'day': when the last of it was made public}} for companies with a
-    pledge filing of an event after their last quarter end. `hold` is one shareholding row per ISIN; `sold` = {isin: [(day, % of the company the owners
-    sold (+) or bought (-))]}, so the share is of what they still hold (Mphasis, 10 Dec 2026)."""
+    'day': when the last of it was made public, 'sure': whether it is known to be a pledge}} for companies with a pledge filing of an event after
+    their last quarter end. `hold` is one shareholding row per ISIN; `sold` = {isin: [(day, % of the company the owners sold (+) or bought (-))]},
+    so the share is of what they still hold (Mphasis, 10 Dec 2026).
+
+    BSE's list calls every encumbrance a pledge (Vedanta's undertakings: NSE says "Others", the shareholding filing 0% pledged and 99%
+    encumbered). A new one that only BSE lists is a pledge (`sure`) where NSE's list, the depositories or the quarter's own filing says so."""
     e = pledge_events(events)
     out: dict = {}
     if e.empty:
         return out
     ref = pd.Timestamp(ref).normalize()
+    named = set()
+    if depository is not None and len(depository) and {'isin', 'route', 'trade_date'} <= set(depository.columns):
+        dp = depository[depository['route'].eq('pledge')]
+        named = set(zip(dp['isin'], pd.to_datetime(dp['trade_date'], errors='coerce').dt.normalize()))
     for i, g in e[e['_pub'] <= ref].groupby('isin'):
         h = hold.get(i) or {}
         q, tot, own, was = pd.to_datetime(h.get('quarter_end'), errors='coerce'), _one(h.get('total_shares')), _one(h.get('promoter_holding_pct')), _one(h.get('promoter_pledge_pct'))
         g = g[g['_on'] > q] if pd.notna(q) else g.iloc[0:0]
         if g.empty or not tot or not own:
             continue
-        since = float((g['_n'] * g['event_type'].map(SIGN)).sum() / tot * 100)
+        sure = bool(was) or not g['_bse'].all() or any((i, d + pd.Timedelta(days=k)) in named for d in g['_on'] for k in range(-3, 4))
+        if not sure and (_one(h.get('promoter_encumbered_pct')) or 0) > 0:
+            continue      # already told as tied up in that filing
         now_own = own - sum(p for d, p in (sold or {}).get(i, []) if d > q)
         now_own = now_own if now_own > 0 else own
-        company = min(max((was or 0) * own / 100 + since, 0.0), now_own)
-        out[i] = {'pledge': company / now_own * 100, 'company': company, 'was': was, 'since': since, 'day': g['_pub'].max()}
+        company = (was or 0) * own / 100 + float((g['_n'] * g['event_type'].map(SIGN)).sum() / tot * 100)
+        if company > now_own + 0.01:      # shares freed first in a filing we lack: the filings' own total after the event, no less than the quarter's
+            after = max(float(g.groupby('_who')['_after'].last().sum()), min((was or 0) * own / 100, now_own))
+            company = after if after <= now_own + 0.01 else now_own
+        company = min(max(company, 0.0), now_own)
+        out[i] = {'pledge': company / now_own * 100, 'company': company, 'was': was, 'day': g['_pub'].max(), 'sure': sure}
     return out
 
 

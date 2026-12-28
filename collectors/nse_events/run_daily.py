@@ -1147,9 +1147,12 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             entry['instrument'] = clean['instrument'].fillna('not filed').value_counts().to_dict()
         if stream == 'actions':   # rows stored before trusts' distributions were read (27 Dec 2026): the amount is in the line itself
             clean = rights_terms.correct(clean, entry)
-            blank = clean['purpose'].eq('dividend') & pd.to_numeric(clean['dividend_per_share'], errors='coerce').isna()
-            clean.loc[blank, 'dividend_per_share'] = pd.to_numeric(clean.loc[blank, 'subject'].map(parsers.dividend_amount), errors='coerce')
-            entry['dividend_amount_read_from_line'] = int((blank & clean['dividend_per_share'].notna()).sum())
+            # ... and before a second dividend typed short was added (28 Dec 2026): the line is read again, a stored figure kept where it has none
+            dv = clean['purpose'].eq('dividend')
+            had = pd.to_numeric(clean.loc[dv, 'dividend_per_share'], errors='coerce')
+            read = pd.to_numeric(clean.loc[dv, 'subject'].map(parsers.dividend_amount), errors='coerce').fillna(had)
+            clean.loc[dv, 'dividend_per_share'] = read
+            entry['dividend_amount_read_from_line'] = int((read.notna() & (had.isna() | (read - had).abs().gt(1e-6))).sum())
         if stream == 'sast':
             clean, entry['refiled_removed'] = parsers.drop_sast_refilings(clean)
             # holders that are not investors (a lender's trustee, a law firm, a whole promoter stake out as "Others"):

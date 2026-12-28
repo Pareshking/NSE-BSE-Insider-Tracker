@@ -113,7 +113,7 @@ EQUITY_SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ')
 # days (a weekend, a holiday, a long Diwali break). Further back than that, or after the last day the layer holds
 # (it is extended by the Price backfill workflow), there is no dated figure and the latest market cap is used.
 MAX_STALE_DAYS = 10
-BASES = ('trade_date', 'previous_session', 'shares_x_close', 'latest', 'none')
+BASES = ('trade_date', 'previous_session', 'shares_x_close', 'latest', 'none', 'filed_shares')   # filed_shares: NSE's close on the company's own later count
 
 
 def daily_frame(df: pd.DataFrame | None) -> pd.DataFrame:
@@ -321,4 +321,37 @@ def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
     out.loc[rows, 'market_cap_date'] = px['_cdate'].to_numpy()
     out.loc[rows, 'shares_at_trade'] = px['total_shares'].to_numpy()
     out.loc[rows, 'market_cap_basis'] = 'shares_x_close'
+    return out
+
+
+FILED_AHEAD = (1.15, 5.0)      # the company's own count over NSE's: below, the usual lag of a small issue; above, a slip in one of them
+SPLIT_LIKE = (1.2, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0)
+
+
+def filed_ahead(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.DataFrame | None, steps: pd.DataFrame | None = None) -> pd.DataFrame:
+    """NSE's file counts the shares listed on NSE. Where the company's own filing of a quarter end on or before the trade day counts over 15% more
+    (shares issued in a merger and not listed yet: Aster DM, 19 Aug 2026, a deal of 6.7% of the company read as 11.2%), that count is used
+    and the market cap grows with it. A gap that looks like a split or a bonus nobody listed is left alone."""
+    if shares is None or shares.empty or 'shares_at_trade' not in at:
+        return at
+    out = at.copy()
+    nse = pd.to_numeric(out['shares_at_trade'], errors='coerce')
+    day = pd.to_datetime(days, errors='coerce').dt.normalize()
+    todo = (out['market_cap_basis'].eq('trade_date') & nse.gt(0)).to_numpy() & isins.notna().to_numpy() & day.notna().to_numpy()
+    if not todo.any():
+        return out
+    left = pd.DataFrame({'isin': isins.to_numpy(), '_day': day.astype('datetime64[ns]').to_numpy(), '_i': np.arange(len(out)), '_nse': nse.to_numpy()})[todo].sort_values('_day')
+    q = shares.rename(columns={'quarter_end': '_q'})[['isin', '_q', 'total_shares']].dropna()
+    m = pd.merge_asof(left, q.assign(_q=q['_q'].astype('datetime64[ns]')).sort_values('_q'),
+                      left_on='_day', right_on='_q', by='isin', direction='backward').dropna(subset=['total_shares'])
+    if m.empty:
+        return out
+    filed = m['total_shares'] * grown(m['isin'], m['_q'], m['_day'], steps)
+    r = filed / m['_nse']
+    like = pd.concat([(r / x - 1).abs().lt(0.01) for x in SPLIT_LIKE], axis=1).any(axis=1)
+    use = r.between(*FILED_AHEAD) & ~like
+    rows = out.index[m.loc[use, '_i'].to_numpy()]
+    out.loc[rows, 'shares_at_trade'] = filed[use].to_numpy()
+    out.loc[rows, 'market_cap_at_trade'] = pd.to_numeric(out.loc[rows, 'market_cap_at_trade'], errors='coerce').to_numpy() * r[use].to_numpy()
+    out.loc[rows, 'market_cap_basis'] = 'filed_shares'
     return out

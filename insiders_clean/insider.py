@@ -862,6 +862,7 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
                                   fallback_symbols=df['symbol'].where(df['exchange'].eq('nse')))
     if bse_caps is not None:   # a company NSE did not list that day: shares in issue x the BSE close of the day (market_cap.from_shares)
         at = market_cap.from_shares(at, df['isin'], df['trade_date_to'], *bse_caps[:2], steps=bse_caps[2] if len(bse_caps) > 2 else None)
+        at = market_cap.filed_ahead(at, df['isin'], df['trade_date_to'], bse_caps[0], bse_caps[2] if len(bse_caps) > 2 else None)
     for c in at.columns:
         df[c] = at[c].to_numpy()
     t['market_cap_basis'] = _counts(df['market_cap_basis'])

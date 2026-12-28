@@ -60,7 +60,10 @@ def lookups(ctx) -> tuple[dict, dict, dict]:
         # pledges made and released since that quarter end (owners_now.py): 500399 pledged all its owners hold on 18 Nov 2026
         own = owners_now.deal_rows(ctx.deals, ctx.trades)
         sold = {i: list(zip(g['_day'], g['_s'])) for i, g in own.dropna(subset=['_s']).groupby('isin')} if not own.empty else {}
-        for i, n in owners_now.pledges(hold, ctx.encumbrances, ctx.ref, sold).items():
+        for i, n in owners_now.pledges(hold, ctx.encumbrances, ctx.ref, sold, store.table('depository_trades')).items():
+            if not n['sure']:      # BSE's list alone, which calls every kind a pledge: tied up, not proven pledged
+                hold[i] = {**hold[i], 'promoter_encumbered_pct': n['pledge'], 'tied_day': n['day']}
+                continue
             hold[i] = {**hold[i], 'pledge_filed_pct': hold[i].get('promoter_pledge_pct'), 'promoter_pledge_pct': n['pledge'], 'pledge_company': n['company'], 'pledge_day': n['day']}
     sec = ctx.securities
     names = (dict(zip(sec['isin'], sec['display_name'])) if sec is not None and not sec.empty and {'isin', 'display_name'} <= set(sec) else {})

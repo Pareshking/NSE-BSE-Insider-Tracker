@@ -266,6 +266,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
                                   fallback_symbols=legs['symbol'].where(legs['exchange'].eq('nse')))
     if bse_caps is not None:   # a company NSE did not list that day: shares in issue x the BSE close of the day (market_cap.from_shares)
         at = market_cap.from_shares(at, legs['isin'], legs['date'], *bse_caps[:2], steps=bse_caps[2] if len(bse_caps) > 2 else None)
+        at = market_cap.filed_ahead(at, legs['isin'], legs['date'], bse_caps[0], bse_caps[2] if len(bse_caps) > 2 else None)
     for c in at.columns:
         legs[c] = at[c].to_numpy()
     t['market_cap_basis'] = {str(k): int(v) for k, v in legs['market_cap_basis'].value_counts().items()}

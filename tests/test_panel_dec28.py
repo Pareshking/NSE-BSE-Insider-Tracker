@@ -120,3 +120,32 @@ def test_the_depositories_and_the_tender_table_name_the_real_route():
     out, rep = second_source.correct_routes(d, dep, ten)
     assert out['kind'].tolist() == ['off_market', 'open_offer', 'market'] and out['is_market'].tolist() == [False, False, True]
     assert rep == {'depository_off_market': 1, 'depository_pledge_invoked': 0, 'open_offer': 1} and 'route_from_depository' in out['marks'].iloc[0]
+
+
+def test_a_second_dividend_typed_short_is_added():
+    from collectors.nse_events.parsers import dividend_amount as d
+    assert d('Dividend - Rs 4 Per Share/Special Dividend - 8 Per Share') == 12
+    assert d('Dividend - Rs 20 Per Share/Special Dividend - Rs 7.50') == 27.5
+    assert d('Interim Dividend - Re 0.75 Per Share & Special Dividend Rs 1.25 Per Share') == 2
+    assert round(d('Dividend - Rs 1.20 Per Share/Special Dividend - Re 0.20 Per Share'), 2) == 1.4
+    assert d('Interim Dividend Rs 11 Per Share/ Special Dividend Rs 46 Per Share') == 57
+    assert d('Special Dividend - Rs 22.50 Per Share') == 22.5
+    assert d('Distribution - Rs 5.20 Per Unit Consisting Of Interest Rs 3 Per Unit/ Dividend Rs 1 Per Unit') == 5.2
+
+
+def test_the_companys_own_count_is_used_where_nses_is_behind():
+    from insiders_clean import market_cap as mc
+    at = pd.DataFrame({'market_cap_at_trade': [5e10, 5e10, 5e10], 'market_cap_date': pd.Timestamp('2026-08-19'), 'market_cap_basis': 'trade_date', 'shares_at_trade': [5e8, 5e8, 5e8]})
+    sh = pd.DataFrame({'isin': ['ASTER', 'SPLIT', 'LAG'], 'quarter_end': pd.Timestamp('2026-06-30'), 'total_shares': [8.35e8, 1e9, 5.3e8]})
+    out = mc.filed_ahead(at, pd.Series(['ASTER', 'SPLIT', 'LAG']), pd.Series([pd.Timestamp('2026-08-19')] * 3), sh, None)
+    assert out['market_cap_basis'].tolist() == ['filed_shares', 'trade_date', 'trade_date']
+    assert out['shares_at_trade'].tolist() == [8.35e8, 5e8, 5e8] and round(out['market_cap_at_trade'].iloc[0]) == round(8.35e10)
+
+
+def test_the_ten_year_file_takes_splits_only_the_nightly_tables_hold():
+    from scripts.research_test import with_live_actions as f
+    a = lambda isin, day, what='split': {'isin': isin, 'purpose': what, 'ex_date': pd.Timestamp(day), 'ratio': '1:10'}  # noqa: E731
+    old = pd.DataFrame([a('INE000A01011', '2026-07-31')])
+    new = pd.DataFrame([a('INE000A01029', '2026-08-01'), a('INE111B01012', '2026-11-02'), a('INE111B01012', '2026-11-02', 'buyback')])
+    out = f(old, new, None)
+    assert out['isin'].tolist() == ['INE000A01011', 'INE111B01012']      # the same split under the company's new ISIN is one

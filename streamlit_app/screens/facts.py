@@ -176,6 +176,7 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     # tied up in some other way: an agreement not to sell, or a pledge the filing puts under "other" (NR Agarwal: 0% pledged, 99% encumbered)
     en = week.num(h.get('promoter_encumbered_pct'))
     f['tied'] = en if en is not None and en >= 5 and en - (week.num(h.get('pledge_filed_pct') if 'pledge_filed_pct' in h else pl) or 0) >= 5 else None
+    f['tied_day'] = h.get('tied_day')
     f['owner_sold'] = d['owner_sales'].get(isin) or d['depository_sales'].get(isin)
     f['unread'] = d['unread'].get(isin)
     # insiders: the last 30 days both ways, 12 months net
