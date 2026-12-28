@@ -330,8 +330,9 @@ def funds():
         m = pd.Period(d['month'], 'M')
         left, right = p.two()
         with left:
+            gone = fl.unread_now(store.table('mf_scheme_coverage'), d['month'])
             body = p.h1(funds_head(ctx), f'{mon(m, "%B %Y")}. One bar is one of {d["total"]} fund houses.')
-            body += f'<p class="t">Overall, mutual funds {"bought" if d["net"] >= 0 else "sold"} {w.cr(d["net"])} more than they {"sold" if d["net"] >= 0 else "bought"} in the portfolios we read. {len(fl.UNREAD_HOUSES)} houses’ files we cannot read, {" and ".join(list(fl.UNREAD_HOUSES)[:2])} among them, so their buying is missing.</p>'
+            body += f'<p class="t">Overall, mutual funds {"bought" if d["net"] >= 0 else "sold"} {w.cr(d["net"])} more than they {"sold" if d["net"] >= 0 else "bought"} in the portfolios we read. {len(gone)} houses’ files we cannot read, {" and ".join(gone[:2])} among them, so their buying is missing.</p>'
             sebi = dash.flow_days(store.table('market_flows'), 'sebi', 'mf', ('equity',))   # the regulator's own total beside ours, so a fault in ours shows
             sebi = sebi[sebi['date'].dt.strftime('%Y-%m').eq(d['month'])] if len(sebi) else sebi
             if len(sebi):
@@ -655,17 +656,21 @@ def _stakes(_ctx, ref_key: str) -> dict:
         return {'rows': [], 'cross': [], 'up': 0, 'down': 0}
     x = x.dropna(subset=['before', 'after'])
     x = x.assign(_k=[(r['isin'] or r['symbol'], round(float(r['before']), 1), round(float(r['after']), 1)) for r in x.to_dict('records')], _m=(x['after'] - x['before'])).drop_duplicates('_k')
+    if {'shares_acquired', 'shares_sold', 'trade_date_to'} <= set(x.columns):   # one move filed twice, its stake before typed another way
+        n = pd.to_numeric(x['shares_sold'], errors='coerce').fillna(pd.to_numeric(x['shares_acquired'], errors='coerce'))
+        x = x[~(x.assign(_n=n, _u=x['_m'].gt(0), _r=x['_m'].round(1))[['isin', 'symbol', 'trade_date_to', '_n', '_u', '_r', 'after']].duplicated() & n.gt(0))]
     x = x.reindex(x['_m'].abs().sort_values(ascending=False).index)
     rows, cross = [], []
     # an owner's holding that moved off the exchange is most often a gift or a family trust, not a view (Ginni Filaments, Dec 2026)
-    own = lambda r: r.get('is_promoter') is True and r.get('is_market') is False and bool(str(r.get('mode') or '').strip())  # noqa: E731
+    passed = lambda r: r.get('passed_to_owner') is True or str(r.get('passed_to_owner')) == 'True'  # noqa: E731
+    own = lambda r: passed(r) or r.get('is_promoter') is True and r.get('is_market') is False and bool(str(r.get('mode') or '').strip())  # noqa: E731
     for r in x.to_dict('records'):
         lender = bool(ideas.SECURITY_HOLDER.search(str(r['acquirer_name'])))
         why = 'May be loan security, not a purchase' if lender else 'Off the exchange' if 'is_market' in r and not r['is_market'] and str(r.get('mode') or '').strip() else ''
         base = {'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{r["before"]:.1f}% to {r["after"]:.1f}%', 'mid': p.move(r['before'], r['after']), 'a': esc(w.person(r['acquirer_name'], 36)), 'b': why, 'warn': lender, 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_f'],
                 'Company': r['company'], 'Holder': r['acquirer_name'], 'Before, %': r['before'], 'After, %': r['after'], 'How': r.get('mode'), 'Made public': w.day(r['_f'], True)}
         if own(r):
-            rows.append({**base, 'tag': 'own', 'b': 'Owner, off the exchange'})
+            rows.append({**base, 'tag': 'own', 'b': 'Passed to an owner, off the exchange' if passed(r) else 'Owner, off the exchange'})
             continue
         rows.append({**base, 'tag': 'up' if r['up'] else 'down'})
         if r['cross']:

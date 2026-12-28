@@ -163,8 +163,9 @@ def business(f: dict) -> str:
     if s is None:
         return ''
     a = f'Sales {"up" if s >= 0 else "down"} {abs(s):.0f}%'
-    b = f', profit {"up" if p >= 0 else "down"} {abs(p):.0f}%' if p is not None else ', at a loss' if f.get('loss') else ''
-    return f'{a}{b} on a year ago.'
+    if p is None:
+        return f'{a} on a year ago' + (', and it makes a loss.' if f.get('loss') else '.')
+    return f'{a}, profit {"up" if p >= 0 else "down"} {abs(p):.0f}% on a year ago.'
 
 
 def years(f: dict) -> float | None:
@@ -264,6 +265,8 @@ def bad(f: dict) -> list[tuple[str, str]]:
         o.append(('Below its high', f'{abs(f["off_high"]):.0f}% below its highest price in a year.'))
     if f.get('results_unread'):
         o.append(('Results', f'Filed only with BSE, on {day(f["results_unread"])}. We have not read them.'))
+    elif f.get('split_off') is not None:
+        o.append(('Business', f'A part of the company became a separate one on {day(f["split_off"])}, so last year’s sales are not comparable.'))
     elif num(f.get('sales_yoy')) is None:
         o.append(('Business', 'We cannot say if sales are growing: no quarter of a year ago in our data.'))
     if f.get('months') and f['months'] < 11:
@@ -320,13 +323,15 @@ def ask(f: dict) -> list[str]:
         o.append('Why did profit fall, and is it over?')
     elif (f.get('profit_falls') or 0) >= 2:
         o.append('Why has profit slipped two quarters running?')
-    if num(f.get('margin')) is not None and f['margin'] < THIN_MARGIN + 0.5:
+    if f.get('loss'):
+        o.append('Why is it losing money, and when does that end?')
+    elif num(f.get('margin')) is not None and f['margin'] < THIN_MARGIN + 0.5:
         o.append('Is the thin profit normal for this business?')
     if num(f.get('sold_deals')) and (num(f.get('sold_deals_pct')) or 0) >= 1:
         o.append('Who sold in the large deals, and are they finished?')
     if num(f.get('off_high')) is not None and f['off_high'] <= -25 and not f.get('fell'):
         o.append('Why is the price so far below its high?')
-    if num(f.get('sales_yoy')) is None and not f.get('results_unread'):
+    if num(f.get('sales_yoy')) is None and not f.get('results_unread') and f.get('split_off') is None:
         o.append('Sales and profit against last year.')
     o.append('How much does it owe? We do not collect debt.')
     return o[:4]

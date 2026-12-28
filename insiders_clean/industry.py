@@ -226,6 +226,20 @@ def _as_of(ts) -> pd.Timestamp:
     return pd.Timestamp(ts).normalize()
 
 
+def one_spelling(table: pd.DataFrame) -> int:
+    """In place: one name per class, the spelling most companies carry. NSE itself writes "Oil Gas & Consumable Fuels" for 16 companies and
+    "Oil, Gas & Consumable Fuels" for the rest, and the Sectors page showed two sectors (28 Dec 2026)."""
+    n, letters = 0, lambda v: ''.join(q for q in v.lower() if q.isalnum())
+    for c in LEVELS:
+        said = table[c].dropna()
+        best = said.groupby([said.map(letters), said]).size().sort_values(kind='stable').groupby(level=0).tail(1)
+        name = {k: v for k, v in best.index}
+        new = table[c].map(lambda v: name.get(letters(v), v) if isinstance(v, str) else v)
+        n += int((new.ne(table[c]) & table[c].notna()).sum())
+        table[c] = new
+    return n
+
+
 def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.DataFrame | None = None,
           vr: pd.DataFrame | None = None, index: pd.DataFrame | None = None, paresh: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     """clean/current/industry.parquet: one row per ISIN, NSE's classification, else BSE's, else the Paresh list's (four
@@ -300,6 +314,8 @@ def build(nse: pd.DataFrame | None, bse: pd.DataFrame | None, securities: pd.Dat
     table = pd.DataFrame(list(out.values()), columns=COLUMNS)
     table['as_of'] = pd.to_datetime(table['as_of'])
     table = table.sort_values('isin').reset_index(drop=True)
+    if n := one_spelling(table):
+        counts['respelled'] = n
     counts['rows'] = int(len(table))
     counts['securities_without_class'] = int(len(set(i for i in sec['isin'] if _company_isin(i)) - set(table['isin'])))
     return table, counts

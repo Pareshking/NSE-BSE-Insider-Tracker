@@ -66,6 +66,38 @@ def _day(_ctx, ref_key: str) -> dict:
             'has_flags': not store.table('tradability').empty, 'funds_known': not store.table('mf_stock_month').empty}
 
 
+SPLIT_FALL = 15   # % of sales: a smaller part leaving does not spoil the comparison (Hindustan Unilever's ice cream)
+
+
+def split_off(actions, isin, period_end, sales_yoy) -> pd.Timestamp | None:
+    """The day a part of the company was demerged, when it lies in the year to `period_end` and sales fell with it (Vedanta, 30 Apr 2026)."""
+    if actions is None or actions.empty or not {'isin', 'purpose', 'ex_date'} <= set(actions.columns) or week.num(sales_yoy) is None or sales_yoy > -SPLIT_FALL:
+        return None
+    d = pd.to_datetime(actions.loc[actions['isin'].eq(isin) & actions['purpose'].eq('demerger'), 'ex_date'], errors='coerce').dropna()
+    end = pd.Timestamp(period_end)
+    d = d[(d <= end) & (d > end - pd.Timedelta(days=366))]
+    return d.max() if len(d) else None
+
+
+def year_profits(results) -> tuple[dict, dict]:
+    """({(isin, consolidated): the sum of its last four quarters' profit}, {the same key: the last quarter's end}), for companies whose last four
+    quarters are all held: the price in years of profit is the same on the Results page as on the company's own."""
+    if results is None or results.empty or not {'isin', 'period_end', 'consolidated', 'quarter_profit', 'broadcast_at'} <= set(results.columns):
+        return {}, {}
+    r = results
+    for c_ in ('superseded', 'ytd_disagrees'):
+        if c_ in r:
+            r = r[~r[c_].astype('boolean').fillna(False).astype(bool)]
+    x = pd.DataFrame({'isin': r['isin'], 'cons': r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated'), 'end': pd.to_datetime(r['period_end'], errors='coerce'),
+                      'p': pd.to_numeric(r['quarter_profit'], errors='coerce'), 'rev': pd.to_numeric(r['quarter_revenue'], errors='coerce') if 'quarter_revenue' in r else float('nan'), 'at': pd.to_datetime(r['broadcast_at'], errors='coerce', utc=True, format='mixed')}).dropna(subset=['isin', 'end'])
+    x = x.sort_values(['end', 'at']).drop_duplicates(['isin', 'cons', 'end'], keep='last').groupby(['isin', 'cons']).tail(4)
+    x['odd'] = x['p'].abs().gt(x['rev']) & x['rev'].gt(0)
+    g = x.groupby(['isin', 'cons']).agg(odd=('odd', 'sum'), p=('p', 'sum'), n=('p', 'count'), a=('end', 'min'), b=('end', 'max'))
+    g['p'] = g['p'].where(g['odd'].isin([0, 4]), 0.0)   # a one-off among the four (a business sold): no year of profit to price
+    full = g[g['n'].eq(4) & (g['b'] - g['a']).dt.days.lt(300)]
+    return {(i, bool(k)): float(v) for (i, k), v in full['p'].items()}, {(i, bool(k)): v for (i, k), v in full['b'].items()}
+
+
 def owners_locks(ctx) -> set:
     """The allotments (`app_id`) made to owners only. Their lock also covers what the owner held before, so its end is no new supply:
     HDFC Life, 14 Jan 2027, 50% of the company, is HDFC Bank's old holding."""
@@ -206,10 +238,19 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
         f.update(sales_yoy=week.num(last['rev_yoy']), profit_yoy=week.num(last['profit_yoy']), margin=week.num(last['margin']), loss=(week.num(last['profit']) or 0) < 0,
                  profits=pr, quarter=f'{pd.Timestamp(last["period_end"]) - pd.DateOffset(months=2):%B} to {pd.Timestamp(last["period_end"]):%B}', basis=basis,
                  period_end=last['period_end'])
+        gone = split_off(ctx.actions, isin, last['period_end'], f['sales_yoy'])
+        if gone is not None:   # a part of the company left: last year's quarter was a larger company, and so were the quarters before the split
+            f.update(sales_yoy=None, profit_yoy=None, split_off=gone)
+            g = g[pd.to_datetime(g['period_end']) > gone]
+            pr = [float(v) for v in g['profit'] if week.num(v) is not None]
+            f['profits'] = pr
         f['profit_falls'] = 2 if len(pr) >= 3 and pr[-1] < pr[-2] < pr[-3] else 1 if len(pr) >= 2 and pr[-1] < pr[-2] else 0
         ends = pd.to_datetime(g['period_end'])
         full = len(pr) >= 4 and len(pr) == len(g) and (ends.iloc[-1] - ends.iloc[-4]).days < 300
-        f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
+        one_off = [abs(a) > b for a, b in zip(g['profit'].tail(4), g['revenue'].tail(4)) if week.num(a) is not None and week.num(b)]
+        if any(one_off) and not all(one_off):   # a business sold or written back (Raymond, June 2025): no year of profit to price
+            pr = []
+        f['profit_year'], f['profit_basis'] = (sum(pr[-4:]), 'four quarters') if full and pr else (pr[-1] * 4 if pr else None, 'the last quarter, times four')
     bf = get(store.table('bse_results_filed'), 'bse_results_filed')
     if len(bf) and 'broadcast_date' in bf:
         at = pd.to_datetime(bf['broadcast_date'], errors='coerce').max()

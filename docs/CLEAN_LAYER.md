@@ -738,3 +738,15 @@ face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
 ## One share code and one time form (28 Dec 2026)
 - A split gives a company a new ISIN with the same first nine characters. A row on the old one goes to the new one when the old one has no market cap and exactly one other of the line has (`SecurityMaster.now`). Partly paid lines (IN9...) in the depository trades go to the company's ordinary share. A fund's holding keeps the ISIN of its month-end; the month-on-month change bridges the split.
 - `broadcast_ts` and `intimation_ts` of BSE's tables, `broadcast_at` and `revised_at` of results are written in one form each, so no reader has to guess.
+
+## What the page readers found (28 Dec 2026, second round)
+- **A held profit its own filing proves is kept** (`results.hold_doubtful`): the slip is in the owners' share (blanked) when the profit has the sign of
+  the earnings per share; in the earnings per share when income less expenses, one-offs and tax gives the profit; and a profit above the income stands when
+  profit over earnings per share gives the company's usual number of shares. `figures_doubt` still says what was wrong.
+- **Old Ind AS names** (`results.old_names`): filings to about mid 2025 give the profit as `ProfitLossForPeriodBeforeMinorityInterest` plus the associates' share, and the
+  owners' share as `ProfitLossForThePeriod` (L&T, March 2025).
+- **One fund house, or LIC, under another name** (`public_holders._one_house`): one gone and one new of the same house with close shares (0.8 to 1.25 times; LIC 0.5 to 2) is one holder.
+  NPS Trust is left out: it files for ten managers.
+- **`passed_to_owner`** (`sast.passed_to_owner`): a holder's off-exchange sale whose exact number of shares a promoter of the company took within three days (Niraj Cement).
+- **One name for one class** (`industry.one_spelling`): the spelling most companies carry ("Oil, Gas & Consumable Fuels").
+- **A demerger and sales down over 15%** (`facts.split_off`): no comparison with last year's larger company, and no four-quarter profit across the split; the page says why.

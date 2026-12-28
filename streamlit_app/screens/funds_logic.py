@@ -610,3 +610,12 @@ def month_total_shares(stock: pd.DataFrame | None, month: str, fallback: dict | 
         s = stock[stock['month'] == month].dropna(subset=['total_shares']).drop_duplicates('isin')
         return dict(zip(s['isin'], s['total_shares']))
     return dict(fallback or {})
+
+
+def unread_now(cov: pd.DataFrame | None, month: str | None = None) -> list[str]:
+    """The houses of UNREAD_HOUSES whose files are not in `month` (the latest month when none is said): Navi is read from November 2026."""
+    if cov is None or cov.empty or not {'amc', 'month'} <= set(cov.columns):
+        return list(UNREAD_HOUSES)
+    month = month or str(cov['month'].astype(str).max())
+    read = {str(a).lower().replace('_', ' ') for a in cov.loc[cov['month'].astype(str).eq(month), 'amc']}
+    return [h for h in UNREAD_HOUSES if h.lower() not in read]

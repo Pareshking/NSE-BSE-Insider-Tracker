@@ -1156,6 +1156,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             clean, entry['held_back'] = sast_rules.hold_back(clean)
             known = sast_rules.promoters_known(*(read_parquet(r2, f'clean/current/{t}.parquet') for t in sast_rules.PROMOTER_LISTS))
             entry['promoters_named_elsewhere'] = sast_rules.mark_promoters(clean, known)
+            entry['passed_to_owner'] = sast_rules.passed_to_owner(clean, read_parquet(r2, 'clean/current/bse_sast.parquet'))
         if stream == ENCUMBRANCES:
             clean, entry['refiled_removed'] = parsers.drop_encumbrance_refilings(clean)
             clean, entry['percent_from_shares'] = sast_rules.pledge_percents(
