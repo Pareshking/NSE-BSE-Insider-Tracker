@@ -145,8 +145,8 @@ would have been dropped, preference bonuses read as splits, equal lots merged). 
 - **A fund file can put the company's own ISIN on a future.** The heading above the line tells it, not the ISIN and not the word. Quant's Reliance in September 2026 read 19,197,252 shares and is 9,744,252.
   Checked against what companies file for the house at quarter-ends: Quant's median miss fell from 3.5% to 0.06%, Kotak's from 10.4% to 0.7%, on the rows that changed. SEBI's monthly total neither
   confirms nor refutes it (average gap about Rs 7,100 Cr a month before, 7,400 after).
-- **The archive is put right from the files stored**: workflow "Mutual fund portfolios", months `2025-10..2026-11`, houses `kotak quant tata uti`, `reread`. Nothing is downloaded. UTI to October 2026 and Tata
-  from January to October 2026 have no stored file, so both stay net of futures in every month until fetched again (`refetch`).
+- **The archive is put right from the files stored**: workflow "Mutual fund portfolios", months `2025-10..2026-11`, houses `kotak quant tata uti`, `reread`. Nothing is downloaded. UTI
+  (October 2025 to October 2026) and Tata had no stored file; all 26 were fetched, read and stored on 29 December (`refetch`).
 - **The first print in our price files says when a share could first be traded.** Before it, a change in a holding is no trade (HEG Graphite, September 2026: Rs 612 Cr read as bought, first traded 27 November).
 - **A price that doubled is not a consolidation.** 26 sales in six companies (Rs 766 Cr) were left out as "joined"; the companies' own share counts had not fallen.
 - **When the last house sells out there is no month-end price**, and a blank read as no change. The month before's is used and `price_basis` says so (118 stock-months).
@@ -162,4 +162,5 @@ company). That found one size lost (Roadstar InvIT, now kept) and that MAL and R
 ## How many shares does a company really have? (29 Dec 2026)
 A shareholding filing can be wrong every quarter: HMT files 120.4 crore shares. Its own results say 35.6 crore (owners' loss / loss per share, the same in three quarters), and so does its equity
 capital of Rs 356 Cr. The panel had moved HMT from Rs 2,379 Cr to 6,140 on the filing; right is about 1,797 (found by the owner). Two sources that both come from one filing are one source.
+The test names companies to look at; it does not prove them wrong. B&B Triplewall, Birla Cotsyn and Vellora fail it and their sizes are right (376, 418 and 120 Cr, compared by the owner with a second site).
 `market_cap.counted_by_results`; `SITE_AUDIT:panel` lists every company whose size and results disagree. Of 2,142 companies tested 95% agree within 10%; a split, listing or issue explains nearly all the rest.
