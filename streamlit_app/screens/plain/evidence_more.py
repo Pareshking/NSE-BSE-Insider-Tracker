@@ -234,13 +234,66 @@ def _offers(_ctx, ref_key: str) -> dict:
     return {'rows': rows, 'back': back, 'live': live, 'qn': len(q), 'qb': sum(v < 0 for v in q)}
 
 
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
+def _coming(_ctx, ref_key: str) -> dict:
+    """Offers read from the companies' own filings (insiders_clean/coming.py): `soon` buybacks before their record date, `buying`
+    from the market now, `sale` new shares on sale to institutions now."""
+    ctx, ref = _ctx, looking_from(_ctx)
+    x = store.table('coming_offers')
+    out = {'soon': [], 'buying': [], 'sale': [], 'can': 0, 'wait': 0}
+    if not len(x):
+        return out
+    q = store.table('qip')
+    q = q[q['stage'].eq('listing')].assign(_a=pd.to_datetime(q['allotment_date'], errors='coerce')).sort_values('_a') if len(q) else q
+    x = x.assign(_r=pd.to_datetime(x['record_date'], errors='coerce'), _l=pd.to_datetime(x['last_day_to_buy'], errors='coerce'), _o=pd.to_datetime(x['announced_on'], errors='coerce'))
+    for r in x.sort_values(['_r', '_o'], na_position='last').to_dict('records'):
+        now, i = c.close(ctx, r['isin']), r['isin']
+        base = {'isin': i, 'sym': r['symbol'], 'name': c.name(ctx, i, r['company']), 'href': c.href(ctx, i, r['symbol'])}
+        size = ', '.join(z for z in (w.rupees(r['amount']) if num(r['amount']) else '', f'{w.pct(r["pct_of_company"])} of the company' if num(r['pct_of_company']) else '') if z)
+        file = f'<p class="t"><a href="{esc(str(r["file_url"]))}" target="_blank" rel="noopener">The company’s filing</a></p>' if r.get('file_url') else ''
+        go = p.btn(base['href'], 'Open ' + base['name']) if base['href'] else ''
+        if r['kind'] == 'qip':
+            if r['state'] != 'open' or (ref - r['_o']).days > 14:
+                continue
+            floor, old = num(r['floor_price']), q[q['isin'].eq(i)] if len(q) else q
+            paid, when = (num(old['issue_price'].iloc[-1]), old['_a'].iloc[-1]) if len(old) else (None, None)
+            last = f'The last buyers paid {w.rs(paid)} on {w.day(when)}' if paid else ''
+            det = [('Opened', w.day(r['_o']))] + ([('Lowest price', w.rs(floor) + (f', and up to {r["max_discount"]:.0f}% less if the company chooses' if num(r['max_discount']) else ''))] if floor else []) + ([('Last time', last)] if last else []) + ([('Price now', w.rs(now))] if now else [])
+            out['sale'].append({**base, 'right': f'from {w.rs(floor)}' if floor else 'price not read', 'a': f'Price now {w.rs(now)}' if now else '', 'b': f'opened {w.day(r["_o"])}', 'last': last, 'det': p.grid(det) + file + go, 'floor': floor, 'now': now, 'paid': paid, 'date': r['_o'], 'Company': r['company']})
+            continue
+        if r['kind'] != 'buyback' or r['state'] not in ('coming', 'buying'):
+            continue
+        market = r['state'] == 'buying'
+        price = num(r['max_price']) if market else num(r['price'])
+        if not market and pd.notna(r['_r']) and r['_r'] < ref:
+            continue
+        off = (now / price - 1) * 100 if price and now else None   # today's price against the offer
+        late = pd.notna(r['_l']) and r['_l'] < ref
+        b = '' if market else f'last day to buy was {w.day(r["_l"])}' if late else f'buy by {w.day(r["_l"])}' if pd.notna(r['_l']) else 'record date not set'
+        vote = str(r.get('needs_holders_vote')) == 'True'
+        own = str(r.get('owners_take_part'))
+        det = [('Record date', w.day(r['_r']) if pd.notna(r['_r']) else 'Not set yet' + (', the shareholders vote first' if vote else ''))] if not market else [('Highest price', (w.rs(price) + ', it may pay less') if price else 'Not read')]
+        det += ([('Size', size)] if size else []) + ([('Owners', 'They sell into it too, so less is left for you' if own == 'True' else 'They do not sell into it')] if own in ('True', 'False') else []) + [('Announced', w.day(r['_o']))]
+        det += [('Not read', esc(str(r['reason'])[:1].upper() + str(r['reason'])[1:]))] if isinstance(r.get('reason'), str) and r['reason'] else []
+        out['buying' if market else 'soon'].append({**base, 'right': (f'up to {w.rs(price)}' if market else w.rs(price)) if price else 'price not read', 'a': (f'Now {w.rs(now)}' + (f', {w.pct(abs(off))} {"below" if off < 0 else "above"} {"that" if market else "the offer"}' if off is not None and abs(off) >= .5 else '')) if now else '', 'b': b, 'warn': late, 'det': p.grid(det) + file + go, 'date': r['_o'], 'Company': r['company']})
+        if not market:
+            out['can'] += pd.notna(r['_l']) and not late and off is not None and off < 0   # an offer below today's price is no reason to buy
+            out['wait'] += pd.isna(r['_r'])
+    return out
+
+
 def offers_head(ctx) -> str:
     d = _offers(ctx, c.key(ctx))
     can = [x for x in d['live'] if not x['late']]
     if can:
         return f'{w.count(len(can), "offer is", "offers are")} open today'
+    e = _coming(ctx, c.key(ctx))
+    if e['can']:
+        return f'You can still buy into {plural(e["can"], "buyback")}'
     if d['live']:
         return 'The offers open today are only for people who already held the share'
+    if e['wait']:
+        return f'No offer is open to you today, {w.count(e["wait"], "buyback is", "buybacks are")} on the way'
     return 'No offer is open to you today'
 
 
@@ -248,13 +301,22 @@ def offers():
     ctx = c.ready()
     if ctx is None:
         return
-    d = _offers(ctx, c.key(ctx))
+    d, e = _offers(ctx, c.key(ctx)), _coming(ctx, c.key(ctx))
+    line = lambda x: p.row(x['name'], x['right'], '', x['a'], x['b'], x.get('warn', False), det=x['det'])  # noqa: E731
     with p.page():
         left, right = p.two()
         with left:
             body = p.h1(offers_head(ctx), 'Buybacks, takeovers and new shares, 90 days.')
+            if e['soon']:
+                body += p.h2('Coming up', 'Buybacks announced. You must own the share by the record date. Only part of your shares may be taken.') + p.more([line(x) for x in e['soon']], 6)
+            if e['sale']:
+                body += p.h2('New shares on sale now', 'To institutions only. More shares means each one owns a little less.') + ''.join(line({**x, 'b': x['last'] or x['b']}) for x in e['sale'])
             if d['live']:
                 body += p.h2('Open now') + ''.join(p.row(x['name'], x['right'], '', x['a'], x['b'] + (', only if you held it on the record date' if x['late'] else ''), href=x['href']) for x in d['live'])
+            if e['buying']:
+                body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
+            if e['soon'] or e['buying'] or e['sale']:
+                body += p.note('From each company’s own filing on NSE. Companies listed only on BSE are not in these lists yet.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)

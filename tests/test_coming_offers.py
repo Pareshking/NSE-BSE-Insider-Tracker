@@ -1,0 +1,114 @@
+"""Announced buybacks and open QIPs, read from the filing (insiders_clean/coming.py). Wording from December 2026 filings, shortened."""
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import coming_offers as job
+from insiders_clean import coming as c
+
+TENDER = ('The Board approved the buyback of up to 8,00,00,000 (Eight crore) fully paid-up equity shares of face value of INR 1 each, representing 2.05% of the total number of equity shares in the paid-up '
+          'capital, at a buy back price of INR 425/- per Equity Share for an amount not exceeding INR 3,400 crore ("Buyback Size"), including members of the promoter group, as on the Record Date, through the '
+          '“tender offer” route on a proportionate basis. The Board has fixed Tuesday, December 29, 2026, as the record date for the purpose. The Company shall not withdraw the Buyback once announced.')
+VOTE = ('The Board approved buyback of up to 82,50,000 fully paid-up equity shares, being approximately 5.99% of the total number of equity shares, at a price of Rs. 220/- per Equity Share for an aggregate '
+        'consideration not exceeding Rs. 1,81,50,00,000/-, from holders on the record date to be decided subsequently, through the tender offer route. The Buyback is subject to approval of the shareholders.')
+MARKET = ('approved the Buyback of its equity shares at a price not exceeding INR 1,250/- per Equity Share and for an aggregate amount not exceeding INR 210,00,00,000/-, excluding the promoters, via the "open '
+          'market" route. The Company will purchase an indicative maximum of 16,80,000 equity shares.')
+DROPPED = 'further to our letter on the Buyback, the Board resolved that: (a) the terms of the Buyback be revisited; and (b) no further actions be taken pursuant to the resolutions passed on December 16, 2026.'
+OPENED = ('approved the following: i) opening of the proposed Issue today, i.e. December 28, 2026; ii) the floor price for the Issue, being ₹ 13.41 per Equity Share based on the pricing formula. The Company may '
+          'offer a discount of not more than 5% on the Floor Price.')
+CLOSED = ('approved i) closure of the Issue today, i.e. December 09, 2026, pursuant to the receipt of forms; ii) the Issue price for 38,11,72,152 Equity Shares at a price of ₹ 13.65 per Equity Share, a discount '
+          'to the floor price of ₹ 14.33 per Equity Share')
+
+
+def test_the_terms_are_read_from_the_filing():
+    t = c.read_buyback(TENDER)
+    assert (t['says'], t['route'], t['price'], t['shares'], t['amount'], t['pct_of_company']) == ('approved', 'tender', 425, 8e7, 3.4e10, 2.05)
+    assert t['record_date'] == pd.Timestamp('2026-12-29') and t['owners_take_part'] is True and not t['needs_holders_vote']
+    v = c.read_buyback(VOTE)
+    assert (v['price'], v['amount'], v['record_date'], v['needs_holders_vote']) == (220, 1.815e9, None, True)
+    m = c.read_buyback(MARKET)
+    assert (m['route'], m['price'], m['max_price'], m['shares'], m['owners_take_part']) == ('market', None, 1250, 1.68e6, False)
+
+
+def test_a_price_that_does_not_fit_the_size_is_not_shown():
+    t = c.read_buyback(TENDER.replace('INR 425/-', 'INR 4,250/-'))
+    assert t['says'] == 'approved' and t['price'] is None and 'do not agree' in t['reason']
+
+
+def test_the_reserves_share_is_not_the_companys():
+    t = c.read_buyback(VOTE.replace('5.99% of the total number of equity shares', '8.04% of the aggregate paid-up Equity Share capital and free reserves'))
+    assert t['price'] == 220 and t['pct_of_company'] is None
+
+
+def test_a_dropped_buyback_and_a_notice():
+    assert c.read_buyback(DROPPED)['says'] == 'dropped'
+    assert c.read_buyback('The Board will meet on December 16, 2026 to consider a proposal for buyback of equity shares.')['says'] == 'nothing'
+
+
+def test_a_share_sale_opens_and_closes():
+    o, x = c.read_qip(OPENED), c.read_qip(CLOSED)
+    assert (o['says'], o['floor_price'], o['max_discount'], o['event_date']) == ('opened', 13.41, 5, pd.Timestamp('2026-12-28'))
+    assert (x['says'], x['issue_price'], x['event_date']) == ('closed', 13.65, pd.Timestamp('2026-12-09'))
+    assert c.read_qip('approved the draft Preliminary Placement Document. The opening of the Issue, the relevant date and the floor price shall be considered at a subsequent meeting.')['says'] == 'nothing'
+
+
+def test_the_last_day_to_buy():
+    assert c.last_buying_day('2026-12-29') == pd.Timestamp('2026-12-28')
+    assert c.last_buying_day('2026-12-28', ['2026-12-25']) == pd.Timestamp('2026-12-24')   # over a weekend and Christmas
+    assert c.last_buying_day('2026-12-27', ['2026-12-25']) == pd.Timestamp('2026-12-23')   # a Sunday record date: in the account by Thursday's close
+    assert c.last_buying_day(None) is None
+
+
+def _ann(*rows):
+    return pd.DataFrame([{'event_id': f'e{k}', 'symbol': s, 'isin': 'IN' + s, 'company': s, 'subject': sub, 'text': t, 'file_url': f'u/{k}', 'broadcast_at': d} for k, (s, d, sub, t) in enumerate(rows)])
+
+
+def _run(ann, texts, today='2026-12-28', old=None, download=None):
+    asked = []
+    def get(url):
+        asked.append(url)
+        if download:
+            return download(url)
+        return texts[url].encode()
+    pad = lambda data, limit=None: (data.decode() + ' ' * 5 + 'This is for your information and records. ' * 6, [])  # noqa: E731
+    return (*job.run(ann, old, today, get, pad, sleep=lambda s: None), asked)
+
+
+def test_one_row_an_offer_with_its_state():
+    ann = _ann(('VAML', '2026-12-22T16:22:00', 'Buyback', 'informed about Buyback'),
+               ('VAML', '2026-12-22T16:23:00', 'Record Date', 'Record date for the purpose of Buyback  is 29-Dec-2026.'),
+               ('NIIT', '2026-12-11T19:03:00', 'Buyback', 'The Board approved buyback'),
+               ('SUDAR', '2026-12-24T11:13:00', 'Buyback', 'informed about Buyback'),
+               ('PATAN', '2026-12-16T21:13:00', 'Buyback', 'informed about Buyback'),
+               ('PATAN', '2026-12-18T22:37:00', 'Buyback', 'informed about Buyback'),
+               ('PCJ', '2026-12-28T18:26:00', 'Disclosure of material issue', 'Outcome of Qualified Institutions Placement Committee'),
+               ('OLDQ', '2026-12-05T18:26:00', 'General Updates', 'Outcome of QIP Committee'),
+               ('OLDQ', '2026-12-09T18:26:00', 'General Updates', 'Outcome of QIP Committee'),
+               ('NIIT', '2026-12-12T10:00:00', 'Copy of Newspaper Publication', 'Newspaper Publication on Buyback'))
+    texts = {'u/0': TENDER, 'u/1': TENDER, 'u/2': VOTE, 'u/3': MARKET, 'u/4': MARKET, 'u/5': DROPPED, 'u/6': OPENED, 'u/7': OPENED.replace('December 28', 'December 05'), 'u/8': CLOSED}
+    reads, t, n, asked = _run(ann, texts)
+    x = t.set_index('symbol')
+    assert 'u/9' not in asked and n['read'] == 9 and len(t) == 6   # the newspaper page is not asked for
+    assert x['state'].to_dict() == {'VAML': 'coming', 'NIIT': 'coming', 'SUDAR': 'buying', 'PATAN': 'dropped', 'PCJ': 'open', 'OLDQ': 'over'}
+    assert x.at['VAML', 'last_day_to_buy'] == pd.Timestamp('2026-12-28') and x.at['VAML', 'price'] == 425
+    assert pd.isna(x.at['NIIT', 'record_date']) and x.at['NIIT', 'needs_holders_vote'] and x.at['OLDQ', 'issue_price'] == 13.65
+    # read once: the next run asks for nothing, and the day after the record date the offer is over
+    _, t2, n2, asked2 = _run(ann, texts, today='2026-12-30', old=reads)
+    assert not asked2 and n2['already_read'] == 9 and t2.set_index('symbol').at['VAML', 'state'] == 'over'
+
+
+def test_a_refusal_stops_and_a_failure_is_named():
+    class Err(Exception):
+        def __init__(self, code):
+            self.response = type('R', (), {'status_code': code})()
+    ann = _ann(('A', '2026-12-22T16:22:00', 'Outcome of Board Meeting', 'approved Buyback'), ('B', '2026-12-23T16:22:00', 'Outcome of Board Meeting', 'approved Buyback'))
+    def refuse(url):
+        raise Err(403)
+    _, t, n, asked = _run(ann, {}, download=refuse)
+    assert n['refused'] == 403 and len(asked) == 1 and t.empty
+    def missing(url):
+        raise Err(404)
+    reads, t, n, asked = _run(ann, {}, download=missing)
+    assert len(asked) == 2 and list(t['read']) == [False, False] and t['reason'].str.contains('404').all()

@@ -73,6 +73,7 @@ TABLES += ('announcement_reads', 'announcement_reads_history')   # filings read 
 TABLES += ('market_flows',)   # FPI, DII and mutual fund flows a day (scripts/market_flows.py): the flows line, screens/market_flows.py
 TABLES += ('industry',)   # four-level industry per ISIN, NSE else BSE else VR export (scripts/industry.py): industry_of, with_industry
 TABLES += ('depository_trades',)   # owners' trades as the depositories reported them: a sale no filing and no large deal shows (insiders_clean/owners_now.py)
+TABLES += ('coming_offers',)   # buybacks announced and not yet run, and QIPs open now, read from the filings (scripts/coming_offers.py): Offers, Warnings
 TABLES += ('fpi_sector_flows',)   # NSDL's fortnightly FPI net by sector (scripts/market_flows.py): the Dashboard
 
 

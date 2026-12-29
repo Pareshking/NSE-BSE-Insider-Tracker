@@ -150,6 +150,7 @@ window (from 8 Oct 2025).
 | Foreign investors (`/foreign-investors`, 28 Nov 2026) | `market_flows` (NSDL daily, NSE latest day), `fpi_sector_flows`, company snapshot (`fpi`, `fpi_change_pts`, `fpi_quarter`, `market_cap`, `mcap_bucket`), `public_holders` (type `fpi`), `deals` (client type `fpi`, month to date, 1W to 1Y), `shareholding` (FPI % two and four quarters back), `industry`, price summary | tabs per part, cut as its source is released: flows by day, week, month or quarter; sectors a fortnight, 1M (default) to 1Y; holdings 1, 2 or 4 quarters; deals month to date, 1W to 1Y |
 | Deals (`/deals`) | `deals` | range |
 | Stakes (`/stakes`) | `sast`, `bse_sast`, `encumbrances`, `bse_reg31` (BSE's Reg 31 filings, listed with the PDF, not read) | range |
+| Offers (`/offers`) and Warnings (`/warnings`): Coming up, buying from the market, new shares on sale | `coming_offers`, last price paid from `qip` | today on |
 | Situations (`/situations`) | `tenders`, `rights`, `qip`, `preferential` | range, default 3M |
 | Results (`/results`) | `results`, `industry` (else `securities`), price summary (size bucket) | a financial-year quarter |
 | Calendar (`/calendar`) | `meetings`, `actions`, `preferential`, `preferential_lockins`, `buybacks` | forward range |
