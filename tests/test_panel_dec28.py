@@ -206,3 +206,18 @@ def test_a_trial_of_the_clean_step_writes_nothing():
     assert c.get_object(Bucket='b', Key='k')['Body'].read() == b'x' and c.get_object(Bucket='b', Key='other') == 'stored'
     with pytest.raises(PermissionError):
         c.delete_object(Bucket='b', Key='k')
+
+
+def test_a_filed_share_count_the_results_deny_is_not_the_company_size():
+    """HMT (owner, 29 Dec 2026): 120.4 crore shares filed every quarter, a loss of Rs 57.62 Cr at Rs 1.62 a share: 35.6 crore, about Rs 1,797 Cr."""
+    ends = ['2026-03-31', '2026-06-30', '2026-09-30']
+    sh = pd.DataFrame({'isin': 'INE262A01018', 'quarter_end': pd.to_datetime(ends), 'total_shares': 1.204092e9})
+    res = pd.DataFrame({'isin': 'INE262A01018', 'period_end': ends, 'quarter_profit': [-374500000., -292108000., -576200000.], 'quarter_eps_basic': [-1.05, -.82, -1.62]})
+    px = pd.DataFrame({'isin': ['INE262A01018'], 'date': [T('2026-12-28')], 'close': [50.54]})
+    caps = lambda n, b: pd.DataFrame({'isin': ['INE262A01018'], 'nse_market_cap': [n], 'bse_market_cap': [b]})  # noqa: E731
+    out = market_cap.counted_by_results(sh, res, None, caps(2.37877e10, 7.61674e10), px)
+    assert out['by_results'].all() and (out['total_shares'] * 50.54 / 1e7).between(1790, 1805).all()
+    assert not market_cap.counted_by_results(sh, res, None, caps(6.1e10, 7.6e10), px)['by_results'].any()      # NSE agrees with the filing: left
+    assert not market_cap.counted_by_results(sh, res.iloc[:2], None, caps(2.4e10, 7.6e10), px)['by_results'].any()      # two quarters are not enough
+    new = pd.concat([sh, sh.iloc[-1:].assign(quarter_end=T('2026-12-17'), total_shares=5e9)])
+    assert market_cap.counted_by_results(new, res, None, caps(2.4e10, 7.6e10), px)['total_shares'].iloc[-1] == 5e9      # an issue after the results

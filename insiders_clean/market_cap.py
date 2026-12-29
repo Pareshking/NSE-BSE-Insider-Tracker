@@ -272,6 +272,42 @@ def counted_after(shares: pd.DataFrame, steps: pd.DataFrame | None, days: int = 
     return out
 
 
+FAR = 1.5     # a filed count this many times the one the company's own earnings per share are worked on is not believed
+
+
+def counted_by_results(shares: pd.DataFrame, results: pd.DataFrame | None, steps: pd.DataFrame | None, caps: pd.DataFrame | None, closes: pd.DataFrame | None) -> pd.DataFrame:
+    """Share counts a shareholding filing gives that the company's own results deny, put on the results' count (`by_results`). HMT files 120.4
+    crore shares every quarter; its loss of Rs 57.62 Cr is Rs 1.62 a share, so 35.6 crore (its equity capital is Rs 356 Cr; owner's finding, 29 Dec
+    2026: the site said Rs 6,140 Cr, right is about 1,797). Only where three quarters' owners' profit / earnings per share (50 paise or more) agree
+    to 5%, there is no split or bonus, the filed count of those quarters is FAR times that, and neither exchange's own size agrees with the filing
+    (`caps`: isin, nse_market_cap, bse_market_cap): one source against three. Counts filed for a later day (a new issue) are left."""
+    if any(x is None or x.empty for x in (shares, results, caps, closes)) or 'quarter_eps_basic' not in results:
+        return shares
+    n = lambda c, d=results: pd.to_numeric(d[c], errors='coerce').astype(float) if c in d else pd.Series(float('nan'), index=d.index)  # noqa: E731
+    r = pd.DataFrame({'isin': results['isin'], 'end': pd.to_datetime(results['period_end'], errors='coerce'),
+                      'n': n('quarter_profit_owners').fillna(n('quarter_profit')) / n('quarter_eps_basic').where(lambda x: x.abs().ge(.5))})
+    if 'superseded' in results:
+        r = r[~results['superseded'].astype('boolean').fillna(False).astype(bool)]
+    r = r[r['n'].gt(0) & r['end'].notna()]
+    r = r[r['end'] >= r['end'].max() - pd.Timedelta(days=400)]
+    g = r.groupby('isin').agg(n=('n', 'median'), low=('n', 'min'), high=('n', 'max'), quarters=('end', 'nunique'), first=('end', 'min'), last=('end', 'max'))
+    g = g[g['quarters'].ge(3) & g['high'].le(1.05 * g['n']) & g['low'].ge(.95 * g['n'])]
+    if steps is not None and len(steps):
+        g = g[~g.index.str[:9].isin(set(steps['line']))]
+    price = closes.sort_values('date').drop_duplicates('isin', keep='last').set_index('isin')['close']
+    own = caps.drop_duplicates('isin').set_index('isin')
+    out = shares.reset_index(drop=True).assign(by_results=False)
+    out['total_shares'] = out['total_shares'].astype(float)
+    day = out['quarter_end']
+    of = lambda c: out['isin'].map(g[c])  # noqa: E731
+    denied = out['total_shares'].ge(FAR * of('n')) & day.ge(of('first') - pd.Timedelta(days=100)) & day.le(of('last') + pd.Timedelta(days=15))
+    for c in ('nse_market_cap', 'bse_market_cap'):
+        times = out['total_shares'] * out['isin'].map(price) / out['isin'].map(n(c, own))
+        denied &= ~times.between(1 / 1.15, 1.15) & times.notna()
+    out.loc[denied, 'total_shares'], out.loc[denied, 'by_results'] = of('n')[denied], True
+    return out
+
+
 def shares_frame(*tables) -> pd.DataFrame:
     """Shares in issue by ISIN and quarter end, from shareholding tables (`total_shares` of each filing's XBRL)."""
     parts = [t[['isin', 'quarter_end', 'total_shares']] for t in tables

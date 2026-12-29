@@ -333,6 +333,13 @@ def load_bse_caps(client, run_day: date, notes: list):
     steps = market_cap.split_steps(pd.concat(acts, ignore_index=True) if acts else None)
     info['splits_and_bonuses'] = len(steps)
     shares = market_cap.counted_after(shares, steps)
+    filed = [t for t in (read_parquet(client, f'clean/current/{t}.parquet') for t in ('results', 'bse_results')) if t is not None and not t.empty]
+    need = ['isin', 'period_end', 'quarter_profit', 'quarter_profit_owners', 'quarter_eps_basic', 'superseded']
+    shares = market_cap.counted_by_results(shares, pd.concat([t[[c for c in need if c in t]] for t in filed], ignore_index=True) if filed else None,
+                                           steps, read_parquet(client, 'clean/current/securities.parquet'), closes)
+    if 'by_results' in shares and shares['by_results'].any():
+        info['share_counts_denied_by_results'] = sorted(shares.loc[shares['by_results'], 'isin'].unique())
+        print('share counts taken from results, not from the shareholding filing:', info['share_counts_denied_by_results'])
     return (shares, closes, steps), info
 
 
