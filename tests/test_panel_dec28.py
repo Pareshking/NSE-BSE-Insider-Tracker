@@ -54,6 +54,15 @@ def test_company_size_is_the_masters_and_a_symbol_is_only_read_for_an_nse_line()
     assert s['H'] == 6163 and s['K'] == 200 and pd.isna(s['P'])      # P: BSE only, NSE's P is another company
 
 
+def test_a_trust_last_traded_at_bse_keeps_its_size():
+    """Roadstar InvIT, Rs 4,555 Cr: in no company list, its last trade at BSE; its size was lost on 29 Dec 2026."""
+    days = pd.bdate_range('2026-10-01', periods=5)
+    close = pd.DataFrame({'INE0JEI23010': 61., 'INE100C01024': 1.5}, index=days)
+    meta = pd.DataFrame({'isin': list(close), 'symbol': ['ROADSTAR', 'MAL'], 'name': ['R', 'M'], 'exchange': 'BSE'})
+    s = slim.price_summary(close, meta, line()[2].iloc[:0], pd.DataFrame({'symbol': ['ROADSTAR', 'MAL'], 'market_cap': [4555., 86.]})).set_index('isin')['market_cap']
+    assert s['INE0JEI23010'] == 4555 and pd.isna(s['INE100C01024'])
+
+
 def test_share_of_the_company_after_a_split_the_shareholding_does_not_hold_yet():
     """Galaxy Agrico, 20 Nov 2026: 40.15% shown, 4.02% right (1 share made 10 after the September count)."""
     steps = market_cap.split_steps(pd.DataFrame({'isin': ['INE803L01016', 'INE803L01024'], 'purpose': 'split', 'ex_date': '2026-11-10', 'ratio': None,

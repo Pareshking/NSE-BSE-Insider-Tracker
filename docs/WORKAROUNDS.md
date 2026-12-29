@@ -154,3 +154,7 @@ would have been dropped, preference bonuses read as splits, equal lots merged). 
 ## Are two identical lines one trade or two? (29 Dec 2026)
 In the block window every purchase has its sale, so bought and sold must be equal for a company and day. BSE's saved files hold 87 lines alike to the last digit, on 20 company-days: with
 them bought equals sold on all 20, without them on none. They are trades, and were put back (`scripts/raw_reparse.py`). A repeat across two files is still a copy.
+
+## After a rebuild, look for what went missing (29 Dec 2026)
+Fixes are checked by what they mend; what they lose shows only when every company is set beside the picture taken before (`panel` question kept outside the repo: sums, sizes and ranked names per
+company). That found one size lost (Roadstar InvIT, now kept) and that MAL and RAJPUTANA are each two companies under one ticker, which the site had given one size.
