@@ -212,7 +212,8 @@ def price_summary(close: pd.DataFrame, meta: pd.DataFrame, factors: pd.DataFrame
         out['market_cap'] = pd.to_numeric(out['isin'].map(sizes.drop_duplicates('isin').set_index('isin')['market_cap']), errors='coerce')
     if mcap is not None and len(mcap):
         m = mcap.dropna(subset=['market_cap']).sort_values('market_cap', ascending=False).drop_duplicates('symbol').set_index('symbol')
-        on_nse = out['exchange'].eq('NSE') if 'exchange' in out else True
+        # by ticker only on NSE, as another company may own it at BSE; units of a trust (Roadstar InvIT, last traded at BSE) are in no company list
+        on_nse = out['exchange'].eq('NSE') | out['isin'].astype(str).str[7:9].isin(['23', '25']) if 'exchange' in out else True
         out['market_cap'] = out['market_cap'].fillna(out['symbol'].map(m['market_cap']).where(on_nse))
     out['market_cap'] = out['market_cap'].where(out['market_cap'] > 0)
     out['mcap_rank'] = out['market_cap'].rank(ascending=False, method='first')
