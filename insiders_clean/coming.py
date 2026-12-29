@@ -35,7 +35,7 @@ QIP = re.compile(r'\bQIP\b|qualified institution', re.I)
 # not worth a download: the offer is over, or the same terms on a copy of the newspaper
 ENDED = re.compile(r'clos(?:ure|ing) of (?:the )?buy|post[\s-]*buy|completion of (?:the )?buy', re.I)
 PAST_RECORD = re.compile(r'letter of offer|tender(?:ing)? period|tender form|extinguish', re.I)
-ANNOUNCED = re.compile(r'^public announcement', re.I)   # the newspaper page itself: used only for what no letter said
+ANNOUNCED = re.compile(r'public announcement', re.I)   # the newspaper page itself: used only for what no letter said
 SKIP = re.compile(r'newspaper|email communication|committee constitution|press release', re.I)
 QIP_SKIP = re.compile(r'newspaper|press release|in-principle|allotment', re.I)
 RECORD = re.compile(r'record date for the purpose of buy[\s-]*back\s+is\s+(\d{1,2}-[A-Za-z]{3}-\d{4})', re.I)
@@ -262,7 +262,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                     cur.update(state='over', ended_on=cur.get('ended_on') or day)
                     if rd is not None and _has(rd.get('issue_price')):
                         cur['issue_price'] = rd['issue_price']
-    public = [bool(r.get('_public')) for r in out]
+    public = pd.Series([bool(r.get('_public')) for r in out], dtype=bool)
     x = pd.DataFrame(out).reindex(columns=COLUMNS)
     if x.empty:
         return x
