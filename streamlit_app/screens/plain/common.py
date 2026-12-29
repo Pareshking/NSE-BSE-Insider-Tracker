@@ -1,6 +1,8 @@
 """What the plain pages share: loading, company sizes and sectors for the filters, the dates ahead."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import streamlit as st
 from data import store
@@ -99,7 +101,9 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
         when = pd.to_datetime(a['ex_date'], errors='coerce')
         for r in a[(when >= ref) & (when <= end)].to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())
-            rows.append({'kind': 'other', 'date': pd.Timestamp(r['ex_date']), 'isin': i, 'sym': r.get('symbol'), 'what': str(r.get('subject') or r.get('purpose') or '').strip(), 'more': 'Last day to own it for this is the trading day before', 'alt': r.get('company')})
+            said = str(r.get('subject') or r.get('purpose') or '').strip()
+            back = re.search(r'buy[\s-]*back', said, re.I)
+            rows.append({'kind': 'offer' if back else 'other', 'date': pd.Timestamp(r['ex_date']), 'isin': i, 'sym': r.get('symbol'), 'what': 'Buyback: from this day a buyer is too late for it' if back else said, 'more': 'Last day to own it for this is the trading day before', 'alt': r.get('company')})
     out = pd.DataFrame(rows, columns=['kind', 'date', 'isin', 'sym', 'what', 'more', 'pct', 'value', 'alt', 'owners'])
     if out.empty:
         return out

@@ -52,13 +52,13 @@ PAGES = [('home', 'render', ['One case stands out this week', 'Charlie Homes', '
          ('evidence', 'funds', ['Mutual funds bought', 'Month by month', 'One fund house']),
          ('fund_moves', 'render', ['Three fund houses new to Kilo Steel in November', 'the first time since April 2026', 'How we count', 'Bought by index funds only', 'Not compared: UTI']),
          ('evidence', 'foreign', ['Foreign money went into', 'Month by month', 'Which sectors they hold more of', 'Their large deals, day by day']),
-         ('evidence', 'deals', ['Good Mutual Fund bought from', 'Who bought from whom']),
+         ('evidence', 'deals', ['23 Dec, largest first', 'Juliet Autos', 'Who bought from whom']),
          ('evidence', 'warnings', ['owners who pledged over 90%', 'Echo Solar 94%']),
          ('evidence', 'stakes', ['2 large holders cut, 1 added', 'Lines crossed']),
          ('evidence_more', 'investors', ['Find an investor', 'Good Mutual Fund']),
          ('evidence_more', 'sectors', ['Insiders bought most in consumer discretionary']),
          ('evidence_more', 'dates', ['40% of Golf Projects can be sold from 6 Jan']),
-         ('evidence_more', 'offers', ['No offer is open to you today', 'New shares: up or down since?']),
+         ('evidence_more', 'offers', ['You can still buy into 1 buyback', 'Coming up', '7.7% below the offer', 'buy by 29 Dec', 'record date not set', 'New shares on sale now', 'Buying from the market now', 'New shares: up or down since?']),
          ('evidence_more', 'ideas', ['We checked', 'Open question']),
          ('evidence_more', 'results', ['big companies sold more but earned less', 'Across every company that filed']),
          ('evidence_more', 'filings', ['filings and deals in 30 days']),
@@ -236,3 +236,17 @@ def test_shares_given_into_a_buyback_are_named():
     assert x.to_dict('records') == [{'month': '2025-12', 'price': 1800.0}]
     assert tendered(bb, 'INE009A01021').empty and tendered(pd.DataFrame(), 'X').empty
     assert '1,800' in buyback_note(1800.0) and 'count here as sold' in buyback_note(None)
+
+
+def test_the_latest_day_of_deals_comes_first(site, monkeypatch):
+    # 28 Dec 2026: 20 of the week's 76 names had their deal that day, and the list by size hid them
+    at, t = draw(site, monkeypatch, 'evidence', 'deals')
+    assert at.pills[0].options[:2] == ['Latest day', 'Largest'] and 'Good Mutual Fund bought from' not in t
+    at.pills[0].set_value('Largest').run()
+    assert 'Good Mutual Fund bought from' in text(at)
+
+
+def test_a_share_sale_is_a_warning(site, monkeypatch):
+    at, _ = draw(site, monkeypatch, 'evidence', 'warnings')
+    at.pills[0].set_value('New shares on sale').run()
+    assert 'from ₹13.41' in text(at) and 'opened 23 Dec' in text(at)

@@ -1,6 +1,6 @@
 name: Announcement collection (no AI)
 # The nightly watchdog counts a manual run as the nightly only under this name: a run with dates is history.
-run-name: ${{ inputs.from && format('Announcement collection (history {0} to {1})', inputs.from, inputs.to || 'today') || 'Announcement collection (nightly)' }}
+run-name: ${{ inputs.offers_only && 'Announcement collection (offers ahead only)' || inputs.from && format('Announcement collection (history {0} to {1})', inputs.from, inputs.to || 'today') || 'Announcement collection (nightly)' }}
 
 # Every NSE and BSE announcement into raw_v2/ and archive/announcements/, with the daily count reports. No model
 # reads anything here and nothing here depends on the reader workflow: collecting must never stop because reading
@@ -24,6 +24,11 @@ on:
         default: 'both'
         type: choice
         options: [both, nse, bse]
+      offers_only:
+        description: 'Collect nothing: only read the announced buybacks and share sales again (about 5 minutes)'
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: '15 11 * * *'  # 16:45 IST: early slot (11 Dec 2026: GitHub started crons 12-14 h late); the 3-day window takes the rest at 17:15
     - cron: '15 17 * * *'  # 22:45 IST every day (the watchdog starts it when GitHub drops it) (filings are broadcast on weekends too)
@@ -46,7 +51,7 @@ jobs:
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
-          EXCHANGES: ${{ inputs.exchanges }}
+          EXCHANGES: ${{ inputs.offers_only && 'offers' || inputs.exchanges }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
@@ -56,7 +61,7 @@ jobs:
           start_text, end_text = os.environ['FROM'].strip(), os.environ['TO'].strip()
           ex = os.environ['EXCHANGES'].strip() or 'both'
           if not start_text:
-              include = [{'label': 'nightly', 'from': '', 'to': '', 'exchanges': 'both'}]
+              include = [{'label': 'nightly', 'from': '', 'to': '', 'exchanges': 'offers' if ex == 'offers' else 'both'}]
           else:
               start = date.fromisoformat(start_text)
               end = date.fromisoformat(end_text) if end_text else today
@@ -95,20 +100,26 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Collect NSE announcements
-        if: matrix.exchanges != 'bse'
+        if: matrix.exchanges != 'bse' && matrix.exchanges != 'offers'
         run: |
           args=(--days 3); [ -n "$FROM" ] && args=(--from "$FROM" --to "$TO")
           python -u -m collectors.nse_events.announcements "${args[@]}"
       - name: Collect BSE announcements
-        if: always() && matrix.exchanges != 'nse'   # a failed NSE step must not cost the BSE filings
+        if: always() && matrix.exchanges != 'nse' && matrix.exchanges != 'offers'   # a failed NSE step must not cost the BSE filings
         run: |
           args=(--days 3); [ -n "$FROM" ] && args=(--from "$FROM" --to "$TO")
           python -u -m collectors.bse.announcements "${args[@]}"
       - name: Reconcile BSE against BSE's own count
-        if: always() && matrix.exchanges != 'nse'   # fails the run when an archived day is short or over
+        if: always() && matrix.exchanges != 'nse' && matrix.exchanges != 'offers'   # fails the run when an archived day is short or over
         run: |
           args=(--days 7); [ -n "$FROM" ] && args=(--from "$FROM" --to "$TO")
           python -u scripts/bse_reconcile.py "${args[@]}"
+      - name: Read the offers companies have announced (buybacks, share sales) from their filings
+        # NSE's list is in by now; one file at a time from NSE. Not for a history window.
+        if: always() && matrix.from == ''
+        run: |
+          command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
+          python -u scripts/coming_offers.py
 
   # The nightly watchdog (scripts/nightly_watchdog.py), also run here as this workflow's last job (8 Dec 2026). Its
   # own cron is hours late or dropped like every schedule in this repo, and its `workflow_run` trigger fires only

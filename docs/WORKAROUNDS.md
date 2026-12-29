@@ -168,3 +168,8 @@ The test names companies to look at; it does not prove them wrong. B&B Triplewal
 ## A fix is live only when its own job has run (29 Dec 2026)
 "Clean only" does not build every table. `results`, `actions`, `public_holders`, `encumbrances` and `sast` come from "NSE Corporate Events", `bse_results` from "BSE results". A run that ends in
 under a minute found the night's work done and built nothing. Before a table is marked checked: was its job run after the fix merged?
+
+## An offer's terms before it opens (29 Dec 2026)
+NSE's tender list names a buyback only when its window opens, after the record date, and its corporate actions give no price. The board's outcome letter (1 to 5 pages, on nsearchives, one file at a time)
+has price, shares, amount and record date; price x shares must be the amount, which catches a misread figure. The public announcement is a newspaper page of a million characters: not needed.
+"shall not withdraw the buyback" is standard wording in every filing; only "no further action" or "terms be revisited" means dropped (Patanjali, 18 Dec).

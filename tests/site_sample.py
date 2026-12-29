@@ -139,6 +139,7 @@ def write(root: Path) -> Path:
                         'broadcast_at': pd.Timestamp(q) + pd.Timedelta(days=40), 'broadcast_date': pd.Timestamp(q) + pd.Timedelta(days=40), 'kind': 'INDAS', 'xbrl_status': 'ok', 'quarter_revenue': r * 1e7, 'quarter_total_income': r * 1e7, 'quarter_profit': p * 1e7,
                         'quarter_profit_owners': p * 1e7, 'revenue_basis': 'ind_as_revenue', 'ytd_disagrees': False, 'superseded': False, 'quarter_derived': False, 'revision': None, 'period_type': 'Quarter'})
     out('results', pd.DataFrame(res))
+    from insiders_clean import coming
     from insiders_clean import mf_holdings as m
     houses = ['sbi', 'nippon', 'hdfc', 'icici', 'axis', 'uti', 'dsp', 'tata']
     rng = np.random.default_rng(7)
@@ -163,6 +164,15 @@ def write(root: Path) -> Path:
         v = [3200, -2900, 800, 700, -900, -500, 350]
         fs += [{'fortnight_end': pd.Timestamp(e), 'period_start': pd.Timestamp(b), 'sector': s, 'net_equity_cr': float(x), 'net_total_cr': float(x), 'auc_equity_cr': 1e6} for s, x in zip(sec + ['Grand Total'], v + [sum(v)])]
     out('fpi_sector_flows', pd.DataFrame(fs))
+    off = lambda n, kind, state, day, **x: {'offer_id': f'{kind}:{SYM[n]}', 'kind': kind, 'symbol': SYM[n], 'isin': ISIN[n], 'company': n + ' Limited', 'state': state, 'announced_on': pd.Timestamp(day), 'read': True, 'file_url': 'https://nsearchives.nseindia.in/corporate/x.pdf', **x}  # noqa: E731
+    out('coming_offers', pd.DataFrame([
+        off('Juliet Autos', 'buyback', 'coming', '2026-12-22', route='tender', price=13000.0, shares=8e7, amount=3.4e10, pct_of_company=2.05, record_date=pd.Timestamp('2026-12-30'), last_day_to_buy=pd.Timestamp('2026-12-29'), needs_holders_vote=False, owners_take_part=True),
+        off('Alpha Pipes', 'buyback', 'coming', '2026-12-11', route='tender', price=3300.0, amount=1.8e9, pct_of_company=5.99, needs_holders_vote=True, owners_take_part=False),
+        off('Bravo Tiles', 'buyback', 'buying', '2026-12-18', route='market', max_price=170.0, amount=2.1e9, needs_holders_vote=False, owners_take_part=False),
+        off('Kilo Steel', 'buyback', 'coming', '2026-12-20', read=False, reason='the filing is a scan with no text we could read'),
+        off('Lima Power', 'qip', 'open', '2026-12-23', floor_price=13.41, max_discount=5.0),
+        off('Foxtrot Capital', 'buyback', 'coming', '2026-12-24', route='market', max_price=1250.0, needs_holders_vote=False),
+        off('Echo Solar', 'buyback', 'dropped', '2026-12-16', route='market', max_price=400.0)]).reindex(columns=coming.COLUMNS).assign(last_day_to_buy=lambda d: pd.to_datetime(d['last_day_to_buy'])))
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),
                                        'event_date': pd.Timestamp(x), 'lender': l, 'holder_name': 'Owner Person', 'promoter_name': 'Owner Person', 'reason': 'Loan', 'post_pct_of_company': p} for n, k, p, x, l in en]))
