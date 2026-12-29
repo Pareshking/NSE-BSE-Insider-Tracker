@@ -34,6 +34,7 @@ def text(at) -> str:
 def draw(site, monkeypatch, module: str, fn: str, **q) -> tuple[AppTest, str]:
     monkeypatch.setenv('INSIDERS_LOCAL_DATA', str(site))
     monkeypatch.setenv('INSIDERS_NO_INAPP_LINKS', '1')
+    monkeypatch.setattr('screens.ctx._now', lambda: pd.Timestamp('2026-12-29 10:00', tz='Asia/Kolkata'))   # the day the sample was drawn for: its offer closed on the real 30th
     import streamlit as st
     st.cache_data.clear()
     st.cache_resource.clear()

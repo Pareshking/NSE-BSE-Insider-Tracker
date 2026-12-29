@@ -24,6 +24,8 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
 - [x] 29 Dec: data panel (quant, filings, funds, forensic, investor) and a sceptic: findings mended (#452 to #456, `docs/CLEAN_LAYER.md`, "What the data panel found"), tables rebuilt, live figures looked at again.
 - [x] 29 Dec, 23:10 IST: `results`, `bse_results`, `actions`, `public_holders` rebuilt after the panel's fixes and looked at: later filings held (Rajesh Exports, Taj GVK, Asian Star), Titagarh's and MWL's quarters filled, D-Link 27.50, Linde 12, Tech Mahindra's holders across its bonus.
+- [x] 30 Dec, 00:05 IST: the main pages kept the first copy of the data until the site restarted (a key Streamlit ignores, since #442 on 28 Dec): they said 28 December while the tables held 29 December. They now follow the files. A page test that depended on the real date is pinned to its sample's day.
+- [ ] After the next nightly run, without a merge in between: the main pages show the new day by themselves.
 - [ ] `bse_public_holders`: Bright Outdoor's September 2026 holders stood twice (one filing under BSE's code and its short name); mended 29 Dec, look again after the next nightly run.
 - [ ] Small fixes are collected and go live with the nightly run; no rebuild for one figure (owner, 29 Dec 2026).
 - [x] 29 Dec, owner's choices: special dividends stay on the price line; where a later results filing gives no quarter, the earlier one stands (live with the nightly run).
