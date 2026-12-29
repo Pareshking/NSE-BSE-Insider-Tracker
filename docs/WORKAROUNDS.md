@@ -150,3 +150,7 @@ would have been dropped, preference bonuses read as splits, equal lots merged). 
 - **The first print in our price files says when a share could first be traded.** Before it, a change in a holding is no trade (HEG Graphite, September 2026: Rs 612 Cr read as bought, first traded 27 November).
 - **A price that doubled is not a consolidation.** 26 sales in six companies (Rs 766 Cr) were left out as "joined"; the companies' own share counts had not fallen.
 - **When the last house sells out there is no month-end price**, and a blank read as no change. The month before's is used and `price_basis` says so (118 stock-months).
+
+## Are two identical lines one trade or two? (29 Dec 2026)
+In the block window every purchase has its sale, so bought and sold must be equal for a company and day. BSE's saved files hold 87 lines alike to the last digit, on 20 company-days: with
+them bought equals sold on all 20, without them on none. They are trades, and were put back (`scripts/raw_reparse.py`). A repeat across two files is still a copy.
