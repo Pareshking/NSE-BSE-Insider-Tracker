@@ -778,6 +778,8 @@ face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
 - **A later filing whose quarter is another figure is held back** (`results._held`): its quarter is its own year to date (not June), or repeats the other basis or the same quarter of another year. 30
   filings, kept and marked. Otherwise the latest stands; where the year's sums favour the one before it, `replacement_doubt` says so and nothing is swapped. A quarter worked out from two totals is
   left blank when its sales would be below nil.
+- **A later filing with no figures for the quarter is held back too** (owner, 29 Dec 2026; mostly half years filed again under the same date: MWL, Titagarh). The earlier filing stands whole and the
+  company page names the later one. Where the later total gives the quarter, it takes over as before.
 - **A year to date both neighbours contradict is worked out** (`results.year_to_date_worked_out`): the total before plus this quarter, the typed figure kept (Tech Mahindra, December 2025: 14,393 to 41,739 Cr).
 - **No price in years of profit** where the filed earnings per share spread the profit over twice the shares counted or more (`results.shares_apart`; NDL Ventures, 41 times); the page says why.
 - **Equal deal lines** (`deals.clean_deals`, step 1): lines alike in one file are that many trades; across files (bulk and block, nightly and history, another day's capture) the most any one gives, never the sum.

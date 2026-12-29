@@ -672,10 +672,15 @@ def _choose(df: pd.DataFrame, at: pd.Series, read: pd.Series, key: list) -> pd.D
 
 def _held(x: dict, stands: dict, rows: list[dict]) -> str:
     """Why the quarter `x` gives, filed after `stands`, is not that quarter ('' when it takes over): it is the year to date (a June quarter
-    is its own year to date), or another filing's figures. Not where `stands` gives no better: no quarter, or one that leaves negative sales."""
+    is its own year to date), another filing's figures, or no quarter at all. Not where `stands` gives no better: no quarter, or one that leaves negative sales."""
     if all(_same(x[k], stands[k]) or (x[k] != x[k] and stands[k] != stands[k]) for k in ('qr', 'qp', 'yr', 'yp')):
         return ''
     before = [o for o in rows if o['key'][2] == x['key'][2] and 80 <= (x['end'] - o['end']).days <= 100 and o['start'] == x['start']]
+    # A half year filed after the quarter gives no quarter and loses the year's total too (MWL, March 2025; Titagarh, March 2026): the earlier
+    # filing stays (owner, 29 Dec 2026), unless the quarter can be worked out from the later one's total (`derive_quarters`).
+    has = lambda o: o['qr'] == o['qr'] or o['qp'] == o['qp']  # noqa: E731
+    if has(stands) and not has(x) and not any(x['yr'] - o['yr'] >= -SUM_LEAST for o in before):
+        return 'it gives no figures for the quarter'
     earlier = any(abs(o['y' + k]) > SUM_LEAST for o in before for k in 'rp')
     # ...or the quarter is right and its total was the slip (Dhanlaxmi Bank, September 2025): the next filing's total less its quarter says so
     total = any(_same(a['yr'] - a['qr'], o['yr'] + x['qr']) for o in before for a in rows
