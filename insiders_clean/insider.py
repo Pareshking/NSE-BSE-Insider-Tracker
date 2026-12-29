@@ -535,7 +535,7 @@ def same_move_again(df: pd.DataFrame) -> dict:
     seen = pd.to_datetime(d['broadcast_date'], errors='coerce')
     made = d['value_repair'].eq('day_price') if 'value_repair' in d else pd.Series(False, index=d.index)
     kind = d['nse_submission_type'].astype('string').str.contains('revis', case=False).fillna(False) if 'nse_submission_type' in d else pd.Series(False, index=d.index)
-    d = d.assign(_seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'), _filed=~made.astype(bool), _rev=kind.astype(bool))
+    d = d.assign(app_num=d['app_num'] if 'app_num' in d else pd.NA, _seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'), _filed=~made.astype(bool), _rev=kind.astype(bool))
     who = df[df['side'].notna() & ~df['kind'].astype(str).str.startswith('pledge')]
     who = who.assign(_day=pd.to_datetime(who['trade_date_to'], errors='coerce'))
     who = {k: g for k, g in who[who['isin'].isin(d['isin'])].groupby(['isin', 'person_id'])}
