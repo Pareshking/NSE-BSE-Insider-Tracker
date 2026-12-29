@@ -81,22 +81,23 @@ def test_one_row_an_offer_with_its_state():
                ('VAML', '2026-12-22T16:23:00', 'Record Date', 'Record date for the purpose of Buyback  is 29-Dec-2026.'),
                ('NIIT', '2026-12-11T19:03:00', 'Buyback', 'The Board approved buyback'),
                ('SUDAR', '2026-12-24T11:13:00', 'Buyback', 'informed about Buyback'),
+               ('SUPRI', '2026-12-04T19:21:00', 'Public Announcement - Buyback of Shares', 'informed about public Announcement'),
                ('PATAN', '2026-12-16T21:13:00', 'Buyback', 'informed about Buyback'),
                ('PATAN', '2026-12-18T22:37:00', 'Buyback', 'informed about Buyback'),
                ('PCJ', '2026-12-28T18:26:00', 'Disclosure of material issue', 'Outcome of Qualified Institutions Placement Committee'),
                ('OLDQ', '2026-12-05T18:26:00', 'General Updates', 'Outcome of QIP Committee'),
                ('OLDQ', '2026-12-09T18:26:00', 'General Updates', 'Outcome of QIP Committee'),
                ('NIIT', '2026-12-12T10:00:00', 'Copy of Newspaper Publication', 'Newspaper Publication on Buyback'))
-    texts = {'u/0': TENDER, 'u/1': TENDER, 'u/2': VOTE, 'u/3': MARKET, 'u/4': MARKET, 'u/5': DROPPED, 'u/6': OPENED, 'u/7': OPENED.replace('December 28', 'December 05'), 'u/8': CLOSED}
+    texts = {'u/0': TENDER, 'u/1': TENDER, 'u/2': VOTE, 'u/3': MARKET, 'u/4': MARKET, 'u/5': MARKET, 'u/6': DROPPED, 'u/7': OPENED, 'u/8': OPENED.replace('December 28', 'December 05'), 'u/9': CLOSED}
     reads, t, n, asked = _run(ann, texts)
     x = t.set_index('symbol')
-    assert 'u/9' not in asked and n['read'] == 9 and len(t) == 6   # the newspaper page is not asked for
-    assert x['state'].to_dict() == {'VAML': 'coming', 'NIIT': 'coming', 'SUDAR': 'buying', 'PATAN': 'dropped', 'PCJ': 'open', 'OLDQ': 'over'}
+    assert 'u/10' not in asked and n['read'] == 10 and len(t) == 7   # the newspaper page is not asked for
+    assert x['state'].to_dict() == {'VAML': 'coming', 'NIIT': 'coming', 'SUDAR': 'coming', 'SUPRI': 'buying', 'PATAN': 'dropped', 'PCJ': 'open', 'OLDQ': 'over'}
     assert x.at['VAML', 'last_day_to_buy'] == pd.Timestamp('2026-12-28') and x.at['VAML', 'price'] == 425
     assert pd.isna(x.at['NIIT', 'record_date']) and x.at['NIIT', 'needs_holders_vote'] and x.at['OLDQ', 'issue_price'] == 13.65
     # read once: the next run asks for nothing, and the day after the record date the offer is over
     _, t2, n2, asked2 = _run(ann, texts, today='2026-12-30', old=reads)
-    assert not asked2 and n2['already_read'] == 9 and t2.set_index('symbol').at['VAML', 'state'] == 'over'
+    assert not asked2 and n2['already_read'] == 10 and t2.set_index('symbol').at['VAML', 'state'] == 'over'
 
 
 def test_a_refusal_stops_and_a_failure_is_named():
@@ -112,3 +113,21 @@ def test_a_refusal_stops_and_a_failure_is_named():
         raise Err(404)
     reads, t, n, asked = _run(ann, {}, download=missing)
     assert len(asked) == 2 and list(t['read']) == [False, False] and t['reason'].str.contains('404').all()
+
+
+def test_what_real_filings_get_wrong():
+    # Dhampur Bio wrote fifty crore as "50,00,00,000 Crores"; DCW's scan reads "40,00,G0,000"
+    assert c.read_buyback(MARKET.replace('INR 210,00,00,000/-', 'INR 210,00,00,000 Crores'))['amount'] == 2.1e9
+    t = c.read_buyback(MARKET.replace('INR 210,00,00,000/-', 'INR 210,00,G0,000/-'))
+    assert t['amount'] is None and t['max_price'] == 1250
+    # Digicontent told holders of its own subsidiary's buyback, from the parent: no offer to anyone
+    assert c.read_buyback('has approved the proposal to buy-back upto 29,26,820 equity shares of Rs. 10/- each, at a price of Rs. 87.68 per equity share.')['says'] == 'nothing'
+    # Shalimar Paints: the floor price stands after the price paid
+    q = c.read_qip('approved closure of the Issue today, i.e. November 20, 2026; ii) the Issue price of ₹77 (including a premium of ₹75) per Equity Share, a discount of ₹3.87 to the floor price of ₹80.87 per Equity Share')
+    assert q['issue_price'] == 77
+
+
+def test_some_owners_sell_and_some_do_not():
+    ann = _ann(('V', '2026-12-22T16:22:00', 'Buyback', 'x'), ('V', '2026-12-24T16:22:00', 'Buyback', 'resolution'))
+    _, t, _, _ = _run(ann, {'u/0': TENDER, 'u/1': TENDER.replace('including members of the promoter group', 'members of the promoter group shall not participate')})
+    assert len(t) == 1 and pd.isna(t.at[0, 'owners_take_part'])

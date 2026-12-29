@@ -312,6 +312,12 @@ def _upcoming(ctx, ref, names) -> tuple[pd.DataFrame, pd.DataFrame]:
     bb = buybacks.rows(store.table('buybacks'), ctx.prices, ctx.meetings)
     if not bb.empty:
         close = pd.to_datetime(bb['offer_close'], errors='coerce')
+        # a purchase from the market may stop months before its last allowed day: Emami closed on 9 Oct, and 29 Dec stood here
+        done = store.table('coming_offers')
+        if len(done) and len(close):
+            done = done[done['kind'].eq('buyback') & done['state'].isin(('over', 'dropped')) & done['ended_on'].notna()].groupby('isin')['ended_on'].max()
+            opened = pd.to_datetime(bb['offer_open'], errors='coerce')
+            close = close.where(~(bb['isin'].map(pd.to_datetime(done)) >= opened))
         for r in bb[(close >= today) & (close <= end)].to_dict('records'):
             rows.append(dict(kind='tender', date=pd.Timestamp(r['offer_close']), symbol=r.get('symbol'), isin=r.get('isin'),
                              company=r.get('company'), what='Buyback tender closes',

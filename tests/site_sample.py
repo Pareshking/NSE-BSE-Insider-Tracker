@@ -171,6 +171,7 @@ def write(root: Path) -> Path:
         off('Bravo Tiles', 'buyback', 'buying', '2026-12-18', route='market', max_price=170.0, amount=2.1e9, needs_holders_vote=False, owners_take_part=False),
         off('Kilo Steel', 'buyback', 'coming', '2026-12-20', read=False, reason='the filing is a scan with no text we could read'),
         off('Lima Power', 'qip', 'open', '2026-12-23', floor_price=13.41, max_discount=5.0),
+        off('Foxtrot Capital', 'buyback', 'coming', '2026-12-24', route='market', max_price=1250.0, needs_holders_vote=False),
         off('Echo Solar', 'buyback', 'dropped', '2026-12-16', route='market', max_price=400.0)]).reindex(columns=coming.COLUMNS).assign(last_day_to_buy=lambda d: pd.to_datetime(d['last_day_to_buy'])))
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),

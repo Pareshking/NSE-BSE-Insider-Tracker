@@ -263,22 +263,24 @@ def _coming(_ctx, ref_key: str) -> dict:
             continue
         if r['kind'] != 'buyback' or r['state'] not in ('coming', 'buying'):
             continue
-        market = r['state'] == 'buying'
-        price = num(r['max_price']) if market else num(r['price'])
+        market = r['route'] == 'market'
+        price = num(r['max_price']) if market else num(r['price']) or num(r['max_price'])
         if not market and pd.notna(r['_r']) and r['_r'] < ref:
             continue
         off = (now / price - 1) * 100 if price and now else None   # today's price against the offer
         late = pd.notna(r['_l']) and r['_l'] < ref
-        b = '' if market else f'last day to buy was {w.day(r["_l"])}' if late else f'buy by {w.day(r["_l"])}' if pd.notna(r['_l']) else 'record date not set'
+        b = ('' if r['state'] == 'buying' else 'from the market, not begun') if market else f'last day to buy was {w.day(r["_l"])}' if late else f'buy by {w.day(r["_l"])}' if pd.notna(r['_l']) else 'record date not set'
         vote = str(r.get('needs_holders_vote')) == 'True'
         own = str(r.get('owners_take_part'))
-        det = [('Record date', w.day(r['_r']) if pd.notna(r['_r']) else 'Not set yet' + (', the shareholders vote first' if vote else ''))] if not market else [('Highest price', (w.rs(price) + ', it may pay less') if price else 'Not read')]
+        det = [('Record date', w.day(r['_r']) if pd.notna(r['_r']) else 'Not set yet' + (', the shareholders vote first' if vote else ''))] if not market else [('Highest price', (w.rs(price) + ', it may pay less') if price else 'Not read')] + ([] if r['state'] == 'buying' else [('Begins', 'After the shareholders vote' if vote else 'After the company’s public announcement')])
         det += ([('Size', size)] if size else []) + ([('Owners', 'They sell into it too, so less is left for you' if own == 'True' else 'They do not sell into it')] if own in ('True', 'False') else []) + [('Announced', w.day(r['_o']))]
         det += [('Not read', esc(str(r['reason'])[:1].upper() + str(r['reason'])[1:]))] if isinstance(r.get('reason'), str) and r['reason'] else []
-        out['buying' if market else 'soon'].append({**base, 'right': (f'up to {w.rs(price)}' if market else w.rs(price)) if price else 'price not read', 'a': (f'Now {w.rs(now)}' + (f', {w.pct(abs(off))} {"below" if off < 0 else "above"} {"that" if market else "the offer"}' if off is not None and abs(off) >= .5 else '')) if now else '', 'b': b, 'warn': late, 'det': p.grid(det) + file + go, 'date': r['_o'], 'Company': r['company']})
+        out['buying' if r['state'] == 'buying' else 'soon'].append({**base, 'right': (f'up to {w.rs(price)}' if market else w.rs(price)) if price else 'price not read', 'a': (f'Now {w.rs(now)}' + (f', {w.pct(abs(off))} {"below" if off < 0 else "above"} {"that" if market else "the offer"}' if off is not None and abs(off) >= .5 else '')) if now else '', 'b': b, 'warn': late, 'det': p.grid(det) + file + go, 'date': r['_o'], 'Company': r['company']})
         if not market:
             out['can'] += pd.notna(r['_l']) and not late and off is not None and off < 0   # an offer below today's price is no reason to buy
             out['wait'] += pd.isna(r['_r'])
+        elif r['state'] == 'coming':
+            out['wait'] += 1
     return out
 
 
@@ -308,7 +310,7 @@ def offers():
         with left:
             body = p.h1(offers_head(ctx), 'Buybacks, takeovers and new shares, 90 days.')
             if e['soon']:
-                body += p.h2('Coming up', 'Buybacks announced. You must own the share by the record date. Only part of your shares may be taken.') + p.more([line(x) for x in e['soon']], 6)
+                body += p.h2('Coming up', 'Buybacks announced and not begun. For an offer to holders, own the share by the record date; only part of your shares may be taken.') + p.more([line(x) for x in e['soon']], 6)
             if e['sale']:
                 body += p.h2('New shares on sale now', 'To institutions only. More shares means each one owns a little less.') + ''.join(line({**x, 'b': x['last'] or x['b']}) for x in e['sale'])
             if d['live']:

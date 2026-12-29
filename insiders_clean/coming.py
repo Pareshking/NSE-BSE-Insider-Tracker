@@ -32,15 +32,16 @@ COLUMNS = ['offer_id', 'kind', 'symbol', 'isin', 'company', 'state', 'route', 'a
 
 BUYBACK = re.compile(r'buy[\s-]*back', re.I)
 QIP = re.compile(r'\bQIP\b|qualified institution', re.I)
-# not worth a download: the offer is over, or the same terms on a scanned newspaper page
+# not worth a download: the offer is over, or the same terms on a copy of the newspaper
 ENDED = re.compile(r'clos(?:ure|ing) of (?:the )?buy|post[\s-]*buy|completion of (?:the )?buy', re.I)
 PAST_RECORD = re.compile(r'letter of offer|tender(?:ing)? period|tender form|extinguish', re.I)
-SKIP = re.compile(r'newspaper|public announcement|email communication|committee constitution|press release', re.I)
+ANNOUNCED = re.compile(r'^public announcement', re.I)   # the newspaper page itself: used only for what no letter said
+SKIP = re.compile(r'newspaper|email communication|committee constitution|press release', re.I)
 QIP_SKIP = re.compile(r'newspaper|press release|in-principle|allotment', re.I)
 RECORD = re.compile(r'record date for the purpose of buy[\s-]*back\s+is\s+(\d{1,2}-[A-Za-z]{3}-\d{4})', re.I)
 
-CUR = r'(?:₹|Rs\.?|INR|Rupees|[z~`])'
-NUM = r'(\d[\d,]*(?:\.\d+)?)'
+CUR = r'(?:₹|Rs\.?|INR|Rupees|[z~`?])'
+NUM = r'(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|,\w|, \d)'   # a scan's '40,00,G0,000' is no number
 MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
 DAY = rf'((?:{MONTHS})\s+\d{{1,2}},?\s*\d{{4}}|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{MONTHS}),?\s*\d{{4}}|\d{{1,2}}[/-]\d{{1,2}}[/-]\d{{4}})'
 UNIT = {'crore': 1e7, 'cr': 1e7, 'lakh': 1e5, 'lac': 1e5, 'million': 1e6}
@@ -69,7 +70,8 @@ def _money(t: str, lead: str):
         return None
     unit = (m[m.lastindex] or '').lower().rstrip('s') if m.lastindex and not m[m.lastindex][:1].isdigit() else ''
     num = next(g for g in m.groups() if g and g[:1].isdigit())
-    return _n(num) * UNIT.get(unit, 1)
+    v = _n(num)
+    return v if v >= 1e6 else v * UNIT.get(unit, 1)   # 'Rs. 50,00,00,000 Crores' is fifty crore (Dhampur Bio, 14 Nov 2026)
 
 
 def read_buyback(text) -> dict:
@@ -90,6 +92,7 @@ def read_buyback(text) -> dict:
     amount = _money(t, r'(?:amount|consideration|size)\s*(?:\([^)]*\)\s*)?(?:of up to|of|not exceeding|up to|being|aggregating to)')
     m = (re.search(rf'(?:up ?to|not exceeding|maximum (?:of|number of))\s+(?:an? )?{NUM}\s*(?:\([^)]*\))?[^.₹]{{0,80}}?(?:equity )?shares', t, re.I)
          or re.search(rf'(?:purchase|buy[\s-]*back)[^.₹]{{0,60}}?{NUM}\s*(?:\([^)]*\))?[^.₹]{{0,60}}?equity shares', t, re.I))
+    amount = amount if amount and amount >= 1e6 else None
     shares = _n(m[1]) if m else None
     pct = None
     if m:
@@ -101,7 +104,7 @@ def read_buyback(text) -> dict:
     if price is None and ceil is None:
         said = re.search(r'approved[^.]{0,250}buy[\s-]*back|buy[\s-]*back[^.]{0,250}approved', t, re.I) and amount
         return {**out, 'says': 'approved' if said else 'nothing', 'route': route, 'amount': amount, 'reason': 'its price was not found in the text' if said else None}
-    if amount is None and shares is None:   # a letter that names the price only: its record date is still used
+    if amount is None and (shares is None or route is None) and route != 'market':   # a letter that names the price only, or a subsidiary buying from its parent (Digicontent, 28 Sep 2026)
         return {**out, 'price': price, 'max_price': ceil}
     bad = None
     if amount and shares:
@@ -123,8 +126,15 @@ def read_qip(text) -> dict:
     t = flat(text)
     m = re.search(rf'clos(?:ure|ing) of the (?:proposed )?issue\b(?!\s+period).{{0,30}}?(?:today|on)\b.{{0,20}}?{DAY}', t, re.I)
     if m:
-        p = re.search(rf'price[^₹]{{0,140}}?{CUR}\s*{NUM}\s*(?:/-)?\s*per (?:equity )?share', t[m.end():], re.I)
-        return {'says': 'closed', 'event_date': _day(m[1]), 'issue_price': _n(p[1]) if p else None}
+        paid, tail = None, t[m.end():]
+        for q in re.finditer(rf'price[^₹]{{0,140}}?{CUR}\s*{NUM}', tail, re.I):
+            if 'floor' not in tail[max(0, q.start() - 8):q.end()].lower() and 'premium' not in q[0].lower():
+                paid = _n(q[1])
+                break
+        f = re.search(rf'floor price[^₹]{{0,60}}?{CUR}\s*{NUM}', tail, re.I)
+        if paid and f and not .9 <= paid / _n(f[1]) <= 1.5:   # the law allows 5% off the floor price
+            paid = None
+        return {'says': 'closed', 'event_date': _day(m[1]), 'issue_price': paid}
     m = re.search(rf'opening of the (?:proposed )?issue\b.{{0,30}}?(?:today|on)\b.{{0,20}}?{DAY}', t, re.I)
     if not m:
         return {'says': 'nothing'}
@@ -183,7 +193,8 @@ def _has(v) -> bool:
 
 
 def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFrame:
-    """One row an offer. state: 'coming' (no record date yet, or it has not passed), 'buying' (from the market), 'open' (a QIP),
+    """One row an offer. state: 'coming' (approved, and no record date yet or one that has not passed), 'buying'
+    (from the market, its public announcement is out), 'open' (a QIP),
     'over' or 'dropped'. A filing that could not be read still makes a row, `read` False with the reason."""
     a = recent(ann, today)
     got = {r['event_id']: r for r in reads.to_dict('records')} if reads is not None and len(reads) else {}
@@ -216,11 +227,25 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                         cur = new()
                         out.append(cur)
                     if fresh:
-                        cur.update({k: rd[k] for k in TERMS if _has(rd.get(k))}, file_url=r['file_url'])
+                        got_ = {k: rd[k] for k in TERMS if _has(rd.get(k))}
+                        if ANNOUNCED.search(r['said']) and (_has(cur.get('price')) or _has(cur.get('max_price'))):
+                            got_ = {k: v for k, v in got_.items() if not _has(cur.get(k))}
+                        else:
+                            cur['file_url'] = r['file_url']
+                        if cur.get('needs_holders_vote'):   # a later letter need not repeat it; the record date ends it
+                            got_.pop('needs_holders_vote', None)
+                        if _has(got_.get('owners_take_part')):   # some owners sell and some do not (Vedanta Aluminium): said by nobody here
+                            cur['_own'] = cur.get('_own', set()) | {bool(got_['owners_take_part'])}
+                            got_['owners_take_part'] = got_['owners_take_part'] if len(cur['_own']) == 1 else None
+                        cur.update(got_)
+                        if _has(cur.get('price')):
+                            cur['max_price'] = None
                     if unread and not cur.get('amount'):
                         cur.update(read=False, reason=rd['reason'])
                     if fresh:
-                        cur.update(read=True, reason=rd.get('reason') if _has(rd.get('reason')) else None)
+                        cur.update(read=True, reason=rd.get('reason') if _has(rd.get('reason')) and not _has(cur.get('price')) and not _has(cur.get('max_price')) else None)
+                if cur and ANNOUNCED.search(r['said']):   # it comes after any vote, and a purchase from the market starts within days of it
+                    cur.update(needs_holders_vote=False, _public=True)
                 rec = rec if rec is not None else rd.get('record_date') if rd is not None and rd['status'] == 'ok' and _has(rd.get('record_date')) else None
                 if cur and rec is not None:
                     cur.update(record_date=pd.Timestamp(rec), needs_holders_vote=False)
@@ -237,6 +262,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                     cur.update(state='over', ended_on=cur.get('ended_on') or day)
                     if rd is not None and _has(rd.get('issue_price')):
                         cur['issue_price'] = rd['issue_price']
+    public = [bool(r.get('_public')) for r in out]
     x = pd.DataFrame(out).reindex(columns=COLUMNS)
     if x.empty:
         return x
@@ -247,7 +273,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
     x['last_day_to_buy'] = pd.to_datetime([last_buying_day(d, closed) for d in x['record_date']])
     x['last_day_to_buy'] = x['last_day_to_buy'].where(x['kind'].eq('buyback') & ~x['route'].eq('market'))
     open_ = x['state'].isna()
-    x.loc[open_ & x['route'].eq('market'), 'state'] = 'buying'
+    x.loc[open_ & x['route'].eq('market') & public, 'state'] = 'buying'
     past = x['record_date'] < today
     x.loc[open_ & x['state'].isna() & past, 'state'] = 'over'
     x['state'] = x['state'].fillna('coming')
