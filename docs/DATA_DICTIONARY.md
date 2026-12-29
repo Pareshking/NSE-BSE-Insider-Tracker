@@ -40,7 +40,7 @@ Added by the data checks (`docs/CLEAN_LAYER.md`, "Data checks").
 | Column | Meaning |
 |---|---|
 | `holding_check` | Holding after - before against the shares traded: `match`, `differs`, `against_side`, `against_side_and_differs`, `not_filed`, `not_applicable` |
-| `value_filed`, `value_repair` | The value as filed, and how `value` was put right where the day's prices confirmed a filing error (`power_of_ten:5`, `value_is_price`, `swapped`; empty when not repaired). `value`, `quantity`, `price`, `pct_of_mcap` and `signed_value` carry the corrected figures |
+| `value_filed`, `value_repair` | The value as filed, and how `value` was put right where the day's prices confirmed a filing error (`power_of_ten:5`, `value_is_price`, `swapped`, and `day_price`: a sale filed with no value, shares x the middle of the day's range, an estimate; empty when not repaired). `value`, `quantity`, `price`, `pct_of_mcap` and `signed_value` carry the corrected figures |
 | `price_check` | Implied price (`price` = value / shares) against the trade's sessions in our price layer: `inside`, `below`, `above`, `far_below`, `far_above`, `power_of_ten`, `swapped`, or why it was not checked |
 | `day_low`, `day_high` | Lowest low and highest high printed on NSE or BSE over the trade's sessions, unadjusted; empty when not checked |
 | `marks` | Comma list of checks that failed but hold nothing back (`price_outside_day_range`, `promoter_group_transfer`, `government_offer_for_sale`, `value_at_face_value_left_out`); `flags` holds those that do |
@@ -61,7 +61,8 @@ Added by the data checks (`docs/CLEAN_LAYER.md`, "Data checks").
 | `market_cap` | both | Latest market cap (NSE's, else BSE's), rupees: the size of the company today (study universe, token rule, size filters) |
 | `market_cap_at_trade` | both | Market cap on the trade's last day (insider: `trade_date_to`; deal: `date`), rupees, from NSE's daily mcap file (`marketcap/daily/nse`, issue size x close); the latest when no dated figure exists |
 | `market_cap_date` | both | The session whose market cap was used; blank when the latest was used |
-| `market_cap_basis` | both | `trade_date` (that session), `previous_session` (the last one before it, within 10 calendar days), `shares_x_close` (a company NSE does not list: shares in issue at the latest quarter end on or before the trade day, from the shareholding XBRL, times the BSE close of that day or of the last session before it within 10 days; the quarter's shares, so an issue since then is not in them), `latest` (no dated figure: trades after the layer's last day, or a BSE-only name with no close or no filed shares), `none` |
+| `shares_at_trade` | both | Shares in issue on the trade's day, what the share of the company is measured on |
+| `market_cap_basis` | both | `filed_shares` (NSE's close on the company's own count, where NSE's is over 15% behind), `trade_date` (that session), `previous_session` (the last one before it, within 10 calendar days), `shares_x_close` (a company NSE does not list: shares in issue at the latest quarter end on or before the trade day, from the shareholding XBRL, times the BSE close of that day or of the last session before it within 10 days; the quarter's shares, so an issue since then is not in them), `latest` (no dated figure: trades after the layer's last day, or a BSE-only name with no close or no filed shares), `none` |
 | `pct_of_mcap` | both | Share of the company: shares over the company's shares where the share count is known, else `value` / `market_cap_at_trade` x 100 (27 Dec 2026: rupees at the deal's price over value at another day's price gave 2.78% for 3.23%) |
 | `is_primary`, `primary_id`, `listed_on` | insider_trades | A BSE row is a copy of an NSE row (is_primary false, `primary_id` = the NSE row's `trade_id`, both `listed_on` = `bse,nse`) only when person, ISIN, side, kind, shares and trade dates agree, one BSE row per NSE row; a BSE nightly row (one date filed) agrees when its date lies in the NSE row's span |
 | `is_primary`, `listed_on` | deals | Every leg is primary and `listed_on` is its own exchange: NSE and BSE legs are separate executions |
@@ -340,7 +341,9 @@ lists under two spellings is one holder, `public_holders.respelled`): per compan
 `holder_key`, its latest quarter in the table against the one before: `new` (named now, not before: crossed 1%),
 `exited` (named before, not now: under 1% or sold out; the filing does not say which), `added`, `cut`, `same`, or
 `no_previous` (only one quarter read: nothing compared); `shares_change` in shares, `pct_change` in points of the
-company. A quarter whose filing names nobody adds no rows, so the page says when the shareholding table has a newer
+company. Since 28 Dec 2026 the shares are compared after splits and bonuses (the price summary's share steps, or the holders' own
+lines where it has none) and the label is by shares, never by points: a holder only diluted is `same`, with its earlier % said; `unknown`
+where the share count changed for a reason we cannot tell and shares and % point opposite ways. company. A quarter whose filing names nobody adds no rows, so the page says when the shareholding table has a newer
 quarter than the holder list.
 
 ### preferential and rights — NSE issue records, one row per stage record
@@ -457,7 +460,11 @@ quarter, so year-on-year comparisons need our own history.
 | `quarter_unit_factor`, `ytd_unit_factor` | (28 Dec 2026) The filing was typed in another unit (crores entered as lakhs) and its rupee figures are multiplied by this; empty otherwise. Set only when the revenue and the shares implied by profit / EPS both point to the same power of ten against the company's other filings |
 | `quarter_revenue_typed`, `quarter_profit_typed` (and `ytd_`) | The figures as typed in such a filing |
 | `ytd_disagrees` | True where the filing's quarter revenue is above its own year to date (neither is used) |
-| `superseded` | A later filing of the same company, period end and basis was broadcast |
+| `superseded` | Another filing of the same company, period end and basis stands: the latest, unless that one is held back (`replacement_held`) |
+| `replacement_held`, `later_not_used` | (28 Dec 2026) Why a later filing does not take over (its quarter is its own year to date, or repeats the other basis or the same quarter a year apart), and the same said on the row that stands |
+| `replacement_doubt` | (28 Dec 2026) The latest filing stands, though the one before it fits the year's other filings better, gave the quarter, or did not repeat another quarter's figures |
+| `period_end_filed` | (28 Dec 2026) The period end the filing carries, where the next quarter's filing proves it is the same quarter a year later (TAJ GVK, June 2026 filed under June 2025) |
+| `ytd_worked_out`, `ytd_*_filed` | (28 Dec 2026) Lines of the year to date replaced by the year to date before plus this quarter, because the next filing says the same and the typed total does not; the typed figures |
 | `quarter_derived` | True where the filing gives only its year to date (a half year: no quarter context of about three months) and the `quarter_*` lines are that less the previous filing on the same basis covering the same year to the quarter before (13 Nov 2026); EPS is not derived |
 
 ## Archive and raw layer columns (not clean tables)
@@ -887,6 +894,7 @@ Prices adjusted for splits, bonuses, filed demergers and rights issues (a demerg
 | `last_date`, `latest_close` | Last session with a print and its adjusted close |
 | `high_52w`, `low_52w`, `pct_off_high` | Range over the 365 days to the last stored session; `pct_off_high` = close / high - 1 |
 | `ret_90d`, `ret_180d` | Price change over 90 and 180 calendar days |
+| `price_steps`, `share_steps` | Every step of the price line as `YYYY-MM-DD=factor;…`: what a price, or a share count, of an earlier day is multiplied by to be today's |
 | `last_split_date`, `last_split_factor`, `n_splits` | Splits and bonuses applied (kind `split_bonus`; demergers are applied but not counted here) |
 | `adv_20d`, `adv_sessions` | Average traded value (₹) per session over the stock's last 20 sessions with a print, NSE + BSE summed per day (`slim.average_daily_value`), and how many sessions it rests on. A decision's value over it is the "× a day's trade" column (19 Nov 2026) |
 | `market_cap`, `mcap_rank`, `mcap_bucket` | NSE market cap on the last stored day; bucket by rank (1-100 Large, 101-250 Mid, 251-500 Small, rest Micro), computed by us, not AMFI's list. BSE-only names have none |

@@ -130,3 +130,13 @@ possible cause, not proved. Not adjusted, said on the page.
 - **DSP Pension** is on NPS Trust's list (npstrust.org.in/pfs-under-nps) and lists every month at dsppension.com/public-disclosures: 14 of 14 (3,059 Cr to 3,528 Cr).
 - **Max Life Pension** is not on that list any more, so nothing is missing there. **Kotak and UTI** show a browser check: stopped. **Tata**: the Portfolio tab stays on "Loading documents".
 Lesson: read the regulator's list again before calling a house missing.
+
+## What did an owner do that no insider filing says? (28 Dec 2026)
+- **A sale:** the exchange's own bulk and block deals name the owner (APL Apollo, 9.99% on 23 Nov 2026), and the depositories' record names them where no deal does
+  (Bajaj Housing Finance). `insiders_clean/owners_now.py`. The three sources date one trade differently, so they are never added up.
+- **A pledge since the quarter end:** the Reg 31 filings after it, added to the quarter's own figure; each event once, though filed for two lenders, by several owners or at both exchanges.
+- **BSE's pledge list calls undertakings pledges.** It is a pledge only where NSE's list, the depositories or the shareholding filing also says so.
+
+## The sceptic (28 Dec 2026)
+Five experts each audited one part of the data; a sixth was told to disprove them and the fixes already written. It found five faults in the fixes (large family transfers
+would have been dropped, preference bonuses read as splits, equal lots merged). A rule that mends many rows is tried first on rows it must leave alone.

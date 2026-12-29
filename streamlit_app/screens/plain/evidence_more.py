@@ -203,7 +203,8 @@ def _offers(_ctx, ref_key: str) -> dict:
             floor = r.get('offer_type') == 'delisting' and num(r.get('accepted_price')) is None
             offer = num(r.get('accepted_price')) if r.get('offer_type') == 'delisting' and not floor else num(r.get('offer_price'))
             now, times = c.close(ctx, r.get('isin')), num(r.get('times_tendered'))
-            prem = (offer / now - 1) * 100 if offer and now else None
+            on_today = offer * float(cx.split_since(pd.DataFrame({'isin': [r.get('isin')], 'd': [r['_o']]}), ctx.prices, 'd').iloc[0]) if offer else None
+            prem = (on_today / now - 1) * 100 if on_today and now and on_today == on_today else None
             took = min(1.0, 1 / times) if times and times > 0 and r.get('offer_type') != 'delisting' else None
             nm = c.name(ctx, r.get('isin'), r.get('company'))
             days = [d for d in rec.get(str(r.get('symbol')).upper(), []) if pd.notna(r['_o']) and d <= r['_o'] and (r['_o'] - d).days <= 60]
@@ -366,17 +367,21 @@ def _results(_ctx, ref_key: str) -> dict:
         if q['tag'] == 'buy' and (num(q['% of company']) or 0) >= .5:
             busy[q['isin']] = f'Funds bought {w.pct(q["% of company"])}' + (' too' if q['isin'] in busy else '')
     whole, ends = facts.year_profits(ctx.results)
-    from insiders_clean.results import owners_profit
+    from insiders_clean.results import owners_profit, shares_apart, shares_by_eps
+    spread, close = shares_by_eps(ctx.results), ctx.prices.drop_duplicates('isin').set_index('isin')['latest_close'] if not ctx.prices.empty and 'latest_close' in ctx.prices else {}
     ok = ok.assign(_own=owners_profit(ok['profit'], ok.get('quarter_profit_owners')))
     both = both.assign(_own=ok['_own'].reindex(both.index))
     rows = []
     def row(q, tag):
         year = whole.get((q['isin'], bool(q['_cons'])), (num(q['_own']) or 0) * 4) if q.get('_end') == ends.get((q['isin'], bool(q['_cons']))) else (num(q['_own']) or 0) * 4
         yrs = num(q['market_cap']) / year if num(q['market_cap']) and year > 0 and num(q['profit']) is not None else None
+        # the profit is spread over far more shares than the market value holds: no price in years of it
+        apart = shares_apart(spread.get((q['isin'], bool(q['_cons']))), q['market_cap'], close.get(q['isin'])) if yrs else None
+        yrs = None if apart else yrs
         mg = num(q['margin'])
-        return {'tag': tag, 'isin': q['isin'], 'sym': q['symbol'], 'name': c.name(ctx, q['isin'], q.get('company')), 'right': f'{yrs:.0f} years' if yrs else 'at a loss' if num(q['profit']) is not None and q['profit'] <= 0 else '', 'mid': p.pair(q['rev_yoy_'], q['profit_yoy']),
+        return {'tag': tag, 'isin': q['isin'], 'sym': q['symbol'], 'name': c.name(ctx, q['isin'], q.get('company')), 'right': f'{yrs:.0f} years' if yrs else 'shares unclear' if apart else 'at a loss' if num(q['profit']) is not None and q['profit'] <= 0 else '', 'mid': p.pair(q['rev_yoy_'], q['profit_yoy']),
                 'a': (f'Keeps ₹{mg:.0f} of every ₹100 sold' if mg >= 0 else f'Loses ₹{-mg:.0f} on every ₹100 sold') if mg is not None and abs(mg) <= 100 else '', 'b': busy.get(q['isin'], '') if tag == 'act' else 'Back to profit' if q['to_profit'] else 'Now at a loss' if q['to_loss'] else '', 'warn': bool(q['to_loss']), 'href': c.href(ctx, q['isin'], q['symbol']),
-                'Company': q.get('company') or q['symbol'], 'Symbol': q['symbol'], 'Months': months, 'Sales (Rs)': q['rev'], 'Sales against a year ago, %': q['rev_yoy_'], 'Profit (Rs)': q['profit'], 'Profit against a year ago, %': q['profit_yoy'], 'Kept of every 100 sold': mg, 'Price in years of profit': yrs, '_y': yrs}
+                'Company': q.get('company') or q['symbol'], 'Symbol': q['symbol'], 'Months': months, 'Sales (Rs)': q['rev'], 'Sales against a year ago, %': q['rev_yoy_'], 'Profit (Rs)': q['profit'], 'Profit against a year ago, %': q['profit_yoy'], 'Kept of every 100 sold': mg, 'Price in years of profit': yrs, 'Years not shown because': f'Its profit is spread over {apart:.0f} times the shares we count' if apart else '', '_y': yrs}
     rec = lambda d: d.to_dict('records')  # noqa: E731
     rows += [row(q, 'down') for q in rec(both[(both['rev_yoy_'] >= 0) & (both['profit_yoy'] < 0)].head(150))]
     rows += [row(q, 'act') for q in rec(both[both['isin'].isin(busy)].sort_values('profit_yoy', ascending=False))]
@@ -423,7 +428,7 @@ def results():
             p.show(p.h1(results_head(ctx), f'{d["months"]} against a year ago, for the biggest companies we could compare. One mark is one company.') + _scatter(d['marks']) + p.h2('Across every company that filed', f'{plural(d["n"], "company", "companies")}.') + p.grid(d['facts']))
         with right:
             p.listing('res', [('Earned less', 'down', 'Sold more, earned less, largest first'), ('Someone is buying', 'act', 'Fastest profit first'), ('Growing, not dear', 'up', 'Profit grew faster than sales, under 25 years of profit'), ('Back to profit', 'turn', 'A loss a year ago'), ('Into loss', 'loss', 'A profit a year ago'), ('All', 'all', 'Largest first')],
-                      frame(d['rows'], ['Company', 'Symbol', 'Months', 'Sales (Rs)', 'Sales against a year ago, %', 'Profit (Rs)', 'Profit against a year ago, %', 'Kept of every 100 sold', 'Price in years of profit']), 'Find a company', c.meta(ctx), csv='results', head='<div class="lh" style="grid-template-columns: 1fr auto"><span></span><span>Price in years of profit</span></div>')
+                      frame(d['rows'], ['Company', 'Symbol', 'Months', 'Sales (Rs)', 'Sales against a year ago, %', 'Profit (Rs)', 'Profit against a year ago, %', 'Kept of every 100 sold', 'Price in years of profit', 'Years not shown because']), 'Find a company', c.meta(ctx), csv='results', head='<div class="lh" style="grid-template-columns: 1fr auto"><span></span><span>Price in years of profit</span></div>')
             nr = _not_read(ctx, c.key(ctx))
             p.show((p.note(f'{plural(nr, "company", "companies")} filed results only with BSE, as a document we have not read.') if nr else '') + p.full('results-full'))
 

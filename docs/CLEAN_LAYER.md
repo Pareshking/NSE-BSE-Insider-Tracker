@@ -757,3 +757,29 @@ face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
 - **Price in years of profit uses the owners' share** (`results.owners_profit`): a group's profit includes what outsiders own of its subsidiaries (Hindustan Zinc in Vedanta); the market value does not.
 - **Nothing is carried into a month a house has no file for** (`mf_holdings.carry_demerged`): the first rebuild put Vedanta's new companies into Edelweiss' missing May, which read as Rs 66,902 Cr sold
   and bought back in June. `SITE_AUDIT:mf_reading` now names a house that all but vanishes for one month.
+
+## What the data panel found (28 Dec 2026)
+- **Price paid on the chart's basis** (`slim.line_steps`): each split, bonus, rights issue and demerger is read off the price line itself, for prices (`price_steps`) and for share counts (`share_steps`).
+- **One company size**: the price summary takes the company list's; BSE-only companies use shares in issue x close where BSE counts listed shares alone, up to five times.
+- **Share of the company by shares** (`insider._passed`, `market_cap.share_of_company`): wherever the holdings before and after confirm the shares, new issues excepted; the count is put on the trade day's
+  basis (`market_cap.grown`, `counted_after`), and the company's own count is used where NSE's is over 15% behind (`filed_ahead`, basis `filed_shares`). A family transfer above 25% is no longer held back.
+- **Large first purchases** are kept when the price is inside the day's range and the holdings add up (mark `holding_multiplied`).
+- **Market sales filed with no value** get shares x the middle of a narrow day's range (`value_repair` = `day_price`): an estimate, within 10%, marked. Purchases with no value stay held.
+- **One move of a holding counted once** (`insider.same_move_again`): see the docstring for the signs it needs; equal lots of a day and holdings restored by an ESOP stay separate.
+- **Routes from a second source** (`second_source.correct_routes`): off-market moves, pledges taken by lenders, shares tendered in an open offer (kind `open_offer`); an exchange bulk deal of the same shares outranks the depository.
+- **Group transfers, several to one** (`insider._promoter_group_transfers`), and pledges NSE and BSE date up to 75 days apart.
+- **Bonus preference shares are no share bonus** (`adjust.expected_factors`): TVS Holdings, Siyaram Silk.
+- **Two dividends on one line** are added even when the second is typed short (Linde India 12, D-Link 27.50). Andhra Sugars is left at NSE's 1.40; BSE says 1.20.
+- Known and left: partly paid shares are priced as full ones in a company's size (Evonile, about 5% high); the 52-week high uses closes, not the day's highest trade.
+- `SITE_AUDIT:panel` asks all of it again.
+
+## Later filings, year totals, equal deal lines (28 Dec 2026, forensic audit)
+
+- **A later filing whose quarter is another figure is held back** (`results._held`): its quarter is its own year to date (not June), or repeats the other basis or the same quarter of another year. 30
+  filings, kept and marked. Otherwise the latest stands; where the year's sums favour the one before it, `replacement_doubt` says so and nothing is swapped. A quarter worked out from two totals is
+  left blank when its sales would be below nil.
+- **A year to date both neighbours contradict is worked out** (`results.year_to_date_worked_out`): the total before plus this quarter, the typed figure kept (Tech Mahindra, December 2025: 14,393 to 41,739 Cr).
+- **No price in years of profit** where the filed earnings per share spread the profit over twice the shares counted or more (`results.shares_apart`; NDL Ventures, 41 times); the page says why.
+- **Equal deal lines** (`deals.clean_deals`, step 1): lines alike in one file are that many trades; across files (bulk and block, nightly and history, another day's capture) the most any one gives, never the sum.
+  In the archive the second and later identical lines of one file take their number into their id (`r2_writer.canonical_event_ids`); the first keeps the id it had. Older days need "Raw re-read into the
+  archive" with `nse_bulk_deals,nse_block_deals,bse_bulk_deals,bse_block_deals`, then "Clean only".

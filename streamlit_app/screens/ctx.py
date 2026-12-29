@@ -139,9 +139,9 @@ def pre_public_move(df: pd.DataFrame) -> pd.Series:
     return out
 
 
-def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to') -> pd.Series:
+def split_since(df: pd.DataFrame, prices: pd.DataFrame, date_col='trade_date_to', of: str = 'price') -> pd.Series:
     """insiders_clean.slim.split_since (the rule lives there since 17 Dec 2026, for the nightly cards step)."""
-    return slim.split_since(df, prices, date_col)
+    return slim.split_since(df, prices, date_col, of)
 
 
 def with_split_factors(elig: pd.DataFrame, sh: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -255,7 +255,7 @@ def lock_in_calendar(records: pd.DataFrame, prices: pd.DataFrame, today: pd.Time
                     for b, s in zip(rows['basis'], rows['shares'])]
     rows = with_prices(rows, prices)
     # Shares restated for any split or bonus since trading approval, so the value is at today's price (audit W10).
-    shares_now = pd.to_numeric(rows['shares'], errors='coerce') / split_since(rows, prices, ['trading_approval_date', 'allotment_date'])
+    shares_now = pd.to_numeric(rows['shares'], errors='coerce') / split_since(rows, prices, ['trading_approval_date', 'allotment_date'], of='shares')
     rows['at_market'] = shares_now * pd.to_numeric(rows['latest_close'], errors='coerce')
     return rows.sort_values('expires').reset_index(drop=True)
 
@@ -306,6 +306,9 @@ FLAG_WORDS = {
     'price_far_outside_day_range': "price far outside the day's range",
     'price_outside_day_range': "price a little outside the day's range",
     'value_repaired': "value put right from the day's prices (the filed value is kept)",
+    'route_from_depository': "filed as a market trade; the depositories' record of the same shares says otherwise",
+    'open_offer_shares': 'shares tendered in an open offer, filed as a market purchase',
+    'holding_multiplied': "a small holder's first large trade: price inside the day's range, holdings add up",
     'government_offer_for_sale': "the Government's stake sale, read as an offer for sale: not counted as insider selling",
     'value_at_face_value_left_out': 'filed at face value, so the value is left out',
     'missing_price_or_quantity': 'no price or no shares', 'missing_side': 'no side', 'date_in_future': 'deal dated in the future',

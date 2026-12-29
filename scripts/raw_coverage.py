@@ -364,7 +364,7 @@ def _bse_announcements(rows, rec):
 def _canonical(exchange: str, category: str, mapped: list[dict]) -> pd.DataFrame:
     import r2_writer
     df = pd.DataFrame(mapped)
-    df['canonical_event_id'] = [r2_writer.canonical_event_id(exchange, category, r) for r in mapped]
+    df['canonical_event_id'] = r2_writer.canonical_event_ids(exchange, category, mapped)
     return df
 
 

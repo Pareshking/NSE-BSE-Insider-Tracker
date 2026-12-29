@@ -212,7 +212,15 @@ def main() -> int:
     if len(mc):
         mc['date'] = pd.to_datetime(mc['date'])
         mc = mc[mc['date'] == mc['date'].max()]
-    summary = slim.price_summary(close, meta, factors, mc if len(mc) else None, adv=slim.average_daily_value(px))
+    try:
+        sizes = pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key='clean/current/securities.parquet')['Body'].read()),
+                                columns=['isin', 'market_cap'])
+    except Exception as e:  # noqa: BLE001 -- the sizes then come from NSE's file alone, as before 29 Dec 2026
+        print(f'slim: security master not read ({e}); sizes from NSE alone')
+        sizes = None
+    summary = slim.price_summary(close, meta, factors, mc if len(mc) else None, adv=slim.average_daily_value(px), raw=raw_close, sizes=sizes)
+    print(f'slim: with a price step {int(summary["price_steps"].fillna("").ne("").sum())}, of them splits or bonuses '
+          f'{int(summary["share_steps"].fillna("").ne("").sum())}; with a size {int(summary["market_cap"].notna().sum())}')
     put(client, bucket, SUMMARY_KEY, summary)
     print(f'slim: isins {len(summary)}, with bucket {int(summary["mcap_bucket"].notna().sum())}, last session {close.index.max():%Y-%m-%d}')
     clean = {}

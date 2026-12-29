@@ -122,7 +122,7 @@ class Audit:
         lo, hi = num(T['day_low']), num(T['day_high'])
         self.check(t, 'market trade with a price outside its days\' range by over 5%', T, m & ((p < lo * .95) | (p > hi * 1.05)), c + ['marks'], m & p.notna() & lo.notna())
         self.check(t, 'market trade with no value', T, m & ~v.gt(0), c, m)
-        self.check(t, 'over 25% of the company in one row', T, num(T['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
+        self.check(t, 'over 25% of the company in one market trade', T, m & num(T['pct_of_mcap']).gt(25), c + ['pct_of_mcap'])
         a, b = day(T['trade_date_from']), day(T['trade_date_to'])
         pub = day(T['broadcast_date'])
         self.check(t, 'dates out of order', T, (a > b) | (b > pub), c)
@@ -152,6 +152,10 @@ class Audit:
         self.check(t, 'same client, side, shares and day on both exchanges', D, x, c)
         x = D['client_name'].isna() | D['client_name'].astype(str).str.strip().isin(['', '-', 'nan'])
         self.check(t, 'no client name', D, x, c)
+        # a block trade has both its sides in one file, so a day's bought and sold shares are equal unless a line was lost (28 Dec 2026)
+        b = D[D['feeds'].astype(str).str.contains('block')].assign(q=q)
+        g = b.pivot_table(index=['exchange', 'symbol', 'date'], columns='side', values='q', aggfunc='sum').reindex(columns=['BUY', 'SELL']).fillna(0).reset_index()
+        self.check(t, 'block deals of a company and day: shares bought are not shares sold', g, far(g['BUY'], g['SELL'], 0, 1), ['exchange', 'symbol', 'date', 'BUY', 'SELL'])
         px = self.prices()
         if px is not None:
             # by issuer, not ISIN: a split gives a new ISIN, and a deal before it carries the new one (BANSALWIRE, 27 Dec 2026)
@@ -210,6 +214,13 @@ class Audit:
             self.check(t, f'{a}: profit and EPS of opposite signs', L, (g['profit'] * g['eps_basic'] < 0) & g['profit'].abs().gt(1e7) & g['eps_basic'].abs().gt(.1), cc[:4] + [f'{a}_profit', f'{a}_profit_owners', f'{a}_eps_basic'])
             self.check(t, f'{a}: profit above income', L, (g['profit'] > g['total_income'].clip(lower=0) * 1.5) & g['profit'].gt(1e8) & ~g['exceptional_items'].abs().gt(0), cc)
         L['pe'] = day(L['period_end'])
+        if 'replacement_doubt' in L:      # results._choose, 28 Dec 2026
+            self.check(t, 'a later filing stands though the one before it fits the year better', L, L['replacement_doubt'].notna(), c + ['replacement_doubt'])
+            self.check(t, 'a later filing held back', R, R['replacement_held'].notna(), c + ['replacement_held'])
+            self.check(t, 'the year to date was worked out', L, L['ytd_worked_out'].notna(), c[:3] + ['ytd_worked_out', 'ytd_revenue', 'ytd_revenue_filed', 'ytd_profit', 'ytd_profit_filed'])
+        half = far(num(L['quarter_revenue']), num(L['ytd_revenue']), 1e-6, 1e4)
+        self.check(t, 'quarter equal to its year to date, not June', L, ~half & num(L['ytd_revenue']).gt(5e7) & num(L['quarter_revenue']).notna() & L['pe'].dt.month.ne(6), c + ['ytd_revenue'])
+        self.check(t, 'negative revenue in a quarter worked out', L, num(L['quarter_revenue']).lt(-3e5) & L['quarter_derived'].fillna(False).astype(bool), c)
         L = L.sort_values(['isin', 'consolidated', 'pe'])
         rev = num(L['quarter_revenue'])
         G = L.groupby(['isin', 'consolidated'])
@@ -284,6 +295,11 @@ class Audit:
             H = self.read(f'clean/current/{n}.parquet')
             self._members(n, H, 'holder_key', None)
             c = ['symbol', 'quarter_end', 'type', 'category', 'shares', 'pct_of_company']
+            from insiders_clean import public_holders
+            ch = public_holders.changes(H, self.read('artifacts/prices_summary_slim.parquet'))
+            pts = num(ch['pct_change'])
+            self.check(n, 'said to have added half as much again while its % fell', ch, ch['change'].eq('added') & pts.lt(0) & (num(ch['shares_change']) > num(ch['prev_shares_now']) * .5), ['symbol', 'type', 'quarter_end', 'prev_shares', 'shares', 'prev_pct', 'pct_of_company'])
+            self.check(n, 'bought or sold not known: the share count changed', ch, ch['change'].eq('unknown'), ['symbol', 'type', 'quarter_end', 'prev_shares', 'shares', 'prev_pct', 'pct_of_company'])
             self.check(n, 'holder type not known', H, H['type'].isna(), c)
             self.check(n, 'filing names holders in a section not read', H, H['holders_check'].eq('unmapped'), c)
             self.check(n, 'named holders add up to more than their category', H, H['holders_check'].eq('over_category'), c)
@@ -732,6 +748,34 @@ class Audit:
             for c in [c for c in nums.columns if re.search(r'^(shares|quantity|value|close|open|price|total_shares|market_cap|holding_before|holding_after|post_stake_pct|.*_holding_pct)$', c)]:
                 if (nums[c] < 0).any():
                     self.check(key, f'{c}: below zero', T, nums[c] < 0, [x for x in ('symbol', 'isin', c) if x in T])
+
+    def t_panel(self):
+        """What the data panel of 28 Dec 2026 found, asked again every time."""
+        from collectors.nse_events.parsers import dividend_amount
+        from insiders_clean import insider, owners_now
+        T, D, S = (self.read(f'clean/current/{x}.parquet') for x in ('insider_trades', 'deals', 'securities'))
+        c = ['symbol', 'exchange', 'kind', 'side', 'quantity', 'price', 'trade_date_to', 'broadcast_date']
+        again = insider.same_move_again(T)
+        self.check('insider_trades', 'one move of a holding counted twice', T, T.index.to_series().isin(list(again)), c)
+        passed = insider._passed(T) & T['kind'].isin(insider.MOVED)
+        by_n = num(T['quantity']) / num(T['shares_at_trade']) * 100 if 'shares_at_trade' in T else pd.Series(np.nan, index=T.index)
+        self.check('insider_trades', 'share of the company by rupees, not by the shares that moved', T, passed & far(T['pct_of_mcap'], by_n, .1, .1), c + ['pct_of_mcap'])
+        P = self.read('artifacts/prices_summary_slim.parquet')
+        x = P.merge(S[['isin', 'market_cap']].rename(columns={'market_cap': 'master'}), on='isin')
+        self.check('prices_summary', 'company size is not the one of the company list', x, far(x['market_cap'], x['master'], .05), ['symbol', 'market_cap', 'master'])
+        self.check('prices_summary', 'no size though the company list has one', x, num(x['market_cap']).isna() & num(x['master']).gt(0), ['symbol', 'isin', 'master'])
+        if 'price_steps' in P:
+            lost = P['last_split_date'].notna() & ~P['share_steps'].astype('string').fillna('').str.contains('=')
+            self.check('prices_summary', 'a split without its step for the price paid', P, lost, ['symbol', 'last_split_date', 'last_split_factor'])
+        A = self.read('clean/current/actions.parquet')
+        A = A[A['purpose'].eq('dividend')]
+        self.check('actions', 'dividend differs from its own line', A.assign(line=A['subject'].map(dividend_amount)), far(A['dividend_per_share'], A['subject'].map(dividend_amount), .001), ['symbol', 'ex_date', 'dividend_per_share', 'subject'])
+        ref = max(day(T['broadcast_date']).max(), day(D['date']).max())
+        sold = owners_now.sales(D, T, ref)
+        self.out(f'       {len(sold)} companies whose owners sold in large deals of a year with no insider filing (told on the company page from the deals)')
+        m = D[D['is_primary'].astype(bool) & D['matched_pair'].notna()] if 'matched_pair' in D else D.iloc[0:0]
+        both = m.groupby(['isin', 'date'])['side'].transform('nunique').eq(1)
+        self.check('deals', 'a matched deal with one side only', m, both, ['symbol', 'date', 'side', 'quantity', 'price'])
 
     def t_slim(self):
         C = self.read('artifacts/company_snapshot.parquet')

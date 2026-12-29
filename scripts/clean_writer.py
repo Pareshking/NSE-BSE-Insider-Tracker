@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 from r2_writer import BUCKET, SECURITY_MASTER_PATH, TARGET_DATE, r2_client
 
-from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, symbols, trading_window, units
+from insiders_clean import adjust, archive, day_range, issues, market_cap, promoter_group, second_source, symbols, trading_window, units
 from insiders_clean.bse_events import with_bse
 from insiders_clean.calendar import Calendar, seed_state
 from insiders_clean.pipeline import PRODUCT_START, run
@@ -316,7 +316,7 @@ def load_market_cap_daily(client, run_day: date, notes: list):
 
 
 def load_bse_caps(client, run_day: date, notes: list):
-    """(shares in issue by quarter, BSE closes) for the market cap of a company NSE does not list on a trade's day, read
+    """(shares in issue by quarter, BSE closes, filed splits and bonuses) for the market cap of a company NSE does not list on a trade's day, read
     only: the shareholding tables of the last run and the BSE price layer. Returns (tuple or None, info for the report)."""
     try:
         shares = market_cap.shares_frame(read_parquet(client, 'clean/current/bse_shareholding.parquet'),
@@ -329,7 +329,11 @@ def load_bse_caps(client, run_day: date, notes: list):
     if closes is None or shares.empty:
         notes.append('no BSE closes or no shares in issue: a BSE-only company keeps the latest market cap')
         return None, info
-    return (shares, closes), info
+    acts = [a for a in (read_parquet(client, f'clean/current/{t}.parquet') for t in ('actions', 'bse_actions')) if a is not None and not a.empty]
+    steps = market_cap.split_steps(pd.concat(acts, ignore_index=True) if acts else None)
+    info['splits_and_bonuses'] = len(steps)
+    shares = market_cap.counted_after(shares, steps)
+    return (shares, closes, steps), info
 
 
 def main():
@@ -375,6 +379,13 @@ def main():
     tables, report = run(canonical, TARGET_DATE, calendar_state, vr_master=vr_master,
                          nse_lists=nse_lists(client, TARGET_DATE, notes), market_cap_rows=market_cap_rows,
                          price_ranges=ranges, promoter_group=group, market_cap_daily=mcap_daily, bse_caps=bse_caps, symbol_spans=spans)
+    if tables.get('insider_trades') is not None and len(tables['insider_trades']):
+        try:
+            tables['insider_trades'], report['route_from_second_source'] = second_source.correct_routes(
+                tables['insider_trades'], read_parquet(client, 'clean/current/depository_trades.parquet'), read_parquet(client, 'clean/current/tenders.parquet'), tables.get('deals'))
+            print('route from a second source:', report['route_from_second_source'])
+        except Exception as exc:  # noqa: BLE001 -- the filing's own word stands
+            notes.append(f'routes not checked against the depositories ({type(exc).__name__}: {exc})')
     for name in ('insider_trades', 'deals'):
         if tables.get(name) is not None and 'security_match' in tables[name]:
             how = tables[name]['security_match'].value_counts().to_dict()

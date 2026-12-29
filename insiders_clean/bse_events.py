@@ -60,6 +60,9 @@ def add_identity(df: pd.DataFrame, master: SecurityMaster) -> pd.DataFrame:
     return df
 
 
+SAST_DATE_GAP = 12
+
+
 def _sast_keys(df: pd.DataFrame) -> pd.DataFrame:
     acq = df['action_type'].astype(str).str.lower().str.startswith('acq')
     shares = pd.to_numeric(df['shares_acquired'], errors='coerce').where(acq, pd.to_numeric(df['shares_sold'], errors='coerce'))
@@ -78,6 +81,15 @@ def link_to_nse(bse: pd.DataFrame, nse: pd.DataFrame | None, stream: str) -> pd.
             m = b.merge(n.dropna(subset=['isin', 'day']), on=['isin', 'day', 'dir'], suffixes=('', '_nse'))
             close = (m['shares'] - m['shares_nse']).abs() <= (m['shares_nse'].abs() * 0.01).clip(lower=1)
             m = m[close]
+            # The same filing with the trade dated a few days apart (data panel, 28 Dec 2026: 96 rows; Dev IT 31 Dec 2025, GNA Axles June to
+            # August 2026): one holder, one side, exactly the same shares, within SAST_DATE_GAP days, neither row linked already.
+            who = lambda d: d['acquirer_id'].astype(object) if 'acquirer_id' in d else pd.Series(None, index=d.index, dtype=object)  # noqa: E731
+            b2 = b.assign(who=who(bse).to_numpy())[~b['index'].isin(m['index'])]
+            n2 = n.assign(who=who(nse).to_numpy())[~n['event_id'].isin(m['event_id_nse'])]
+            x = b2.dropna(subset=['isin', 'who', 'shares', 'day']).merge(n2.dropna(subset=['isin', 'who', 'shares', 'day']), on=['isin', 'who', 'dir', 'shares'], suffixes=('', '_nse'))
+            x = x.assign(gap=(pd.to_datetime(x['day']) - pd.to_datetime(x['day_nse'])).abs())
+            x = x[(x['shares'] > 0) & (x['gap'] <= pd.Timedelta(days=SAST_DATE_GAP))].sort_values('gap').drop_duplicates('index').drop_duplicates('event_id_nse')
+            m = pd.concat([m, x[[c for c in x if c in m]]], ignore_index=True)
         elif stream == 'meetings':
             b = pd.DataFrame({'isin': bse['isin'], 'day': _day(bse['meeting_date']), 'event_id': bse['event_id']},
                              index=bse.index).reset_index()

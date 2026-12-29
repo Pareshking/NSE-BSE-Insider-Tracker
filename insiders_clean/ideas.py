@@ -106,10 +106,14 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
     # leaves the decision's shares and average blank, never a mixed figure.
     today = 'split_factor' in w
     f = pd.to_numeric(w['split_factor'], errors='coerce') if today else pd.Series(1.0, index=w.index)
+    # What was paid, on today's basis: rupees x price factor / share factor. The two are the same for a split or bonus; a
+    # demerger or rights issue moves the price alone (HEG, 7 Sep 2026), so the shares stay and the price paid comes down.
+    pfac = pd.to_numeric(w['price_factor'], errors='coerce') if 'price_factor' in w else f
     w = w.assign(_row_pg=signals.in_promoter_group(w), _own=signals.is_owner(w),
                  _q=pd.to_numeric(w['quantity'], errors='coerce') / f, _v=pd.to_numeric(w['value'], errors='coerce'),
+                 _paid=pd.to_numeric(w['value'], errors='coerce') * pfac / f,
                  _p=pd.to_numeric(w['pct_of_mcap'], errors='coerce'), _f=f,
-                 _adj=f.notna() & f.ne(1), _unclear=f.isna(),
+                 _adj=(f.notna() & f.ne(1)) | (pfac.notna() & pfac.ne(1)), _unclear=f.isna(),
                  _to=pd.to_datetime(w['trade_date_to'], errors='coerce'), _from=pd.to_datetime(w['trade_date_from'], errors='coerce'))
     first = w.drop_duplicates(['isin', 'person_id'])
     pg = first.set_index(['isin', 'person_id'])['_row_pg']
@@ -125,7 +129,7 @@ def decisions(t: pd.DataFrame, ref: pd.Timestamp, side: str, sh: pd.DataFrame | 
         _o_valued=('_v', 'count'))
     g = w.groupby(['isin', 'dm'], sort=False)
     out = g.agg(company=('company', 'last'), nse_symbol=('nse_symbol', 'last'), promoter_group=('_row_pg', 'any'), owner=('_own', 'any'),
-                value=('_v', 'sum'), shares=('_q', 'sum'), pct_mcap=('_p', 'sum'), days=('_day', 'nunique'),
+                value=('_v', 'sum'), paid=('_paid', 'sum'), shares=('_q', 'sum'), pct_mcap=('_p', 'sum'), days=('_day', 'nunique'),
                 first=('seen', 'min'), last=('seen', 'max'), trade_from=('_from', 'min'), trade_to=('_to', 'max'),
                 filings=('seen', 'size'), split_adjusted=('_adj', 'any'), _unclear=('_unclear', 'any')).reset_index()
     out['shares'] = out['shares'].where(~out['_unclear'])
@@ -213,7 +217,7 @@ def _net(out: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:
         out[c] = out[c].fillna(0)
     unvalued = out['_o_valued'] < out['_o_filings']   # an other-side filing with no value: the net rupees are not known
     out['gross_value'] = out['value']
-    out['avg_price'] = (out['value'] / out['shares']).where(out['shares'].ne(0))
+    out['avg_price'] = (out['paid'] / out['shares']).where(out['shares'].ne(0))
     has = out['other_value'].gt(0) | out['other_shares'].gt(0)
     nv, ns = out['value'] - out['other_value'], out['shares'] - out['other_shares']
     rupees = out['value'].gt(0) & out['other_value'].gt(0) & ~unvalued
@@ -225,7 +229,13 @@ def _net(out: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:
     out['shares'] = out['shares'].where(~net, ns.where(ns > 0))
     out['pct_mcap'] = out['pct_mcap'].where(~net, (out['pct_mcap'] - out['_o_pct']).where(lambda x: x > 0))
     out['filings'] = (out['filings'] + out['_o_filings']).astype(int)
-    return out.drop(columns=['_o_pct', '_o_filings', '_o_valued'])
+    return out.drop(columns=['_o_pct', '_o_filings', '_o_valued', 'paid'])
+
+
+def _average(g: list) -> float | None:
+    """The price paid across several decision-makers: each one's average by the shares they took."""
+    got = [(x['avg_price'], x['shares']) for x in g if x['avg_price'] == x['avg_price'] and x['shares'] == x['shares'] and x['shares'] > 0]
+    return sum(p * n for p, n in got) / sum(n for _, n in got) if len(got) == len(g) and got else None
 
 
 def _qualifies(d: pd.DataFrame) -> pd.Series:
@@ -300,7 +310,7 @@ def worth_a_look(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = N
         rows.append({'isin': isin, 'company': top['company'], 'nse_symbol': top['nse_symbol'],
                      'sentence': f'{lead} bought {pct:.2f}% of the company on the market{", " + _when(top) if _when(top) else ""}',
                      'pct_of_company': pct, 'pct_basis': top['pct_basis'], 'value': value,
-                     'avg_price': value / shares if shares else None,
+                     'avg_price': _average(g),
                      'trade_to': max(x['trade_to'] for x in g), 'last': max(x['last'] for x in g), 'kinds': kinds,
                      'decision_makers': len(g), 'reads': {k: verdicts.get('Promoter buying' if k == 'Director or KMP buying' and all(x['owner'] for x in g) else k)
                                for k in kinds if k in MEASURED_BY},
@@ -333,7 +343,7 @@ def watch_out(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None
             rows.append({'isin': isin, 'company': top['company'], 'nse_symbol': top['nse_symbol'], 'kind': kind,
                          'sentence': f'{_who(top)} sold {pct:.2f}% of the company on the market{", " + _when(top) if _when(top) else ""}',
                          'size': pct, 'value': value, 'last': max(x['last'] for x in g),
-                         'avg_price': value / shares if shares else None,
+                         'avg_price': _average(g),
                          'trade_to': max(x['trade_to'] for x in g), 'decision_makers': len(g), 'own_change': _own_change(g)})
     out = pd.DataFrame(rows)
     if out.empty:

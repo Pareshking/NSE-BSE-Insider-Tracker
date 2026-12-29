@@ -12,7 +12,7 @@ from screens import funds_logic as fl
 from screens.plain import common as c
 from ui import plain as p
 
-from insiders_clean import ideas, participants, signals, week
+from insiders_clean import ideas, owners_now, participants, signals, week
 from insiders_clean import plain_words as w
 
 num, esc = c.num, p.esc
@@ -122,6 +122,14 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
             rows.append({**x, 'tag': 'below'})
     for tag, k in (('sell', 'sell'), ('month', 'month'), ('month_sell', 'month_sell')):
         rows += [_insider_row(ctx, r, tag) for r in (d[k].to_dict('records') if len(d.get(k, [])) else [])]
+    # an owner's sale that only the large deals show: they filed no insider form
+    ref = pd.Timestamp(ctx.ref)
+    for tag, n in (('sell', 7), ('month_sell', 30)):
+        for i, r in owners_now.sales(ctx.deals, ctx.trades, ref, n).items():
+            h, nm = c.href(ctx, i), c.name(ctx, i)
+            rows.append({'tag': tag, 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': nm, 'right': w.pct(r['pct']) + ' sold', 'a': f'{w.rupees(r["value"])} in large deals', 'b': 'No insider filing', 'warn': False,
+                         'det': p.grid([('Who', c.who_line(r['names'], True)), ('Last sold', w.day(r['day'])), ('Company size', w.rupees(c.mcap(ctx, i)))]) + (p.btn(h, 'Open ' + nm) if h else ''), 'date': r['day'],
+                         'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Who': ', '.join(r['names'][:6]), 'Side': 'Sold', 'Value (Rs)': r['value'], '% of company': r['pct'], 'Made public': w.day(r['day'], True)})
     agree, win = dash.convergence(ctx.eligible, ctx.ref, store.table('mf_stock_month'), _with_isin(ctx, ctx.sast), ctx.deals, facts.shared(ctx)['names'])
     for r in agree.to_dict('records') if len(agree) else []:
         with_ = [x for x in (f'funds {w.cr(r["mf_cr"])}' if r['mf'] else '', f'{w.person(r["holder_name"], 28)} raised its stake' if r['holder'] and isinstance(r['holder_name'], str) else '',
@@ -157,7 +165,8 @@ def insiders():
                               ('Sales', 'sell', 'This week’s sales'), ('Funds bought too', 'agree', 'Insiders’ net buying since the funds’ last month began'), ('30 days', 'month', 'Every sizeable buy of 30 days'), ('30 days, sales', 'month_sell', 'Every sizeable sale of 30 days')],
                       frame(_insider_rows(ctx, k), CSV_INSIDER), 'Company or symbol', c.meta(ctx), csv='insider-trades', head=p.ladhead('Cheaper now', 'They paid or got', 'Dearer now'))
             n = d.get('buy_small', 0) + d.get('sell_small', 0)
-            p.show((p.note(f'{n} small trades this week are counted here, not listed. They are on the full page.') if n else '') + p.full('insiders-full'))
+            big = sum(x['value'] for x in owners_now.sales(ctx.deals, ctx.trades, ref, 30).values())
+            p.show((p.note(f'Owners also sold {w.rupees(big)} in large deals in 30 days without an insider filing. Those sales are in the two lists of sales, not in the bars.') if big else '') + (p.note(f'{n} small trades this week are counted here, not listed. They are on the full page.') if n else '') + p.full('insiders-full'))
 
 
 # ---- Funds ---------------------------------------------------------------------------------------------------------------------
@@ -405,7 +414,7 @@ def _foreign(_ctx, ref_key: str) -> dict:
             for r in ls[k].to_dict('records'):
                 rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{"+" if r["fpi_change_pts"] > 0 else "–"}{abs(r["fpi_change_pts"]):.1f} points', 'a': f'Now {r["fpi"]:.1f}%', 'b': f'about {w.cr(r["approx_cr"])}' if num(r['approx_cr']) else '',
                              'href': c.href(ctx, r['isin'], r['symbol']), 'Company': r['company'], 'Foreign funds hold, %': r['fpi'], 'Change, points': r['fpi_change_pts'], 'About (Rs Cr)': r['approx_cr']})
-        ch = fpi_logic.named_changes(store.table('public_holders'), q['quarter'])
+        ch = fpi_logic.named_changes(store.table('public_holders'), q['quarter'], prices=ctx.prices)
         for r in ch.to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else facts.shared(ctx)['isin_of'].get(str(r['symbol']).upper())
             rows.append({'tag': 'who', 'isin': i, 'sym': r['symbol'], 'name': esc(w.person(r['holder_name'])), 'right': f'{"+" if r["pct_change"] > 0 else "–"}{abs(r["pct_change"]):.1f} points', 'a': c.name(ctx, i, str(r['symbol'])), 'b': 'now under 1%' if r['change'] == 'exited' else f'now {w.pct(r["pct_of_company"])}',
@@ -599,6 +608,9 @@ def _warnings(_ctx, ref_key: str) -> dict:
     rows, n90, own = [], 0, {}
     if not s.empty:
         x = s.assign(_pl=pd.to_numeric(s['pledge'], errors='coerce'), _own=pd.to_numeric(s['promoter'], errors='coerce'))
+        hold = facts.shared(ctx)['hold']   # pledges made and released since the quarter end are in it
+        since = {i: hold[i]['promoter_pledge_pct'] for i in x['isin'] if 'pledge_filed_pct' in (hold.get(i) or {})}
+        x['_pl'] = x['isin'].map(since).fillna(x['_pl'])
         own = {i: (a, b) for i, a, b in zip(x['isin'], x['_pl'], x['_own'])}
         n90 = int(x['_pl'].ge(90).sum())
         for r in x[x['_pl'] >= 5].sort_values('_pl', ascending=False).to_dict('records'):
@@ -613,6 +625,10 @@ def _warnings(_ctx, ref_key: str) -> dict:
             pl = num(own.get(i, (None, None))[0]) or 0
             rows.append({'tag': 'sold', 'isin': i, 'sym': r['sym'], 'name': c.name(ctx, i, r['co']), 'right': w.pct(r['q']), 'mid': p.bar(r['q'], top), 'a': f'Sold {w.rupees(r["v"])}, last {w.day(r["last"])}', 'b': f'{pl:.0f}% pledged' if pl >= 10 else '', 'warn': True, 'href': c.href(ctx, i, r['sym']),
                          'Company': r['co'], 'Symbol': r['sym'], 'Owners sold, % of company in 90 days': r['q'], 'Warnings': 'Owners sold'})
+    # owners who sold in a large deal and filed no insider form (APL Apollo, 23 Nov 2026: 9.99% of the company)
+    for i, r in sorted(owners_now.sales(ctx.deals, ctx.trades, ref, 90).items(), key=lambda z: -z[1]['pct']):
+        rows.append({'tag': 'sold', 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': c.name(ctx, i), 'right': w.pct(r['pct']), 'mid': p.bar(r['pct'], 12.0), 'a': f'Sold {w.rupees(r["value"])} in large deals, last {w.day(r["day"])}',
+                     'b': '', 'warn': False, 'href': c.href(ctx, i), 'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Owners sold, % of company in 90 days': r['pct'], 'Warnings': 'Owners sold in large deals'})
     en, by = ctx.encumbrances, facts.shared(ctx)['isin_of']
     if en is not None and not en.empty and {'symbol', 'event_type', 'pct_of_company', 'broadcast_date'} <= set(en):
         when = pd.to_datetime(en['broadcast_date'], errors='coerce')
@@ -655,7 +671,7 @@ def warnings():
                    + p.note(f'{plural(d["unread"], "company has", "companies have")} a pledge filing on BSE that nobody has read yet, so a company missing here is not proven clean.' if d['unread'] else '')
                    + (p.h2('Who lends against owners’ shares?', 'Pledge filings of 30 days, by lender.') + p.grid(d['lenders'], one=True) if d['lenders'] else ''))
         with right:
-            p.listing('war', [('Pledged', 'pledge', 'Share of the owners’ holding that is pledged, of 100%, as last filed for a quarter end. A sale or release since does not show.'), ('Owners sold', 'sold', 'Share of the company owners sold on the market in 90 days'), ('Changed lately', 'new', 'Pledges made or released in 30 days'), ('Two or more', 'two', 'Two or more warnings at once'), ('Not read', 'unread', 'Pledge filings on BSE we have not read')],
+            p.listing('war', [('Pledged', 'pledge', 'Share of the owners’ holding that is pledged, of 100%, at the last quarter end, plus the pledges and releases filed since'), ('Owners sold', 'sold', 'Share of the company owners sold on the market in 90 days'), ('Changed lately', 'new', 'Pledges made or released in 30 days'), ('Two or more', 'two', 'Two or more warnings at once'), ('Not read', 'unread', 'Pledge filings on BSE we have not read')],
                       frame(d['rows'], ['Company', 'Symbol', 'Warnings', 'Pledged, % of owners’ shares', 'Owners hold, %', 'Owners sold, % of company in 90 days', 'Pledge change, % of company in 30 days']), 'A stock you own', c.meta(ctx), first=10, csv='warnings')
             p.show(p.full('risks', 'Every warning, the full page') + p.full('stakes-full', 'Every pledge filing'))
 

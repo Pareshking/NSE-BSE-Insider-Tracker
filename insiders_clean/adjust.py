@@ -131,6 +131,8 @@ def expected_factors(actions: pd.DataFrame | None) -> pd.DataFrame:
     a = a[a['isin'].astype(str).str.strip() != '']
     purpose = a['purpose'].astype(str).str.lower()
     ratio = a['ratio'] if 'ratio' in a else pd.Series(None, index=a.index)
+    if 'subject' in a:      # bonus preference shares or debentures leave the share count as it was (TVS Holdings, 46 NCRPS for 1; Siyaram Silk)
+        ratio = ratio.mask(purpose.eq('bonus') & a['subject'].astype(str).str.contains(r'preference|\bncr?ps\b|\bncds?\b|debenture', case=False, regex=True))
     fv_from = pd.to_numeric(a['face_value_from'], errors='coerce') if 'face_value_from' in a else np.nan
     fv_to = pd.to_numeric(a['face_value_to'], errors='coerce') if 'face_value_to' in a else np.nan
     a['_f'] = np.where(purpose.eq('bonus'), ratio.map(_ratio_factor),

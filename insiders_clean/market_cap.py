@@ -113,7 +113,7 @@ EQUITY_SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST', 'SZ')
 # days (a weekend, a holiday, a long Diwali break). Further back than that, or after the last day the layer holds
 # (it is extended by the Price backfill workflow), there is no dated figure and the latest market cap is used.
 MAX_STALE_DAYS = 10
-BASES = ('trade_date', 'previous_session', 'shares_x_close', 'latest', 'none')
+BASES = ('trade_date', 'previous_session', 'shares_x_close', 'latest', 'none', 'filed_shares')   # filed_shares: NSE's close on the company's own later count
 
 
 def daily_frame(df: pd.DataFrame | None) -> pd.DataFrame:
@@ -203,21 +203,73 @@ def at_trade_date(symbols: pd.Series, days: pd.Series, daily: pd.DataFrame | Non
     return out
 
 
-def share_of_company(quantity: pd.Series, value: pd.Series, at: pd.DataFrame) -> pd.Series:
+def share_of_company(quantity: pd.Series, value: pd.Series, at: pd.DataFrame, counted: pd.Series | None = None) -> pd.Series:
     """% of the company traded: shares over the shares in issue that day; where that count is not known, rupees over the market cap.
     Rupees are at the deal's own price and the market cap at the day's close, so a deal away from the close read wrong
     (Raghav Productivity, 23 Dec 2026: 3.23% of the shares sold at 1,720 against a close of 2,000 showed as 2.78%). The share count is
-    used only where the trade's price is within half to twice that day's close, so a mistyped quantity cannot make a share."""
+    used only where the trade's price is within half to twice that day's close, so a mistyped quantity cannot make a share; or
+    where `counted` is true, the filing's own holding before and after confirming the shares: a gift or a transfer has no price of its own (TBZ,
+    30 Oct 2026: 50.06% of the company passed at 209 and showed as 17.2%; Jyothy Labs' gift of 39.1% showed 0)."""
     by_value = (value / at['market_cap_at_trade'] * 100).where(at['market_cap_at_trade'] > 0)
     n = pd.to_numeric(at['shares_at_trade'], errors='coerce') if 'shares_at_trade' in at else pd.Series(np.nan, index=at.index)
     q = pd.to_numeric(quantity, errors='coerce')
     against_close = (value / q) / (at['market_cap_at_trade'] / n)
-    return (q / n * 100).where((n > 0) & (q > 0) & against_close.between(0.5, 2.0), by_value)
+    sure = against_close.between(0.5, 2.0) | (counted.fillna(False).astype(bool) & (q <= n) if counted is not None else False)
+    return (q / n * 100).where((n > 0) & (q > 0) & sure, by_value)
 
 
 # --- Market cap at the trade date for a company NSE does not list (BSE-only), from shares and the BSE close ----------
 
 BSE_PRICE_KEY = 'prices/daily/bse/{month}.parquet'
+
+
+def split_steps(actions: pd.DataFrame | None) -> pd.DataFrame:
+    """The filed splits and bonuses as (line, ex_date, times): a share count before `ex_date` is multiplied by `times`. `line` is the
+    ISIN's first nine characters (company and class), as a split gives a new ISIN. One step filed with both exchanges counts once."""
+    from .adjust import expected_factors
+    e = expected_factors(actions)
+    e = e[e['split_bonus'].astype(bool) & (e['expected'] > 0)] if len(e) else e
+    if not len(e):
+        return pd.DataFrame(columns=['line', 'ex_date', 'times'])
+    out = pd.DataFrame({'line': e['isin'].astype(str).str[:9], 'ex_date': e['ex_date'], 'times': (1 / e['expected']).round(6)})
+    return out.drop_duplicates().reset_index(drop=True)
+
+
+def grown(isins: pd.Series, counted: pd.Series, day: pd.Series, steps: pd.DataFrame | None) -> np.ndarray:
+    """Per row, what a share count taken on `counted` is multiplied by to be `day`'s: the splits and bonuses with an ex-date after the
+    one and on or before the other (data panel, 28 Dec 2026: Galaxy Agrico's 63.8 lakh shares of 20 Nov read as 40.15% of the company
+    over the count before its split; 4.02% is right)."""
+    out = pd.Series(1.0, index=range(len(isins)))
+    if steps is None or steps.empty or not len(out):
+        return out.to_numpy()
+    left = pd.DataFrame({'line': isins.astype(str).str[:9].to_numpy(), '_from': pd.to_datetime(counted).to_numpy(),
+                         '_to': pd.to_datetime(day).to_numpy(), '_i': out.index})
+    x = left.merge(steps, on='line')
+    x = x[(x['ex_date'] > x['_from']) & (x['ex_date'] <= x['_to'])]
+    by = x.groupby('_i')['times'].prod()
+    out.loc[by.index] = by
+    return out.to_numpy()
+
+
+def counted_after(shares: pd.DataFrame, steps: pd.DataFrame | None, days: int = 100) -> pd.DataFrame:
+    """Share counts filed on or after a split or bonus that are still the count before it, put on the new basis (Gujarat Inject, Triton Valves,
+    IRB): the filing equals the last one before the ex-date to 2%, and a later filing shows the step (a step no later filing shows is left)."""
+    if shares is None or shares.empty or steps is None or steps.empty:
+        return shares
+    out = shares.reset_index(drop=True)
+    out['total_shares'] = out['total_shares'].astype(float)
+    line = out['isin'].astype(str).str[:9]
+    for s in steps[steps['line'].isin(set(line)) & ~steps['times'].between(0.95, 1.05)].itertuples():
+        g = out[line.eq(s.line)].sort_values('quarter_end')
+        before, after = g[g['quarter_end'] < s.ex_date], g[g['quarter_end'] >= s.ex_date]
+        if before.empty or after.empty:
+            continue
+        r = after['total_shares'] / before['total_shares'].iloc[-1]
+        old = r.between(0.98, 1.02) & (after['quarter_end'] <= s.ex_date + pd.Timedelta(days=days))
+        moved = (r / s.times).between(0.85, 1.15)
+        if old.any() and moved.any() and after.loc[moved, 'quarter_end'].min() > after.loc[old, 'quarter_end'].max():
+            out.loc[old.index[old], 'total_shares'] *= s.times
+    return out
 
 
 def shares_frame(*tables) -> pd.DataFrame:
@@ -261,18 +313,19 @@ def load_bse_closes(get, months) -> tuple[pd.DataFrame | None, dict]:
 
 
 def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.DataFrame | None,
-                closes: pd.DataFrame | None, only: pd.Series) -> pd.DataFrame:
-    """Fill `at` (from at_trade_date) for the rows in `only` that have no dated NSE figure: shares in issue at the latest
+                closes: pd.DataFrame | None, only: pd.Series | None = None, steps: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Fill `at` (from at_trade_date) for the rows (those in `only`, when given) that have no dated NSE figure, a company on BSE alone or
+    one NSE listed later (John Cockerill, SpiceJet): shares in issue at the latest
     quarter end on or before the trade day x the BSE close of that day (or of the last session before it within
     MAX_STALE_DAYS). `market_cap_date` is the session of the close and the basis 'shares_x_close'. The shares are the
-    quarter's, not the day's: an issue since then is not in them. A row without both inputs keeps what it had."""
+    quarter's, multiplied by a split or bonus since (`steps`, split_steps); another issue since then is not in them. A row without both inputs keeps what it had."""
     if shares is None or shares.empty or closes is None or closes.empty:
         return at
     from .day_range import on_todays_isin
     closes = on_todays_isin(closes, isins).drop_duplicates(['isin', 'date'], keep='last')
     out = at.copy()
     day = pd.to_datetime(days, errors='coerce').dt.normalize()
-    todo = (out['market_cap_basis'].isin(['latest', 'none']).to_numpy() & only.to_numpy() & isins.notna().to_numpy() & day.notna().to_numpy())
+    todo = (out['market_cap_basis'].isin(['latest', 'none']).to_numpy() & (True if only is None else only.to_numpy()) & isins.notna().to_numpy() & day.notna().to_numpy())
     if not todo.any():
         return out
     left = pd.DataFrame({'isin': isins.to_numpy(), '_day': day.to_numpy(), '_i': np.arange(len(out))})[todo]
@@ -283,9 +336,46 @@ def from_shares(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.
                        left_on='_day', right_on='_cdate', by='isin', direction='backward',
                        tolerance=pd.Timedelta(days=MAX_STALE_DAYS))
     px = px.dropna(subset=['total_shares', 'close'])
+    px['total_shares'] = px['total_shares'] * grown(px['isin'], px['_q'], px['_day'], steps)
     rows = out.index[px['_i'].to_numpy()]
     out.loc[rows, 'market_cap_at_trade'] = (px['total_shares'] * px['close']).to_numpy()
     out.loc[rows, 'market_cap_date'] = px['_cdate'].to_numpy()
     out.loc[rows, 'shares_at_trade'] = px['total_shares'].to_numpy()
     out.loc[rows, 'market_cap_basis'] = 'shares_x_close'
+    return out
+
+
+FILED_AHEAD = (1.15, 5.0)      # the company's own count over NSE's: below, the usual lag of a small issue; above, a slip in one of them
+SPLIT_LIKE = (1.2, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0)
+
+
+def filed_ahead(at: pd.DataFrame, isins: pd.Series, days: pd.Series, shares: pd.DataFrame | None, steps: pd.DataFrame | None = None) -> pd.DataFrame:
+    """NSE's file counts the shares listed on NSE. Where the company's own filing of a quarter end on or before the trade day counts over 15% more
+    (shares issued in a merger and not listed yet: Aster DM, 19 Aug 2026, a deal of 6.7% of the company read as 11.2%), that count is used
+    and the market cap grows with it. A gap that looks like a split or a bonus nobody listed is left alone."""
+    if shares is None or shares.empty or 'shares_at_trade' not in at:
+        return at
+    out = at.copy()
+    nse = pd.to_numeric(out['shares_at_trade'], errors='coerce')
+    day = pd.to_datetime(days, errors='coerce').dt.normalize()
+    todo = (out['market_cap_basis'].eq('trade_date') & nse.gt(0)).to_numpy() & isins.notna().to_numpy() & day.notna().to_numpy()
+    if not todo.any():
+        return out
+    left = pd.DataFrame({'isin': isins.to_numpy(), '_day': day.astype('datetime64[ns]').to_numpy(), '_i': np.arange(len(out)), '_nse': nse.to_numpy()})[todo].sort_values('_day')
+    q = shares.rename(columns={'quarter_end': '_q'})[['isin', '_q', 'total_shares']].dropna()
+    m = pd.merge_asof(left, q.assign(_q=q['_q'].astype('datetime64[ns]')).sort_values('_q'),
+                      left_on='_day', right_on='_q', by='isin', direction='backward').dropna(subset=['total_shares'])
+    if m.empty:
+        return out
+    filed = m['total_shares'] * grown(m['isin'], m['_q'], m['_day'], steps)
+    r = filed / m['_nse']
+    like = pd.concat([(r / x - 1).abs().lt(0.01) for x in SPLIT_LIKE], axis=1).any(axis=1)
+    # over five times: only a count two filings give (Indiabulls, Dec 2025: 232 crore shares after its merger, 10 crore on NSE's file)
+    by = shares.groupby('isin')['total_shares'].agg(list)
+    twice = pd.Series([sum(abs(x / n - 1) <= .05 for x in by.get(i, [])) >= 2 for i, n in zip(m['isin'], m['total_shares'])], index=m.index, dtype=bool)
+    use = (r.between(*FILED_AHEAD) | r.gt(FILED_AHEAD[1]) & twice) & ~like
+    rows = out.index[m.loc[use, '_i'].to_numpy()]
+    out.loc[rows, 'shares_at_trade'] = filed[use].to_numpy()
+    out.loc[rows, 'market_cap_at_trade'] = pd.to_numeric(out.loc[rows, 'market_cap_at_trade'], errors='coerce').to_numpy() * r[use].to_numpy()
+    out.loc[rows, 'market_cap_basis'] = 'filed_shares'
     return out

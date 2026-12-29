@@ -182,8 +182,14 @@ def test_two_trades_of_one_size_on_both_exchanges_stay_two(master, calendar, rep
 
 def test_bse_nightly_row_outside_the_span_is_its_own_trade(master, calendar, report, hcl):
     out = run(master, calendar, report, [nse('Shiv Nadar', 50_000, 75_000_000, '2026-09-01', '2026-09-03')],
+              [bse(hcl['bse_code'], 'Shiv Nadar', 50_000, 75_000_000, '07/09/2026', b=1_050_000)])
+    assert out['is_primary'].all()   # the holding went on from where the first left it: a second trade
+
+
+def test_the_same_holding_move_under_another_day_is_one_trade(master, calendar, report, hcl):
+    out = run(master, calendar, report, [nse('Shiv Nadar', 50_000, 75_000_000, '2026-09-01', '2026-09-03')],
               [bse(hcl['bse_code'], 'Shiv Nadar', 50_000, 75_000_000, '07/09/2026')])
-    assert out['is_primary'].all()
+    assert out.loc[out['is_primary'], 'exchange'].tolist() == ['nse']   # 10,00,000 to 10,50,000 shares cannot happen twice
 
 
 # --- W5: an individual is never folded into his HUF ---------------------------------------------------------------

@@ -94,6 +94,7 @@ def load_actions(st: Store) -> pd.DataFrame:
     """NSE's corporate actions, and BSE's for what NSE does not list: a company on BSE alone at the time. A BSE row is left out
     when NSE has the same kind of action for the company within 15 days, so no split is applied twice."""
     nse = pd.concat(st.many('research/nse/actions/'), ignore_index=True)
+    nse = with_live_actions(nse, *(st.read(f'clean/current/{t}.parquet') for t in ('actions', 'bse_actions')))
     more = st.many('research/bse/actions/')
     if not more:
         return nse
@@ -107,6 +108,22 @@ def load_actions(st: Store) -> pd.DataFrame:
     b['isin'] = b['bse_code'].astype(str).map(code)
     b = b[b['isin'].astype(str).str.match(SHARES)]
     return with_bse_actions(nse, b)
+
+
+def with_live_actions(old: pd.DataFrame, *live) -> pd.DataFrame:
+    """The nightly tables' splits, bonuses, rights and dividends that the yearly files lack: SME companies' splits, those listed after the
+    files were saved, and ratios put right since (Sahana System 31 Jul 2026, Anlon 2 Nov 2026; data panel, 28 Dec 2026)."""
+    k = lambda d: pd.DataFrame({'line': lt.line_of(d['isin']), 'purpose': d['purpose'], 'ex': pd.to_datetime(d['ex_date'], errors='coerce')})  # noqa: E731
+    for t in live:
+        if t is None or t.empty:
+            continue
+        b = t[t['purpose'].isin(['split', 'bonus', 'rights', 'dividend']) & t['isin'].notna()].reset_index(drop=True)
+        near = k(b).assign(i=b.index).merge(k(old).dropna(), on=['line', 'purpose'], suffixes=('', '_n'))
+        held = set(near.loc[(near['ex'] - near['ex_n']).abs().dt.days.le(15), 'i'])
+        add = b[~b.index.isin(held)]
+        say(f'corporate actions: {len(add)} from the nightly tables that the yearly files lack ({add["purpose"].value_counts().to_dict()})')
+        old = pd.concat([old, add.reindex(columns=list(dict.fromkeys([*old.columns, *add.columns])))], ignore_index=True)
+    return old
 
 
 def with_bse_actions(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:

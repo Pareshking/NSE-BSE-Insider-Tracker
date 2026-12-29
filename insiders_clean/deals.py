@@ -210,7 +210,15 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
 
     # 1. same execution in both feeds
     trade_key = ['exchange', 'security_key', 'client_id', 'date', 'side', 'quantity', 'price']
-    df = df.sort_values('feed')  # 'block' before 'bulk': the block copy is kept
+    # Lines alike in one feed are that many trades, not copies (28 Dec 2026: two funds of one house whose names clean to one client, Meesho's
+    # block day; one client's two equal sales, CP Plus): the first line of a feed pairs with the first of the other, the second with the
+    # second. NSE's nightly file and its history file are one feed read in two forms, so they pair the same way, and so does a line the
+    # exchange later sent spelled otherwise: last seen on an earlier day than its fellow, it was in another file.
+    seen = _col(raw, 'last_seen').astype('string').fillna('')
+    df['form'] = df['feed'] + '|' + (_col(raw, 'source').astype('string').fillna('') + '|' + seen).where(df['exchange'].eq('nse'), seen)
+    df['nth'] = df.groupby(trade_key + ['form'], dropna=False, sort=False).cumcount()
+    trade_key = trade_key + ['nth']
+    df = df.sort_values('feed', kind='stable')  # 'block' before 'bulk': the block copy is kept
     g = df.groupby(trade_key, dropna=False, sort=False)
     feeds = pd.Series(per_group(g.ngroup().to_numpy(), df['feed'], lambda c: ','.join(sorted(set(c)))),
                       dtype=object)[g.ngroup().to_numpy()].set_axis(df.index)
@@ -264,8 +272,9 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     # % of market cap on the deal's day (NSE's daily mcap file); `market_cap` stays the latest (audit W1).
     at = market_cap.at_trade_date(legs['nse_symbol'], legs['date'], market_cap_daily, legs['market_cap'],
                                   fallback_symbols=legs['symbol'].where(legs['exchange'].eq('nse')))
-    if bse_caps is not None:   # a company NSE does not list: shares in issue x the BSE close of the day (market_cap.from_shares)
-        at = market_cap.from_shares(at, legs['isin'], legs['date'], bse_caps[0], bse_caps[1], legs['nse_symbol'].isna())
+    if bse_caps is not None:   # a company NSE did not list that day: shares in issue x the BSE close of the day (market_cap.from_shares)
+        at = market_cap.from_shares(at, legs['isin'], legs['date'], *bse_caps[:2], steps=bse_caps[2] if len(bse_caps) > 2 else None)
+        at = market_cap.filed_ahead(at, legs['isin'], legs['date'], bse_caps[0], bse_caps[2] if len(bse_caps) > 2 else None)
     for c in at.columns:
         legs[c] = at[c].to_numpy()
     t['market_cap_basis'] = {str(k): int(v) for k, v in legs['market_cap_basis'].value_counts().items()}
@@ -396,7 +405,7 @@ def clean_deals(raw: pd.DataFrame, master: SecurityMaster, report, run_date,
     cols = ['deal_id', 'exchange', 'listed_on', 'is_primary', 'primary_id', 'feeds', 'date',
             'isin', 'security_match', 'company', 'nse_symbol', 'bse_code', 'symbol',
             'client_id', 'client_name', 'client_is_market_maker', 'side', 'quantity', 'price', 'value', 'signed_value',
-            'trades', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'pct_of_mcap',
+            'trades', 'market_cap', 'market_cap_at_trade', 'market_cap_date', 'market_cap_basis', 'shares_at_trade', 'pct_of_mcap',
             'same_size_on_other_exchange', 'counterparties', 'matched_pair', 'matched_client', 'same_group', 'source_ids',
             'two_way_bought', 'two_way_sold', 'flags', 'needs_review']
     out = legs[cols].reset_index(drop=True)

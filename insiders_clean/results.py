@@ -287,7 +287,7 @@ def clean(filings: pd.DataFrame) -> pd.DataFrame:
                 out[c] = at.dt.tz_convert(IST).dt.floor('s').map(lambda t: t.isoformat() if pd.notna(t) else None).where(at.notna(), out[c])
     out = wrong_unit(out)
     out['ytd_disagrees'] = ytd_disagrees(out)
-    return hold_doubtful(derive_quarters(same_result_twice(mark_superseded(out))))
+    return hold_doubtful(year_to_date_worked_out(derive_quarters(same_result_twice(mark_superseded(out)))))
 
 
 # Lines that add up over periods (EPS does not: the share count changes), so a quarter is the year to date less the
@@ -449,10 +449,50 @@ def derive_quarters(df: pd.DataFrame) -> pd.DataFrame:
                 break
         if prior is None or pd.isna(prior.get('revenue')) or pd.isna(df.at[i, 'ytd_revenue']):
             continue
+        if df.at[i, 'ytd_revenue'] - prior['revenue'] < -SUM_LEAST:     # the months before were not drawn up alike (a demerger): sales below nil are no quarter
+            continue
         for k in ADDITIVE:
             a, b = df.at[i, f'ytd_{k}'], prior.get(k)
             df.at[i, f'quarter_{k}'] = a - b if pd.notna(a) and pd.notna(b) else None
         df.at[i, 'quarter_derived'] = True
+    return df
+
+
+def year_to_date_worked_out(df: pd.DataFrame) -> pd.DataFrame:
+    """A year to date both neighbours contradict (Tech Mahindra, December 2025: nine months of 14,393 Cr, which is the quarter alone): the
+    filing before gives a year to date, this one a quarter, and the next filing's year to date less its own quarter is their sum, to half a
+    percent. That sum takes the place of the typed total, each line on its own proof; `ytd_worked_out` names what was
+    worked out and `ytd_revenue_filed`, `ytd_profit_filed` and so on keep the filed figures."""
+    df = df.copy()
+    df['ytd_worked_out'] = None
+    need = {'symbol', 'consolidated', 'period_end', 'ytd_start', 'superseded', 'quarter_derived', 'quarter_revenue', 'quarter_profit', 'ytd_revenue', 'ytd_profit'}
+    if df.empty or not need <= set(df.columns):
+        return df
+    live = df[~df['superseded'].astype(bool)]
+    end, ys = pd.to_datetime(live['period_end'], errors='coerce'), pd.to_datetime(live['ytd_start'], errors='coerce')
+    start = ys.where(ys.notna(), end - pd.DateOffset(months=3) + pd.offsets.MonthEnd(0) + pd.Timedelta(days=1))
+    given = ~live['quarter_derived'].astype(bool)
+    for k in [k for k in ADDITIVE if {f'quarter_{k}', f'ytd_{k}'} <= set(df.columns)]:
+        q = pd.to_numeric(live[f'quarter_{k}'], errors='coerce')
+        y = pd.to_numeric(live[f'ytd_{k}'], errors='coerce').where(ys.notna(), q)
+        filed = pd.to_numeric(df[f'ytd_{k}'], errors='coerce')
+        now = filed.copy()
+        x = pd.DataFrame({'sym': live['symbol'].astype(str).str.upper(), 'c': live['consolidated'].astype(str).str.strip().str.lower(), 'start': start,
+                          'm': end.dt.year * 12 + end.dt.month, 'q': q, 'y': y, 'given': given})
+        at = {(a, b, c, m): i for i, a, b, c, m in zip(x.index, x['sym'], x['c'], x['start'], x['m'])}
+        for i in x.index[ys.notna() & given & q.notna() & y.notna()]:
+            r = x.loc[i]
+            b, a = (at.get((r['sym'], r['c'], r['start'], r['m'] + d)) for d in (-3, 3))
+            if b is None or a is None or not x.at[a, 'given'] or pd.isna(x.at[b, 'y']):
+                continue
+            total = x.at[b, 'y'] + r['q']
+            if _same(x.at[a, 'y'] - x.at[a, 'q'], total) and not _same(r['y'], total):
+                now[i] = total
+                df.at[i, 'ytd_worked_out'] = f'{df.at[i, "ytd_worked_out"]}, {k}' if df.at[i, 'ytd_worked_out'] else k
+        if k in ('revenue', 'profit') or not now.equals(filed):
+            df[f'ytd_{k}'], df[f'ytd_{k}_filed'] = now, filed
+    if 'ytd_disagrees' in df:      # the quarter was right and the year's total was the slip
+        df['ytd_disagrees'] = df['ytd_disagrees'].astype(bool) & ~df['ytd_worked_out'].fillna('').str.contains('revenue')
     return df
 
 
@@ -478,15 +518,20 @@ def _moments(s: pd.Series) -> pd.Series:
 
 
 def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
-    """`superseded`: a later filing of the same company, period end and basis (standalone or consolidated) was
-    broadcast, a revision mostly (audit 22 Oct: 1,639 rows share a company, period and basis, 891 of them
+    """`superseded`: another filing of the same company, period end and basis (standalone or consolidated) stands for the
+    quarter: the latest one, a revision mostly (audit 22 Oct: 1,639 rows share a company, period and basis, 891 of them
     revisions; HCL Tech's 31 Mar 2026 standalone result was listed twice on the Company page). Kept, not dropped:
-    a card dated before the revision still reads the filing it could have seen (insiders_clean/context.py)."""
+    a card dated before the revision still reads the filing it could have seen (insiders_clean/context.py).
+    A later filing whose quarter is plainly another figure (its own year to date, the same quarter of another year, the other basis's) is
+    held back (`_choose`, 28 Dec 2026): it is kept with its reason in `replacement_held`, and the row that stands says so in
+    `later_not_used`. Any other later filing stands, and `replacement_doubt` says where the year's sums bear out the earlier one."""
     df = df.copy()
+    df['superseded'], df['revision_unread'] = False, False
+    df['replacement_held'], df['later_not_used'], df['replacement_doubt'], df['period_end_filed'] = None, None, None, None
     if df.empty or not {'symbol', 'period_end', 'consolidated', 'broadcast_at'} <= set(df.columns):
-        df['superseded'] = False
         return df
     at = _moments(df['broadcast_at'])
+    df = _right_quarter(df, at)
     key = [df['symbol'].astype(str).str.upper(), df['period_end'].astype(str),
            df['consolidated'].astype(str).str.strip().str.lower()]
     # A filing nothing could be read from does not replace one that was read (L&T, March 2025: filed again in July 2025 with no data
@@ -501,6 +546,184 @@ def mark_superseded(df: pd.DataFrame) -> pd.DataFrame:
         figures = last[[c for c in last.columns if c.startswith(('quarter_', 'ytd_'))]].notna().sum(axis=1)
         k = pd.DataFrame({'a': key[0], 'b': key[1], 'c': key[2]}).loc[last.index].assign(n=figures, e=last['event_id'].astype(str)).sort_values(['n', 'e'])
         df.loc[k.index[k.duplicated(['a', 'b', 'c'], keep='last')], 'superseded'] = True
+    return _choose(df, at, read, key)
+
+
+SUM_LEAST = 3e5     # Rs 3 lakh: figures are filed in lakhs or crores to two places, and a sum takes three of them
+
+
+def _same(a, b, tol: float = .005, least: float = SUM_LEAST) -> bool:
+    return a == a and b == b and abs(a - b) <= max(tol * abs(b), least)
+
+
+class _Sums:
+    """The year's own sums, for the filings of one company and basis. `rows`: a dict per filing with `end`, `start` (of its year to date;
+    of the quarter when it has none) and, for revenue `r` and profit `p`, the quarter `q` and the year to date `y`."""
+
+    def __init__(self, rows: list[dict]):
+        self.rows = rows
+
+    def near(self, x: dict, days: int) -> list[dict]:
+        """The filings a quarter before (-) or after (+) in the same financial year."""
+        want = lambda o: 80 <= (o['end'] - x['end']).days * days <= 100  # noqa: E731
+        early = lambda a, b: a['start'] == b['start']  # noqa: E731
+        return [o for o in self.rows if want(o) and early(o, x)]
+
+    def misses(self, x: dict, k: str, rival: dict) -> int:
+        """How many of the year's sums filing `x` breaks in line `k`. A sum that needs a filing we lack is not counted. Its own sum
+        (quarter = year to date less the one before) counts only where `rival` files a quarter with the same year to date, or where it leaves nothing
+        for the months before: a merger restates those months too, and that is no slip (Orchid Pharma, March 2026)."""
+        q, y, first = x['q' + k], x['y' + k], x['first']
+        before = [o['y' + k] for o in self.near(x, -1) if o['y' + k] == o['y' + k]]
+        after = [o['y' + k] - o['q' + k] for o in self.near(x, 1) if o['y' + k] == o['y' + k] and o['q' + k] == o['q' + k] and not o['typed_twice']]
+        n = 0
+        if q != q and y == y and before and not first:     # a year to date alone: its quarter is what is left
+            left = [y - b for b in before]
+            if k == 'r' and all(v < -SUM_LEAST for v in left):
+                return 1
+            q = min(left, key=lambda v: abs(v))
+        # less revenue in the year to date than in the months before it: the two were not drawn up alike, and say nothing of the quarter
+        unlike = any(v['yr'] - o['yr'] < -SUM_LEAST for o in self.near(x, -1) for v in (x, *self.near(x, 1)))
+        # where the rival gives no quarter, what is left of its year to date is no evidence against a quarter that was filed
+        rated = rival['qr'] == rival['qr'] or rival['qp'] == rival['qp']
+        if after and y == y:
+            n += not any(_same(y, a) for a in after)
+        if q != q or first or unlike:
+            return n
+        if after and before and rated:
+            n += not any(_same(q, a - b) for a in after for b in before)
+        if before and y == y and (rated and _same(y, rival['y' + k]) or x['typed_twice'] and all(abs(b) > SUM_LEAST for b in before)
+                                  or k == 'r' and y - q < SUM_LEAST and min(before) > 2 * SUM_LEAST):
+            n += not any(_same(q, y - b) for b in before)
+        return n
+
+
+def _copied(x: dict, rival: dict, others: list[dict], any_quarter: bool = False) -> str:
+    """Whose figures `x` repeats to the rupee, when `rival` gives a quarter that does not: those of the same quarter a year apart, or the
+    other basis's; `any_quarter`: of any quarter.
+    A company with no subsidiary files the same figures under both, so the other basis's must be its own: all it filed there."""
+    if rival['qr'] != rival['qr']:
+        return ''
+    alike = lambda a, o: a['qr'] > SUM_LEAST and _same(a['qr'], o['qr'], 1e-6, 1e4) and _same(a['qp'], o['qp'], 1e-6, 1e4)  # noqa: E731
+    for o in others:
+        if o['key'] != x['key'] and (o['end'] == x['end'] or any_quarter or abs(abs((o['end'] - x['end']).days) - 365) <= 1) and alike(x, o) and not alike(rival, o) and all(alike(m, o) for m in others if m['key'] == o['key']):
+            return f'the figures of {o["end"]:%d %b %Y}' if o['end'] != x['end'] else f'the {o["basis"]} figures'
+    return ''
+
+
+def _choose(df: pd.DataFrame, at: pd.Series, read: pd.Series, key: list) -> pd.DataFrame:
+    """The filing that stands for a quarter filed more than once with other figures: the latest, unless `_held` says its quarter is not that
+    quarter (28 Dec 2026: Astra Microwave's half year typed as its September 2026 quarter, TAJ GVK's September 2026 result under September
+    2025, Rajesh Exports' standalone June 2026 under consolidated). The year's sums alone never put an earlier filing back: a merger
+    restates the months before too, and Allcargo's September 2025 would have shown sales of -2,789 Cr. They are told (`_doubt`)."""
+    need = ['quarter_revenue', 'quarter_profit', 'ytd_revenue', 'ytd_profit', 'ytd_start']
+    if not set(need) <= set(df.columns):
+        return df
+    num = {k: pd.to_numeric(df[c], errors='coerce') for k, c in (('qr', need[0]), ('qp', need[1]), ('yr', need[2]), ('yp', need[3]))}
+    end = pd.to_datetime(df['period_end'], errors='coerce')
+    ys = pd.to_datetime(df['ytd_start'], errors='coerce')
+    use = read & at.notna() & end.notna()
+    group = pd.Series(list(zip(*key)), index=df.index)
+    many = use & group.map(group[use].value_counts()).fillna(0).gt(1)
+    if not many.any():
+        return df
+    ids = df['event_id'].astype(str) if 'event_id' in df else pd.Series(df.index.astype(str), index=df.index)
+    figures = pd.DataFrame(num).notna().sum(axis=1)
+    firms = key[0]
+    for firm, all_i in df.index[use & firms.isin(set(firms[many]))].to_series().groupby(firms):
+        rows = []
+        for i in all_i:
+            v = {k: float(s[i]) for k, s in num.items()}
+            first = v['yr'] != v['yr'] and v['yp'] != v['yp']
+            if v['qr'] == v['qp'] == 0 and (v['yr'] or v['yp']):     # noughts typed where the quarter is not given
+                v['qr'] = v['qp'] = float('nan')
+            if first:
+                v['yr'], v['yp'] = v['qr'], v['qp']
+            rows.append({'i': i, 'key': group[i], 'basis': 'consolidated' if key[2][i].startswith('consolidated') else 'standalone', 'end': end[i], 'first': first,
+                         'start': (end[i] - pd.DateOffset(months=3) + pd.offsets.MonthEnd(0) + pd.Timedelta(days=1)) if first else ys[i],
+                         'typed_twice': not first and all(_same(v['q' + k], v['y' + k], 1e-6, 1e4) for k in ('r', 'p')), 'at': at[i], 'n': int(figures[i]), 'id': ids[i], **v})
+        rows.sort(key=lambda x: (x['at'], x['n'], x['id']))
+        again: dict = {}
+        for x in rows:
+            again.setdefault(x['key'], []).append(x)
+        again = {k: g for k, g in again.items() if len(g) > 1}
+        held: set = set()
+        for k, g in again.items():
+            stands = g[0]
+            for x in g[1:]:
+                why = _held(x, stands, rows)
+                df.at[x['i'], 'replacement_held'] = why or None
+                if why:
+                    held.add(x['i'])
+                else:
+                    stands = x
+            for x in g:
+                df.at[x['i'], 'superseded'] = x is not stands
+            late = [x for x in g if x['i'] in held and x['at'] >= stands['at']]
+            if late:
+                df.at[stands['i'], 'later_not_used'] = f'filed again on {late[-1]["at"].tz_convert(IST):%d %b %Y}, not used: ' + df.at[late[-1]['i'], 'replacement_held']
+        for k, g in again.items():      # once every company's quarters are chosen: a held filing is no neighbour to check by
+            stands = next(x for x in g if not df.at[x['i'], 'superseded'])
+            sums = _Sums([x for x in rows if x['key'][2] == k[2] and x['i'] not in held and not df.at[x['i'], 'superseded']])
+            before = [x for x in g if x['i'] not in held and x['at'] <= stands['at'] and x is not stands]
+            df.at[stands['i'], 'replacement_doubt'] = next((d for d in (_doubt(stands, x, sums) for x in reversed(before)) if d), None)
+    return df
+
+
+def _held(x: dict, stands: dict, rows: list[dict]) -> str:
+    """Why the quarter `x` gives, filed after `stands`, is not that quarter ('' when it takes over): it is the year to date (a June quarter
+    is its own year to date), or another filing's figures. Not where `stands` gives no better: no quarter, or one that leaves negative sales."""
+    if all(_same(x[k], stands[k]) or (x[k] != x[k] and stands[k] != stands[k]) for k in ('qr', 'qp', 'yr', 'yp')):
+        return ''
+    before = [o for o in rows if o['key'][2] == x['key'][2] and 80 <= (x['end'] - o['end']).days <= 100 and o['start'] == x['start']]
+    earlier = any(abs(o['y' + k]) > SUM_LEAST for o in before for k in 'rp')
+    # ...or the quarter is right and its total was the slip (Dhanlaxmi Bank, September 2025): the next filing's total less its quarter says so
+    total = any(_same(a['yr'] - a['qr'], o['yr'] + x['qr']) for o in before for a in rows
+                if a['key'][2] == x['key'][2] and a['start'] == x['start'] and 80 <= (a['end'] - x['end']).days <= 100)
+    if x['typed_twice'] and earlier and not total and not any(x['yr'] - o['yr'] < -SUM_LEAST for o in before) and not (_same(stands['qr'], x['qr']) and _same(stands['qp'], x['qp'])):
+        return 'its quarter is the year to date'
+    copy = _copied(x, stands, rows)
+    return f'it repeats {copy}' if copy else ''
+
+
+def _doubt(x: dict, was: dict, s: _Sums) -> str:
+    """What is said of a later filing `x` that stands though the year's sums bear out the one before it, `was`."""
+    has = lambda o: o['qr'] == o['qr'] or o['qp'] == o['qp']  # noqa: E731
+    if has(was) and not has(x):
+        if _same(x['yr'], was['yr']) and _same(x['yp'], was['yp']) and s.near(x, -1):
+            return ''       # the quarter is worked out from the same total
+        return 'the filing before it gave the quarter, this one does not'
+    copy = _copied(x, was, s.rows, any_quarter=True)
+    if copy:
+        return f'it repeats {copy}, the filing before it did not'
+    changed = [w for k, w in (('r', 'revenue'), ('p', 'profit')) if not (_same(x['q' + k], was['q' + k]) and (_same(x['y' + k], was['y' + k]) or x['first']))
+               and s.misses(x, k, was) > s.misses(was, k, x)]
+    return f'the {" and ".join(changed)} filed before it agreed with the year’s other filings, this one’s does not' if changed else ''
+
+
+def _right_quarter(df: pd.DataFrame, at: pd.Series) -> pd.DataFrame:
+    """A second filing for a quarter that is the same quarter of the next year with last year's date typed on it goes to its own quarter,
+    `period_end_filed` keeping the date it carries (TAJ GVK's June 2026 result, filed on 31 Jul 2026 under June 2025). Proof asked: no
+    filing for that quarter is held, it was filed within 100 days after that quarter closed, and the next quarter's filing of the same
+    basis says, to half a percent, that the year to that point was this revenue and this profit."""
+    if not {'quarter_revenue', 'quarter_profit', 'ytd_revenue', 'ytd_profit', 'ytd_start'} <= set(df.columns):
+        return df
+    num = {k: pd.to_numeric(df[c], errors='coerce') for k, c in (('qr', 'quarter_revenue'), ('qp', 'quarter_profit'), ('yr', 'ytd_revenue'), ('yp', 'ytd_profit'))}
+    end, ys = pd.to_datetime(df['period_end'], errors='coerce'), pd.to_datetime(df['ytd_start'], errors='coerce')
+    who = df['symbol'].astype(str).str.upper() + '|' + df['consolidated'].astype(str).str.strip().str.lower()
+    late = (who + '|' + df['period_end'].astype(str)).duplicated(keep=False) & (at.dt.tz_convert(IST).dt.tz_localize(None) - end).dt.days.gt(330)
+    for i in df.index[late]:
+        to = end[i] + pd.DateOffset(years=1) + pd.offsets.MonthEnd(0)
+        mine = who == who[i]
+        if not 0 <= (at[i].tz_convert(IST).tz_localize(None) - to).days <= 100 or (mine & (end == to)).any():
+            continue
+        r, p = (num['yr'][i], num['yp'][i]) if pd.notna(ys[i]) else (num['qr'][i], num['qp'][i])
+        after = df.index[mine & (end - to).dt.days.between(80, 100)]
+        if r > SUM_LEAST and any(_same(r, num['yr'][j] - num['qr'][j]) and _same(p, num['yp'][j] - num['qp'][j]) for j in after):
+            df.at[i, 'period_end_filed'], df.at[i, 'period_end'] = df.at[i, 'period_end'], to.date().isoformat()
+            for c in ('ytd_start', 'period_start'):
+                if c in df and pd.notna(pd.to_datetime(df.at[i, c], errors='coerce')):
+                    df.at[i, c] = (pd.Timestamp(df.at[i, c]) + pd.DateOffset(years=1)).date().isoformat()
     return df
 
 
@@ -525,6 +748,34 @@ def owners_profit(profit: pd.Series, owners: pd.Series | None) -> pd.Series:
         return p
     o = pd.to_numeric(owners, errors='coerce')
     return o.where((o / p.where(p.ne(0))).between(.2, 1.5), p)
+
+
+SHARES_APART = 2.0   # filed earnings per share spread over this many times the shares counted: no price in years of profit
+
+
+def shares_by_eps(results: pd.DataFrame | None) -> dict:
+    """{(isin, consolidated): the shares the latest quarter's own figures are spread over}: its owners' profit over its earnings per
+    share. Left out where the earnings per share are under 10 paise (a paisa of rounding is too much of them) or missing."""
+    need = {'isin', 'period_end', 'consolidated', 'quarter_profit', 'quarter_eps_basic'}
+    if results is None or results.empty or not need <= set(results.columns):
+        return {}
+    r = results[~results['superseded'].astype('boolean').fillna(False).astype(bool)] if 'superseded' in results else results
+    eps = pd.to_numeric(r['quarter_eps_basic'], errors='coerce')
+    x = pd.DataFrame({'isin': r['isin'], 'cons': r['consolidated'].astype(str).str.strip().str.lower().str.startswith('consolidated'), 'end': pd.to_datetime(r['period_end'], errors='coerce'),
+                      'n': (owners_profit(r['quarter_profit'], r.get('quarter_profit_owners')) / eps.where(eps.abs().ge(.1)))}).dropna(subset=['isin', 'end'])
+    x = x.sort_values('end', kind='stable').drop_duplicates(['isin', 'cons'], keep='last')
+    return {(i, bool(k)): float(v) for i, k, v in zip(x['isin'], x['cons'], x['n']) if v == v and v > 0}
+
+
+def shares_apart(implied, market_cap, close) -> float | None:
+    """How many times the shares counted (market value over price, so on today's basis) the filed earnings per share are spread over,
+    where that is SHARES_APART or more: the profit then belongs to more shares than the market value holds, and the one over the other is no
+    price (NDL Ventures, September 2026: a merger's 200 Cr of profit, its new shares not yet counted, read as half a year of profit)."""
+    try:
+        times = float(implied) / (float(market_cap) / float(close))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return times if times >= SHARES_APART else None
 
 
 NIL_QUARTER_YTD = 100e7   # Rs 100 Cr of revenue in the year to date: a nil quarter beside it is an empty column
@@ -580,7 +831,7 @@ def hold_doubtful(df: pd.DataFrame) -> pd.DataFrame:
         if owners_slip.any():
             df[f'{a}_profit_owners'] = own.mask(owners_slip)
         sign, unit = sign & ~owners_slip & ~eps_slip, unit & ~usual
-        df[f'{a}_profit_filed'] = p
+        df[f'{a}_profit_filed'] = num(f'{a}_profit_filed').where(df['ytd_worked_out'].notna(), p) if a == 'ytd' and 'ytd_worked_out' in df else p
         df[f'{a}_profit'] = p.mask(sign | unit)
         name = {'quarter': 'quarter', 'ytd': 'year to date'}[a]
         for m, why in ((sign, 'profit and earnings per share have opposite signs'), (unit, 'profit above the whole income, not explained by the profit before tax')):

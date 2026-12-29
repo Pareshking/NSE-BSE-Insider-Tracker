@@ -11,12 +11,12 @@ from insiders_clean import fund_managers, investors, participants, public_holder
 from screens.ctx import load, need_data, split_since, with_prices, with_sparks
 
 
-def holdings(ph: pd.DataFrame, eid: str, name, securities: pd.DataFrame | None = None) -> pd.DataFrame:
+def holdings(ph: pd.DataFrame, eid: str, name, securities: pd.DataFrame | None = None, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """The companies where this person or fund is named among the public shareholders over 1% at the company's latest
     quarter (public_holders.holdings_of), matched on holder_key of the page's id or of its name: identity only, as
     every other link on this page. With the company's display name and the change in words."""
     keys = {public_holders.holder_key(str(eid).replace('-', ' ')), public_holders.holder_key(name)}
-    h = public_holders.holdings_of(ph, keys)
+    h = public_holders.holdings_of(ph, keys, prices)
     if h.empty:
         return h
     if securities is not None and not securities.empty and {'isin', 'display_name'} <= set(securities.columns):
@@ -35,14 +35,14 @@ def _keys(eid: str, name) -> set:
     return {k for k in (public_holders.holder_key(str(eid).replace('-', ' ')), public_holders.holder_key(name)) if k}
 
 
-def exited(ph: pd.DataFrame, eid: str, name, securities: pd.DataFrame | None = None) -> pd.DataFrame:
+def exited(ph: pd.DataFrame, eid: str, name, securities: pd.DataFrame | None = None, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """The companies whose previous quarter named this holder over 1% and whose latest quarter does not: under 1% or sold
     out (public_holders.changes; the filing does not say which). Same columns as `holdings`."""
     keys = _keys(eid, name)
     if ph is None or ph.empty or not keys or 'holder_key' not in ph:
         return pd.DataFrame(columns=public_holders.CHANGE_COLUMNS)
     isins = set(ph.loc[ph['holder_key'].isin(keys), 'isin'].dropna())
-    ch = public_holders.changes(ph[ph['isin'].isin(isins)])
+    ch = public_holders.changes(ph[ph['isin'].isin(isins)], prices)
     ch = ch[ch['holder_key'].isin(keys) & ch['change'].eq('exited')].reset_index(drop=True)
     if ch.empty:
         return ch
@@ -140,9 +140,9 @@ def render():
     shown = d['investor_group'].dropna().iloc[0] if len(d) and 'investor_group' in d and d['investor_group'].notna().any() else None
     name = (t['person_name'].dropna().iloc[0] if len(t) else shown or d['client_name'].dropna().iloc[0] if len(d) else None)
     ph = store.table('public_holders')
-    held = holdings(ph, eid, name, ctx.securities)
+    held = holdings(ph, eid, name, ctx.securities, ctx.prices)
     name = name or (held['holder_name'].iloc[0] if len(held) else eid)
-    gone = exited(ph, eid, name, ctx.securities)
+    gone = exited(ph, eid, name, ctx.securities, ctx.prices)
     kit.head(str(name), 'Every filing and deal under this name, across companies.')
     if not d.empty and d['client_is_market_maker'].astype('boolean').fillna(False).any():
         st.html('<p class="evl">' + kit.tag('Market maker', 'mute') + ' buys and sells in near-equal amounts: '
@@ -187,7 +187,7 @@ def render():
     f = split_since(buys, ctx.prices)
     paid = pd.to_numeric(buys['price'], errors='coerce') * f
     now = pd.to_numeric(buys['latest_close'], errors='coerce')
-    shares = pd.to_numeric(buys['quantity'], errors='coerce') / f
+    shares = pd.to_numeric(buys['quantity'], errors='coerce') / split_since(buys, ctx.prices, of='shares')
     ok = shares.gt(0) & paid.gt(0) & now.gt(0)
     cost, worth = (shares * paid)[ok].sum(), (shares * now)[ok].sum()
     pnl = (kit.Tile('Open-market buys, P&L', kit.pct((worth / cost - 1) * 100, 1, signed=True),

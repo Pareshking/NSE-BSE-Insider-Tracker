@@ -285,6 +285,15 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
             again = refiled(was, r.get('broadcast_at'))   # Supreme Industries: September 2025 filed again on 18 Nov 2026
             if r.get('ytd_disagrees') == True:   # noqa: E712 -- insiders_clean/results.ytd_disagrees
                 more.append(('Check the filing', "the quarter's revenue is above the year to date's: one of the two is wrong as filed"))
+            if str(r.get('ytd_worked_out') or '') not in ('', 'nan', 'None'):   # results.year_to_date_worked_out
+                more.append(('Year to date worked out', f'the total filed ({kit.rupees(r.get("ytd_revenue_filed"))}, profit {kit.rupees(r.get("ytd_profit_filed"))}) does not fit the filings before and after; '
+                             'this is the total before plus this quarter'))
+            if str(r.get('later_not_used') or '') not in ('', 'nan', 'None'):   # results._choose
+                more.append(('A later filing', str(r['later_not_used'])))
+            if str(r.get('replacement_doubt') or '') not in ('', 'nan', 'None'):   # results._doubt
+                more.append(('Check the filing', str(r['replacement_doubt'])))
+            if str(r.get('period_end_filed') or '') not in ('', 'nan', 'None'):   # results._right_quarter
+                more.append(('Date put right', f'filed under {kit.day(r["period_end_filed"])}; the next quarter’s filing proves it is this one'))
             rows.append(_row(r.get('broadcast_at'), 'Results', f'Quarter to {kit.day(r.get("period_end"))}' + (f', filed again (first on {kit.day(was)})' if again else ''), basis,
                              q or ytd, None, None, more))
     out = pd.DataFrame(rows)
@@ -337,7 +346,9 @@ def holder_change(r: dict) -> str:
         return (f'{"Added" if c == "added" else "Cut"} {kit.shares(abs(kit._finite(r.get("shares_change")) or 0))} shares'
                 + (f', {pts:+.2f} pts' if pts is not None else ''))
     if c == 'same':
-        return 'Unchanged'
+        return public_holders.diluted(r) or 'Unchanged'
+    if c == 'unknown':
+        return f'Was {kit.pct(r.get("prev_pct"), 2)}: the company’s share count changed in between, so bought or sold is not known'
     return '—'
 
 
@@ -349,7 +360,7 @@ def holder_rows(ch: pd.DataFrame) -> list[dict]:
              'c': esc(holder_change(r))} for r in ch.to_dict('records')]
 
 
-def _public_holders(ph: pd.DataFrame, sym: str, isin, mine_sh: pd.DataFrame | None) -> None:
+def _public_holders(ph: pd.DataFrame, sym: str, isin, mine_sh: pd.DataFrame | None, prices: pd.DataFrame | None = None) -> None:
     """Who holds over 1%? The public shareholders the latest filing names, and the change since the quarter before."""
     if ph is None or ph.empty or 'symbol' not in ph:
         return
@@ -359,7 +370,7 @@ def _public_holders(ph: pd.DataFrame, sym: str, isin, mine_sh: pd.DataFrame | No
     if mine.empty:
         ds.empty('No public shareholder over 1% read for this company yet.')
         return
-    ch = public_holders.changes(mine)
+    ch = public_holders.changes(mine, prices)
     last, prev = ch['quarter_end'].max(), ch['prev_quarter_end'].max()
     note = (f'vs {kit.day(prev)}' if pd.notna(prev) else 'no earlier quarter read, so no change shown')
     filed_last = (pd.to_datetime(mine_sh['quarter_end'], errors='coerce').max()
@@ -939,7 +950,7 @@ def render():
                     + ds.list_html(rows, [ds.Col('m', 'Member'), ds.Col('c', 'Category', phone=False), ds.Col('p', '% of company', True),
                                           ds.Col('pl', 'Pledged shares', True, phone=False)]))
 
-    _public_holders(store.table('public_holders'), sym, isin, mine_sh)
+    _public_holders(store.table('public_holders'), sym, isin, mine_sh, ctx.prices)
 
     # ---- Every filing, the noise one tap away ----
     tl = _timeline(ctx, sym, t, d_all, raises)

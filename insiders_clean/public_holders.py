@@ -29,7 +29,7 @@ TYPE_LABELS = {'mf': 'Mutual fund', 'insurance': 'Insurer', 'banks_fi': 'Bank or
                'other_foreign': 'Foreign direct or other foreign institution', 'govt': 'Government',
                'hni': 'Individual over ₹2 lakh', 'corporate': 'Body corporate', 'other_public': 'Other public'}
 CHANGE_COLUMNS = ['isin', 'symbol', 'holder_key', 'holder_name', 'type', 'quarter_end', 'prev_quarter_end',
-                  'shares', 'prev_shares', 'pct_of_company', 'prev_pct', 'change', 'shares_change', 'pct_change']
+                  'shares', 'prev_shares', 'pct_of_company', 'prev_pct', 'change', 'shares_change', 'pct_change', 'prev_shares_now']
 
 _SUFFIX = {'ltd', 'limited', 'pvt', 'private'}
 _WORDS = {'co': 'company', 'corp': 'corporation', 'funds': 'fund', 'intl': 'international', 'schemes': 'scheme'}
@@ -155,11 +155,47 @@ def respelled(gone: pd.DataFrame, joined: pd.DataFrame) -> dict:
     return out
 
 
-def changes(holders: pd.DataFrame) -> pd.DataFrame:
+def _share_basis(now: pd.DataFrame, before: pd.DataFrame, last: pd.Series, prev: pd.Series, prices) -> pd.DataFrame:
+    """Per company, how many of the latest filing's shares one share of the filing before became (`times`: 2 after a 1:1 bonus, 1 where
+    nothing split), `sure`, and `read_off` where the figure is the holders' own rise. Two judges (28 Dec 2026: Tech Mahindra's holders all "added" half their shares, which was its bonus):
+    the splits and bonuses in the price summary (slim.split_since), and the holders' own lines, whose shares over their % give the
+    company's whole share count at each quarter end (`whole`: its rise). A rise neither explains is a fresh issue when the holders' shares
+    stand still, and a split we hold no record of when they all rose with it; `sure` is False when they did neither."""
+    from .slim import split_since
+    isins = last.index.intersection(prev.index)
+    q = pd.DataFrame({'isin': isins, 'a': last.reindex(isins).to_numpy(), 'b': prev.reindex(isins).to_numpy()})
+    step = (split_since(q, prices, 'a', of='shares') / split_since(q, prices, 'b', of='shares')) if prices is not None else pd.Series(1.0, index=q.index)
+    whole = lambda d: (d['shares'] / d['pct_of_company'] * 100).where(d['pct_of_company'].gt(0) & d['shares'].gt(0)).groupby(d['isin']).median()  # noqa: E731
+    rise = q['isin'].map(whole(now) / whole(before))
+    both = now[['isin', 'holder_key', 'shares']].merge(before[['isin', 'holder_key', 'shares']], on=['isin', 'holder_key'], suffixes=('', '_b'))
+    both = both[both['shares'].gt(0) & both['shares_b'].gt(0)]
+    held = (both['shares'] / both['shares_b']).groupby(both['isin'])
+    ratio, n = q['isin'].map(held.median()), q['isin'].map(held.size()).fillna(0)
+    out = []
+    for k, w, m, c in zip(step, rise, ratio, n):
+        close = lambda a, b, t: a == a and b == b and b > 0 and abs(a / b - 1) <= t  # noqa: E731
+        if w != w:
+            out.append((k if k == k else 1.0, k == k, False))
+        elif close(w, 1, .1) or close(w, k, .04):
+            out.append((1.0 if close(w, 1, .1) else k, True, False))
+        elif close(m, w, .02) and c >= 2:
+            out.append((w, True, True))
+        else:       # a fresh issue, with a split or without: the nearer of the two, and proven by holders who did not move
+            t = k if close(w, k, abs(w - 1)) else 1.0
+            out.append((t, close(w, t, .15) or close(m, t, .02), False))
+    q['times'], q['sure'], q['read_off'] = (list(v) for v in zip(*out)) if out else ([], [], [])
+    return q.set_index('isin')[['times', 'sure', 'read_off']]
+
+
+def changes(holders: pd.DataFrame, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """Each company's latest quarter against its previous one, per holder_key: `new` (named now, not in the previous
     list: crossed 1%), `exited` (named before, not now: under 1% or sold out; the filing does not say which),
-    `added`, `cut`, `same`; `no_previous` when the company has only one quarter here (nothing to compare, not new).
-    shares_change in shares, pct_change in points of the company (an exited holder's now is blank, the change is
+    `added`, `cut`, `same`, each after splits and bonuses (`_share_basis`, from the price summary `prices` and the holders' own %);
+    always by shares, never by the %: a holder who did nothing while the company issued shares is `same`, his % lower (Max Estates,
+    31,282,950 shares, 19.12% to 18.33%); `diluted` says that in words.
+    `unknown` when the company's share count changed for a reason we cannot tell and the shares and the % point opposite ways;
+    `no_previous` when the company has only one quarter here (nothing to compare, not new).
+    shares_change in shares of the latest quarter (`prev_shares` as filed, `prev_shares_now` on the latest quarter's basis), pct_change in points of the company (an exited holder's now is blank, the change is
     then minus the previous holding). One holder_key named twice in a list (two schemes filed under one name) is
     summed."""
     if holders is None or holders.empty:
@@ -190,14 +226,23 @@ def changes(holders: pd.DataFrame) -> pd.DataFrame:
     for c, p in (('holder_name', 'prev_name'), ('type', 'prev_type'), ('symbol', 'prev_symbol')):
         out[c] = out[c].where(out[c].notna(), out[p])
     has_now, has_prev = out['shares'].notna(), out['prev_shares'].notna()
-    s, ps = out['shares'].fillna(0.0), out['prev_shares'].fillna(0.0)
+    basis = _share_basis(now, before, last, prev, prices)
+    times = out['isin'].map(basis['times']).astype(float).fillna(1.0)
+    out['prev_shares_now'] = out['prev_shares'] * times
+    s, ps = out['shares'].fillna(0.0), out['prev_shares_now'].fillna(0.0)
+    points = out['pct_of_company'].fillna(0.0) - out['prev_pct'].fillna(0.0)
+    # a bonus share count is rounded, and one read off the percentages is rounder still
+    alike = has_now & has_prev & times.ne(1) & (((s - ps).abs() <= ps * .0005) | (((s - ps).abs() <= ps * .02) & points.abs().lt(.05) & out['isin'].map(basis['read_off']).eq(True)))
+    ps = ps.where(~alike, s)
     out['change'] = 'same'
     out.loc[has_now & has_prev & (s > ps), 'change'] = 'added'
     out.loc[has_now & has_prev & (s < ps), 'change'] = 'cut'
+    lost = has_now & has_prev & out['isin'].map(basis['sure']).eq(False) & (((s > ps) & (points < -.05)) | ((s < ps) & (points > .05)))
+    out.loc[lost, 'change'] = 'unknown'
     out.loc[has_now & ~has_prev, 'change'] = 'new'
     out.loc[~has_now & has_prev, 'change'] = 'exited'
     out.loc[out['prev_quarter_end'].isna(), 'change'] = 'no_previous'
-    out['shares_change'] = (s - ps).where(out['prev_quarter_end'].notna())
+    out['shares_change'] = (s - ps).round().where(out['prev_quarter_end'].notna() & ~lost)
     out['pct_change'] = (out['pct_of_company'].fillna(0.0) - out['prev_pct'].fillna(0.0)).round(4) \
         .where(out['prev_quarter_end'].notna())
     # largest holding first, the holders that left the list after them
@@ -205,13 +250,21 @@ def changes(holders: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(['isin', '_o', '_p'], ascending=[True, True, False])[CHANGE_COLUMNS].reset_index(drop=True)
 
 
-def holdings_of(holders: pd.DataFrame, keys) -> pd.DataFrame:
+def diluted(r: dict) -> str:
+    """'Same shares, 19.1% before: new shares were issued' for a `same` holder whose % moved by a tenth of a point or more; '' otherwise."""
+    pts, was = r.get('pct_change'), r.get('prev_pct')
+    if r.get('change') != 'same' or pts is None or pts != pts or was is None or was != was or abs(pts) < .1:
+        return ''
+    return f'Same shares, diluted from {was:.2f}%' if pts < 0 else f'Same shares, {was:.2f}% before: the company has fewer shares'
+
+
+def holdings_of(holders: pd.DataFrame, keys, prices: pd.DataFrame | None = None) -> pd.DataFrame:
     """Every company where one of `keys` is named at the company's latest quarter here, with the change since the
     company's previous quarter (`changes`), largest share of the company first."""
     keys = {k for k in keys if k}
     if holders is None or holders.empty or not keys:
         return pd.DataFrame(columns=CHANGE_COLUMNS)
     isins = set(holders.loc[holders['holder_key'].isin(keys), 'isin'].dropna())
-    ch = changes(holders[holders['isin'].isin(isins)])
+    ch = changes(holders[holders['isin'].isin(isins)], prices)
     ch = ch[ch['holder_key'].isin(keys) & ch['change'].ne('exited')]
     return ch.sort_values('pct_of_company', ascending=False).reset_index(drop=True)

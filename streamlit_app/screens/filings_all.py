@@ -43,7 +43,7 @@ ALL_ROWS = 2000   # "Show every row" and a picked day draw up to this many (draw
 
 # Insider `kind` (insiders_clean/insider.py _MODE_RULES) in plain words.
 KIND_WORDS = {
-    'market': 'Open market', 'esop': 'ESOP', 'gift': 'Gift', 'inter_se': 'Inter-se transfer',
+    'market': 'Open market', 'open_offer': 'Open offer', 'esop': 'ESOP', 'gift': 'Gift', 'inter_se': 'Inter-se transfer',
     'off_market': 'Off-market transfer', 'pledge_create': 'Pledge created', 'pledge_revoke': 'Pledge released',
     'pledge_invoke': 'Pledge invoked', 'holding_only': 'Holding disclosed, no trade', 'scheme': 'Scheme of arrangement',
     'conversion': 'Conversion (warrants)', 'offer_for_sale': 'Offer for sale', 'preferential': 'Preferential allotment',

@@ -23,7 +23,7 @@ import re
 
 import pandas as pd
 
-from . import symbols
+from . import market_cap, symbols
 from .missing import is_missing
 
 _SUFFIX_RE = re.compile(r'[\s,.]*\b(limited|ltd|ltd\.)\.?\s*$', re.IGNORECASE)
@@ -334,13 +334,16 @@ class SecurityMaster:
             self._prefix_cache[sym] = self.by_nse[next(iter(cands))] if len(cands) == 1 else None
         return self._prefix_cache[sym]
 
-    def use_shares(self, shares: pd.DataFrame | None, closes: pd.DataFrame | None) -> None:
+    def use_shares(self, shares: pd.DataFrame | None, closes: pd.DataFrame | None, steps: pd.DataFrame | None = None) -> None:
         """Shares in issue x the latest BSE close per ISIN: the judge where the two exchanges' market caps disagree."""
         if shares is None or shares.empty or closes is None or closes.empty:
             return
         last = closes.sort_values('date').drop_duplicates('isin', keep='last')
         last = last[last['date'] >= last['date'].max() - pd.Timedelta(days=10)].set_index('isin')['close']
-        n = shares.sort_values('quarter_end').drop_duplicates('isin', keep='last').set_index('isin')['total_shares']
+        n = shares.sort_values('quarter_end').drop_duplicates('isin', keep='last').reset_index(drop=True)
+        if steps is not None and len(steps):     # a split or bonus since the filing (Bosch, 20 for 1 after September)
+            n['total_shares'] = n['total_shares'] * market_cap.grown(n['isin'], n['quarter_end'], pd.Series(closes['date'].max(), index=n.index), steps)
+        n = n.set_index('isin')['total_shares']
         self._worked_cap = (n * last).dropna().to_dict()
 
     def _market_cap(self, isin, rec):
@@ -349,16 +352,21 @@ class SecurityMaster:
         x close itself is used (NSE counts HMT's listed shares alone, BSE an old price: 6,038 cr), unless it is off by a bonus
         or split ratio, when the shares filing is the one behind (Bosch, 20 for 1 after September)."""
         nse, bse = rec['nse_market_cap'], rec['bse_market_cap']
-        if nse is None:
-            return bse
         worked = self._worked_cap.get(isin)
+        ratio = lambda v: any(abs(max(v, worked) / min(v, worked) / k - 1) <= .01 for k in SPLIT_RATIOS)     # noqa: E731
+        if nse is None:
+            # BSE alone: its figure leaves out shares allotted and not yet listed (Advance Multitech: 304 cr against 1,029 cr).
+            # Beyond five times, nearly all the shares are outside the market and its price says little (Integra Switchgear: 36 against 2,286)
+            if bse and worked and 1.15 * bse < worked <= market_cap.FILED_AHEAD[1] * bse and not ratio(bse):
+                self.cap_from_shares.add(isin)
+                return worked
+            return bse
         if not bse or not nse or not worked or max(nse, bse) <= 1.15 * min(nse, bse):
             return nse
         off = lambda v: max(v, worked) / min(v, worked)     # noqa: E731
         if off(bse) <= 1.15 < off(nse):
             self.cap_from_bse.add(isin)
             return bse
-        ratio = lambda v: any(abs(off(v) / k - 1) <= .01 for k in SPLIT_RATIOS)     # noqa: E731
         if off(nse) > 1.15 and off(bse) > 1.15 and not ratio(nse) and not ratio(bse):
             self.cap_from_shares.add(isin)
             return worked
