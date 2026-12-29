@@ -173,3 +173,5 @@ under a minute found the night's work done and built nothing. Before a table is 
 NSE's tender list names a buyback only when its window opens, after the record date, and its corporate actions give no price. The board's outcome letter (1 to 5 pages, on nsearchives, one file at a time)
 has price, shares, amount and record date; price x shares must be the amount, which catches a misread figure. The public announcement is a newspaper page of a million characters: not needed.
 "shall not withdraw the buyback" is standard wording in every filing; only "no further action" or "terms be revisited" means dropped (Patanjali, 18 Dec).
+NSE's announcement list names a company by the ISIN it had before a split: rows joined on it vanish from the pages (PC Jeweller, Sudarshan, Panama, Emami on the first run). Match by today's symbol.
+Checked on 29 Dec against NSE's tender and QIP lists: 9 of 9 tender prices and 7 of 7 QIP prices agree; Jyothy Labs, raised from 215 to 240 by an addendum, was the one miss and is read now.

@@ -19,7 +19,7 @@ import unicodedata
 
 import pandas as pd
 
-VERSION = 1          # raise it when the reading changes: every filing in the window is then read again
+VERSION = 2          # raise it when the reading changes: every filing in the window is then read again
 WINDOW_DAYS = 120    # an approval can wait two months for a postal ballot, and buying from the market runs up to 66 trading days
 QIP_DAYS = 14        # a QIP closes within days; one with no closing filed after this is no longer called open
 
@@ -38,6 +38,7 @@ PAST_RECORD = re.compile(r'letter of offer|tender(?:ing)? period|tender form|ext
 ANNOUNCED = re.compile(r'public announcement', re.I)   # the newspaper page itself: used only for what no letter said
 SKIP = re.compile(r'newspaper|email communication|committee constitution|press release', re.I)
 QIP_SKIP = re.compile(r'newspaper|press release|in-principle|allotment', re.I)
+CHANGED = re.compile(r'addendum|corrigendum', re.I)   # a change to the offer: always read
 RECORD = re.compile(r'record date for the purpose of buy[\s-]*back\s+is\s+(\d{1,2}-[A-Za-z]{3}-\d{4})', re.I)
 
 CUR = r'(?:₹|Rs\.?|INR|Rupees|[z~`?])'
@@ -75,7 +76,7 @@ def _money(t: str, lead: str):
 
 
 def read_buyback(text) -> dict:
-    """The terms in one filing. `says`: 'approved', 'dropped' or 'nothing' (a notice, or a letter that names no terms)."""
+    """The terms in one filing. `says`: 'approved', 'raised' (a new price), 'dropped' or 'nothing' (a notice, or a letter that names no terms)."""
     t = flat(text)
     out = {'says': 'nothing', 'record_date': None}
     if not BUYBACK.search(t):
@@ -86,6 +87,10 @@ def read_buyback(text) -> dict:
     # "shall not withdraw the buyback" is in every filing: only a decision counts
     if re.search(r'no further actions? (?:shall |will )?be taken|terms of the buy[\s-]*back be revisited|(?:decided|resolved|approved)[^.]{0,60}(?:withdraw|cancel|not to proceed)[^.]{0,40}buy[\s-]*back', t, re.I):
         return {**out, 'says': 'dropped', 'record_date': None}
+    # the board may raise the price until the day before the record date (Jyothy Labs, 9 Nov 2026: 215 to 240)
+    m = re.search(rf'(?:increase[sd]?|revis(?:ed|ion))[^.₹]{{0,80}}?(?:from\s*)?{CUR}\s*{NUM}\s*(?:/-)?\s*(?:\([^)]*\)\s*)?(?:per (?:equity )?share\s*)?to\s*{CUR}\s*{NUM}', t, re.I)
+    if m and 'price' in t[max(0, m.start() - 60):m.end()].lower() and _n(m[2]) > _n(m[1]):
+        return {**out, 'says': 'raised', 'price': _n(m[2])}
     route = 'market' if re.search(r'open market', t, re.I) else 'tender' if re.search(r'tender offer|proportionate basis', t, re.I) else None
     ceil = _money(t, r'price\s*(?:\([^)]*\)\s*)?not exceeding')
     price = _money(t, r'price\s*(?:\([^)]*\)\s*)?(?:of|being|shall be|at|is)') if ceil is None else None
@@ -98,7 +103,8 @@ def read_buyback(text) -> dict:
     if m:
         tail = t[m.start():m.start() + 700]
         for q in re.finditer(r'(\d{1,2}(?:\.\d+)?) ?%\)?\s*(?:\([^)]*\)\s*)?(?:of|to)\s+(?:the )?(?:total|aggregate|existing|paid|fully|number|issued)', tail, re.I):
-            if 'reserve' not in tail[q.end():q.end() + 140].lower():   # "8.04% of the paid-up capital and free reserves" is the amount, not the shares
+            if _n(q[1]) != 25 and 'reserve' not in tail[q.end():q.end() + 140].lower():   # 25% is the law's limit, quoted in many (DCW, Oct 2026);
+                #   # "8.04% of the paid-up capital and free reserves" is the amount, not the shares
                 pct = _n(q[1])
                 break
     if price is None and ceil is None:
@@ -107,6 +113,8 @@ def read_buyback(text) -> dict:
     if amount is None and (shares is None or route is None) and route != 'market':   # a letter that names the price only, or a subsidiary buying from its parent (Digicontent, 28 Sep 2026)
         return {**out, 'price': price, 'max_price': ceil}
     bad = None
+    if not (amount and shares):
+        pct = None   # a percentage that nothing confirms may be the law's 25% limit (DCW, Oct 2026)
     if amount and shares:
         value = shares * (price or ceil)
         if price and not .97 <= value / amount <= 1.03 or ceil and value > amount * 1.03:
@@ -220,6 +228,8 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                         cur.update(state='dropped', ended_on=day, file_url=r['file_url'])
                     cur = None
                     continue
+                if cur and rd is not None and rd['status'] == 'ok' and rd['says'] == 'raised':   # fewer shares at a higher price: the old count is wrong now
+                    cur.update({'max_price' if cur.get('route') == 'market' else 'price': rd['price']}, shares=None, pct_of_company=None, file_url=r['file_url'])
                 fresh = rd is not None and rd['status'] == 'ok' and rd['says'] == 'approved'
                 unread = rd is not None and rd['status'] != 'ok' and re.search(r'outcome|approv|record date', r['said'], re.I)
                 if fresh or unread or rec is not None:
@@ -246,7 +256,10 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                         cur.update(read=True, reason=rd.get('reason') if _has(rd.get('reason')) and not _has(cur.get('price')) and not _has(cur.get('max_price')) else None)
                 if cur and ANNOUNCED.search(r['said']):   # it comes after any vote, and a purchase from the market starts within days of it
                     cur.update(needs_holders_vote=False, _public=True)
-                rec = rec if rec is not None else rd.get('record_date') if rd is not None and rd['status'] == 'ok' and _has(rd.get('record_date')) else None
+                if cur and rec is not None:
+                    cur['_named'] = True   # the date the company gave under NSE's own heading: a later letter's wording does not move it (VRL, Oct 2026)
+                elif not (cur and cur.get('_named')) and rd is not None and rd['status'] == 'ok' and _has(rd.get('record_date')):
+                    rec = rd['record_date']
                 if cur and rec is not None:
                     cur.update(record_date=pd.Timestamp(rec), needs_holders_vote=False)
             else:
