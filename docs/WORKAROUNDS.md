@@ -158,3 +158,8 @@ them bought equals sold on all 20, without them on none. They are trades, and we
 ## After a rebuild, look for what went missing (29 Dec 2026)
 Fixes are checked by what they mend; what they lose shows only when every company is set beside the picture taken before (`panel` question kept outside the repo: sums, sizes and ranked names per
 company). That found one size lost (Roadstar InvIT, now kept) and that MAL and RAJPUTANA are each two companies under one ticker, which the site had given one size.
+
+## How many shares does a company really have? (29 Dec 2026)
+A shareholding filing can be wrong every quarter: HMT files 120.4 crore shares. Its own results say 35.6 crore (owners' loss / loss per share, the same in three quarters), and so does its equity
+capital of Rs 356 Cr. The panel had moved HMT from Rs 2,379 Cr to 6,140 on the filing; right is about 1,797 (found by the owner). Two sources that both come from one filing are one source.
+`market_cap.counted_by_results`; `SITE_AUDIT:panel` lists every company whose size and results disagree. Of 2,142 companies tested 95% agree within 10%; a split, listing or issue explains nearly all the rest.

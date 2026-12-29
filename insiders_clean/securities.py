@@ -349,7 +349,7 @@ class SecurityMaster:
     def _market_cap(self, isin, rec):
         """NSE's figure, BSE's where NSE has none. Where they are over 15% apart one of them is out of date (HMT: NSE 2,360
         cr, BSE 7,602 cr): BSE's is taken only when it agrees with shares x close and NSE's does not. Where neither agrees, shares
-        x close itself is used (NSE counts HMT's listed shares alone, BSE an old price: 6,038 cr), unless it is off by a bonus
+        x close itself is used (HMT: NSE 2,379, BSE 7,617; right is about 1,797 on the count its results give, `market_cap.counted_by_results`), unless it is off by a bonus
         or split ratio, when the shares filing is the one behind (Bosch, 20 for 1 after September)."""
         nse, bse = rec['nse_market_cap'], rec['bse_market_cap']
         worked = self._worked_cap.get(isin)

@@ -803,6 +803,15 @@ class Audit:
         if 'price_steps' in P:
             lost = P['last_split_date'].notna() & ~P['share_steps'].astype('string').fillna('').str.contains('=')
             self.check('prices_summary', 'a split without its step for the price paid', P, lost, ['symbol', 'last_split_date', 'last_split_factor'])
+        # the shares counted against those the company's own results are spread over (HMT, 29 Dec 2026: 3.4 times); a split, a listing or an issue since explains most
+        R = pd.concat([self.read(f'clean/current/{t}.parquet')[['isin', 'period_end', 'quarter_profit', 'quarter_profit_owners', 'quarter_eps_basic']] for t in ('results', 'bse_results')])
+        R = R.assign(n=num(R['quarter_profit_owners']).fillna(num(R['quarter_profit'])) / num(R['quarter_eps_basic']).where(lambda v: v.abs().ge(.5)), end=day(R['period_end']))
+        R = R[R['n'].gt(0) & R['end'].ge(R['end'].max() - pd.Timedelta(days=400))].groupby('isin').agg(by_results=('n', 'median'), low=('n', 'min'), high=('n', 'max'), quarters=('end', 'nunique'))
+        x = P.merge(R[R['quarters'].ge(3) & R['high'].le(1.1 * R['low'])], left_on='isin', right_index=True)
+        x = x[x['last_split_date'].isna() | day(x['last_split_date']).lt(pd.Timestamp.today() - pd.Timedelta(days=400))]
+        x = x.assign(counted=num(x['market_cap']) / num(x['latest_close']))
+        self.check('prices_summary', "company size on 1.5 times the shares of the company's own results, or two thirds", x, far(x['counted'], x['by_results'], .5) | far(x['by_results'], x['counted'], .5),
+                   ['symbol', 'isin', 'market_cap', 'counted', 'by_results'])
         A = self.read('clean/current/actions.parquet')
         A = A[A['purpose'].eq('dividend')]
         self.check('actions', 'dividend differs from its own line', A.assign(line=A['subject'].map(dividend_amount)), far(A['dividend_per_share'], A['subject'].map(dividend_amount), .001), ['symbol', 'ex_date', 'dividend_per_share', 'subject'])
