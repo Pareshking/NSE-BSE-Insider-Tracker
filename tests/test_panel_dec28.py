@@ -111,6 +111,15 @@ def test_equal_lots_and_restored_holdings_stay_separate_trades():
     assert insider.same_move_again(d) == {0: 1, 2: 3}
 
 
+def test_warrants_given_up_are_no_sale_and_a_held_row_measures_nothing():
+    """VINCOFE, 19 Dec 2026: filed at Rs 124, corrected to Rs 93 the next day, the warrants' own row a 'SELL'. BSE 532180, 24 Feb 2026: NSE's copy has no real price."""
+    d = rows(('a', 'nse', 'v', 'BUY', 700, 2400, 3100, '2026-12-19', '2026-12-21', 124), ('b', 'nse', 'v', 'BUY', 700, 2400, 3100, '2026-12-19', '2026-12-22', 93),
+             ('w', 'nse', 'v', 'SELL', 700, 1100, 400, '2026-12-19', '2026-12-22', 0),
+             ('n', 'nse', 'e', 'BUY', 10, 90, 100, '2026-02-25', '2026-02-25', .0023), ('p', 'bse', 'e', 'BUY', 10, 90, 100, '2026-02-24', '2026-02-25', 24),
+             ('q', 'bse', 'e', 'BUY', 10, 90, 100, '2026-02-24', '2026-03-16', 23.7))
+    assert insider.same_move_again(d.assign(flags=['', '', 'not_equity_shares', 'price_far_outside_day_range', '', ''])) == {0: 1, 4: 5}
+
+
 def test_a_big_family_transfer_is_kept_and_an_allotment_is_not_measured_on_the_old_count():
     d = pd.DataFrame({'kind': ['gift', 'preferential', 'market'], 'holding_before': 0., 'holding_after': 100., 'quantity': 100.})
     assert insider._passed(d).tolist() == [True, False, True]
