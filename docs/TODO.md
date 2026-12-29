@@ -23,9 +23,10 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
 - [x] 29 Dec: data panel (quant, filings, funds, forensic, investor) and a sceptic: findings mended (#452 to #456, `docs/CLEAN_LAYER.md`, "What the data panel found"), tables rebuilt, live figures looked at again.
-- [ ] After the next exchange run: D-Link's dividend 27.50 and Linde's 12 (`SITE_AUDIT:panel`).
+- [ ] After the exchange runs of 29 Dec (NSE events, BSE results): `results`, `bse_results`, `actions`, `public_holders` were last built before the panel's fixes merged. Check later filings held (RAJESHEXPO, TAJGVK, ASTAR), Titagarh's and MWL's quarters, D-Link 27.50, Linde 12, holders across a split.
 - [ ] Small fixes are collected and go live with the nightly run; no rebuild for one figure (owner, 29 Dec 2026).
-- [ ] Special dividends stay on the price line: owner's choice. Monthly on the 11th, fund files of five houses: owner's choice.
+- [x] 29 Dec, owner's choices: special dividends stay on the price line; where a later results filing gives no quarter, the earlier one stands (live with the nightly run).
+- [ ] Monthly on the 11th, fund files of five houses: owner's choice.
 - [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
 - [x] 28 Dec, first real run of New and exits: 446 of November's 997 exits were houses already down to 30% before that month, listed again for a small sale with everything sold since the peak as the rupees. A cut is now told once, and rupees and % are the month's own sale. Share counts of an ISIN changed after the last month-end (Bosch) are found by company and class.
 - [x] 28 Dec: pension funds: HDFC (95,571 Cr of shares in November) and DSP (3,528 Cr) read for all 14 months; Max Life is no longer a pension manager. Left: Kotak and UTI (browser checks), Tata (its list does not load).

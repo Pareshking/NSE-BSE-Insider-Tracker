@@ -54,6 +54,16 @@ def test_the_other_basis_or_another_year_does_not_replace_the_filing_and_a_firm_
     assert not d.at['o2', 'superseded'] and not d.at['p2', 'superseded'] and d.at['p2', 'replacement_held'] is None
 
 
+def test_a_half_year_filed_later_does_not_blank_the_quarter():
+    d = choose(filing('a', '2025-03-31', '2025-04-30', (324.0, 8.5), (1060.7, 29.5), '2024-04-01'), filing('b', '2025-03-31', '2025-07-09', y=(593.8, 16.6), start='2024-10-01'))    # MWL
+    assert not d.at['a', 'superseded'] and d.at['b', 'superseded'] and d.at['a', 'later_not_used'] == 'filed again on 09 Jul 2025, not used: it gives no figures for the quarter'
+    d = choose(filing('jun', '2026-06-30', '2026-08-10', (100.0, 10.0)), filing('a', '2026-09-30', '2026-11-05', (110.0, 11.0), (210.0, 21.0), '2026-04-01'),
+               filing('b', '2026-09-30', '2026-12-05', y=(215.0, 22.0), start='2026-04-01'))      # the later total gives the quarter: it takes over
+    assert d.at['a', 'superseded'] and d.at['b', 'quarter_revenue'] / CR == pytest.approx(115.0)
+    d = choose(filing('a', '2025-09-30', '2025-11-15', (0.0, 0.0), (22.3, 1.9), '2025-04-01'), filing('b', '2025-09-30', '2026-02-16', y=(22.3, 1.9), start='2025-04-01'))
+    assert d.at['a', 'superseded']      # noughts typed for the quarter are no quarter
+
+
 def test_a_sum_alone_never_puts_an_earlier_filing_back_and_sales_are_never_below_nil():
     d = choose(filing('jun', '2025-06-30', '2025-08-10', (3816.7, -99.0)), filing('a', '2025-09-30', '2025-11-15', y=(1028.0, -14.0), start='2025-04-01'),
                filing('b', '2025-09-30', '2026-02-11', (537.0, -2.0), (1028.0, -14.0), '2025-04-01'))    # Allcargo, after its demerger

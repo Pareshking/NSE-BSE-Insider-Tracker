@@ -164,3 +164,7 @@ A shareholding filing can be wrong every quarter: HMT files 120.4 crore shares. 
 capital of Rs 356 Cr. The panel had moved HMT from Rs 2,379 Cr to 6,140 on the filing; right is about 1,797 (found by the owner). Two sources that both come from one filing are one source.
 The test names companies to look at; it does not prove them wrong. B&B Triplewall, Birla Cotsyn and Vellora fail it and their sizes are right (376, 418 and 120 Cr, compared by the owner with a second site).
 `market_cap.counted_by_results`; `SITE_AUDIT:panel` lists every company whose size and results disagree. Of 2,142 companies tested 95% agree within 10%; a split, listing or issue explains nearly all the rest.
+
+## A fix is live only when its own job has run (29 Dec 2026)
+"Clean only" does not build every table. `results`, `actions`, `public_holders`, `encumbrances` and `sast` come from "NSE Corporate Events", `bse_results` from "BSE results". A run that ends in
+under a minute found the night's work done and built nothing. Before a table is marked checked: was its job run after the fix merged?
