@@ -528,15 +528,18 @@ def same_move_again(df: pd.DataFrame) -> dict:
     trade date, filed again on a later day at any value. A value worked out from the day's range is no sign against. NSE's latest filing with a filed value stays, else
     the latest."""
     key = ['isin', 'person_id', 'side', 'quantity', 'holding_before', 'holding_after']
-    d = df[df['is_primary'].astype(bool) & ~df['kind'].astype(str).str.startswith('pledge') & _present_all(df, key) & _counted(df)]
+    # a row held back (a price no one paid) is not the one the others are measured by (BSE 532180, 24 Feb 2026); the warrants given up in
+    # a conversion are no sale of the shares (VINCOFE, 19 Dec 2026: filed at Rs 124 and corrected to Rs 93 the next day)
+    held = df['flags'].astype('string').fillna('') if 'flags' in df else pd.Series('', index=df.index)
+    d = df[df['is_primary'].astype(bool) & ~df['kind'].astype(str).str.startswith('pledge') & _present_all(df, key) & _counted(df) & held.eq('')]
     d = d[d.duplicated(key, keep=False)]
     if d.empty:
         return {}
     seen = pd.to_datetime(d['broadcast_date'], errors='coerce')
     made = d['value_repair'].eq('day_price') if 'value_repair' in d else pd.Series(False, index=d.index)
     kind = d['nse_submission_type'].astype('string').str.contains('revis', case=False).fillna(False) if 'nse_submission_type' in d else pd.Series(False, index=d.index)
-    d = d.assign(_seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'), _filed=~made.astype(bool), _rev=kind.astype(bool))
-    who = df[df['side'].notna() & ~df['kind'].astype(str).str.startswith('pledge')]
+    d = d.assign(app_num=d['app_num'] if 'app_num' in d else pd.NA, _seen=seen, _day=pd.to_datetime(d['trade_date_to'], errors='coerce').fillna(seen), _nse=d['exchange'].eq('nse'), _filed=~made.astype(bool), _rev=kind.astype(bool))
+    who = df[df['side'].notna() & ~df['kind'].astype(str).str.startswith('pledge') & ~held.str.contains('not_equity_shares')]
     who = who.assign(_day=pd.to_datetime(who['trade_date_to'], errors='coerce'))
     who = {k: g for k, g in who[who['isin'].isin(d['isin'])].groupby(['isin', 'person_id'])}
     out, near = {}, pd.Timedelta(days=REPEAT_DAYS)
