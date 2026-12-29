@@ -6,7 +6,7 @@ Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_
 
 Row counts were taken on 28 December, evening; those of the 16 tables rebuilt after the panel on 29 December.
 
-60 tables: 32 checked with nothing left to mend, 22 with a fault mended and checked again, 3 mended whose rebuilt table is still to be checked, 1 new (`coming_offers`, 29 Dec), 1 partly complete, 2 stopped.
+60 tables: 32 checked with nothing left to mend, 23 with a fault mended and checked again, 3 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
 
 A panel of five experts and a sceptic went over the same tables later that day and found faults in 16 tables marked done here. The first check had looked at each table alone; most of these faults show only when two tables are set side by side.
 
@@ -74,7 +74,7 @@ A panel of five experts and a sceptic went over the same tables later that day a
 | `qip_allottees` | Who bought them | NSE, BSE | 4,132 | 77 | 2025-04-11 | 2026-12-26 | Checked |  |
 | `rights` | Rights issues | NSE, BSE | 222 | 110 | 2023-09-17 | 2026-12-17 | Checked |  |
 | `buybacks` | Buybacks | NSE, BSE | 68 | 67 | 2025-11-14 | 2026-12-10 | Checked |  |
-| `coming_offers` | Buybacks and share sales announced | NSE | - | - | 2026-08-31 |  | New, first table still to be checked | NSE companies only |
+| `coming_offers` | Buybacks and share sales announced | NSE | 46 | 44 | 2026-08-31 | 2026-12-28 | Fault mended and checked | NSE companies only |
 | `daily_buybacks` | Daily buyback reports | NSE | 516 | 13 | 2026-08-13 | 2026-12-28 | Checked | Begins Aug 2026: SEBI reopened buybacks on the exchange on 1 August 2026 |
 | `tenders` | Buyback, takeover and delisting offers | NSE | 241 | 149 |  |  | Checked |  |
 

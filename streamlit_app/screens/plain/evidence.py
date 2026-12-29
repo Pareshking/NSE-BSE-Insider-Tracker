@@ -514,7 +514,8 @@ def _deals(_ctx, ref_key: str) -> dict:
     wk = wk.assign(_adj=pd.to_numeric(wk['price'], errors='coerce') * split_since(wk, ctx.prices, 'date'))
     def lines(x7, inside) -> list:   # (row, its tags) a company, from the deals given
         out, g = [], x7.groupby('isin')
-        order = g['_v'].max().sort_values(ascending=False).index
+        # by the figure shown, a company's whole buying or selling: one with four sellers stood below smaller ones (Shalimar Paints, 28 Dec 2026)
+        order = x7.groupby(['isin', 'side'])['_v'].sum().groupby('isin').max().sort_values(ascending=False).index
         for i in order:
             x = g.get_group(i)
             b, s = x[x['side'].eq('BUY')], x[x['side'].eq('SELL')]
