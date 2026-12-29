@@ -61,7 +61,7 @@ def run(ann: pd.DataFrame, old: pd.DataFrame | None, today, download, text_of, s
     want = want.sort_values('broadcast_at', ascending=False, kind='stable') if len(want) else want
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
     done = {e for e, r in have.items() if r.get('version') == coming.VERSION and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
-    page = want['said'].str.contains(coming.ANNOUNCED) if len(want) else pd.Series(dtype=bool)
+    page = want['said'].str.contains(coming.ANNOUNCED) & ~want['said'].str.contains(coming.CHANGED) if len(want) else pd.Series(dtype=bool)
     n = {'filings': len(want), 'already_read': int(want['event_id'].isin(done).sum()) if len(want) else 0, 'read': 0, 'failed': 0, 'price_known': 0, 'left_for_next_run': 0, 'refused': None}
     start, asked = clock(), 0
     for pages in (False, True):
@@ -118,6 +118,15 @@ def announcements(r2, today) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
+def todays_isin(ann: pd.DataFrame, securities: pd.DataFrame | None) -> pd.DataFrame:
+    """NSE's announcement list names a company by the ISIN it had before a split (PC Jeweller, Sudarshan, Emami, 29 Dec 2026): the
+    symbol's ISIN of today is the one every other table has. A symbol no longer listed keeps the filed one."""
+    if securities is None or securities.empty:
+        return ann
+    s = securities.dropna(subset=['nse_symbol', 'isin']).drop_duplicates('nse_symbol').set_index('nse_symbol')['isin']
+    return ann.assign(isin=ann['symbol'].map(s).fillna(ann['isin']))
+
+
 def main() -> int:
     from announcement_sample import download, text_of
     from clean_writer import CALENDAR_KEY, get, put, put_parquet, read_parquet
@@ -125,7 +134,7 @@ def main() -> int:
     r2, today = r2_client(), datetime.now(IST).date()
     cal = json.loads(get(r2, CALENDAR_KEY) or b'{}')
     closed = [d for year in (cal.get('holidays') or {}).values() for d in year]
-    reads, table, n = run(announcements(r2, today), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed)
+    reads, table, n = run(todays_isin(announcements(r2, today), read_parquet(r2, 'clean/current/securities.parquet')), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed)
     n['holiday_years'] = sorted(cal.get('holidays') or {})
     put_parquet(r2, READS_KEY, reads)
     put_parquet(r2, CLEAN_KEY, table)

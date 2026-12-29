@@ -131,3 +131,23 @@ def test_some_owners_sell_and_some_do_not():
     ann = _ann(('V', '2026-12-22T16:22:00', 'Buyback', 'x'), ('V', '2026-12-24T16:22:00', 'Buyback', 'resolution'))
     _, t, _, _ = _run(ann, {'u/0': TENDER, 'u/1': TENDER.replace('including members of the promoter group', 'members of the promoter group shall not participate')})
     assert len(t) == 1 and pd.isna(t.at[0, 'owners_take_part'])
+
+
+def test_a_raised_price_replaces_the_first():
+    # Jyothy Labs, 9 Nov 2026
+    up = 'Addendum to the Public Announcement for the Buyback. The Committee approved: (i) Buyback Price has been increased from ₹ 425 (Indian Rupees Four Hundred only) per Equity Share to ₹ 450 per Equity Share; and (ii) a decrease of the shares.'
+    ann = _ann(('V', '2026-12-22T16:22:00', 'Buyback', 'x'), ('V', '2026-12-23T16:22:00', 'Updates', 'Submission of Addendum to Public Announcement for the Buyback'))
+    _, t, _, _ = _run(ann, {'u/0': TENDER, 'u/1': up})
+    assert len(t) == 1 and t.at[0, 'price'] == 450 and pd.isna(t.at[0, 'shares']) and t.at[0, 'amount'] == 3.4e10
+
+
+def test_the_isin_of_today():
+    a = job.todays_isin(_ann(('PCJ', '2026-12-28', 'x', 'y'), ('GONE', '2026-12-28', 'x', 'y')), pd.DataFrame({'nse_symbol': ['PCJ', None], 'isin': ['NEW', 'Z']}))
+    assert list(a['isin']) == ['NEW', 'INGONE']
+
+
+def test_the_legal_limit_is_not_the_size():
+    t = c.read_buyback(MARKET.replace('INR 210,00,00,000/-', 'INR 210,00,G0,000/-') + ' buyback of up to 40 equity shares, not over 25% of the total paid-up capital')
+    assert t['max_price'] == 1250 and t['pct_of_company'] is None
+    t = c.read_buyback(MARKET + ' This is within 25% of the total paid-up equity capital.')
+    assert t['shares'] == 1.68e6 and t['pct_of_company'] is None
