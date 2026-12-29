@@ -571,6 +571,15 @@ def holders_from_raw(store, stats: dict, run_date: str, workers: int = 16) -> li
     return holders
 
 
+def by_code(batch: pd.DataFrame) -> pd.DataFrame:
+    """A batch with BSE's scrip code as `symbol` in every row, read from the filing's own number (`543831:131.01`) where the batch carries
+    the short name: Bright Outdoor's September 2026 filing stood twice, once under each, and its holders were summed (29 Dec 2026)."""
+    if batch is None or batch.empty or not {'symbol', 'record_id'} <= set(batch.columns):
+        return batch
+    code = batch['record_id'].astype(str).str.extract(r'^(\d{6}):')[0]
+    return batch.assign(symbol=code.where(code.notna(), batch['symbol']).astype(str))
+
+
 def write_public_holders(store, batch: list, master, now: datetime, nse_isins: frozenset = frozenset(), nse: pd.DataFrame | None = None) -> dict:
     """Public holders parsed tonight -> a new write-once batch file, then clean/current/bse_public_holders.parquet
     rebuilt from every batch: one holder list per company and quarter (public_holders.clean_holders), the identity
@@ -586,7 +595,7 @@ def write_public_holders(store, batch: list, master, now: datetime, nse_isins: f
     keys = sorted(k for k in store.cw.list_keys(store.r2, HOLDER_BATCHES) if k.endswith('.parquet'))
     if not keys:
         return entry
-    table, counts = public_holders.clean_holders([store.cw.read_parquet(store.r2, k) for k in keys])
+    table, counts = public_holders.clean_holders([by_code(store.cw.read_parquet(store.r2, k)) for k in keys])
     entry.update(batches=len(keys), **counts)
     if not table.empty:
         table = bse_events.add_identity(table.assign(bse_code=table['symbol'].astype(str)), master)

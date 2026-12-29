@@ -6,7 +6,7 @@ Run again: `CHECKLIST` in Clean peek (rows, dates and holes by month) and `SITE_
 
 Row counts were taken on 28 December, evening; those of the 16 tables rebuilt after the panel on 29 December.
 
-60 tables: 32 checked with nothing left to mend, 23 with a fault mended and checked again, 3 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
+60 tables: 31 checked with nothing left to mend, 26 with a fault mended and checked again, 1 mended whose rebuilt table is still to be checked, 1 partly complete, 2 stopped.
 
 A panel of five experts and a sceptic went over the same tables later that day and found faults in 16 tables marked done here. The first check had looked at each table alone; most of these faults show only when two tables are set side by side.
 
@@ -31,8 +31,8 @@ A panel of five experts and a sceptic went over the same tables later that day a
 | `bse_shareholding` | Shareholding, companies NSE does not list | BSE | 17,438 | 3,616 | 2025-07-01 | 2026-12-28 | Checked | 26 small filings give no total; older filings of small companies still being read (1,285 left) |
 | `promoter_group` | Each promoter's holding | NSE | 296,516 | 2,422 | 2025-09-16 | 2026-12-28 | Checked |  |
 | `bse_promoter_group` | Each promoter's holding | BSE | 169,890 | 3,526 | 2025-07-01 | 2026-12-28 | Checked |  |
-| `public_holders` | Public holders over 1% | NSE | 60,686 | 2,355 | 2025-09-16 | 2026-12-28 | Fault mended, rebuilt table still to be checked | Panel, 28 Dec: a split read as a holder selling. Last built before the fix: comes right with the exchange run of 29 Dec |
-| `bse_public_holders` | Public holders over 1% | BSE | 106,191 | 3,457 | 2025-07-01 | 2026-12-28 | Checked |  |
+| `public_holders` | Public holders over 1% | NSE | 60,686 | 2,355 | 2025-09-16 | 2026-12-28 | Fault mended and checked | Panel, 28 Dec: a split read as a holder selling. Rebuilt 29 Dec 17:38 UTC: Tech Mahindra's holders are compared after its bonus |
+| `bse_public_holders` | Public holders over 1% | BSE | 106,191 | 3,457 | 2025-07-01 | 2026-12-28 | Fault mended, rebuilt table still to be checked | One filing kept under BSE's code and its short name (Bright Outdoor, Sep 2026): its holders were counted twice. Comes right with the first nightly run after 29 Dec |
 
 ## Funds
 
@@ -53,12 +53,12 @@ A panel of five experts and a sceptic went over the same tables later that day a
 
 | Table | What it is | From | Rows | Companies | First | Last | Status | Note |
 |---|---|---|--:|--:|---|---|---|---|
-| `results` | Quarterly results | NSE | 31,725 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended, rebuilt table still to be checked | A filing sent again with no figures hid the first one's (L&T, March 2025). Panel, 28 Dec: 30 later filings carried another quarter's figure. Last built before the fix: comes right with the exchange run of 29 Dec |
+| `results` | Quarterly results | NSE | 31,725 | 2,467 | 2025-04-08 | 2026-12-28 | Fault mended and checked | A filing sent again with no figures hid the first one's (L&T, March 2025). Panel, 28 Dec: 30 later filings carried another quarter's figure. Rebuilt 29 Dec 17:37 UTC: 34 later filings held back, Titagarh's and MWL's quarters filled |
 | `bse_results` | Quarterly results filed with BSE only | BSE | 8,442 | 808 | 2025-04-01 | 2026-12-28 | Checked |  |
 | `bse_results_filed` | Results filings as listed | BSE | 23,611 | 4,759 | 2025-10-08 | 2026-12-26 | Checked | 1,423 of 23,611 are companies on no list we hold (not on the site) |
 | `meetings` | Board meetings | NSE | 15,569 | 2,474 | 2025-07-01 | 2027-02-12 | Checked |  |
 | `bse_meetings` | Board meetings | BSE | 29,943 | 4,908 | 2025-07-01 | 2027-02-12 | Checked |  |
-| `actions` | Dividends, splits, bonuses, rights | NSE | 2,367 | 1,568 | 2025-10-08 | 2026-12-29 | Fault mended, rebuilt table still to be checked | Sical's rights ratio typed wrong at both exchanges (11:5 for 2:9). Panel, 28 Dec: second dividend on one line lost (D-Link 27.50 and Linde 12 come right with the next exchange run) |
+| `actions` | Dividends, splits, bonuses, rights | NSE | 2,367 | 1,568 | 2025-10-08 | 2026-12-29 | Fault mended and checked | Sical's rights ratio typed wrong at both exchanges (11:5 for 2:9). Panel, 28 Dec: second dividend on one line lost (D-Link 27.50 and Linde 12, right since the run of 29 Dec 17:33 UTC) |
 | `bse_actions` | Dividends, splits, bonuses, rights | BSE | 2,694 | 1,840 | 2025-10-09 | 2026-12-24 | Fault mended and checked | Rights issues without terms: 55 filled from a public list, used on prices only where the exchange own move agrees; 8 partly paid issues and one withdrawn left out |
 | `announcement_reads` | Announcements read by the model | NSE, BSE | 4,045 | 1,604 | 2026-09-01 | 2026-10-21 | Stopped | Reader parked since 21 Oct 2026 |
 | `announcement_reads_history` | The same, earlier | NSE, BSE | 10,590 | 464 | 2026-01-01 | 2026-08-21 | Stopped | Reader parked |
