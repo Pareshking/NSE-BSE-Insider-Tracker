@@ -353,14 +353,15 @@ def _house_failed(house, months: list[str], done: list[dict], exc: Exception) ->
 KEEP_SHARE = 0.95   # a month fetched again must hold this share of the archived rupees to replace it
 
 
-def fewer_than_kept(r2, house, month: str, hold: pd.DataFrame) -> str | None:
+def fewer_than_kept(r2, house, month: str, hold: pd.DataFrame, futures_lakh: float = 0.0) -> str | None:
     """Why a month fetched again does not replace the one archived: its files hold under KEEP_SHARE of the archived value (the house took a
-    scheme's file down, or one did not download). None when it may be written."""
+    scheme's file down, or one did not download). None when it may be written. `futures_lakh`: the long futures the files hold beside the shares,
+    which the archived month may still count."""
     from clean_writer import read_parquet
     old = read_parquet(r2, f'{ARCHIVE}month={month}/{house.key}.parquet')
     if old is None or not len(old):
         return None
-    was, now = float(old['value_lakh'].sum()) / 100, float(hold['value_lakh'].sum()) / 100
+    was, now = float(old['value_lakh'].sum()) / 100, (float(hold['value_lakh'].sum()) + futures_lakh) / 100
     return f'fetched again: Rs {now:,.0f} Cr against {was:,.0f} archived, not replaced' if now < KEEP_SHARE * was else None
 
 
@@ -381,7 +382,7 @@ def run_house(house, months: list[str], browser=None, r2=None) -> list[dict]:
                 eq = sl[sl['equity_lines'].gt(0)]
                 res['schemes'] = {'read': int(len(sl)), 'equity': int(len(eq)),
                                   'active_equity': int((~eq['passive'].astype(bool)).sum())}
-                short = fewer_than_kept(r2, house, res['month'], hold) if r2 is not None else None
+                short = fewer_than_kept(r2, house, res['month'], hold, sum((p.get('futures_filed_with_isin') or {}).get('long_lakh', 0.0) for p in res.get('parse') or [])) if r2 is not None else None
                 if short:   # the archived month stays, with its scheme and hedge rows: a short answer never replaces a fuller one
                     res['kept_archive'] = short
                     rows = None
@@ -625,6 +626,9 @@ def _backfill_months(r2, h, todo: list[str], browser, fetch: bool, r: dict) -> N
         hold = read_parquet(r2, f'{ARCHIVE}month={m}/{h.key}.parquet')
         sc = mf_holdings.scheme_holdings(rows, h.key, m, h.name)
         bad = add_up(sc, hold)
+        if bad and 'future' in rows and not add_up(mf_holdings.scheme_holdings(rows.drop(columns='future'), h.key, m, h.name), hold):
+            bad = 0      # the same file, archived when futures filed with the company's ISIN were counted as shares (until 29 Dec 2026)
+            r.setdefault('futures_taken_out', []).append(m)
         if bad and how == 'from_raw' and fetch:
             # The raw store can hold more than the archived set (a file fetched again at a new address, say):
             # the house's current files are the other copy; kept only if they add up, as any fetch.
@@ -652,14 +656,14 @@ def _backfill_months(r2, h, todo: list[str], browser, fetch: bool, r: dict) -> N
         r[how].append(m)
 
 
-def backfill_lines(r2, houses) -> dict:
+def backfill_lines(r2, houses, only: dict | None = None) -> dict:
     """Every line of every raw file already stored (raw_v2/amc/{house}/portfolio_month/: HTTP 200, any month a fetch
     record covers, each distinct file once) into archive/mf_lines/ and archive/mf_sheets_skipped/, for files whose
     sha256 is in neither yet: run once to fill the months collected before the lines archive existed; run again, it
     reads only what is new. Nothing is downloaded. Returns per house: months written, files read, lines, sheets
-    skipped, files not read, blobs missing."""
+    skipped, files not read, blobs missing. `only` ({house: months}, `--reread`): those months again, lines already stored or not."""
     rep = {}
-    for h, r in run_houses(list(houses), lambda h: _backfill_lines_house(r2, h)):
+    for h, r in run_houses(list(houses), lambda h: _backfill_lines_house(r2, h, (only or {}).get(h.key))):
         if isinstance(r, Exception):
             r = {'error': f'{type(r).__name__}: {r}'[:300]}
             _log({h.key: r}, limit=None)
@@ -667,7 +671,7 @@ def backfill_lines(r2, houses) -> dict:
     return rep
 
 
-def _backfill_lines_house(r2, h) -> dict:
+def _backfill_lines_house(r2, h, again: list | None = None) -> dict:
     from clean_writer import get_blob, read_parquet
     r = {'months': [], 'files_read': 0, 'lines': 0, 'sheets_skipped': 0, 'files_not_read': 0, 'blobs_missing': 0}
     by: dict = {}
@@ -677,8 +681,10 @@ def _backfill_lines_house(r2, h) -> dict:
             sha = rec.get('sha256') or rec['blob_key'].rsplit('/', 1)[-1].split('.')[0]
             by.setdefault(m, {}).setdefault(sha, rec)    # one read per distinct file (same bytes, one blob)
     for m in sorted(by):
+        if again is not None and m not in again:
+            continue
         have = set()
-        for prefix in (LINES_ARCHIVE, SKIPPED_ARCHIVE):
+        for prefix in (LINES_ARCHIVE, SKIPPED_ARCHIVE) if again is None else ():
             old = read_parquet(r2, f'{prefix}month={m}/{h.key}.parquet')
             if old is not None and len(old):
                 have |= set(old['blob_sha256'])
@@ -824,7 +830,7 @@ def _concat(r2, prefix: str) -> pd.DataFrame:
 
 
 def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: pd.DataFrame, lists: pd.DataFrame,
-                  amfi: pd.DataFrame, factors: dict, gaps=frozenset(), swaps=None) -> dict:
+                  amfi: pd.DataFrame, factors: dict, gaps=frozenset(), swaps=None, untraded=None) -> dict:
     """The scheme tables from the scheme archive: changes (every scheme, valued at the stock table's month price),
     per scheme-month, the site's slim moves, and the scheme count check; plus `checks`, per month the house-ISIN rows
     where the schemes' change does not add up to the house table's (0 expected)."""
@@ -839,7 +845,7 @@ def scheme_tables(h: pd.DataFrame, chg: pd.DataFrame, stock: pd.DataFrame, sc: p
         g = {a for a, m in gaps if m in (prev, cur)}
         was = sc[(sc['month'] == prev) & ~pd.Series([k in moved for k in zip(sc['amc'], sc['month'], sc['scheme_key'])], index=sc.index)]
         x = mf_holdings.scheme_changes(mf_holdings.as_filed(sc[sc['month'] == cur], g), mf_holdings.as_filed(was, g), factors.get(cur),
-                                       (swaps or {}).get(cur))
+                                       (swaps or {}).get(cur), (untraded or {}).get(cur, ()))
         if len(x):
             parts.append(x)
     s = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=mf_holdings.SCHEME_CHANGE_COLS)
@@ -894,9 +900,12 @@ def rebuild(r2) -> dict:
     read = {(k.rsplit('/', 1)[1][:-len('.parquet')], k.rsplit('/', 2)[1][len('month='):])
             for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
     netted, unread = mf_holdings.hedge_houses(h, read)
+    net_only = mf_holdings.net_only_houses(sc, unread)       # months archived net of futures whose files are not stored (UTI, Tata)
+    netted |= net_only
     if len(hg):
         hg = hg[hg['amc'].isin(netted)]
     h, sc = mf_holdings.net_hedges(h, sc if len(sc) else None, hg if len(hg) else None)
+    h, sc = mf_holdings.one_basis(h, sc, net_only)
     sc = sc if sc is not None else pd.DataFrame()
     months = sorted(h['month'].unique())
     acts = [read_parquet(r2, k) for k in ('clean/current/actions.parquet', 'clean/current/bse_actions.parquet')]
@@ -906,13 +915,16 @@ def rebuild(r2) -> dict:
     gaps = mf_holdings.hedge_gaps(h)
     ch, factors, swaps = [], {}, {}
     fund = h[h['kind'].eq('mf')]
+    traded = traded_days(r2, months)
     for prev, cur in zip(months, months[1:]):
         factors[cur] = mf_holdings.share_factors(acts, prev, cur)
         swaps[cur] = mf_holdings.share_swaps(fund[fund['month'] == cur], fund[fund['month'] == prev], acts,
-                                             (sc[sc['month'] == cur], sc[sc['month'] == prev]) if len(sc) else None)
+                                             (sc[sc['month'] == cur], sc[sc['month'] == prev]) if len(sc) else None, traded)
+    h, sc, misfiled = mf_holdings.misfiled_children(h, sc, swaps)      # a demerged company's shares under the old one's ISIN (Allcargo, Tata)
     lists = _concat(r2, SCHEME_LIST_ARCHIVE)
     h, sc, carried, not_carried = mf_holdings.carry_missing(h, sc, lists, factors, swaps)
-    h, sc, demerged = mf_holdings.carry_demerged(h, sc, factors, swaps)   # new shares a house listed late (Vedanta, April 2026)
+    h, sc, demerged = mf_holdings.carry_demerged(h, sc, factors, swaps, traded)   # new shares a house listed late (Vedanta, April 2026)
+    untraded = mf_holdings.not_yet_traded(h, traded, swaps)       # handed out and not on an exchange yet: no change in them is a trade
     put_parquet(r2, CLEAN['holdings'], h)
     joined = mf_holdings.join_renamed(sc, factors)[0] if len(sc) else sc
     moved = mf_holdings.gone_sifs(joined)      # long-short funds a house moved to a file of their own: not sold
@@ -920,7 +932,7 @@ def rebuild(r2) -> dict:
         f = factors[cur]
         g = {a for a, m in gaps if m in (prev, cur)}
         before = mf_holdings.less_schemes(h[h['month'] == prev], joined, {x for x in moved if x[1] == prev})[0]
-        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(before, g), factors=f, swaps=swaps[cur]))
+        ch.append(mf_holdings.changes(mf_holdings.as_filed(h[h['month'] == cur], g), mf_holdings.as_filed(before, g), factors=f, swaps=swaps[cur], untraded=untraded.get(cur, ())))
     chg = pd.concat(ch, ignore_index=True) if ch else pd.DataFrame()
     sh = read_parquet(r2, 'clean/current/shareholding.parquet')
     both = lambda a, b: pd.concat([x for x in (a, b) if x is not None and len(x)], ignore_index=True) if any(  # noqa: E731
@@ -937,15 +949,14 @@ def rebuild(r2) -> dict:
         # the company" divides by, so a split is never read as a large share of the company bought.
         tot = mf_holdings.company_shares(both(sh, bse_sh), acts, months, chg if 'isin_before' in chg else None, held=h['isin'].unique())
         stock = stock.merge(tot, on=['month', 'isin'], how='left')
-        traded = traded_days(r2, months)
-        stock['new_issue'] = mf_holdings.new_issues(stock, h, traded['first'], pd.concat(swaps.values(), ignore_index=True))
+        stock['new_issue'] = mf_holdings.new_issues(stock, h, traded['first'], pd.concat(swaps.values(), ignore_index=True), untraded)
         stock['placed_cr'] = mf_holdings.placed_with_funds(stock, read_parquet(r2, 'clean/current/qip_allottees.parquet'))
         put_parquet(r2, CLEAN['stock'], stock)
     # Scheme by scheme, from the scheme archive (house-months archived before it existed are added by --schemes).
     amfi = _concat(r2, AMFI_ARCHIVE)
     schemes = {}
     if len(sc) or len(lists):
-        schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors, gaps, swaps)
+        schemes = scheme_tables(h, chg, stock, sc, lists, amfi, factors, gaps, swaps, untraded)
         for k in ('scheme_changes', 'scheme_month', 'scheme_moves', 'scheme_coverage'):
             put_parquet(r2, CLEAN[k], schemes[k])
     # How much of the industry the collected houses are: at each quarter-end month, their shares against the mutual-fund
@@ -975,7 +986,7 @@ def rebuild(r2) -> dict:
     # A house's first buy of a company, and its exits: last, so that the tables above are written whatever happens here.
     if len(chg):
         moves = mf_holdings.entries_exits(h, sc if len(sc) else None, lists, factors, swaps, stock, acts, traded, amfi, mf_holdings.offer_months(
-            read_parquet(r2, 'clean/current/buybacks.parquet'), read_parquet(r2, 'clean/current/tenders.parquet'), tickers(read_parquet(r2, 'clean/current/securities.parquet'))), gaps)
+            read_parquet(r2, 'clean/current/buybacks.parquet'), read_parquet(r2, 'clean/current/tenders.parquet'), tickers(read_parquet(r2, 'clean/current/securities.parquet'))), gaps, untraded=untraded)
         put_parquet(r2, CLEAN['entries_exits'], moves)
     sch = {}
     if schemes:
@@ -984,7 +995,7 @@ def rebuild(r2) -> dict:
                'houses_by_month': sc_ch.groupby('month')['amc'].nunique().to_dict() if len(sc_ch) else {},
                'not_adding_up': schemes['checks'],
                'flagged': cv[cv['flag'].astype(str).ne('')][['month', 'amc', 'flag']].to_dict('records')[-80:]}
-    hedged = {'houses_netted': sorted(netted), 'not_netted_months_unread': unread}
+    hedged = {'houses_netted': sorted(netted), 'not_netted_months_unread': unread, 'net_only': sorted(net_only)}
     if len(hg):
         x = h[h['hedged'].gt(0)]
         hedged |= {'house_months_read': int(hg[['month', 'amc']].drop_duplicates().shape[0]) if len(hg) else 0,
@@ -992,7 +1003,7 @@ def rebuild(r2) -> dict:
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
             'coverage': cov, 'schemes': sch,
-            'entries_exits': {f'{m} {s} {why or "listed"}': int(n) for (m, s, why), n in moves.groupby(['month', 'side', 'left_out']).size().items()} if len(moves) else {}, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
+            'entries_exits': {f'{m} {s} {why or "listed"}': int(n) for (m, s, why), n in moves.groupby(['month', 'side', 'left_out']).size().items()} if len(moves) else {}, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'filed_under_the_old_isin': misfiled, 'not_yet_traded': {m: sorted(x) for m, x in untraded.items() if x}, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 
@@ -1058,7 +1069,8 @@ def main(argv=None) -> int:
         if r2 is not None and a.reread:
             only = {h.key: months for h in houses}
             report['reread'] = {'schemes': backfill_schemes(r2, houses, browser, fetch=False, only=only),
-                                'hedges': backfill_hedges(r2, houses, only=only)}
+                                'hedges': backfill_hedges(r2, houses, only=only),
+                                'lines': backfill_lines(r2, houses, only=only)}
         if r2 is not None and a.schemes:
             report['schemes_backfill'] = backfill_schemes(r2, houses, browser)
         if r2 is not None and a.lines:

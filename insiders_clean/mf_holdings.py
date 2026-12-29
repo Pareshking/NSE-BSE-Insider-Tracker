@@ -57,6 +57,36 @@ def is_equity(isin: pd.Series) -> pd.Series:
     return s.str.startswith('INE') & s.str[7:9].eq('01')
 
 
+def held_shares(rows: pd.DataFrame) -> pd.DataFrame:
+    """The lines that are shares a scheme holds: an equity ISIN and a quantity, and not a future filed under the company's ISIN (`_is_future`).
+    The futures stay in the rows (`future`) and in the line and hedge archives; they are never counted as shares, long or short."""
+    if not len(rows):
+        return rows
+    eq = is_equity(rows['isin']) & rows['quantity'].notna()
+    return rows[eq & ~rows['future'].fillna(False).astype(bool)] if 'future' in rows else rows[eq]
+
+
+def _is_future(section: str | None, section_kind: str | None, quantity) -> bool:
+    """A stock future filed with the company's own ISIN: a line under a derivatives heading ('(a) Index / Stock Futures', 'Futures'), or one
+    of fewer than no shares (Tata files its short futures among the shares). Told by the heading, never by the ISIN: Quant put a futures code
+    there until August 2026 and the company's ISIN from September, and Rs 6,277 Cr of long futures read as shares bought that month."""
+    under = section_kind == 'derivative' and not re.search(r'equity related', section or '', re.I)
+    return bool(under or (pd.notna(quantity) and quantity < 0))
+
+
+_MARK = re.compile(r'[^\w\s.,()&\'"/-]+\s*$')      # a footnote mark at the end of a name: 'SHRIRAM FINANCE LTD.^'
+
+
+def _marked_futures(name: pd.Series, quantity: pd.Series, future: pd.Series) -> pd.Series:
+    """`future` with the long futures one file lists among its shares, told by the mark all its short ones carry. Tata puts '^' on every future
+    (November 2025, Shriram Finance: 557,500 shares and a second line of 1,072,500 marked '^' in one fund). The mark alone says nothing:
+    Invesco, Franklin and DSP put '^' on ordinary shares, so it counts only in a file whose lines of fewer than no shares all carry it."""
+    q = pd.to_numeric(quantity, errors='coerce')
+    mark = name.fillna('').astype(str).str.extract(f'({_MARK.pattern})', expand=False).fillna('').str.strip()
+    short = set(mark[q.lt(0)])
+    return future | mark.isin(short) if len(short) == 1 and '' not in short and int(q.lt(0).sum()) >= 5 else future
+
+
 def _norm(v) -> str:
     return re.sub(r'\s+', ' ', str(v)).strip().lower() if v is not None and not (isinstance(v, float) and pd.isna(v)) else ''
 
@@ -184,6 +214,7 @@ def parse_rows(sheet: str, rows: list) -> tuple[list[dict], str | None]:
     k, col = h
     scheme = BLOCK.sub('', _scheme(rows[:k + 1]) or sheet).strip() or sheet
     out = []
+    section, kind = None, None
     for r in rows[k + 1:]:
         r = list(r)
         # One sheet holding every scheme, each block opened by a 'SCHEME: name' row (UTI): the block's name
@@ -191,16 +222,18 @@ def parse_rows(sheet: str, rows: list) -> tuple[list[dict], str | None]:
         title = next((str(c) for c in r if isinstance(c, str) and BLOCK.match(c.strip())), None)
         if title is not None and BLOCK.sub('', title.strip()).strip():
             scheme = BLOCK.sub('', title.strip()).strip()
+            section, kind = None, None
             continue
-        if col['isin'] >= len(r):
-            continue
-        isin = str(r[col['isin']] or '').strip().upper()
+        isin = str(r[col['isin']] or '').strip().upper() if col['isin'] < len(r) else ''
         if not ISIN.match(isin):
+            if _filled(r) and not _is_header_row(r) and not _has_numbers(r, col):
+                section, kind = _section_after(section, kind, _row_text(r))
             continue
         g = lambda key: r[col[key]] if key in col and col[key] < len(r) else None  # noqa: E731
+        qty = pd.to_numeric(g('qty'), errors='coerce')
         out.append({'sheet': sheet, 'scheme': scheme, 'isin': isin, 'name': (str(g('name')).strip() if g('name') is not None else None),
-                    'quantity': pd.to_numeric(g('qty'), errors='coerce'), 'value_lakh': pd.to_numeric(g('val'), errors='coerce'),
-                    'pct_aum': pd.to_numeric(g('pct'), errors='coerce')})
+                    'quantity': qty, 'value_lakh': pd.to_numeric(g('val'), errors='coerce'),
+                    'pct_aum': pd.to_numeric(g('pct'), errors='coerce'), 'future': _is_future(section, kind, qty)})
     return out, None
 
 
@@ -292,7 +325,16 @@ def _parse(body: bytes, filename: str, value_unit: str, lines: bool):
                 except Exception as exc:  # noqa: BLE001
                     skipped.append({'workbook': wb, 'sheet': sheet, 'reason': f'lines not read ({type(exc).__name__}: {exc})'[:300],
                                     'rows': len(srows), 'filled_rows': sum(1 for r in srows if _filled(r))})
-    df = pd.DataFrame(rows, columns=['sheet', 'scheme', 'isin', 'name', 'quantity', 'value_lakh', 'pct_aum'])
+    df = pd.DataFrame(rows, columns=['sheet', 'scheme', 'isin', 'name', 'quantity', 'value_lakh', 'pct_aum', 'future'])
+    eq = is_equity(df['isin'])
+    df['future'] = df['future'].fillna(False).astype(bool)
+    df.loc[eq, 'future'] = _marked_futures(df.loc[eq, 'name'], df.loc[eq, 'quantity'], df.loc[eq, 'future'])
+    fut = df['future'] & eq
+    if fut.any():     # counted, with their value: what the share tables leave out
+        report['futures_filed_with_isin'] = {'long': int((fut & df['quantity'].gt(0)).sum()), 'short': int((fut & df['quantity'].lt(0)).sum()),
+                                             'long_lakh': float(pd.to_numeric(df.loc[fut & df['quantity'].gt(0), 'value_lakh'], errors='coerce').sum() / VALUE_UNIT[value_unit])}
+    else:
+        df = df.drop(columns='future')
     df['value_lakh'] = pd.to_numeric(df['value_lakh'], errors='coerce') / VALUE_UNIT[value_unit]
     report['lines'] = int(len(df))
     report['equity_lines'] = int(is_equity(df['isin']).sum()) if len(df) else 0
@@ -348,6 +390,24 @@ def _cell_text(c):
     if hasattr(c, 'isoformat'):
         return c.isoformat()
     return str(c)
+
+
+def _row_text(r) -> str:
+    return ' '.join(str(c).strip() for c in r if isinstance(c, str) and c.strip())
+
+
+def _has_numbers(r, col: dict) -> bool:
+    return any(pd.notna(pd.to_numeric(r[col[c]], errors='coerce')) for c in ('qty', 'val', 'pct') if c in col and col[c] < len(r))
+
+
+def _section_after(section: str | None, kind: str | None, text: str) -> tuple[str | None, str | None]:
+    """The section and its kind after a row of text only: a heading may open one; a note, a total or a sub-heading changes none."""
+    if len(text) > HEADING_MAX or TOTAL.match(text):
+        return section, kind
+    own = _words_kind(text)
+    if own is not None:
+        return text, own
+    return (section, kind) if SUB_HEADING.search(text) else (text, 'other')   # a heading naming none of the kinds: what follows is not the above
 
 
 def _filled(r) -> bool:
@@ -414,9 +474,9 @@ def line_rows(sheet: str, rows: list, value_unit: str = 'lakh') -> tuple[list[di
             out.append(line(i, r, 'scheme_title'))
             continue
         isin = str(r[col['isin']] or '').strip().upper() if col['isin'] < len(r) else ''
-        text = ' '.join(str(c).strip() for c in r if isinstance(c, str) and c.strip())
+        text = _row_text(r)
         g = lambda key: r[col[key]] if key in col and col[key] < len(r) else None  # noqa: E731
-        numbers = any(pd.notna(pd.to_numeric(g(c), errors='coerce')) for c in ('qty', 'val', 'pct'))
+        numbers = _has_numbers(r, col)
         if ISIN.match(isin):
             # its own words: the name, then the industry / rating cell ('GOVERNMENT SECURITIES' on the PFRDA form)
             own = _words_kind(str(g('name') or '')) or _words_kind(str(g('industry') or '')) or _words_kind(str(g('rating') or ''))
@@ -445,11 +505,7 @@ def line_rows(sheet: str, rows: list, value_unit: str = 'lakh') -> tuple[list[di
             out.append(line(i, r, 'note' if len(text) > HEADING_MAX else 'total', section_kind or 'other',
                             'heading' if section_kind else 'none', isin or None))
             continue
-        own = _words_kind(text)
-        if own is not None:
-            section, section_kind = text, own
-        elif not SUB_HEADING.search(text):
-            section, section_kind = text, 'other'   # a heading naming none of the kinds: what follows is not the above
+        section, section_kind = _section_after(section, section_kind, text)
         out.append(line(i, r, 'heading', section_kind or 'other', 'heading' if section_kind else 'none', isin or None))
     return out, None
 
@@ -461,17 +517,27 @@ def parse_workbook_lines(body: bytes, filename: str, value_unit: str = 'lakh'):
     df, report, lines, skipped = _parse(body, filename, value_unit, lines=True)
     ln = pd.DataFrame(lines, columns=LINE_COLS)
     ln['in_equity_tables'] = (ln['row_type'].eq('holding') & is_equity(ln['isin'].fillna('')) & ln['quantity'].notna()
-                              ).astype(bool) if len(ln) else pd.Series(dtype=bool)
+                              & ~future_lines(ln)).astype(bool) if len(ln) else pd.Series(dtype=bool)
     for c in ('quantity', 'value_lakh', 'pct_aum'):
         ln[c] = pd.to_numeric(ln[c], errors='coerce').astype(float)
     ln['row'] = ln['row'].astype('int64')
     return df, report, ln, pd.DataFrame(skipped, columns=SKIPPED_COLS)
 
 
+def future_lines(ln: pd.DataFrame) -> pd.Series:
+    """`_is_future` and `_marked_futures` on lines (`LINE_COLS`; several files when they carry `blob_sha256`)."""
+    out = pd.Series([_is_future(s if isinstance(s, str) else '', k if h == 'heading' else None, q)
+                      for s, k, h, q in zip(ln['section'], ln['line_kind'], ln['kind_from'], pd.to_numeric(ln['quantity'], errors='coerce'))], index=ln.index, dtype=bool)
+    eq = ln[ln['row_type'].eq('holding') & is_equity(ln['isin'].fillna(''))]
+    for _, x in eq.groupby('blob_sha256') if 'blob_sha256' in eq else [('', eq)]:
+        out[x.index] = _marked_futures(x['name'], x['quantity'], out[x.index])
+    return out
+
+
 def holdings(rows: pd.DataFrame, amc: str, month: str) -> pd.DataFrame:
     """One row per ISIN for one fund house's month-end: shares held across its schemes, value, scheme count.
-    Equity shares only; a line with no quantity is left out and counted by `parse_workbook`."""
-    eq = rows[is_equity(rows['isin']) & rows['quantity'].notna()]
+    Equity shares only; a line with no quantity, or a future filed with the company's ISIN, is left out and counted by `parse_workbook`."""
+    eq = held_shares(rows)
     if eq.empty:
         return pd.DataFrame(columns=['amc', 'month', 'isin', 'name', 'shares', 'active_shares', 'value_lakh', 'schemes',
                                      'active_schemes'])
@@ -573,6 +639,38 @@ def unmoved_actions(actions: pd.DataFrame | None, h: pd.DataFrame) -> tuple[pd.D
 FACTOR_CHECK = 1.5
 
 
+ISSUE_DAYS = 10         # a share allotted in an issue trades within this many days (Lenskart, 31 Oct to 10 Nov 2025, the longest seen)
+
+
+def not_yet_traded(h: pd.DataFrame, traded: pd.DataFrame | None, swaps: dict | None = None) -> dict:
+    """{month: ISINs} no one could have bought or sold by that month-end: the company had not traded yet, on either exchange. The shares were
+    handed out (a demerger) or held already, so a change in them is neither a purchase nor a sale (HEG Graphite, September 2026: Rs 612 Cr read
+    as bought by 17 houses, first traded on 27 November). An allotment in a public issue is left out of this: it is paid for, new to every
+    house, and trades within ISSUE_DAYS (`new_issues` marks it)."""
+    if traded is None or not len(traded) or h.empty:
+        return {}
+    first = traded['first'].groupby(_issuer(pd.Series(traded.index, index=traded.index))).min()
+    upto, months = traded['last'].max(), sorted(h['month'].unique())
+    held = h[(h['shares_gross'] if 'shares_gross' in h else h['shares']).gt(0)].groupby('month')['isin'].agg(set).to_dict()
+    out = {}
+    for prev, m in zip(months, months[1:]):
+        end, had, given = month_end(m), held.get(prev, set()), set()
+        t = (swaps or {}).get(m)
+        if t is not None and len(t):
+            given = set(t['new'])
+        hit = set()
+        for i in held.get(m, set()) | had:
+            f = first.get(str(i)[3:7])
+            if (f is None or pd.isna(f) or f > end) and (i in had or i in given or ((upto if f is None or pd.isna(f) else f) - end).days > ISSUE_DAYS):
+                hit.add(i)
+        out[m] = hit
+    return out
+
+
+def _untraded(before: pd.Series, now: pd.Series, isin: pd.Series, untraded) -> pd.Series:
+    return before.where(~isin.isin(untraded), now) if untraded else before
+
+
 SWAP_HOUSES = 5         # a swap is read from at least this many houses...
 SWAP_AGREE = 0.6        # ...and, for a demerger, this share of those that have both, all with the same ratio
 SWAP_NEAR = 0.01        # the same ratio, to within this
@@ -580,7 +678,9 @@ SWAP_LEFT = 0.1         # a merger's old share: houses still showing it, at most
 SWAP_MERGER = 0.3       # ...and this share of them with one ratio
 SWAP_SURE = 8           # houses with one ratio when no demerger is filed; schemes, when a merger is read from them
 SWAP_BACK = 120         # days back from the later month-end a demerger's ex-date is looked for (the new share is credited weeks later)
-SWAP_COLS = ['month', 'old', 'new', 'ratio', 'kind', 'houses', 'agree']
+SWAP_PRICE = 0.15       # a merger read from few schemes: what the old share was worth and what was given for it, at the month-end before, to within this
+SWAP_CHANCE = 0.02      # ...and one scheme alone shows it only when a whole-number ratio would fit by chance less often than this
+SWAP_COLS = ['month', 'old', 'new', 'ratio', 'kind', 'houses', 'agree', 'basis']   # basis: a demerger's shares counted on the old share at the month-end 'before' or 'after'
 
 
 def _one_ratio(old: pd.Series, got: pd.Series) -> tuple[float, int]:
@@ -618,7 +718,61 @@ def _merger_by_scheme(old: str, targets, cur: pd.DataFrame, prev: pd.DataFrame, 
     return best
 
 
-def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | None, schemes: tuple | None = None) -> pd.DataFrame:
+def _merger_of_few(old: str, cur: pd.DataFrame, prev: pd.DataFrame, month: str) -> dict | None:
+    """A merger too few houses held for `share_swaps` (Cigniti into Coforge, Sanghi into Ambuja, Wim Plast into Cello), for an old share that
+    has stopped trading and that no scheme holds any more. A scheme shows it when its count of another share rose by its old count times a ratio
+    of whole numbers up to 100, to within one share, and the two were worth the same at the month-end before (SWAP_PRICE): two schemes with one
+    ratio, or a lone holder whose count is too large for the fit to be chance (SWAP_CHANCE). Two answers as good as each other are none."""
+    q = 'shares_gross' if 'shares_gross' in cur and 'shares_gross' in prev else 'shares'
+    by = ['amc', 'scheme_key']
+    had = prev[prev['isin'].eq(old) & prev[q].gt(0)].groupby(by)[q].sum()
+    had = had[had.index.get_level_values('amc').isin(set(cur['amc']))]
+    if had.empty or cur.loc[cur['isin'].eq(old), q].gt(0).any():
+        return None
+    px = lambda d: (lambda g: g['value_lakh'] / g[q])(d[d['value_lakh'].gt(0) & d[q].gt(0)].groupby('isin')[['value_lakh', q]].sum())  # noqa: E731
+    p0, p1 = px(prev), px(cur)
+    key = lambda d: pd.MultiIndex.from_frame(d[by]).isin(had.index)  # noqa: E731
+    up = cur[key(cur)].groupby([*by, 'isin'])[q].sum().sub(prev[key(prev)].groupby([*by, 'isin'])[q].sum(), fill_value=0)
+    seen: dict = {}
+    for (a, k, new), got in up[up.gt(0)].items():
+        n, worth = had[(a, k)], p0.get(new, p1.get(new))
+        f = Fraction(float(got / n)).limit_denominator(100)
+        if new == old or not f or f.numerator > 100 or abs(got - n * float(f)) > 1 or worth is None or old not in p0 or abs(float(f) * worth / p0[old] - 1) > SWAP_PRICE:
+            continue
+        seen.setdefault((new, f), []).append(3 * .6 * max(f.numerator, f.denominator) ** 2 / max(got, n))
+    if not seen:
+        return None
+    rank = sorted(seen.items(), key=lambda t: -len(t[1]))
+    (new, f), odds = rank[0]
+    if len(rank) > 1 and len(rank[1][1]) == len(odds) or not (len(odds) >= 2 and min(odds) < .5 or len(had) == 1 and odds[0] < SWAP_CHANCE):
+        return None
+    return {'month': month, 'old': old, 'new': new, 'ratio': float(f), 'kind': 'merger', 'houses': had.index.get_level_values('amc').nunique(), 'agree': len(odds)}
+
+
+def _handed_out(new: str, got: pd.Series, parents: set, wides: tuple, month: str) -> dict | None:
+    """The filed demerger a share that has not traded yet came from: it was handed out, so the houses need not agree as closely as SWAP_AGREE
+    asks (index funds trade the old share every day around the record date). One ratio of small whole numbers, near the middle of the houses'
+    own ratios and close to at least half of them; under SWAP_HOUSES houses, two of them exactly on it."""
+    best = None
+    for basis, wide in zip(('before', 'after'), wides):
+        for old in parents & set(wide.columns):
+            r = (got / wide[old].reindex(got.index)).replace([np.inf, -np.inf], np.nan).dropna()
+            r = r[r.gt(0)]
+            if len(r) < 2:
+                continue
+            f = Fraction(float(r.median())).limit_denominator(10)
+            if not f or abs(float(f) / r.median() - 1) > 3 * SWAP_NEAR:
+                continue
+            off = (r / float(f) - 1).abs()
+            k = int(off.lt(SWAP_NEAR).sum())
+            if off.lt(.1).mean() < .5 or k < (2 if len(r) < SWAP_HOUSES else 1):
+                continue
+            if best is None or k > best['agree']:
+                best = {'month': month, 'old': old, 'new': new, 'ratio': float(f), 'kind': 'demerger', 'houses': len(r), 'agree': k, 'basis': basis}
+    return best
+
+
+def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | None, schemes: tuple | None = None, traded: pd.DataFrame | None = None) -> pd.DataFrame:
     """Shares the houses were given for shares they held, between two month-ends (`SWAP_COLS`): `ratio` new shares for one old. Two kinds:
     'merger' (nearly every house's old share is gone: J.B. Chemicals into Torrent Pharma, Jul 2026) and 'demerger' (the old share kept and one
     no house had before is there: Vedanta's four, Apr 2026). Not bought and not sold: no trade, so SEBI's figure has none of it. Read from the
@@ -628,7 +782,8 @@ def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | N
     earlier month's) a merger too few houses show is read from the schemes: SWAP_SURE of them, in SWAP_HOUSES houses, on a ratio of whole
     numbers up to 100 (J.B. Chemicals: 4 houses of 27 showed 51 for 100). Demerger: SWAP_AGREE of the houses that have both, counted against the old share at either month-end (a house that
     traded it before the record date matches the later one); with no demerger filed, only SWAP_SURE houses on a ratio of small whole numbers,
-    since index funds hold every index share in one proportion."""
+    since index funds hold every index share in one proportion. With `traded` (first and last day traded), two more: a merger few houses held
+    (`_merger_of_few`) and a filed demerger's share that has not traded yet (`_handed_out`)."""
     q = 'shares_gross' if 'shares_gross' in cur and 'shares_gross' in prev else 'shares'
     both = set(cur['amc']) & set(prev['amc'])
     a = prev[prev['amc'].isin(both)].groupby(['isin', 'amc'])[q].sum()
@@ -643,6 +798,11 @@ def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | N
     if actions is not None and len(actions) and {'isin', 'ex_date', 'purpose'} <= set(actions.columns):
         ex = pd.to_datetime(actions['ex_date'], errors='coerce')
         par = set(actions.loc[actions['purpose'].astype(str).str.lower().str.contains('demerg') & ex.gt(end - pd.Timedelta(days=SWAP_BACK)) & ex.le(end), 'isin'])
+    first = last = pd.Series(dtype='datetime64[ns]')
+    if traded is not None and len(traded):
+        co = _issuer(pd.Series(traded.index, index=traded.index))
+        first, last = traded['first'].groupby(co).min(), traded['last'].groupby(co).max()
+    gone = {i for i in na.index if i[3:7] in last.index and last[i[3:7]] <= end and (last.max() - last[i[3:7]]).days > STOPPED_DAYS}
     out = []
     # mergers: the old share all but gone, one other share up by one ratio
     left = nb.reindex(na.index).fillna(0) / na
@@ -664,12 +824,18 @@ def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | N
             best = _merger_by_scheme(old, n.index[n.ge(SWAP_HOUSES)], *schemes, month)
         if best:
             out.append(best)
+    if schemes is not None:
+        for old in sorted(gone - sold - {x['old'] for x in out}):
+            best = _merger_of_few(old, *schemes, month)
+            if best:
+                out.append(best)
     # demergers: a share no house had before, held in one proportion to a share kept
     kept = na.index.intersection(nb.index)
     wide_a, wide_b = a[a.index.get_level_values(0).isin(kept)].unstack('isin'), b[b.index.get_level_values(0).isin(kept)].unstack('isin')
-    for new in nb.index[nb.ge(SWAP_HOUSES) & ~nb.index.isin(na.index)] if len(kept) else []:
+    fresh = {i for i in nb.index if len(first) and not first.get(i[3:7], pd.Timestamp.max) <= end}
+    for new in nb.index[(nb.ge(SWAP_HOUSES) | nb.index.isin(fresh)) & ~nb.index.isin(na.index)] if len(kept) else []:
         got, best = b.loc[new], None
-        for wide in (wide_a, wide_b):
+        for basis, wide in (('before', wide_a), ('after', wide_b)) if len(got) >= SWAP_HOUSES else ():
             w = wide.reindex(got.index)
             r = w.rdiv(got, axis=0)
             near = (r / r.median() - 1).abs().lt(SWAP_NEAR).sum()
@@ -677,10 +843,14 @@ def share_swaps(cur: pd.DataFrame, prev: pd.DataFrame, actions: pd.DataFrame | N
             for old in near.index[near.ge(SWAP_HOUSES) & near.ge(SWAP_AGREE * have) & near.ge(SWAP_AGREE * len(got))]:
                 ratio, k = _one_ratio(w[old].dropna(), got[w[old].notna()])
                 small = Fraction(ratio).limit_denominator(10)
+                if small and abs(float(small) / ratio - 1) < SWAP_NEAR / 2:      # 1 for 3 (GSPL into Gujarat Gas read 0.3323 from dropped fractions)
+                    ratio = float(small)
                 if old not in par and not (k >= SWAP_SURE and small and abs(float(small) / ratio - 1) < 1e-3):
                     continue
                 if best is None or (old in par, k) > (best['old'] in par, best['agree']):
-                    best = {'month': month, 'old': old, 'new': new, 'ratio': ratio, 'kind': 'demerger', 'houses': int(have[old]), 'agree': k}
+                    best = {'month': month, 'old': old, 'new': new, 'ratio': ratio, 'kind': 'demerger', 'houses': int(have[old]), 'agree': k, 'basis': basis}
+        if best is None and new in fresh:
+            best = _handed_out(new, got, par, (wide_a, wide_b), month)
         if best:
             out.append(best)
     return pd.DataFrame(out, columns=SWAP_COLS)
@@ -710,18 +880,19 @@ def _settle(before: pd.Series, now: pd.Series, isin: pd.Series, swaps: pd.DataFr
     return before.where(~close, now)
 
 
-def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None) -> pd.DataFrame:
+def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None, untraded=frozenset()) -> pd.DataFrame:
     """Shares added or cut between two month-ends, per fund house and ISIN, for all schemes (`change`) and for active
     schemes only (`active_change`, what `kind` reads). `factors` (isin, factor): a split or bonus between the two dates
     multiplies the earlier counts (a 1:1 bonus is factor 2), so it is not read as buying. Only fund houses present in
     both months are compared (a house collected for one month only says nothing). `kind`: new, added, cut, exit, held,
-    or passive (held only by index funds and ETFs in both months)."""
+    or passive (held only by index funds and ETFs in both months). `untraded`: this month's `not_yet_traded`, held as they are now at both ends."""
     both = set(cur['amc']) & set(prev['amc'])
     bridge = bridge_isins(cur, prev)
     if bridge:
         prev = prev.assign(isin=carry_isins(prev, cur, bridge))
-        q = [c for c in ('shares', 'active_shares', 'shares_gross') if c in prev]
+        q = [c for c in ('shares', 'active_shares', 'shares_gross', 'value_lakh') if c in prev]
         prev = prev.groupby(['amc', 'isin'], as_index=False).agg({'name': 'first', **{c: 'sum' for c in q}})
+    was = prev.groupby(['amc', 'isin'])[['value_lakh', 'shares_gross' if 'shares_gross' in prev else 'shares']].sum() if 'value_lakh' in prev else None
     prev = with_swaps(prev, swaps, ['amc', 'isin'])
     if 'shares_gross' not in prev:
         prev = prev.assign(shares_gross=prev['shares'])
@@ -740,8 +911,13 @@ def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None 
     m['month'] = m['month'].fillna(cur['month'].iloc[0] if len(cur) else None)
     for col in ('shares', 'active_shares', 'shares_before', 'active_before', 'shares_gross', 'gross_before'):
         m[col] = m[col].fillna(0.0)
+    # what the house valued a share at the month-end before, on this month's share count: the price when no house holds it any more (`by_stock`)
+    m['price_before'] = np.nan
+    if was is not None and len(was):
+        at = (was['value_lakh'] * 1e5 / was.iloc[:, 1]).where(was['value_lakh'].gt(0) & was.iloc[:, 1].gt(0))
+        m['price_before'] = at.reindex(pd.MultiIndex.from_frame(m[['amc', 'isin']])).to_numpy(dtype=float) / m['factor']
     for old, now in (('shares_before', 'shares'), ('active_before', 'active_shares'), ('gross_before', 'shares_gross')):
-        m[old] = _settle(m[old] * m['factor'], m[now], m['isin'], swaps)
+        m[old] = _untraded(_settle(m[old] * m['factor'], m[now], m['isin'], swaps), m[now], m['isin'], untraded)
     m['change'] = m['shares'] - m['shares_before']
     m['active_change'] = m['active_shares'] - m['active_before']
     a, b = m['active_shares'], m['active_before']
@@ -752,7 +928,8 @@ def changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None 
     m.loc[a.gt(0) & b.gt(0) & m['active_change'].lt(0), 'kind'] = 'cut'
     m.loc[a.eq(0) & b.eq(0), 'kind'] = 'passive'
     m['isin_before'] = m['isin'].map({v: k for k, v in bridge.items()})
-    return m
+    # not traded yet and not in this month's file: no holding, no trade, nothing to say
+    return m[~(m['isin'].isin(untraded) & m['shares_gross'].eq(0) & m['shares'].eq(0))].reset_index(drop=True) if untraded else m
 
 
 def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
@@ -761,7 +938,7 @@ def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
     every scheme, index funds and ETFs too: houses whose holding went up, down, held at the end, and the rupees."""
     cols = ['isin', 'name', 'houses_adding', 'houses_cutting', 'houses_new', 'houses_exit', 'active_net', 'all_net',
             'active_shares', 'active_before', 'price', 'active_net_cr', 'houses_holding',
-            'all_houses_adding', 'all_houses_cutting', 'all_houses_new', 'all_houses_exit', 'all_houses_holding', 'all_net_cr', 'filed_net_cr']
+            'all_houses_adding', 'all_houses_cutting', 'all_houses_new', 'all_houses_exit', 'all_houses_holding', 'all_net_cr', 'filed_net_cr', 'price_basis']
     if ch.empty:
         return pd.DataFrame(columns=cols)
     filed = ch['shares_gross'] if 'shares_gross' in ch else ch['shares']   # the filed value is for the filed shares
@@ -770,6 +947,7 @@ def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
     g = ch.assign(_fnet=filed - before, _add=ch['kind'].isin(['added', 'new']), _cut=ch['kind'].isin(['cut', 'exit']),
                   _new=ch['kind'].eq('new'), _exit=ch['kind'].eq('exit'), _hold=ch['active_shares'].gt(0),
                   _v=ch['value_lakh'].where(held), _s=filed.where(held),
+                  _pv=(ch['price_before'] if 'price_before' in ch else np.nan) * before, _ps=before.where(ch['price_before'].notna()) if 'price_before' in ch else 0.0,
                   # every scheme, index funds and ETFs too (owner, 13 Dec 2026: the site's default view)
                   _aadd=ch['change'].gt(0), _acut=ch['change'].lt(0), _ahold=ch['shares'].gt(0),
                   _anew=ch['shares_before'].eq(0) & ch['shares'].gt(0),
@@ -777,13 +955,16 @@ def by_stock(ch: pd.DataFrame) -> pd.DataFrame:
     out = g.agg(name=('name', 'first'), houses_adding=('_add', 'sum'), houses_cutting=('_cut', 'sum'),
                 houses_new=('_new', 'sum'), houses_exit=('_exit', 'sum'), active_net=('active_change', 'sum'),
                 all_net=('change', 'sum'), _fnet=('_fnet', 'sum'), active_shares=('active_shares', 'sum'),
-                active_before=('active_before', 'sum'), houses_holding=('_hold', 'sum'), _v=('_v', 'sum'), _s=('_s', 'sum'),
+                active_before=('active_before', 'sum'), houses_holding=('_hold', 'sum'), _v=('_v', 'sum'), _s=('_s', 'sum'), _pv=('_pv', 'sum'), _ps=('_ps', 'sum'),
                 all_houses_adding=('_aadd', 'sum'), all_houses_cutting=('_acut', 'sum'),
                 all_houses_new=('_anew', 'sum'), all_houses_exit=('_aexit', 'sum'),
                 all_houses_holding=('_ahold', 'sum')).reset_index()
-    # The month-end price the houses valued it at (their filed market value over their shares); blank when no
-    # collected house still holds it (an exit by all), never filled from elsewhere.
-    out['price'] = (out['_v'] * 1e5 / out['_s']).where(out['_s'].gt(0))
+    # The month-end price the houses valued it at (their filed market value over their shares). When no collected house holds it any more there is
+    # none, so what they sold is at the month-end before's (GANDHAR, November 2026: the only house sold 283,909 shares, Rs 7.1 Cr, and a blank
+    # read as nothing sold until 29 Dec 2026). `price_basis` says which; both blank when neither is there, never filled from elsewhere.
+    own, late = out['_s'].gt(0), out['_ps'].gt(0)
+    out['price'] = (out['_v'] * 1e5 / out['_s']).where(own, (out['_pv'] / out['_ps']).where(late))
+    out['price_basis'] = np.select([own, late], ['month-end', 'month before'], default='')
     out['active_net_cr'] = out['active_net'] * out['price'] / 1e7
     out['all_net_cr'] = out['all_net'] * out['price'] / 1e7
     out['filed_net_cr'] = out['_fnet'] * out['price'] / 1e7   # hedges not taken off: what was traded, SEBI's basis
@@ -805,13 +986,14 @@ def stock_months(ch: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True) if parts else by_stock(ch.iloc[:0]).assign(month=None, house_kind=None)
 
 
-def new_issues(stock: pd.DataFrame, h: pd.DataFrame, first_traded: pd.Series, swaps: pd.DataFrame | None = None) -> pd.Series:
+def new_issues(stock: pd.DataFrame, h: pd.DataFrame, first_traded: pd.Series, swaps: pd.DataFrame | None = None, untraded: dict | None = None) -> pd.Series:
     """True on a stock-month whose share no house held at the month-end before and that had not traded before the month: allotted in a public
     offer. SEBI's fund figure is trades on the exchange, so an allotment is not in it (its bulletin: "in secondary market")."""
     months = sorted(h['month'].unique())
     before = dict(zip(months[1:], months))
     held = set(zip(h['month'], h['isin']))
     given = set(zip(swaps['month'], swaps['new'])) if swaps is not None and len(swaps) else set()
+    given |= {(m, i) for m, x in (untraded or {}).items() for i in x}      # handed out, not issued for money
     first = pd.to_datetime(stock['isin'].map(first_traded))
     start = pd.to_datetime(stock['month'] + '-01')
     late = first.isna() | first.ge(start)
@@ -1009,7 +1191,7 @@ def scheme_holdings(rows: pd.DataFrame, amc: str, month: str, house_name: str | 
     """One row per scheme and ISIN for one house's month-end, equity shares only (a line with no quantity left out, as in
     `holdings`): the scheme as filed and its key (`scheme_key`), shares, value, and whether the scheme is passive (index
     fund, ETF, fund of funds: `PASSIVE`). Summed over the schemes these rows are `holdings` exactly."""
-    eq = rows[is_equity(rows['isin']) & rows['quantity'].notna()] if len(rows) else rows
+    eq = held_shares(rows)
     if eq is None or eq.empty:
         return pd.DataFrame(columns=SCHEME_COLS)
     eq = eq.assign(scheme_key=eq['scheme'].map(lambda s: scheme_key(s, house_name)),
@@ -1030,7 +1212,7 @@ def scheme_list(rows: pd.DataFrame, amc: str, month: str, house_name: str | None
     if rows is None or rows.empty:
         return pd.DataFrame(columns=cols)
     r = rows.assign(scheme_key=rows['scheme'].map(lambda s: scheme_key(s, house_name)),
-                    _eq=is_equity(rows['isin']) & rows['quantity'].notna(),
+                    _eq=rows.index.isin(held_shares(rows).index),
                     _p=is_passive(rows['scheme']))
     out = r.groupby('scheme_key', sort=False).agg(scheme=('scheme', 'first'), lines=('isin', 'size'),
                                                   equity_lines=('_eq', 'sum'), passive=('_p', 'max')).reset_index()
@@ -1161,6 +1343,14 @@ def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame 
     price = h[h['value_lakh'].gt(0) & h[gross].gt(0)].groupby(['month', 'isin'])[['value_lakh', gross]].sum()
     price = price['value_lakh'] / price[gross]
     rows, done, left = [], [], []
+    every, listed, bridges = sorted(h['month'].unique()), set(zip(h['amc'], h['month'], h['isin'])), {}
+
+    def bridge(step: str) -> dict:
+        if step not in bridges:
+            i = every.index(step) if step in every else 0
+            bridges[step] = bridge_isins(h[h['month'].eq(step)], h[h['month'].eq(every[i - 1])]) if i else {}
+        return bridges[step]
+
     for amc, g in joined.groupby('amc', sort=False):
         months = sorted(g['month'].unique())
         seen = g.groupby('scheme_key')['month'].agg(set).to_dict()
@@ -1183,9 +1373,14 @@ def carry_missing(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame 
                     continue
                 for step in [s for s in sorted(factors or {}) if last < s <= m]:
                     x = with_swaps(x, (swaps or {}).get(step), ['amc', 'scheme_key', 'isin'])
+                    renamed = bridge(step)          # the share's ISIN of that month: a split often brings a new one (MCX, January 2026)
+                    x = x.assign(isin=[renamed.get(s, s) if (amc, step, s) not in listed else s for s in x['isin']])
                     f = (factors or {}).get(step)
                     if f is not None and len(f):
-                        k = x['isin'].map(f.drop_duplicates('isin').set_index('isin')['factor']).fillna(1.0)
+                        f = f.drop_duplicates('isin').set_index('isin')['factor']
+                        by_line = f.groupby(f.index.str[:9]).first()     # a split may be filed under the ISIN of before
+                        k = x['isin'].map(f)
+                        k = k.fillna(x['isin'].where(x['isin'].isin(set(renamed.values()))).str[:9].map(by_line)).fillna(1.0)
                         x = x.assign(**{c: x[c] * k for c in qty}, value_lakh=x['value_lakh'])
                 at = pd.Series([price.get((m, s)) for s in x['isin']], index=x.index, dtype='float64')
                 rows.append(x.assign(month=m, carried=x[gross], value_lakh=(at * x[gross]).fillna(x['value_lakh'])))
@@ -1213,13 +1408,17 @@ def _with_rows(h: pd.DataFrame, sc: pd.DataFrame, add: pd.DataFrame) -> tuple[pd
 CARRY_KEPT = 0.5   # the first list must show at least this share of what the house was given
 
 
-def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | None, swaps: dict | None) -> tuple[pd.DataFrame, pd.DataFrame | None, list]:
+def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | None, swaps: dict | None,
+                   traded: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame | None, list]:
     """A demerger's new shares a house was given but did not list until they traded: its holding of the old share times the ratio stands in,
-    marked `carried`, for the month-ends before the house's first list with them. Vedanta, April 2026: HDFC, Tata, UTI, Kotak and JM listed the
+    marked `carried`, for the month-ends before the house's first list with them (the holding at the month-end the houses' own counts match). Vedanta, April 2026: HDFC, Tata, UTI, Kotak and JM listed the
     four new companies only from June, so about Rs 1,100 Cr read as sold in April and Rs 1,470 Cr as bought in June; neither happened. Only for
-    a house that lists the new share within CARRY_MONTHS of the month other houses did; one that never lists it may have sold it."""
+    a house that lists the new share within CARRY_MONTHS of the month other houses did; one that never lists it may have sold it. One that lists far
+    fewer than it was given sold some, when is not known, and is left as filed; but with `traded`, a share that had not traded by the month-end
+    before that first list was all still held then (Vedanta's four, first traded on 15 June 2026)."""
     if sc is None or sc.empty or not swaps:
         return h, sc, []
+    start = traded['first'].groupby(_issuer(pd.Series(traded.index, index=traded.index))).min() if traded is not None and len(traded) else {}
     h, sc = (d if 'carried' in d else d.assign(carried=0.0) for d in (h, sc))
     gross = 'shares_gross' if 'shares_gross' in sc else 'shares'
     qty = [c for c in ('shares', 'shares_gross', 'hedged', 'hedged_arb') if c in sc]
@@ -1231,14 +1430,17 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
     for m, table in swaps.items():
         i = months.index(m) if m in months else 0
         for s in table[table['kind'].eq('demerger')].itertuples() if i and len(table) else []:
-            old = sc[sc['month'].eq(months[i - 1]) & sc['isin'].eq(s.old) & sc[gross].gt(0)]
+            on = months[i] if getattr(s, 'basis', 'before') == 'after' else months[i - 1]    # the month-end nearer the record date (Vedanta: 30 April itself)
+            old = sc[sc['month'].eq(on) & sc['isin'].eq(s.old) & sc[gross].gt(0)]
             listed = sc[sc['isin'].eq(s.new) & sc[gross].gt(0)].groupby('amc')['month'].agg(set).to_dict()
             for amc, x in old.groupby('amc', sort=False):
                 first = min((v for v in listed.get(amc, ()) if v >= m), default=None)
                 if first is None or first == m or months.index(first) - i > CARRY_MONTHS:
                     continue
                 x = x.assign(isin=s.new, name=names.get(s.new), **{c: x[c] * s.ratio for c in qty})
-                if first_list.get((amc, first, s.new), 0.0) < CARRY_KEPT * x[gross].sum():   # far fewer than it was given: some were sold, when is not known
+                opened = start.get(s.new[3:7])
+                locked = opened is not None and opened > month_end(months[months.index(first) - 1])
+                if not locked and first_list.get((amc, first, s.new), 0.0) < CARRY_KEPT * x[gross].sum():   # far fewer than it was given: some were sold, when is not known
                     continue
                 for step in months[i:months.index(first)]:
                     f = (factors or {}).get(step)
@@ -1251,6 +1453,53 @@ def carry_demerged(h: pd.DataFrame, sc: pd.DataFrame | None, factors: dict | Non
                     rows.append(x.assign(month=step, carried=x[gross], value_lakh=x[gross] * at))
                     done.append({'amc': amc, 'month': step, 'isin': s.new, 'from': s.old, 'until': first, 'cr': round(float(x[gross].sum() * at) / 100)})
     return (*_with_rows(h, sc, pd.concat(rows, ignore_index=True)), done) if rows else (h, sc, done)
+
+
+def misfiled_children(h: pd.DataFrame, sc: pd.DataFrame | None, swaps: dict | None) -> tuple[pd.DataFrame, pd.DataFrame | None, list]:
+    """A demerged company's shares filed under the old company's ISIN, taken to their own: Tata Small Cap listed Allcargo Global and Allcargo
+    Logistics both as INE418H01029 in February, March and May 2026, so its 17,112,968 shares read as doubled, cut, doubled and cut. Only where
+    the pair is a demerger read from the houses (`swaps`), the line carries the new company's name, the scheme has no line of the new share, and its
+    count is exactly the old holding plus what the demerger gave for it, by another month of the same scheme. The value of the old share is its
+    price at the other houses that month; the rest is the new one's."""
+    if sc is None or sc.empty or not swaps:
+        return h, sc, []
+    gross = 'shares_gross' if 'shares_gross' in sc else 'shares'
+    qty = [c for c in ('shares', 'shares_gross', 'hedged', 'hedged_arb') if c in sc]
+    usual = lambda i: h.loc[h['isin'].eq(i) & h['name'].notna(), 'name']  # noqa: E731
+    done, add = [], []
+    sc = sc.reset_index(drop=True)
+    for m0, table in swaps.items():
+        for s in table[table['kind'].eq('demerger')].itertuples() if table is not None and len(table) else []:
+            child, parent = usual(s.new), usual(s.old)
+            if child.empty:
+                continue
+            key = child.map(name_key).mode().iat[0]
+            x = sc[sc['isin'].eq(s.old) & sc[gross].gt(0)]
+            have = set(zip(*(sc.loc[sc['isin'].eq(s.new), c] for c in ('amc', 'month', 'scheme_key'))))
+            for i, r in x[x['month'].ge(m0) & x['name'].map(name_key).eq(key)].iterrows():
+                rest = x[x['amc'].eq(r['amc']) & x['scheme_key'].eq(r['scheme_key']) & x['month'].ne(r['month'])][gross]
+                if (r['amc'], r['month'], r['scheme_key']) in have or not (rest * (1 + s.ratio) - r[gross]).abs().le(1).any():
+                    continue
+                o = h[h['isin'].eq(s.old) & h['month'].eq(r['month']) & h['amc'].ne(r['amc']) & h['value_lakh'].gt(0)]
+                g = 'shares_gross' if 'shares_gross' in o else 'shares'
+                part = 1 / (1 + s.ratio)
+                worth = min(o['value_lakh'].sum() / o[g].sum() * r[gross] * part, r['value_lakh']) if len(o) and o[g].sum() > 0 else r['value_lakh'] * part
+                new = r.copy()
+                new['isin'], new['name'], new['value_lakh'] = s.new, child.iat[0], r['value_lakh'] - worth
+                new[qty] = [r[c] * (1 - part) for c in qty]
+                add.append(new)
+                sc.loc[i, qty] = [r[c] * part for c in qty]
+                sc.loc[i, ['name', 'value_lakh']] = [parent[parent.map(name_key).ne(key)].iat[0] if parent.map(name_key).ne(key).any() else r['name'], worth]
+                hit = h['amc'].eq(r['amc']) & h['month'].eq(r['month']) & h['isin'].eq(s.old)
+                off = {'value_lakh': new['value_lakh'], **{c: new[c] for c in qty if c in h}}
+                if not r['passive']:
+                    off |= {'active_shares': new['shares'], 'active_gross': new[gross]}
+                h = h.assign(**{c: h[c].where(~hit, h[c] - v) for c, v in off.items() if c in h})
+                h.loc[hit, 'name'] = sc.at[i, 'name']
+                done.append({'amc': r['amc'], 'month': r['month'], 'filed_as': s.old, 'is': s.new, 'shares': float(new[gross])})
+    if not add:
+        return h, sc, done
+    return *_with_rows(h, sc, pd.DataFrame(add)), done
 
 
 def gone_sifs(sc: pd.DataFrame | None) -> set:
@@ -1293,7 +1542,7 @@ def less_schemes(h: pd.DataFrame, sc: pd.DataFrame, gone: set) -> tuple[pd.DataF
     return out[~(less['shares'].to_numpy() > 0) | out['shares'].gt(0) | (out['shares_gross'].gt(0) if 'shares_gross' in out else False)], sc[~hit]
 
 
-def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None) -> pd.DataFrame:
+def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame | None = None, swaps: pd.DataFrame | None = None, untraded=frozenset()) -> pd.DataFrame:
     """Per house, scheme and ISIN between two month-ends: shares at the start (a split or bonus in between applied, as in
     `changes`) and at the end, the change, the value at the end (Rs lakh, as filed), and `status`: new, added, cut, exit
     or held. An ISIN change is bridged per house exactly as `changes` bridges it (the same `bridge_isins` on the house's
@@ -1331,7 +1580,7 @@ def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame 
     f = factors.drop_duplicates('isin').set_index('isin')['factor'] if factors is not None and len(factors) else pd.Series(dtype=float)
     m['factor'] = m['isin'].map(f).fillna(1.0)
     m['shares_end'] = m['shares_end'].fillna(0.0)
-    m['shares_start'] = _settle(m['shares_start'].fillna(0.0) * m['factor'], m['shares_end'], m['isin'], swaps)
+    m['shares_start'] = _untraded(_settle(m['shares_start'].fillna(0.0) * m['factor'], m['shares_end'], m['isin'], swaps), m['shares_end'], m['isin'], untraded)
     m['change'] = m['shares_end'] - m['shares_start']
     s, e = m['shares_start'], m['shares_end']
     m['status'] = 'held'
@@ -1340,6 +1589,8 @@ def scheme_changes(cur: pd.DataFrame, prev: pd.DataFrame, factors: pd.DataFrame 
     m.loc[s.gt(0) & e.gt(0) & m['change'].gt(0), 'status'] = 'added'
     m.loc[s.gt(0) & e.gt(0) & m['change'].lt(0), 'status'] = 'cut'
     m['isin_before'] = m['isin'].map({v: k for k, v in bridge.items()})
+    if untraded:
+        m = m[~(m['isin'].isin(untraded) & m['shares_end'].eq(0))].reset_index(drop=True)
     return m[SCHEME_CHANGE_COLS]
 
 
@@ -1712,23 +1963,26 @@ def hedges(body: bytes, filename: str, value_unit: str = 'lakh', symbols: dict |
     ln = pd.DataFrame(lines, columns=LINE_COLS)
     if len(ln):
         ln['quantity'] = pd.to_numeric(ln['quantity'], errors='coerce')
-    equity = rows[is_equity(rows['isin']) & rows['quantity'].notna()] if len(rows) else rows
+    return _hedges(rows, ln, symbols, lambda: [(s, r) for name, data in _books(body, filename) for s, r in _sheets(name, data)], value_unit)
+
+
+def _hedges(rows: pd.DataFrame, ln: pd.DataFrame, symbols: dict | None, all_sheets, value_unit: str) -> tuple[pd.DataFrame, dict]:
+    """`hedges` from a file's parsed rows and lines; `all_sheets()` gives its sheets when the disclosure has to be read."""
+    equity = held_shares(rows)
     report = {'futures_lines': 0, 'from_disclosure': 0, 'matched': 0, 'not_matched': 0, 'short': 0, 'long': 0,
               'disclosure_not_read': None, 'futures_in_equity_rows': 0}
-    neg = int(equity['quantity'].lt(0).sum()) if len(equity) else 0
-    if neg:
-        # The futures are filed as equity lines with the company's ISIN and a negative quantity (UTI): the equity rows
-        # already net them, so nothing is taken off again (and the disclosure sheet is not read).
-        report['futures_in_equity_rows'] = neg
-        return pd.DataFrame(columns=HEDGE_COLS), report
+    # futures filed with the company's own ISIN (Kotak, UTI, Tata; Quant from September 2026): matched by it. Until 29 Dec 2026 they were
+    # netted inside the equity rows, a long one as shares held.
+    own = rows[rows['future'].fillna(False).astype(bool) & is_equity(rows['isin']) & rows['quantity'].fillna(0).ne(0)] if 'future' in rows else rows[:0]
+    own = pd.DataFrame({'scheme': own['scheme'], 'future': own['name'].fillna(own['isin']), 'futures_qty': own['quantity'].astype(float), 'isin': own['isin']}) if len(own) else None
+    report['futures_in_equity_rows'] = 0 if own is None else int(len(own))
     f = _sheet_futures(ln)
     source = 'portfolio sheet'
-    if f.empty and len(equity):
+    if f.empty and own is None and len(equity):
         schemes = equity['scheme'].unique()
-        sheets = [(s, r) for name, data in _books(body, filename) for s, r in _sheets(name, data)]
-        d = _disclosure_futures(sheets, value_unit)
-        own = equity.groupby('sheet')['scheme'].agg(lambda s: s.iat[0] if s.nunique() == 1 else None)
-        d['scheme'] = d['sheet'].map(own)   # the table stands on the scheme's own sheet (ABSL)
+        d = _disclosure_futures(all_sheets(), value_unit)
+        by_sheet = equity.groupby('sheet')['scheme'].agg(lambda s: s.iat[0] if s.nunique() == 1 else None)
+        d['scheme'] = d['sheet'].map(by_sheet)   # the table stands on the scheme's own sheet (ABSL)
         if len(d) and d['scheme'].notna().all():
             f, source = d[['scheme', 'future', 'futures_qty']], 'derivative disclosure'
             report['from_disclosure'] = int(len(f))
@@ -1738,9 +1992,20 @@ def hedges(body: bytes, filename: str, value_unit: str = 'lakh', symbols: dict |
             report['from_disclosure'] = int(len(f))
         elif len(d):
             report['disclosure_not_read'] = f'{len(d)} futures in a workbook of {len(schemes)} schemes: scheme not named'
-    if f.empty:
+    if f.empty and own is None:
         return pd.DataFrame(columns=HEDGE_COLS), report
-    m = _match(f, equity if len(equity) else pd.DataFrame(columns=['scheme', 'isin', 'name', 'quantity']), symbols)
+    eq = equity if len(equity) else pd.DataFrame(columns=['scheme', 'isin', 'name', 'quantity'])
+    parts = [_match(f, eq, symbols)] if len(f) else []
+    if own is not None:
+        n = eq.groupby(['scheme', 'isin'])['quantity'].sum()
+        own['scheme_shares'] = [n.get(k) for k in zip(own['scheme'], own['isin'])]
+        lack = own['scheme_shares'].isna()     # no share under that ISIN in the scheme: the share may still carry the one from before a split
+        if lack.any():
+            named = _match(own.loc[lack, ['scheme', 'future', 'futures_qty']], eq, symbols)
+            named['isin'] = named['isin'].where(named['isin'].notna(), own.loc[lack, 'isin'].to_numpy())
+            own = pd.concat([own[~lack], named], ignore_index=True)
+        parts.append(own)
+    m = pd.concat(parts, ignore_index=True)
     m['scheme_shares'] = m['scheme_shares'].fillna(0.0)
     short = m['futures_qty'].lt(0) & m['isin'].notna()
     sold = (-m['futures_qty']).where(short, 0.0)   # capped over a company's contracts together: two months' futures on 100 shares hedge 100
@@ -1817,6 +2082,30 @@ def shorts_apart(h: pd.DataFrame, sc: pd.DataFrame | None) -> tuple[pd.DataFrame
         h['value_lakh'] = h['value_lakh'] + off(s, 'value_lakh')
     zero = {c: sc[c].mask(short, 0.0) for c in ('shares', 'value_lakh') if c in sc}
     return h, sc.assign(**zero)
+
+
+def net_only_houses(sc: pd.DataFrame | None, unread: dict) -> set:
+    """Houses archived with their futures netted inside the shares in months whose files are not stored (UTI to October 2026, Tata from January
+    2026): a scheme below zero in a month never read for futures. Their other months are netted beside those, so `shares` is on one basis."""
+    if sc is None or not len(sc) or not unread:
+        return set()
+    x = sc[pd.to_numeric(sc['shares'], errors='coerce').lt(0)]
+    return {a for a, m in set(zip(x['amc'], x['month'])) if m in unread.get(a, ())}
+
+
+def one_basis(h: pd.DataFrame, sc: pd.DataFrame | None, houses: set) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """After `net_hedges`, those houses' filed figures set to the net ones in every month: in some months only the net is known, and the whole
+    hedge would read as bought in the first month it is not. The value goes with the shares, so the price stays what the house filed."""
+    out = []
+    for d in (h, sc):
+        if d is not None and len(d) and houses:
+            m, gross = d['amc'].isin(houses), d['shares_gross']
+            d = d.assign(value_lakh=d['value_lakh'].where(~m | gross.eq(0), d['value_lakh'] * d['shares'] / gross.where(gross.ne(0))), shares_gross=gross.where(~m, d['shares']),
+                         hedged=d['hedged'].where(~m, 0.0), hedged_arb=d['hedged_arb'].where(~m, 0.0))
+            if 'active_gross' in d:
+                d['active_gross'] = d['active_gross'].where(~m, d['active_shares'])
+        out.append(d)
+    return out[0], out[1]
 
 
 def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
@@ -2100,7 +2389,7 @@ def _scheme_rows(h: pd.DataFrame, sc: pd.DataFrame | None, lists: pd.DataFrame |
 
 def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.DataFrame | None = None, factors: dict | None = None, swaps: dict | None = None,
                   stock: pd.DataFrame | None = None, actions: pd.DataFrame | None = None, traded: pd.DataFrame | None = None, amfi: pd.DataFrame | None = None,
-                  offers: pd.DataFrame | None = None, gaps=frozenset(), months: int = FIRST_MONTHS) -> pd.DataFrame:
+                  offers: pd.DataFrame | None = None, gaps=frozenset(), months: int = FIRST_MONTHS, untraded: dict | None = None) -> pd.DataFrame:
     """Per month, fund house and company (`FIRST_COLS`), for the last `months` month-ends, mutual fund houses only, shares net of hedges and
     held by schemes a manager picks for (not index funds, ETFs, funds of funds or arbitrage funds):
 
@@ -2113,9 +2402,9 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
 
     A row that looks like either and is not is kept with the reason in `left_out`, so the page can count it: 'small' (under FIRST_MIN_CR),
     'index' (index funds only), 'hedged' (a hedge put on or taken off), 'low' (30% or less was left a month before already: told in the month it passed the line), 'back' (held before, sold and bought again), 'given' (shares given
-    for others in a merger or demerger), 'scheme unread' (all of it in schemes AMFI listed earlier and we had not read), 'scheme gone'
-    (schemes no longer in the house's file held what is missing), 'stopped' (the share no longer trades: merged or delisted), 'joined' (shares joined together, by
-    their price). A house is compared only when this month and the one before are read, with FIRST_MIN_BEFORE before this one and a
+    for others in a merger or demerger, or any share that had not traded yet: `untraded`), 'scheme unread' (all of it in schemes AMFI listed earlier and we had not read), 'scheme gone'
+    (schemes no longer in the house's file held what is missing), 'stopped' (the share no longer trades: merged or delisted), 'joined' (shares joined together: the
+    price jumped and the company's share count fell, `_fewer_shares`). A house is compared only when this month and the one before are read, with FIRST_MIN_BEFORE before this one and a
     file not under SHORT_FILE of the last one's value; the others are named in `houses_left`."""
     h = h[h['kind'].fillna('mf').eq('mf')] if 'kind' in h else h
     every = sorted(h['month'].unique()) if len(h) else []
@@ -2155,7 +2444,7 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
         parents = pd.DataFrame({'_c': _issuer(d['isin']), 'ex': pd.to_datetime(d['ex_date'], errors='coerce')}).dropna()
 
     s = pd.DataFrame(columns=[*k3, 'name', 'passive'])
-    price, joined, out = pd.Series(dtype=float), set(), []
+    price, joined, gave, out = pd.Series(dtype=float), {}, {}, []
     for i, m in enumerate(every):
         cur = rows[rows['month'].eq(m)]
         done = every[:i]
@@ -2175,10 +2464,13 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
             t = swaps.get(m)
             for w in t.itertuples() if t is not None and len(t) else []:
                 hit = s['isin'].eq(w.old) & live.reindex(s.index, fill_value=False)
+                if w.kind != 'merger':      # what each house was given of the new share, by its holding of the old one at either month-end
+                    a, b = was.reindex(s.index)[hit].groupby(s.loc[hit, 'amc']).sum(), cur[cur['isin'].eq(w.old)].groupby('amc')['g'].sum()
+                    gave |= {(x, w.new[3:7]): (m, max(a.get(x, 0.0), b.get(x, 0.0)) * w.ratio) for x in set(a.index) | set(b.index)}
                 if w.kind == 'merger':
                     s.loc[hit, cols] = s.loc[hit, cols] * w.ratio
                     s.loc[hit, 'isin'] = w.new
-                else:   # given on the day, not held in the months before
+                elif w.new not in (untraded or {}).get(m, ()):   # given on the day, not held in the months before; one not traded yet is told as given by its first list
                     y = s[hit].copy()
                     keep = at.reindex(y.index)
                     for x in done:
@@ -2196,7 +2488,9 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
                 price = price / pk
             now = px.xs(m) if m in px.index.get_level_values(0) else pd.Series(dtype=float)
             r = (now / price.reindex(now.index)).dropna()
-            joined |= set(_issuer(pd.Series(r.index[r.ge(PRICE_JUMP)], dtype=object)))
+            for up in r.index[r.ge(PRICE_JUMP)]:
+                if _fewer_shares(up, m, float(r[up]), totals, s, cur, before):
+                    joined[up[3:7]] = m
             price = now.combine_first(price)
             s = s.groupby(k3, as_index=False, sort=False).agg({**{c: 'sum' for c in cols}, 'name': 'last', 'passive': 'max'})
         elif m in px.index.get_level_values(0):
@@ -2207,6 +2501,13 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
         s['passive'] = p.where(p.notna(), s['passive']).astype(bool)
         cols = [*cols, f'n{m}', f'g{m}']
         s[cols] = s[cols].astype(float).fillna(0.0)
+        if i and (untraded or {}).get(m):       # no share of it could change hands: a file that lists fewer, or more, has not sold or bought
+            x = every[i - 1]
+            for q in 'ng':
+                was, now = s[f'{q}{x}'], s[f'{q}{m}']
+                fix = s['isin'].isin(untraded[m]) & s[f'g{x}'].gt(WHOLE)
+                s[f'{q}{m}'] = now.where(~(fix & s[f'g{m}'].le(WHOLE)), was)
+                s[f'{q}{x}'] = was.where(~fix, s[f'{q}{m}'])
         if i < max(1, len(every) - months):
             continue
         pm = str(pd.Period(m, 'M') - 1)
@@ -2216,11 +2517,29 @@ def entries_exits(h: pd.DataFrame, sc: pd.DataFrame | None = None, lists: pd.Dat
             got = _month_moves(s[s['amc'].isin(fit)], m, pm, done, read, seen, moved, gaps)
             told = {'houses_compared': len(fit), 'houses_left': ','.join(sorted(set(read) - fit)), 'data_from': every[0]}
             by_house = dict(list(s.assign(_c=_issuer(s['isin'])).groupby('amc')))
-            out += [_told(x, m, pm, by_house[x['amc']], price, totals, placed, offer, first, last, has, held_first, parents, joined, listed_at_amfi, seen, label, read, every) | told for x in got]
+            out += [_told(x, m, pm, by_house[x['amc']], price, totals, placed, offer, first, last, has, held_first, parents, joined, listed_at_amfi, seen, label, read, every, (untraded or {}).get(m, ()), gave) | told for x in got]
     r = pd.DataFrame(out, columns=FIRST_COLS)
     num = ['cut_pct', 'value_cr', 'pct_of_company']
     r[num] = r[num].apply(pd.to_numeric, errors='coerce').astype(float)
     return r.sort_values(['month', 'side', 'left_out', 'pct_of_company'], ascending=[False, True, True, False], kind='stable').reset_index(drop=True)
+
+
+def _fewer_shares(isin: str, m: str, up: float, totals: dict, s: pd.DataFrame, cur: pd.DataFrame, before: dict) -> bool:
+    """Were a company's shares joined into fewer in month `m`, its price up `up` times? Its own filings answer: its total shares fell. With no
+    filing yet of a quarter that ends after it, the holders do: two houses or more, every count fallen by one whole number, that of the price. A share that only
+    rose is not joined (MTAR, Sterlite Technologies, June to November 2026: Rs 766 Cr of real selling was explained away)."""
+    was = [v for (y, i), v in totals.items() if i == isin and y < m and v and v > 0]
+    late = [v for (y, i), v in totals.items() if i == isin and y >= m and v and v > 0]
+    if was and late and min(late) < max(was) * .95:
+        return min(late) <= max(was) / (up ** .5)
+    if was and late and any(y >= str(pd.Period(m, 'M') + 3) for (y, i) in totals if i == isin):
+        return False                              # a quarter-end since has been filed, and the count is what it was
+    old = s[s['isin'].eq(isin)]
+    old = pd.Series([r[f'g{before[r["amc"]]}'] if before.get(r['amc']) else 0.0 for _, r in old.iterrows()], index=old['amc'], dtype=float).groupby(level=0).sum()
+    now = cur[cur['isin'].eq(isin)].groupby('amc')['g'].sum()
+    x = (old / now.reindex(old.index)).replace([np.inf, -np.inf], np.nan).dropna()
+    n = round(float(x.median())) if len(x) else 0
+    return len(x) >= 2 and n >= 2 and bool((x / n - 1).abs().lt(SWAP_NEAR).all()) and abs(up / n - 1) < .25
 
 
 def _month_moves(x: pd.DataFrame, m: str, pm: str, done: list, read: dict, seen: dict, moved: set, gaps) -> list[dict]:
@@ -2291,7 +2610,7 @@ def _lost_schemes(b: pd.DataFrame, B: pd.DataFrame, m: str, read: dict, seen: di
     return out
 
 
-def _told(x: dict, m: str, pm: str, s: pd.DataFrame, price, totals, placed, offer, first, last, has, held_first, parents, joined, amfi, seen, label, read, every) -> dict:
+def _told(x: dict, m: str, pm: str, s: pd.DataFrame, price, totals, placed, offer, first, last, has, held_first, parents, joined, amfi, seen, label, read, every, untraded=(), gave=None) -> dict:
     """One row of `FIRST_COLS` from a candidate (`s`: its house's rows): its ISIN, schemes, rupees and share of the company, its labels, and the reasons only the
     price files and lists can give."""
     a, c, into = x['amc'], x['_c'], x['side'] == 'in'
@@ -2313,6 +2632,9 @@ def _told(x: dict, m: str, pm: str, s: pd.DataFrame, price, totals, placed, offe
         fresh = has and ((c in first.index and first[c] >= start) or (c not in first.index and held_first.get(c, m) >= m))
         firsts = [min(seen[(a, y)]) for y in keys if (a, y) in seen]
         new_scheme = bool(firsts) and len(firsts) == len(keys) and all(f == m for f in firsts)
+        m0, given = (gave or {}).get((a, c), (None, 0.0))      # a first list, months late, of no more than it was given
+        if not why and (isin in untraded or m0 and (pd.Period(m, 'M') - pd.Period(m0, 'M')).n <= CARRY_MONTHS and mine[f'g{m}'].sum() <= given + 1):
+            why = 'given'
         if not why and new_scheme and all(amfi.get((a, y), m) < pm for y in keys):
             why = 'scheme unread'
         if not why and has:
@@ -2329,7 +2651,7 @@ def _told(x: dict, m: str, pm: str, s: pd.DataFrame, price, totals, placed, offe
     elif why != 'index':
         if has and c in last.index and last[c] <= end and (last.max() - last[c]).days > STOPPED_DAYS:
             why = 'stopped'
-        elif not why and c in joined:
+        elif not why and c in joined and (x['kind'] == 'cut' or joined[c] == m):   # an exit in a later month is an exit on any count
             why = 'joined'
     if value is not None and value < FIRST_MIN_CR:
         why = 'small'

@@ -644,6 +644,42 @@ class Audit:
         # a company listed in the window files its first count after the next quarter-end; only an older one without a count is a fault
         self.check(t, 'no share count, though not newly listed', E, num(E['pct_of_company']).isna() & ~E['listed_new'].fillna(False).astype(bool), c)
 
+    def t_mf_moves(self):
+        """Purchases and sales that were neither (28 Dec 2026): futures read as shares, shares no one could trade, one share under two ISINs, selling explained away."""
+        t, C, H = 'mf_changes', self.read('clean/current/mf_changes.parquet'), self.read('clean/current/mf_holdings.parquet')
+        c = ['amc', 'month', 'isin', 'shares_before', 'shares', 'change', 'traded_from']
+        px, end = self.prices(), pd.to_datetime(C['month'].astype(str) + '-01') + pd.offsets.MonthEnd(0)
+        if px is not None:
+            first = day(px['date']).groupby(px['isin'].astype(str).str[3:7]).min()
+            f = C['isin'].astype(str).str[3:7].map(first)
+            allotted = num(C['gross_before']).eq(0) & (f - end).dt.days.le(10)      # a public issue allotted days before it lists is paid for
+            self.check(t, 'bought or sold in a share that had not traded yet', C.assign(traded_from=f), f.gt(end) & num(C['change']).ne(0) & ~allotted, c, f.gt(end))
+        h = H.assign(g=num(H['shares_gross']), line=H['isin'].astype(str).str[:9])
+        x = h[h['g'].gt(.5)]
+        self.check('mf_holdings', 'one share under its old and its new ISIN in one house and month', x, x.duplicated(['amc', 'month', 'line'], keep=False), ['amc', 'month', 'isin', 'g', 'carried'])
+        x = h.sort_values('month')
+        g = x.groupby(['amc', 'isin'], observed=True)['g']
+        b, a = g.shift(), g.shift(-1)
+        self.check('mf_holdings', 'exactly doubled one month and back the next', x.assign(before=b, after=a), x['g'].eq(b * 2) & a.eq(b) & b.gt(0), ['amc', 'month', 'isin', 'before', 'g', 'after'])
+        # against what the company itself files for the house at a quarter-end: futures counted as shares show here first
+        from collectors.mf_portfolios.houses import HOUSES
+        word = lambda v: v.fillna('').astype(str).str.upper().str.extract(r'([A-Z0-9]+)', expand=False)  # noqa: E731
+        names = pd.DataFrame({'amc': [z.key for z in HOUSES if z.kind == 'mf'], 'w': word(pd.Series([z.name for z in HOUSES if z.kind == 'mf']))}).drop_duplicates('w', keep=False)
+        P = pd.concat([self.read(f'clean/current/{n}.parquet')[['isin', 'quarter_end', 'type', 'holder_name_filed', 'shares']] for n in ('public_holders', 'bse_public_holders')], ignore_index=True)
+        P = P[P['type'].astype(str).eq('mf')]
+        P = P.assign(w=word(P['holder_name_filed']), month=day(P['quarter_end']).dt.strftime('%Y-%m'), filed=num(P['shares'])).drop_duplicates(['isin', 'month', 'w', 'filed']).merge(names, on='w')
+        P = P.groupby(['amc', 'month', 'isin'], as_index=False)['filed'].sum()        # some companies name a house's schemes line by line
+        m = h[num(h['carried']).fillna(0).eq(0)][['amc', 'month', 'isin', 'g']].merge(P, on=['amc', 'month', 'isin']) if 'carried' in h else h[['amc', 'month', 'isin', 'g']].merge(P, on=['amc', 'month', 'isin'])
+        self.check('mf_holdings', 'a house over what the company files for it by a twentieth', m.assign(over=m['g'] / m['filed'] - 1).sort_values('over', ascending=False),
+                   (m['g'] > m['filed'] * 1.05).reindex(m.assign(over=m['g'] / m['filed'] - 1).sort_values('over', ascending=False).index), ['amc', 'month', 'isin', 'g', 'filed', 'over'])
+        E, S = self.read('clean/current/mf_entries_exits.parquet'), self.read('clean/current/mf_stock_month.parquet')
+        n = S.assign(n=num(S['total_shares'])).groupby('isin')['n'].agg(['min', 'max'])
+        e = E.assign(fewest=E['isin'].map(n['min']), most=E['isin'].map(n['max']))
+        self.check('mf_entries_exits', 'selling left out as shares joined, though the company\'s share count did not fall', e, e['left_out'].eq('joined') & (e['fewest'] > e['most'] * .95),
+                   ['amc', 'month', 'isin', 'shares_prev', 'shares_now', 'value_cr'], e['left_out'].eq('joined'))
+        gone = num(S['all_net']).ne(0) & num(S['all_houses_holding']).eq(0)
+        self.check('mf_stock_month', 'the last house sold out and the rupees are blank', S, gone & num(S['all_net_cr']).isna(), ['month', 'house_kind', 'isin', 'all_net'], gone)
+
     def t_mf_reading(self):
         t, V = 'mf_scheme_coverage', self.read('clean/current/mf_scheme_coverage.parquet')
         c = ['amc', 'month', 'schemes_read', 'equity_schemes_read', 'active_equity_read', 'amfi_equity', 'amfi_matched', 'flag']
