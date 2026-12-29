@@ -10,6 +10,7 @@ from data import store
 from screens import dashboard as dash
 from screens import facts
 from screens.ctx import looking_from
+from screens.filings_read import filing_link
 from screens.plain import common as c
 from screens.plain.evidence import frame, plural
 from ui import plain as p
@@ -250,7 +251,7 @@ def _coming(_ctx, ref_key: str) -> dict:
         now, i = c.close(ctx, r['isin']), r['isin']
         base = {'isin': i, 'sym': r['symbol'], 'name': c.name(ctx, i, r['company']), 'href': c.href(ctx, i, r['symbol'])}
         size = ', '.join(z for z in (w.rupees(r['amount']) if num(r['amount']) else '', f'{w.pct(r["pct_of_company"])} of the company' if num(r['pct_of_company']) else '') if z)
-        file = f'<p class="t"><a href="{esc(str(r["file_url"]))}" target="_blank" rel="noopener">The company’s filing</a></p>' if r.get('file_url') else ''
+        file = f'<p class="t"><a href="{esc(filing_link(r["file_url"], r.get("filed_on")))}" target="_blank" rel="noopener">The company’s filing</a></p>' if r.get('file_url') else ''
         go = p.btn(base['href'], 'Open ' + base['name']) if base['href'] else ''
         if r['kind'] == 'qip':
             if r['state'] != 'open' or (ref - r['_o']).days > 14:
@@ -318,7 +319,7 @@ def offers():
             if e['buying']:
                 body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
             if e['soon'] or e['buying'] or e['sale']:
-                body += p.note('From each company’s own filing on NSE. Companies listed only on BSE are not in these lists yet.')
+                body += p.note('From each company’s own filing on NSE, or on BSE where it is listed only there.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)

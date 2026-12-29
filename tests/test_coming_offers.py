@@ -151,3 +151,39 @@ def test_the_legal_limit_is_not_the_size():
     assert t['max_price'] == 1250 and t['pct_of_company'] is None
     t = c.read_buyback(MARKET + ' This is within 25% of the total paid-up equity capital.')
     assert t['shares'] == 1.68e6 and t['pct_of_company'] is None
+
+
+def _bse(*rows):
+    return pd.DataFrame([{'event_id': f'bse:{i}', 'bse_code': code, 'company': 'Blue Tex Ltd', 'subcategory': sub, 'subject': f'Blue Tex Ltd - {code} - {subj}', 'headline': head, 'file_url': f'b/{i}',
+                          'broadcast_at': at + '+05:30', 'raw_json': '{"MORE": "%s"}' % more} for i, (code, at, sub, subj, head, more) in enumerate(rows)])
+
+
+SEC = pd.DataFrame({'isin': ['INB', 'INN'], 'bse_code': ['506981', '500325'], 'nse_symbol': [None, 'REL']})
+
+
+def test_a_company_listed_only_on_bse_is_read_from_bse():
+    # the headings of Bluechip Tex's buyback, Oct to Dec 2026
+    raw = _bse(('506981', '2026-10-26T16:11:00', 'Board Meeting', 'Board Meeting Intimation for Results', 'the meeting is scheduled', 'and to consider the Buyback'),
+               ('506981', '2026-10-30T16:11:00', 'Outcome of Board Meeting', 'Board Meeting Outcome', 'With reference to the subject', ''),
+               ('506981', '2026-12-03T16:19:00', 'Record Date', 'Intimation Of Record Date', 'Pursuant to SEBI (Buyback) Regulations, 2018', ''),
+               ('506981', '2026-11-03T16:19:00', 'Reg. 32 (1), (3) - Statement of Deviation & Variation', 'Statement', 'Use of QIP money', ''),
+               ('500325', '2026-12-03T16:19:00', 'General', 'Buyback', 'x', ''))
+    a = job.bse_only(raw, SEC)
+    assert list(a['event_id']) == ['bse:1', 'bse:2'] and set(a['isin']) == {'INB'} and set(a['symbol']) == {'506981'}   # no notice, no old money, no NSE company
+    files = {'b/1': VOTE, 'b/2': 'The Board has fixed Wednesday, December 30, 2026 as the record date for the purpose of the Buyback.'}
+    _, t, n = job.run(a, None, '2026-12-29', lambda u: files[u], lambda d, limit=None: (d.ljust(300, '.'), []), sleep=lambda s: None)
+    assert len(t) == 1 and (t.at[0, 'state'], t.at[0, 'price'], t.at[0, 'record_date'], t.at[0, 'filed_on']) == ('coming', 220, pd.Timestamp('2026-12-30'), pd.Timestamp('2026-10-30'))
+    nse = t.assign(symbol='V', announced_on=pd.Timestamp('2026-12-01'))
+    assert list(job.both(nse, t)['symbol']) == ['V', '506981'] and len(job.both(nse, t.iloc[:0])) == 1
+
+
+def test_a_refusal_by_bse_keeps_what_nse_gave():
+    class No(Exception):
+        response = type('R', (), {'status_code': 403})
+
+    def refuse(_):
+        raise No
+    a = job.bse_only(_bse(('506981', '2026-12-03T16:19:00', 'General', 'Buyback approved', 'x', '')), SEC)
+    old = pd.DataFrame([{'event_id': 'nse:1', 'version': c.VERSION, 'status': 'ok', 'tries': 1}])
+    reads, t, n = job.run(a, old, '2026-12-29', refuse, None, sleep=lambda s: None)
+    assert n['refused'] == 403 and list(reads['event_id']) == ['nse:1']

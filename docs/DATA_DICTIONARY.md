@@ -30,7 +30,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/bse_public_holders.parquet` | The same, for BSE-only companies (`public_holders`' columns plus `exchange` = `bse`) | BSE's inline XBRL of each `bse_shareholding` filing | Nightly (R2 Storage Write) |
 | `clean/current/tradability.parquet` | One ISIN (NSE equity series, or on an NSE surveillance list) | NSE `/api/reportASM`, `/api/reportGSM`, `/api/reportESM`, `sec_list.csv`, NSE bhavcopy | Nightly (R2 Storage Write; also Tradability flags) |
 | `clean/current/tenders.parquet` | One tender offer (buyback, takeover, delisting) | NSE `/api/liveTenderPast-issues` + `liveTenderActive-issues` | Daily |
-| `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE (`insiders_clean/coming.py`) | Daily, twice |
+| `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
 | `clean/current/buybacks.parquet` | One buyback, with price and route | tenders + daily buyback reports + corporate actions (`insiders_clean/buybacks.py`) | Daily |
 
@@ -212,7 +212,7 @@ market), open (a QIP, at most 14 days), over, dropped. `price` (tender) or `max_
 `record_date`, `last_day_to_buy` (the trading day before the record date: a trade settles in one), `needs_holders_vote`, `owners_take_part`
 (blank when the filing does not say), `floor_price`, `max_discount` (%), `issue_price` (once closed), `read` and `reason` (why a filing or a figure
 is not shown), `file_url`. A tender price is kept only when price x shares is the amount the filing names, within 3%. What each filing said is in
-`archive/coming_offers/reads.parquet`; its text is not kept. NSE only: a company listed on BSE alone is missing.
+`archive/coming_offers/reads.parquet`; its text is not kept. Companies listed on BSE alone are in it from 30 Dec 2026, their `symbol` being BSE's code.
 
 ### daily_buybacks — daily buyback reports
 
