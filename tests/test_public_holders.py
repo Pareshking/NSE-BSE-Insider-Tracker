@@ -337,3 +337,15 @@ def test_a_holder_diluted_by_an_issue_did_nothing():
 def test_shares_up_and_share_of_the_company_down_for_no_known_reason_is_unknown():
     c = ph.changes(_two('MERGED', [('a', (5_671_846, 3.59), (8_638_840, 2.19)), ('b', (4_460_697, 2.83), (5_375_012, 1.36))]))
     assert set(c['change']) == {'unknown'} and c['shares_change'].isna().all()
+
+
+def test_one_bse_filing_kept_under_the_code_and_the_name_is_one_filing():
+    """Bright Outdoor, September 2026: the same filing stood under 543831 and BRIGHTOUTD, and its holders were summed twice over."""
+    from collectors.bse.events import by_code
+    q3 = parsers.parse_shp_public_holders(pub('ITC_2026Q3'))[0]
+    a = ph.holder_rows(q3, {**filing('a', '543831', '2026-09-30', '2026-10-30'), 'record_id': '543831:131.00'}, 'ok', 'sha', 'r')
+    b = ph.holder_rows(q3, {**filing('b', 'BRIGHTOUTD', '2026-09-30', '2026-10-30'), 'record_id': '543831:131.01'}, 'ok', 'sha', 'r')
+    assert ph.clean_holders([a, b])[1]['filings'] == 2
+    t, rep = ph.clean_holders([by_code(a), by_code(b)])
+    assert rep['filings'] == 1 and set(t['event_id']) == {'b'} and set(t['symbol']) == {'543831'}
+    assert by_code(a.assign(record_id='x'))['symbol'].eq('543831').all()       # no code in the number: left as it is
