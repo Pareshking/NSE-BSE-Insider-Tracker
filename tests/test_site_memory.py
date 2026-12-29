@@ -66,3 +66,35 @@ def test_bytes_fetched_ahead_of_a_change_are_dropped(store, monkeypatch):
     monkeypatch.setattr(store, '_FETCHED', {'artifacts/a': [b'old', 1, 0]})
     assert store._tags() == {'artifacts/a': '2'}
     assert store._FETCHED == {}
+
+
+def test_the_main_pages_follow_a_new_file_without_a_restart(store, tmp_path, monkeypatch):
+    """29 Dec 2026: the tables on the site were of 29 December and the main pages still said 28 December, twenty minutes after the run."""
+    from screens import ctx
+    made = []
+
+    def build():
+        made.append(1)
+        return ctx.Ctx(**{**dict.fromkeys(ctx.Ctx.__dataclass_fields__), 'trades': pd.DataFrame({'a': [len(made)]})})
+    monkeypatch.setattr(ctx, '_shared', build)
+    put(tmp_path, 'insider_trades', {'isin': ['A']}, 10**9)
+    first = ctx.load()
+    store._tags.clear()
+    assert ctx.load() is first                       # same files: the same tables, not a second copy
+    put(tmp_path, 'insider_trades', {'isin': ['A', 'B']}, 2 * 10**9)
+    store._tags.clear()
+    assert ctx.load().trades['a'].iloc[0] == 2 and len(made) == 2
+
+
+def test_no_cached_function_hides_its_only_key():
+    """Streamlit leaves an argument whose name starts with an underscore out of the key: with nothing else to go by, the first answer stays."""
+    import ast
+    bad = []
+    for f in (ROOT / 'streamlit_app').rglob('*.py'):
+        for n in ast.walk(ast.parse(f.read_text(encoding='utf-8'))):
+            if isinstance(n, ast.FunctionDef):
+                kept = [ast.unparse(d) for d in n.decorator_list if 'cache_data' in ast.unparse(d) or 'cache_resource' in ast.unparse(d)]
+                names = [a.arg for a in n.args.posonlyargs + n.args.args + n.args.kwonlyargs]
+                if kept and names and all(a.startswith('_') for a in names) and not any('ttl' in k for k in kept):
+                    bad.append(f'{f.name}: {n.name}')
+    assert not bad

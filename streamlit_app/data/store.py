@@ -164,7 +164,7 @@ def _held() -> dict:
 _READING = threading.RLock()
 
 
-def _keep(name: str, keys, make):
+def _keep(name: str, keys, make, full=lambda new: new is not None and len(new)):
     held, want = _held(), version(keys)
     got = held.get(name)
     if got is not None and got[0] == want and time.monotonic() < got[2]:
@@ -177,7 +177,7 @@ def _keep(name: str, keys, make):
         del got
         new = make()
         # Nothing read may be a read that failed: tried again in ten minutes, whatever the file's tag.
-        held[name] = (want, new, float('inf') if new is not None and len(new) else time.monotonic() + 600)
+        held[name] = (want, new, float('inf') if full(new) else time.monotonic() + 600)
         return new
 
 

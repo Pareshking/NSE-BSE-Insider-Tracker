@@ -1,6 +1,6 @@
 """Everything a page needs: the clean tables, the eligible insider trades and
 the 'as of' date (the latest filing in the data, never the wall clock). Built
-once per 10 minutes and shared by every visitor and page run, not copied per
+again when one of its files changed, and shared by every visitor and page run, not copied per
 run (copies per run put the site over its memory limit): pages copy a frame
 before changing it."""
 from __future__ import annotations
@@ -38,12 +38,16 @@ class Ctx:
     encumbrances: pd.DataFrame | None = None   # SAST Reg 31 events: the lender on the pledge rows
 
 
+def _now() -> pd.Timestamp:
+    return pd.Timestamp.now(tz='Asia/Kolkata')
+
+
 def looking_from(ctx: Ctx, now=None) -> pd.Timestamp:
     """The day a page that looks ahead counts from: today in India, while the data is at most ten days behind it. `ctx.ref`
     is the last day with a filing, so on a Monday morning it is still Friday, and the Calendar called Friday's events
     "today" (28 Dec 2026). Older data (a test's fixture, a stopped collector) keeps its own last day."""
     ref = pd.Timestamp(ctx.ref).normalize()
-    day = (pd.Timestamp.now(tz='Asia/Kolkata') if now is None else pd.Timestamp(now)).tz_localize(None).normalize()
+    day = (_now() if now is None else pd.Timestamp(now)).tz_localize(None).normalize()
     return day if 0 <= (day - ref).days <= 10 else ref
 
 
@@ -62,7 +66,7 @@ def _display_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def load() -> Ctx:
-    return _shared(store.version(MADE_OF))
+    return store._keep('ctx', MADE_OF, _shared, full=lambda c: not c.trades.empty)
 
 
 # The tables below are built again when one of these files changed, not every ten minutes.
@@ -72,8 +76,14 @@ MADE_OF = tuple(dict.fromkeys(f for t in ('insider_trades', 'deals', 'shareholdi
     'artifacts/prices_summary_slim.parquet', 'artifacts/price_history.parquet', 'clean/latest.json')
 
 
-@st.cache_resource(show_spinner=False, max_entries=1)
-def _shared(_made_of: str, /) -> Ctx:
+def _shared() -> Ctx:
+    """Kept by `store._keep`, by the tags of its files. Until 29 Dec 2026 st.cache_resource kept it under an argument named `_made_of`;
+    Streamlit leaves names that start with an underscore out of the key, so the main pages showed the first copy until a restart.
+    What pages worked out from the copy before goes with it: they keep it by the last filing day, the same after a second run in a day."""
+    from screens import facts
+    st.cache_data.clear()
+    facts._day.clear()
+    facts._index.clear()
     store.prefetch()   # every object a first visit reads, from R2 at once rather than one by one
     trades = _display_columns(store.table('insider_trades'))
     elig = signals.eligible(trades) if not trades.empty else trades
