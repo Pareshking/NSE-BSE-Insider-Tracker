@@ -313,7 +313,7 @@ def listing(key: str, chips: list[tuple], df: pd.DataFrame, ph: str, meta: dict 
         text = [c for c in ('name', 'right', 'mid', 'a', 'b', 'warn', 'det', 'href') if c in x]
         x = x.assign(**{c: x[c].astype(object).where(x[c].notna(), '') for c in text})   # a blank is nothing, not 'nan'
         tail = f'{len(x):,} found' if q else labels[pick][2]
-        show((f'<p class="sm" aria-live="polite" style="margin: 8px 0">{tail}</p>' if tail else '') + head
+        show((f'<p class="sm" aria-live="polite" style="margin: 8px 0">{tail}</p>' if tail else '') + (head if 'mid' in x and x['mid'].astype(bool).any() else '')   # the heading reads the pictures under it
              + (''.join(row(r['name'], r.get('right') or '', r.get('mid') or '', r.get('a') or '', r.get('b') or '', bool(r.get('warn')), r.get('det') or '', r.get('href') or '')
                         for r in x.head(n).to_dict('records')) or '<p class="t">None match.</p>'))
         if len(x) > n and st.button(f'Show {STEP} more of {len(x) - n:,}' if len(x) - n > STEP else f'Show the other {len(x) - n}' if len(x) - n > 1 else 'Show one more', key=f'{key}_more'):
