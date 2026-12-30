@@ -4,7 +4,7 @@ Runs after the NSE announcements are collected (announcement-collect.yml), or al
 
     python scripts/coming_offers.py
 
-Reads the window's buyback and QIP filings, one at a time with a pause: from NSE, then from BSE for the companies listed only
+Reads the window's buyback and QIP filings, one at a time with a pause: from NSE, then from BSE for the companies that file only
 there. A filing already read by this
 version is not asked for again; one that failed is tried on the next runs, up to 5 times. A refusal (401, 403, 429) stops
 that exchange's reading at once and the run fails, after the table is written from what is read so far. Only the terms are kept
@@ -130,21 +130,27 @@ def announcements(r2, today) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def _bse_isin(securities: pd.DataFrame) -> dict:
-    s = securities[securities['nse_symbol'].isna() & securities['bse_code'].notna()]
-    return dict(zip(s['bse_code'].astype(str).str.replace(r'\.0$', '', regex=True), s['isin']))
+def _bse_ids(securities: pd.DataFrame, on_nse=None) -> dict:
+    """BSE code -> (ISIN, symbol) of the companies to read from BSE: those with no NSE symbol and, given `on_nse` (the symbols with any
+    filing on NSE in the window), those NSE trades but that file nothing there. Kama Holdings, 30 Dec 2026: a buyback at Rs 2,500, last
+    day to buy the next day, filed on BSE alone while NSE's list had its symbol."""
+    s = securities[securities['bse_code'].notna()]
+    s = s[s['nse_symbol'].isna() | (~s['nse_symbol'].isin(set(on_nse)) if on_nse else False)]
+    code = s['bse_code'].astype(str).str.replace(r'\.0$', '', regex=True)
+    return dict(zip(code, zip(s['isin'], s['nse_symbol'].fillna(code))))
 
 
-def bse_only(raw: pd.DataFrame, securities: pd.DataFrame) -> pd.DataFrame:
-    """BSE's announcements of companies NSE does not list, in the shape of NSE's (`symbol` is BSE's code, as the other tables have it).
+def bse_only(raw: pd.DataFrame, securities: pd.DataFrame, on_nse=None) -> pd.DataFrame:
+    """BSE's announcements of companies that do not file on NSE, in the shape of NSE's (`symbol` is NSE's, else BSE's code, as the other
+    tables have it).
     The heading of a meeting's outcome seldom says what was decided: where the company called the meeting for a buyback, the outcomes of
     the next 30 days are read as well."""
-    isin = _bse_isin(securities)
-    a = raw[raw['bse_code'].astype(str).isin(isin)].copy()
+    ids = _bse_ids(securities, on_nse)
+    a = raw[raw['bse_code'].astype(str).isin(ids)].copy()
     if a.empty:
         return pd.DataFrame(columns=ANN_COLUMNS)
-    a['symbol'] = a['bse_code'].astype(str)
-    a['isin'] = a['symbol'].map(isin)
+    code = a['bse_code'].astype(str)
+    a['symbol'], a['isin'] = code.map(lambda c: ids[c][1]), code.map(lambda c: ids[c][0])
     a['text'] = a['headline'].fillna('').astype(str) + ' ' + a['raw_json'].map(_more)
     sub, said = a['subcategory'].fillna('').astype(str), a['subject'].fillna('').astype(str) + ' ' + a['text']
     day = pd.to_datetime(a['broadcast_at'].astype(str).str[:10], errors='coerce')
@@ -163,15 +169,15 @@ def _more(raw) -> str:
         return ''
 
 
-def bse_announcements(r2, today, securities) -> pd.DataFrame:
+def bse_announcements(r2, today, securities, on_nse=None) -> pd.DataFrame:
     from clean_writer import read_parquet
     first = pd.Timestamp(today) - pd.Timedelta(days=coming.WINDOW_DAYS)
     parts = [read_parquet(r2, f'archive/announcements/bse/year={m.year}/month={m.month:02d}.parquet') for m in pd.period_range(first, today, freq='M')]
-    codes = set(_bse_isin(securities))   # a notice in one month, its outcome in the next: joined before they are read together
+    codes = set(_bse_ids(securities, on_nse))   # a notice in one month, its outcome in the next: joined before they are read together
     parts = [p[p['bse_code'].astype(str).isin(codes)] for p in parts if p is not None and len(p)]
     if not parts:
         raise SystemExit('no BSE announcements in the archive for the window: nothing written')
-    return bse_only(pd.concat(parts, ignore_index=True), securities)
+    return bse_only(pd.concat(parts, ignore_index=True), securities, on_nse)
 
 
 def todays_isin(ann: pd.DataFrame, securities: pd.DataFrame | None) -> pd.DataFrame:
@@ -191,8 +197,9 @@ def main() -> int:
     cal = json.loads(get(r2, CALENDAR_KEY) or b'{}')
     closed = [d for year in (cal.get('holidays') or {}).values() for d in year]
     sec = read_parquet(r2, 'clean/current/securities.parquet')
-    reads, table, n = run(todays_isin(announcements(r2, today), sec), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed)
-    reads, more, n['bse_only'] = run(bse_announcements(r2, today, sec), reads, today, download, text_of, sleep=lambda _: time.sleep(BSE_PAUSE), closed=closed, minutes=BSE_MINUTES)
+    nse = announcements(r2, today)
+    reads, table, n = run(todays_isin(nse, sec), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed)
+    reads, more, n['bse_only'] = run(bse_announcements(r2, today, sec, set(nse['symbol'].dropna())), reads, today, download, text_of, sleep=lambda _: time.sleep(BSE_PAUSE), closed=closed, minutes=BSE_MINUTES)
     table = both(table, more)
     n['holiday_years'] = sorted(cal.get('holidays') or {})
     put_parquet(r2, READS_KEY, reads)

@@ -319,7 +319,7 @@ def offers():
             if e['buying']:
                 body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
             if e['soon'] or e['buying'] or e['sale']:
-                body += p.note('From each company’s own filing on NSE, or on BSE where it is listed only there.')
+                body += p.note('From each company’s own filing on NSE, or on BSE where it files only there.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)

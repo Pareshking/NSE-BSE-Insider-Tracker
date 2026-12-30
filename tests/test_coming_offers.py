@@ -187,3 +187,11 @@ def test_a_refusal_by_bse_keeps_what_nse_gave():
     old = pd.DataFrame([{'event_id': 'nse:1', 'version': c.VERSION, 'status': 'ok', 'tries': 1}])
     reads, t, n = job.run(a, old, '2026-12-29', refuse, None, sleep=lambda s: None)
     assert n['refused'] == 403 and list(reads['event_id']) == ['nse:1']
+
+
+def test_a_company_with_an_nse_symbol_that_files_only_on_bse_is_read_there():
+    # Kama Holdings, 30 Dec 2026: on NSE's list of symbols, every filing on BSE
+    raw = _bse(('500325', '2026-12-28T17:00:00', 'General', 'Intimation of Record Date For Buy-Back Of Equity Shares', 'x', ''))
+    a = job.bse_only(raw, SEC, on_nse={'TCS'})
+    assert list(a['symbol']) == ['REL'] and list(a['isin']) == ['INN']
+    assert job.bse_only(raw, SEC, on_nse={'REL'}).empty and job.bse_only(raw, SEC).empty   # it files on NSE, or we cannot tell
