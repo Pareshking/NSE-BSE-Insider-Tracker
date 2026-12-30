@@ -1,5 +1,5 @@
 """Offers a company has announced and that have not run yet: buybacks before their record date (or still buying from the
-market), and share sales to institutions (QIP) that are open now. Read from the company's own filing on NSE, or on BSE where it is listed only there.
+market), and share sales to institutions (QIP) that are open now. Read from the company's own filing on NSE, or on BSE where it files only there.
 
 `buybacks` and `tenders` learn of a buyback only once its window opens, which is after the record date: too late for
 anyone who does not hold the share (Vedanta Aluminium, Rs 425, record date 29 Dec 2026: announced on 22 Dec, on no page

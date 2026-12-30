@@ -175,3 +175,9 @@ has price, shares, amount and record date; price x shares must be the amount, wh
 "shall not withdraw the buyback" is standard wording in every filing; only "no further action" or "terms be revisited" means dropped (Patanjali, 18 Dec).
 NSE's announcement list names a company by the ISIN it had before a split: rows joined on it vanish from the pages (PC Jeweller, Sudarshan, Panama, Emami on the first run). Match by today's symbol.
 Checked on 29 Dec against NSE's tender and QIP lists: 9 of 9 tender prices and 7 of 7 QIP prices agree; Jyothy Labs, raised from 215 to 240 by an addendum, was the one miss and is read now.
+
+## A company with an NSE symbol that files only on BSE (30 Dec 2026)
+
+NSE trades some 423 companies it does not list (Abbott India, Bayer CropScience, Kama Holdings): they are on its list of symbols and file
+everything on BSE. "Has an NSE symbol" is therefore no sign that its filings are on NSE. `scripts/coming_offers.py` asks whether the symbol
+has any filing on NSE in the window, and reads BSE where it has none.
