@@ -13,7 +13,7 @@ import streamlit as st
 from data import store
 
 from insiders_clean import issues as issue_clean
-from insiders_clean import signals, slim
+from insiders_clean import same_day, signals, slim
 from insiders_clean.calendar import DISCLOSURE_LIMIT_SESSIONS
 from insiders_clean.bse_events import with_bse
 
@@ -36,6 +36,7 @@ class Ctx:
     marks: dict | None = None   # ISIN -> [(day made public, side)], for the sparklines
     results: pd.DataFrame | None = None   # NSE results (columns the cards use), for the size against the last full year
     encumbrances: pd.DataFrame | None = None   # SAST Reg 31 events: the lender on the pledge rows
+    filed: pd.DataFrame | None = None   # stake filings read the same day, also in `sast` until an exchange's list has them
 
 
 def _now() -> pd.Timestamp:
@@ -72,7 +73,7 @@ def load() -> Ctx:
 # The tables below are built again when one of these files changed, not every ten minutes.
 MADE_OF = tuple(dict.fromkeys(f for t in ('insider_trades', 'deals', 'shareholding', 'bse_shareholding', 'securities', 'sast',
                                           'bse_sast', 'actions', 'bse_actions', 'meetings', 'preferential', 'rights', 'results',
-                                          'encumbrances') for f in store._files(t))) + (
+                                          'encumbrances', 'filed_stakes', 'filed_pledges') for f in store._files(t))) + (
     'artifacts/prices_summary_slim.parquet', 'artifacts/price_history.parquet', 'clean/latest.json')
 
 
@@ -95,12 +96,12 @@ def _shared() -> Ctx:
     elig, sh = with_split_factors(elig, sh, prices)
     store.give_back()
     return Ctx(trades=trades, eligible=elig, deals=deals, securities=store.table('securities'),
-               sast=with_bse(store.table('sast'), store.table('bse_sast')),
+               sast=same_day.with_filed(with_bse(store.table('sast'), store.table('bse_sast')), store.table('filed_stakes'), 'stake'),
                actions=with_bse(store.table('actions'), store.table('bse_actions')), meetings=store.table('meetings'),
                shareholding=sh,
                preferential=store.table('preferential'),
                rights=store.table('rights'), prices=prices, ref=signals.as_of(trades), latest=store.latest(),
-               marks=_marks(elig), results=store.table('results'), encumbrances=store.table('encumbrances'))
+               marks=_marks(elig), results=store.table('results'), encumbrances=same_day.with_filed(store.table('encumbrances'), store.table('filed_pledges'), 'pledge'), filed=store.table('filed_stakes'))
 
 
 def need_data(ctx: Ctx) -> bool:

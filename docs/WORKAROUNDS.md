@@ -181,3 +181,12 @@ Checked on 29 Dec against NSE's tender and QIP lists: 9 of 9 tender prices and 7
 NSE trades some 423 companies it does not list (Abbott India, Bayer CropScience, Kama Holdings): they are on its list of symbols and file
 everything on BSE. "Has an NSE symbol" is therefore no sign that its filings are on NSE. `scripts/coming_offers.py` asks whether the symbol
 has any filing on NSE in the window, and reads BSE where it has none.
+
+## A trade before the exchanges list it (30 Dec 2026)
+
+NSE's and BSE's takeover lists run one to three weeks behind, and the depositories' record did not have these trades either. The document is
+public within hours: the announcement archive has its link the same evening. `scripts/same_day_filings.py` opens it and reads three layouts (the
+Reg 29 form, the Reg 31 table, a letter with "from A shares to B shares"). What makes it safe is the form's own arithmetic: before, moved
+and after must add up, so a misread number drops the filing instead of showing a wrong one. Traps met: the form prints "open market / off-market /
+inter-se" itself, so one mention is not an answer; a scan writes 3.43.638 for 3,43,638; columns come out before their labels; the first filer is
+the company, the second the buyer, and both exchanges get both, so one trade is four documents.

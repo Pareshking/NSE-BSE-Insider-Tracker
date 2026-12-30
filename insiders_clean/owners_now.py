@@ -90,7 +90,7 @@ def pledge_events(events: pd.DataFrame | None) -> pd.DataFrame:
     e = events[events['isin'].notna() & events['encumbrance_type'].astype(str).str.contains('pledge', case=False) & events['event_type'].isin(SIGN)]
     get = lambda k: _num(e[k]) if k in e else pd.Series(float('nan'), index=e.index)  # noqa: E731
     e = e.assign(_on=pd.to_datetime(e['event_from'], errors='coerce').dt.normalize(), _pub=pd.to_datetime(e['broadcast_date'], errors='coerce').dt.normalize(), _n=_num(e['shares']),
-                 _before=get('encumbered_shares'), _after=get('post_event_holding_pct'), _who=e['promoter_id'] if 'promoter_id' in e else '', _bse=e['listed_on'].eq('bse') if 'listed_on' in e else False)
+                 _before=get('encumbered_shares'), _after=get('post_event_holding_pct'), _who=e['promoter_id'] if 'promoter_id' in e else '', _bse=(e['listed_on'].eq('bse') & ~(e['source'].eq('filing') if 'source' in e else False)) if 'listed_on' in e else False)
     e['_before'] = e['_before'].where(e['_before'].ne(e['_n']))      # BSE's form repeats the event's own shares there
     e = e.dropna(subset=['_on', '_n']).sort_values(['_on', '_pub'])
     e = e.drop_duplicates(['isin', '_who', 'event_type', '_on', '_n', '_before'], keep='last')

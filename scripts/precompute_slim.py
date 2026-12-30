@@ -25,7 +25,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from insiders_clean import adjust, basket, bse_events, cards, evidence, panel, price_jumps, slim, snapshot, track  # noqa: E402
+from insiders_clean import adjust, basket, bse_events, cards, evidence, panel, price_jumps, same_day, slim, snapshot, track  # noqa: E402
 from insiders_clean.pipeline import PRODUCT_START  # noqa: E402
 from price_coverage import load_prefix  # noqa: E402
 
@@ -238,6 +238,11 @@ def main() -> int:
             clean[table] = pd.concat([x for x in (clean.get(table), more) if x is not None and len(x)], ignore_index=True)
         except Exception as e:  # noqa: BLE001 -- as above
             print(f'history: {extra} not read ({e})')
+    try:   # and pledges read from the filing itself, until an exchange's list has them (scripts/same_day_filings.py)
+        more = pd.read_parquet(io.BytesIO(client.get_object(Bucket=bucket, Key='clean/current/filed_pledges.parquet')['Body'].read()))
+        clean['encumbrances'] = same_day.with_filed(clean.get('encumbrances'), more, 'pledge')
+    except Exception as e:  # noqa: BLE001 -- as above
+        print(f'history: filed_pledges not read ({e})')
     # Study universe (insiders_clean/universe.py, latest market cap): the site draws no other company, so no price lines
     # for one. The track record does not read it: it takes a company by its size on the day of the event.
     uni = (set(clean['universe'].loc[clean['universe']['in_universe'].astype(bool), 'isin'])

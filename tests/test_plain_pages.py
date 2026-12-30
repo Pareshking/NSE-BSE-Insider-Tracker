@@ -255,3 +255,14 @@ def test_a_share_sale_is_a_warning(site, monkeypatch):
     at, _ = draw(site, monkeypatch, 'evidence', 'warnings')
     at.pills[0].set_value('New shares on sale').run()
     assert 'from ₹13.41' in text(at) and 'opened 23 Dec' in text(at)
+
+
+def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
+    """HFCL and Edelweiss, December 2026: owners bought for weeks before an exchange's list said so."""
+    draw(site, monkeypatch, 'evidence', 'insiders')
+    from screens.ctx import load
+    from screens.plain import evidence
+    got = {r['Company']: r for r in evidence._just_filed(load())}
+    a, g = got['Alpha Pipes'], got['Golf Projects']
+    assert a['right'].endswith('bought') and a['a'].startswith('About ₹') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
+    assert g['right'].endswith('sold') and g['warn']
