@@ -266,3 +266,4 @@ def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
     a, g = got['Alpha Pipes'], got['Golf Projects']
     assert a['right'].endswith('bought') and a['a'].startswith('About ₹') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
     assert g['right'].endswith('sold') and g['warn']
+    assert not any(r.get('mid') for r in got.values())   # no price in the letter, so no picture and no 'Cheaper now' heading
