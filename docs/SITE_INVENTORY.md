@@ -677,6 +677,8 @@ _Read from http://localhost:8765 on the test folder by `scripts/site_headings.py
 | `industry` | company, dashboard, evidence_more, facts, foreign_investors, funds, funds_logic, results | – | not in the dictionary under this name |
 | `depository_trades` | facts, moves | – | not in the dictionary under this name |
 | `coming_offers` | evidence_more, filings_all | – | not in the dictionary under this name |
+| `filed_stakes` | ctx | – | not in the dictionary under this name |
+| `filed_pledges` | ctx | – | not in the dictionary under this name |
 | `fpi_sector_flows` | dashboard, evidence, foreign_investors | 5 | `auc_equity_cr` |
 <!-- /generated -->
 

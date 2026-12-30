@@ -30,6 +30,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/bse_public_holders.parquet` | The same, for BSE-only companies (`public_holders`' columns plus `exchange` = `bse`) | BSE's inline XBRL of each `bse_shareholding` filing | Nightly (R2 Storage Write) |
 | `clean/current/tradability.parquet` | One ISIN (NSE equity series, or on an NSE surveillance list) | NSE `/api/reportASM`, `/api/reportGSM`, `/api/reportESM`, `sec_list.csv`, NSE bhavcopy | Nightly (R2 Storage Write; also Tradability flags) |
 | `clean/current/tenders.parquet` | One tender offer (buyback, takeover, delisting) | NSE `/api/liveTenderPast-issues` + `liveTenderActive-issues` | Daily |
+| `clean/current/filed_stakes.parquet`, `filed_pledges.parquet` | One owner's or large holder's trade; one pledge event | the document filed on NSE or BSE that day (`insiders_clean/same_day.py`) | Daily, twice |
 | `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
 | `clean/current/buybacks.parquet` | One buyback, with price and route | tenders + daily buyback reports + corporate actions (`insiders_clean/buybacks.py`) | Daily |
@@ -213,6 +214,18 @@ market), open (a QIP, at most 14 days), over, dropped. `price` (tender) or `max_
 (blank when the filing does not say), `floor_price`, `max_discount` (%), `issue_price` (once closed), `read` and `reason` (why a filing or a figure
 is not shown), `file_url`. A tender price is kept only when price x shares is the amount the filing names, within 3%. What each filing said is in
 `archive/coming_offers/reads.parquet`; its text is not kept. Companies listed on BSE alone are in it from 30 Dec 2026, their `symbol` being BSE's code.
+
+### filed_stakes, filed_pledges — trades and pledges read from the document, the day it is filed
+
+`insiders_clean/same_day.py`, `scripts/same_day_filings.py` (30 Dec 2026), after each announcement collection. The exchanges' own takeover lists
+add a filing one to three weeks after it is public; the letters of some owners are on no list. One row a trade (`filed_stakes`, the columns of
+`sast`) or a pledge event (`filed_pledges`, the columns of `encumbrances`), with `source` 'filing' and `attachment` the document. Companies of
+Rs 100 Cr and up, filings of the last 14 days; what was read stays. Kept only where the document's own figures add up: shares before, plus or
+minus the shares moved, are the shares after; for a pledge, pledged before, plus and minus the events, is pledged after. Anything else is
+in `archive/same_day/reads.parquet` as not read, with the reason. `percent_equity_traded` and `pct_of_company` are worked out from the shares
+and the percentage filed beside the holding. The holder is the one who traded, not the group's total. `lender` is blank: the table's columns do not
+survive as text. The document's text is never kept (it holds tax numbers and addresses). The site drops a row once an exchange's list has the same
+company, number of shares and day within 4 (`same_day.with_filed`).
 
 ### daily_buybacks — daily buyback reports
 
