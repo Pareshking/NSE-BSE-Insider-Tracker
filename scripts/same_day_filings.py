@@ -52,7 +52,7 @@ def read_one(row: dict, download, text_of) -> dict:
 def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes: dict, sleep=time.sleep, clock=time.monotonic) -> tuple[pd.DataFrame, dict]:
     """(every reading so far, the counts). BSE's copy of a filing NSE's list has as well is read last: the same trade, mostly."""
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
-    done = {e for e, r in have.items() if (r.get('version') or 0) >= (same_day.GOOD_SINCE if r['status'] == 'ok' else same_day.VERSION) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
+    done = {e for e, r in have.items() if (r.get('version') or 0) >= (same_day.GOOD_SINCE.get(r.get('about'), same_day.VERSION) if r['status'] == 'ok' else same_day.VERSION) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
     n = {}
     for ex in ('nse', 'bse'):
         w = want[want['exchange'].eq(ex)] if len(want) else want

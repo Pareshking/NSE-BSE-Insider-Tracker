@@ -22,8 +22,8 @@ import re
 
 import pandas as pd
 
-VERSION = 2
-GOOD_SINCE = 1            # a filing read whole by this version or later is not opened again: only what was not read is
+VERSION = 3
+GOOD_SINCE = {'stake': 1, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
 MIN_SHARES = 100
@@ -355,7 +355,7 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
     nums = [(p, n) for p, n in counts(_no_dates(body))]
     i = 0
     while i < len(found):
-        for k in range(len(found) - i, 0, -1):
+        for k in range(1, len(found) - i + 1):   # one event at a time where each has its own total, else the fewest that share one
             got = _events(found[i:i + k], nums, body, found[i + k][0] if i + k < len(found) else len(body))
             if got:
                 out += got
@@ -380,33 +380,36 @@ NIL = re.compile(r'(?<![\w.,])(?:nil|0(?:\.0+)?|-{1,2}|–)(?![\w.,])', re.I)
 
 
 def _events(ev: list, nums: list, body: str, end: int) -> list | None:
+    """The events with their shares, where the holding pledged before, each event's own figure and the total after add up.
+    An event's figure is taken from its own row, and must be the percentage of the company printed there."""
     before = [x for x in nums if x[0] < ev[0][0]][-2:]
-    after = [x for x in nums if ev[0][1] <= x[0] < end][:3 * len(ev) + 3]   # the event's own row: a page of other owners' holdings follows
-    if not before or not after or len(ev) > 8:
+    if not before or len(ev) > 8:
+        return None
+    plain = _no_dates(body)
+    edges = [x[1] for x in ev], [x[0] for x in ev[1:]] + [end]
+    rows = [[x for x in nums if a <= x[0] < b][:4] for a, b in zip(*edges)]   # its own row: a page of other owners' holdings can follow
+    if not all(rows):
         return None
     sign = [1 if x[2] == 'Creation' else -1 for x in ev]
     starts = ([(before[-1][1], before[-2])] if len(before) == 2 else []) + [(0, before[-1])]
     for had, hold in starts:
-        if had > hold[1]:
+        pct = _pct_after(plain, hold[0], hold[1])
+        if had > hold[1] or not pct or pct > 100:
             continue
-        for ns in _picks([x[1] for x in after], len(ev)):
-            left = had + sum(s * n for s, n in zip(sign, ns))
-            rest = [x[1] for x in after]
-            for n in ns:
-                rest.remove(n)
-            if left < 0 or not (left in rest or left == 0 and had and NIL.search(body[ev[-1][1]:end])):
-                continue
-            pct = _pct_after(_no_dates(body), hold[0], hold[1])
-            if not pct or pct > 100:
-                return None
-            unit = pct / hold[1]
+        unit = pct / hold[1]
+        ns = []
+        for a, b, row in zip(*edges, rows):   # the event's figure stands before the total after it, so the first that fits its percentage
+            said = [float(m.group(1).replace(',', '.')) for m in PCT.finditer(plain[a:b])]
+            ns.append(next((n for _, n in row if not said or any(abs(n * unit - x) <= .011 for x in said)), None))
+        if None in ns:
+            continue
+        left = had + sum(k * n for k, n in zip(sign, ns))
+        rest = [n for row in rows for _, n in row]
+        for n in ns:
+            rest.remove(n)
+        if left >= 0 and (left in rest or left == 0 and had and NIL.search(plain[ev[-1][1]:end])):
             return [{'event': x[2], 'day': x[3], 'shares': n, 'pct': round(n * unit, 4), 'had': had, 'had_pct': round(had * unit, 4), 'left': left, 'left_pct': round(left * unit, 4), 'holding': hold[1]} for x, n in zip(ev, ns)]
     return None
-
-
-def _picks(ns: list, k: int, limit: int = 4000):
-    from itertools import combinations, islice
-    return islice(combinations(ns, k), limit)
 
 
 def _pledger(text: str, company: str) -> str | None:

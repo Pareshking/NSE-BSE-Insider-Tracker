@@ -259,3 +259,16 @@ Beta 29,79,278 0.74
 Gamma 5,69,64,966 14.22 | 4,48,02,734"""
     x = same_day.read_pledges(t, '2026-12-26')['events'][0]
     assert (x['event'], x['shares'], x['left'], round(x['pct'], 2)) == ('Creation', 1000000, 1200000, .25)
+
+
+def test_a_neighbours_figures_never_add_up_to_an_event():
+    # two owners swap a pledge; the second row lost its total: nothing is made from the first one's numbers
+    t = """Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding
+Alpha 1,56,49,495 13.26% 1,37,02,525 11.61% Release 18.12.2026 Pledge 9,50,000 0.80% Lender 1,27,52,525 10.81%
+Beta 1,53,50,400 13.00% 1,34,50,400 11.39% Creation 22.12.2026 Pledge 13,02,125 1.10% Lender
+Gamma 1,14,02,525 9.66% - - 1,14,02,525 9.66%"""
+    assert 'add up' in same_day.read_pledges(t, '2026-12-24')['reason']
+
+
+def test_pledges_read_by_the_earlier_rule_are_opened_again():
+    assert same_day.GOOD_SINCE['pledge'] == same_day.VERSION
