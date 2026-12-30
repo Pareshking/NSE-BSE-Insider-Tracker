@@ -1,0 +1,193 @@
+"""insiders_clean/same_day.py and scripts/same_day_filings.py: owners' trades and pledges read from the filed document. The layouts are
+those of real filings of December 2026; the people, the companies and the figures are made up."""
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'scripts')]
+import same_day_filings as job  # noqa: E402
+from insiders_clean import owners_now, same_day  # noqa: E402
+
+FORM = """Dear Sir, we enclose the disclosure received from Alpha Holdings Private Limited, a promoter group entity, in respect of its
+acquisition of 7,00,000 equity shares.
+Name of the Target Company (TC)      Alpha Pipes Limited
+Name(s) of the acquirer and Persons Acting in Concert (PAC)
+with the acquirer                    Alpha Holdings Private Limited
+Whether the acquirer belongs to Promoter/Promoter group      Yes
+Name(s) of the Stock Exchange(s) where the shares of TC are Listed   NSE and BSE
+Details of the acquisition / disposal as follows     Number   % w.r.t. total
+Before the acquisition/disposal under consideration, holding of:
+a) Shares carrying voting rights
+  Alpha Holdings Private Limited   1,00,00,000   0.65   0.62
+   PACs   43,30,44,594   28.29   26.97
+b) Shares in the nature of encumbrance   -   -   -
+e) Total (a+b+c+d)   44,30,44,594   28.94   27.59
+Details of acquisition/ sale
+a) Shares carrying voting rights acquired/ sold
+  Alpha Holdings Private Limited   7,00,000   0.05   0.04
+e) Total (a+b+c+d)   7,00,000   0.05   0.04
+After the acquisition/ sale, holding of:
+a) Shares carrying voting rights
+  Alpha Holdings Private Limited   1,07,00,000   0.70   0.66
+   PACs   43,30,44,594   28.29   26.97
+e) Total (a+b+c+d)**   44,37,44,594   28.99   27.63
+Mode of acquisition/ sale (e.g. open market/ off-market/ public  Open Market
+issue/ rights issue/ preferential allotment/ inter-se transfer etc.).
+Date of acquisition/ sale of shares/ VR or date of receipt of  December 28, 2026
+intimation of allotment of shares, whichever is applicable
+Equity share capital/ total voting capital of the TC before the said  153,06,02,463 Equity Shares
+"""
+LETTER = """Sub: Acquisition of Shares by Mr. Ravi Verma, Promoter of the Company
+We would like to inform you that Mr. Ravi Verma, Promoter, Chairman and Managing Director of the
+   Company, has purchased 6,25,000 equity shares of the Company from the open market on December 28,
+   2026. Consequently, shareholding of Mr. Ravi Verma and his family in the Company has increased from
+   24,28,08,332 equity shares (25.64 %) to 24,34,33,332 equity shares (25.71%) of the Company."""
+PLEDGE = """In compliance with Regulation 31(1), Mr. Ravi Verma, Promoter of the Company has disclosed the pledge.
+Name of the promoter or PAC on whose shares encumbrance has been   Mr. Ravi Verma (Promoter)
+created/released/invoked
+Details of the creation/release of encumbrance:
+ Promoter holding (1)  already encumbered (2)  Details of events pertaining to encumbrance (3)  Post event holding
+ Type of event (creation/ release/ invocation)  Date of creation/ release  Type (pledge/lien/non disposal undertaking/ others)
+ Ravi   3,76,75,882   67.85   80,64,100   14.52%   {rows}
+ On behalf of Promoters"""
+ONE = 'Creation  29.12.2026   Pledge   To cover margin  3,00,000   0.54%   Some Capital   83,64,100   15.06'
+TWO = 'Release   30.11.2026 | Release | 9,00,000   1.62%   Lender\n 80,64,100   14.52\n Creation | 30.11.2026 | Pledge | 9,00,000   1.62%   Lender'
+
+
+def row(**k):
+    return {'event_id': 'e1', 'symbol': 'ALPHA', 'isin': 'INE000A01011', 'company': 'Alpha Pipes Limited', 'about': 'stake', 'broadcast_at': '2026-12-28 21:48:09', 'file_url': 'https://x/a.pdf', 'exchange': 'nse', **k}
+
+
+def test_the_form_gives_the_one_who_traded_not_the_group():
+    why, s, e = same_day.read(FORM, row())
+    assert why is None and not e
+    r = s[0]
+    assert (r['acquirer_name'], r['shares_traded'], r['shares_after'], r['post_stake_pct'], r['is_promoter']) == ('Alpha Holdings Private Limited', 700000, 10700000, 0.70, True)
+    assert (r['action_type'], r['mode'], r['is_market'], r['regulation'], r['trade_date_to']) == ('Acquisition', 'Open Market', True, None, pd.Timestamp('2026-12-28'))
+    assert r['percent_equity_traded'] == pytest.approx(.0458, abs=1e-4)
+
+
+def test_a_sale_and_a_scan_with_points_for_commas():
+    t = FORM.replace('1,07,00,000', '93.00,000').replace('44,37,44,594', '44,23.44,594').replace('has disclosed', '')
+    r = same_day.read_stake(t, '2026-12-28')
+    assert (r['side'], r['shares'], r['shares_after']) == ('SELL', 700000, 9300000)
+
+
+@pytest.mark.parametrize('old, new, reason', [
+    ('1,07,00,000   0.70', '1,09,00,000   0.70', 'do not add up'),
+    ('December 28, 2026', 'December 28, 2024', 'day of the trade')])
+def test_what_does_not_add_up_is_not_read(old, new, reason):
+    t = FORM.replace(old, new).replace('44,37,44,594', '44,39,44,594') if 'add' in reason else FORM.replace(old, new)
+    why, s, e = same_day.read(t, row())
+    assert reason in why and not s and not e
+
+
+def test_the_forms_own_printed_modes_are_not_the_answer():
+    assert same_day.how(FORM) == ('Open Market', True)
+    assert same_day.how(FORM.replace('public  Open Market', 'public  Inter-se transfer by way of gift')) == ('Gift', False)
+    assert same_day.how(FORM.replace('public  Open Market', 'public  Off Market')) == ('Off Market', False)
+    assert same_day.how(FORM.replace('public  Open Market', 'public')) == (None, None)
+    assert same_day.how('Mode of acquisition / sale (e.g. open market / off-market / preferential allotment/ interse   Open Market\ntransfer etc). Date of acquisition') == ('Open Market', True)
+
+
+def test_a_plain_letter():
+    r = same_day.read_stake(LETTER, '2026-12-28 19:19', 'Alpha Pipes Limited')
+    assert (r['name'], r['side'], r['shares'], r['after_pct'], r['is_promoter'], r['is_market'], r['day_to']) == ('Ravi Verma', 'BUY', 625000, 25.71, True, True, pd.Timestamp('2026-12-28'))
+    assert same_day.read_stake(LETTER.replace('6,25,000', '6,52,000'), '2026-12-28')['reason']
+
+
+def test_pledges_are_kept_where_the_table_adds_up():
+    r = same_day.read_pledges(PLEDGE.format(rows=ONE), '2026-12-29', 'Alpha Pipes Limited')
+    assert r['reason'] is None and r['name'] == 'Ravi Verma'
+    x = r['events'][0]
+    assert (x['event'], x['kind'], x['shares'], x['left'], x['pct']) == ('Creation', 'Pledge', 300000, 8364100, pytest.approx(.5403, abs=1e-3))
+    two = same_day.read_pledges(PLEDGE.format(rows=TWO), '2026-12-08')['events']
+    assert [(x['event'], x['shares'], x['left']) for x in two] == [('Release', 900000, 8064100), ('Creation', 900000, 8064100)]
+    assert 'add up' in same_day.read_pledges(PLEDGE.format(rows=ONE.replace('83,64,100', '83,46,100')), '2026-12-29')['reason']
+    ndu = same_day.read_pledges(PLEDGE.format(rows=ONE.replace('Pledge', 'Non disposal undertaking')), '2026-12-29')
+    assert ndu['events'][0]['kind'] == 'Non-disposal undertaking'      # the heading's "(pledge/lien/..." is not the kind
+
+
+def test_which_filings_are_opened():
+    t = 'SEBI (Substantial Acquisition of Shares and Takeovers) Regulations, 2011'
+    assert same_day.about(f'Updates Disclosure under Regulation 29(2) of {t}') == 'stake'
+    assert same_day.about(f'Disclosure under Regulation 31(1) of {t}') == 'pledge'
+    assert same_day.about('Alpha has informed the Exchange regarding Acquisition of Shares by Mr. Ravi Verma, Promoter') == 'stake'
+    assert same_day.about('x', 'Disclosures under Reg. 31(1) and 31(2) of SEBI (SAST) Regulations, 2011') == 'pledge'
+    for no in ('Closure of Trading Window', f'Disclosure under Regulation 10(6) of {t}', f'Disclosure under Regulation 31(4) of {t}', 'Application under Regulation 31A for re-classification', 'Sale of land', 'Outcome of Board Meeting'):
+        assert same_day.about(no) is None, no
+
+
+def test_nothing_personal_is_kept():
+    why, s, _ = same_day.read(FORM + '\nPAN: ABCDE1234F\nHouse No. 21, Some Road, Phone 9876543210', row())
+    assert why is None and not any(x in json.dumps(s, default=str) for x in ('ABCDE1234F', 'House No', '9876543210'))
+
+
+def ann(**k):
+    return {'event_id': 'n1', 'symbol': 'ALPHA', 'isin': 'INE000A01011', 'company': 'Alpha Pipes Limited', 'subject': 'Disclosure under Regulation 29(2) of SEBI Takeover Regulations', 'text': '', 'file_url': 'https://x/n1.pdf', 'broadcast_at': '2026-12-28 21:48:09', 'exchange': 'nse', 'subcategory': '', **k}
+
+
+class Refused(Exception):
+    response = type('R', (), {'status_code': 403})()
+
+
+def test_the_run_reads_once_stops_at_a_refusal_and_keeps_one_row_a_trade():
+    want = same_day.wanted(pd.DataFrame([ann(), ann(event_id='b1', exchange='bse', file_url='https://x/b1.pdf', broadcast_at='2026-12-28 22:10:00'), ann(event_id='n2', file_url='https://x/n2.pdf', isin='INE000B01011')]), '2026-12-30')
+    asked = []
+
+    def download(url):
+        asked.append(url)
+        if 'n2' in url:
+            raise ValueError('cut off')
+        return url
+    kw = dict(minutes={'nse': 5, 'bse': 5}, sleep=lambda _: None)
+    reads, n = job.run(want, None, download, lambda d, limit=None: (FORM, []), **kw)
+    assert n['of_the_window'] == {'ok': 2, 'failed': 1} and len(asked) == 3
+    s, e, _ = job.tables(reads)
+    assert len(s) == 1 and e.empty and s['is_promoter'].all() and s['listed_on'].iloc[0] == 'nse'
+    reads, n = job.run(want, reads, download, lambda d, limit=None: (FORM, []), **kw)
+    assert len(asked) == 4 and asked[-1].endswith('n2.pdf')      # only the failed one again
+    assert reads.set_index('event_id').loc['n2', 'tries'] == 2
+
+    def refuse(url):
+        raise Refused
+    reads, n = job.run(want, None, refuse, None, **kw)
+    assert n['nse']['refused'] == 403 and n['nse']['asked'] == 1 and reads.empty
+
+
+def test_a_half_read_scan_is_not_read():
+    x = job.read_one(ann(), lambda u: b'', lambda d, limit=None: (FORM, ['pages without text: 3']))
+    assert x['status'] == 'part' and x['rows'] is None
+
+
+def stakes(**k):
+    s, _, _ = job.tables(pd.DataFrame([{'status': 'ok', 'rows': json.dumps({'stakes': same_day.read(FORM, row())[1], 'pledges': []}, default=str)}]))
+    return s.assign(**k)
+
+
+def test_a_row_goes_once_the_exchange_lists_the_trade():
+    listed = pd.DataFrame([{'symbol': 'ALPHA', 'isin': None, 'shares_acquired': 700000.0, 'trade_date_to': '2026-12-28', 'broadcast_ts': '05-Jan-2027 10:00:00'}])
+    assert len(same_day.with_filed(listed, stakes(), 'stake')) == 1                                 # NSE's list has a symbol only
+    both = same_day.with_filed(listed.assign(shares_acquired=5.0), stakes(), 'stake')
+    assert len(both) == 2 and both['broadcast_ts'].iloc[1] == '28-Dec-2026 21:48:09'                  # a day kept as text is written the list's way
+    assert len(same_day.with_filed(pd.DataFrame(), stakes(), 'stake')) == 1 and same_day.with_filed(listed, None, 'stake') is listed
+
+
+def test_owners_buying_that_the_insider_list_does_not_have():
+    t = pd.DataFrame([{'isin': 'INE000A01011', 'side': 'BUY', 'quantity': 100.0, 'trade_date_to': pd.Timestamp('2026-12-28')}])
+    x = same_day.owners_not_listed(stakes(), t, '2026-12-29')
+    assert x[['side', 'shares', 'filings']].values.tolist() == [['BUY', 700000.0, 1]] and x['people'].iloc[0] == ['Alpha Holdings Private Limited']
+    assert same_day.owners_not_listed(stakes(), t.assign(quantity=700000.0), '2026-12-29').empty
+    assert same_day.owners_not_listed(stakes(is_market=False), t, '2026-12-29').empty
+    assert same_day.owners_not_listed(None, t, '2026-12-29').empty
+
+
+def test_a_pledge_read_from_the_filing_counts_as_one_whichever_exchange():
+    _, _, e = same_day.read(PLEDGE.format(rows=ONE), row(about='pledge', exchange='bse', broadcast_at='2026-12-29 18:26:53'))
+    en = pd.DataFrame(e)
+    hold = {'INE000A01011': {'quarter_end': pd.Timestamp('2026-09-30'), 'total_shares': 55528000, 'promoter_holding_pct': 67.85, 'promoter_pledge_pct': 0.0}}
+    got = owners_now.pledges(hold, en, '2026-12-29')['INE000A01011']
+    assert got['sure'] and got['company'] == pytest.approx(.5403, abs=1e-3)

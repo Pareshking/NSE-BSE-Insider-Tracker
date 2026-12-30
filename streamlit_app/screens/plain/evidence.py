@@ -12,7 +12,7 @@ from screens import funds_logic as fl
 from screens.plain import common as c
 from ui import plain as p
 
-from insiders_clean import ideas, owners_now, participants, signals, week
+from insiders_clean import ideas, owners_now, participants, same_day, signals, week
 from insiders_clean import plain_words as w
 
 num, esc = c.num, p.esc
@@ -130,12 +130,30 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
             rows.append({'tag': tag, 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': nm, 'right': w.pct(r['pct']) + ' sold', 'a': f'{w.rupees(r["value"])} in large deals', 'b': 'No insider filing', 'warn': False,
                          'det': p.grid([('Who', c.who_line(r['names'], True)), ('Last sold', w.day(r['day'])), ('Company size', w.rupees(c.mcap(ctx, i)))]) + (p.btn(h, 'Open ' + nm) if h else ''), 'date': r['day'],
                          'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Who': ', '.join(r['names'][:6]), 'Side': 'Sold', 'Value (Rs)': r['value'], '% of company': r['pct'], 'Made public': w.day(r['day'], True)})
+    rows += _just_filed(ctx)
     agree, win = dash.convergence(ctx.eligible, ctx.ref, store.table('mf_stock_month'), _with_isin(ctx, ctx.sast), ctx.deals, facts.shared(ctx)['names'])
     for r in agree.to_dict('records') if len(agree) else []:
         with_ = [x for x in (f'funds {w.cr(r["mf_cr"])}' if r['mf'] else '', f'{w.person(r["holder_name"], 28)} raised its stake' if r['holder'] and isinstance(r['holder_name'], str) else '',
                              f'{w.person(r["deal_name"], 28)} in a large deal' if r['deal'] and isinstance(r['deal_name'], str) else '') if x]
         rows.append({'tag': 'agree', 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.cr(r['insider_cr']), 'a': esc('Also bought: ' + ', '.join(with_)), 'href': c.href(ctx, r['isin'], r['symbol']),
                      'Company': r['company'], 'Symbol': r['symbol'], 'Side': 'Bought', 'Value (Rs)': r['insider_cr'] * CR, 'Who': 'Owners and ' + ', '.join(with_)})
+    return rows
+
+
+def _just_filed(ctx) -> list[dict]:
+    """Owners' trades on the market read from the document filed the same day, that the exchanges' insider list does not have yet."""
+    rows = []
+    x = same_day.owners_not_listed(ctx.filed, ctx.trades, ctx.ref)
+    px = x['isin'].map(lambda i: num(c.close(ctx, i)))
+    x = x.assign(_v=pd.to_numeric(px, errors='coerce') * x['shares']).sort_values('_v', ascending=False, na_position='last')
+    for r in x.to_dict('records'):
+        sold, h, nm = r['side'] == 'SELL', c.href(ctx, r['isin'], r['symbol']), c.name(ctx, r['isin'], r['company'])
+        when = w.day(r['last']) if r['first'] == r['last'] else f'{w.day(r["first"])} to {w.day(r["last"])}'
+        det = [('Who', c.who_line(r['people'], True)), ('Traded', when), ('Shares', w.inr(r['shares'])), ('They hold after it', f'{r["after_pct"]:.2f}% of the company'), ('Filings', plural(int(r['filings']), 'filing')), ('Company size', w.rupees(c.mcap(ctx, r['isin'])))]
+        link = str(r['link'] or '')
+        rows.append({'tag': 'filed', 'isin': r['isin'], 'sym': r['symbol'], 'name': nm, 'right': w.pct(r['pct']) + (' sold' if sold else ' bought'), 'a': f'About {w.rupees(r["_v"])} at today’s price' if num(r['_v']) else 'No price', 'b': f'Filed {w.day(r["seen"])}', 'warn': sold,
+                     'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else '') + (f'<a class="btn alt" href="{esc(link)}" target="_blank" rel="noopener">Open the filing</a>' if link.startswith('https://') else ''), 'date': r['seen'],
+                     'Company': r['company'], 'Symbol': r['symbol'], 'Who': ', '.join(r['people'][:6]), 'Side': 'Sold' if sold else 'Bought', 'Value (Rs)': r['_v'], '% of company': r['pct'], 'Made public': w.day(r['seen'], True)})
     return rows
 
 
@@ -161,7 +179,7 @@ def insiders():
             p.show(body)
         with right:
             p.show(p.h2('Trade by trade', 'Largest first. Tap one for who and when.'))
-            p.listing('ins', [('Main', 'main', 'This week’s buys in companies of ₹450 Cr or more'), ('Cheaper now', 'below', 'The price is now under what they paid'), ('Tiny or risky', 'held', 'Very small, or with a serious warning'),
+            p.listing('ins', [('Main', 'main', 'This week’s buys in companies of ₹450 Cr or more'), ('Just filed', 'filed', 'Owners’ trades read from the company’s own letter, before the exchanges list them. The letters give no price'), ('Cheaper now', 'below', 'The price is now under what they paid'), ('Tiny or risky', 'held', 'Very small, or with a serious warning'),
                               ('Sales', 'sell', 'This week’s sales'), ('Funds bought too', 'agree', 'Insiders’ net buying since the funds’ last month began'), ('30 days', 'month', 'Every sizeable buy of 30 days'), ('30 days, sales', 'month_sell', 'Every sizeable sale of 30 days')],
                       frame(_insider_rows(ctx, k), CSV_INSIDER), 'Company or symbol', c.meta(ctx), csv='insider-trades', head=p.ladhead('Cheaper now', 'They paid or got', 'Dearer now'))
             n = d.get('buy_small', 0) + d.get('sell_small', 0)

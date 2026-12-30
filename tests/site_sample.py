@@ -139,7 +139,7 @@ def write(root: Path) -> Path:
                         'broadcast_at': pd.Timestamp(q) + pd.Timedelta(days=40), 'broadcast_date': pd.Timestamp(q) + pd.Timedelta(days=40), 'kind': 'INDAS', 'xbrl_status': 'ok', 'quarter_revenue': r * 1e7, 'quarter_total_income': r * 1e7, 'quarter_profit': p * 1e7,
                         'quarter_profit_owners': p * 1e7, 'revenue_basis': 'ind_as_revenue', 'ytd_disagrees': False, 'superseded': False, 'quarter_derived': False, 'revision': None, 'period_type': 'Quarter'})
     out('results', pd.DataFrame(res))
-    from insiders_clean import coming
+    from insiders_clean import coming, same_day
     from insiders_clean import mf_holdings as m
     houses = ['sbi', 'nippon', 'hdfc', 'icici', 'axis', 'uti', 'dsp', 'tata']
     rng = np.random.default_rng(7)
@@ -176,6 +176,14 @@ def write(root: Path) -> Path:
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),
                                        'event_date': pd.Timestamp(x), 'lender': l, 'holder_name': 'Owner Person', 'promoter_name': 'Owner Person', 'reason': 'Loan', 'post_pct_of_company': p} for n, k, p, x, l in en]))
+    # read from the document the day it was filed: an owner's buy no list has yet, and a pledge
+    fs = [('Alpha Pipes', 'Owner Person', 'Acquisition', .12, '2026-12-24'), ('Golf Projects', 'Second Owner', 'Sale', .4, '2026-12-23')]
+    out('filed_stakes', pd.DataFrame([{'event_id': f'fs{n}', 'symbol': SYM[n], 'isin': ISIN[n], 'company': n, 'target_company': n, 'transaction_date': pd.Timestamp(x), 'trade_date_from': pd.Timestamp(x), 'trade_date_to': pd.Timestamp(x), 'acquirer_name': w, 'acquirer_id': 'F1',
+                                       'is_promoter': True, 'regulation': '29(2)', 'action_type': k, 'mode': 'Open Market', 'is_market': True, 'shares_traded': SHARES[n] * q / 100, 'percent_equity_traded': q if k == 'Acquisition' else -q, 'post_stake_pct': 40.0,
+                                       'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x), 'attachment': 'https://nsearchives.nseindia.com/corporate/x.pdf', 'listed_on': 'nse', 'source': 'filing', 'held_back_reason': None, 'holder_kind': 'holder'} for n, w, k, q, x in fs]).reindex(columns=same_day.STAKE_COLUMNS))
+    out('filed_pledges', pd.DataFrame([{'event_id': 'fp1', 'symbol': SYM['Echo Solar'], 'isin': ISIN['Echo Solar'], 'company': 'Echo Solar', 'promoter_name': 'Owner Person', 'promoter_id': 'F1', 'event_type': 'Creation', 'encumbrance_type': 'Pledge', 'shares': SHARES['Echo Solar'] * .0054,
+                                        'pct_of_company': .54, 'event_from': pd.Timestamp('2026-12-24'), 'event_to': pd.Timestamp('2026-12-24'), 'encumbered_shares': 0., 'encumbered_pct': 0., 'post_event_holding': SHARES['Echo Solar'] * .0054, 'post_event_holding_pct': .54,
+                                        'reporting_date': pd.Timestamp('2026-12-24'), 'broadcast_date': pd.Timestamp('2026-12-24'), 'attachment': 'https://nsearchives.nseindia.com/corporate/y.pdf', 'listed_on': 'nse', 'source': 'filing'}]).reindex(columns=same_day.PLEDGE_COLUMNS))
     out('tradability', pd.DataFrame([{'isin': ISIN[n], 'symbol': SYM[n], 'as_of': REF, 'trade_flags': f, 'trade_flag_notes': f} for n, f in (('Golf Projects', ['5% band']), ('Echo Solar', ['5% band']), ('Lima Power', ['LT-ASM I']))]))
     lk = rd('preferential_lockins')
     out('preferential_lockins', _frame(lk, [{'app_id': 'gx', 'isin': ISIN['Golf Projects'], 'symbol': SYM['Golf Projects'], 'company': 'Golf Projects', 'allotment_date': pd.Timestamp('2026-04-06'), 'trading_approval_date': pd.Timestamp('2026-07-06'),

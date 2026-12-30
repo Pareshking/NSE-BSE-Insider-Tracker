@@ -1,0 +1,537 @@
+"""Owners' and large holders' trades and pledges read from the document filed the same day. No I/O.
+
+NSE's and BSE's own takeover lists (`sast`, `bse_sast`, `encumbrances`, `bse_encumbrances`) add a filing one to three weeks after the
+company made it public, and a plain letter ("Acquisition of Shares by ..., Promoter") is on no list at all: HFCL's owner bought on seven
+days of December 2026 and Edelweiss's on five while the pages showed nothing. The document itself is public within hours.
+
+Three layouts are read, each only where its own arithmetic holds; anything else is `not_read` with the reason, never a guess:
+
+* the Reg 29(1)/29(2) form: shares held before, moved, held after. Kept when before + moved = after (bought) or before - moved = after
+  (sold), and not both (a transfer inside one form);
+* a letter that says who bought or sold how many shares, "from A shares to B shares": kept when A and B differ by exactly that number;
+* the Reg 31(1)/31(2) table: shares held, pledged before, each event, pledged after. Kept when pledged before, plus and minus the
+  events, is pledged after.
+
+The text is never kept: it holds tax numbers and home addresses. Rows have the columns of the exchanges' lists, and `without_listed`
+drops a row once an exchange's own list (or the insider list) has the same trade.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+import pandas as pd
+
+VERSION = 1
+WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
+MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
+MIN_SHARES = 100
+
+TAKEOVER = r'takeover|\bsast\b'
+REG29 = r'29\s*\(\s*[12]\s*\)|\breg(?:ulation)?s?\.?\s*29\b'
+REG31 = r'31\s*\(\s*[12]\s*\)|\breg(?:ulation)?s?\.?\s*31\b'
+LETTER = r'(?:acquisition|purchase|disposal|sale) of (?:equity )?shares (?:by|of|from)\b.*\b(?:promoter|mr|mrs|ms|shri|smt|dr)\b|(?:pledg\w*|encumbrance) of (?:equity )?shares|(?:creation|release|invocation) of (?:pledge|encumbrance)'
+# another document, or one with no trade of its own
+OTHER = (r'trading window|31\s*A\b|re-?classif|31\s*\(\s*4\s*\)|open offer|public announcement|newspaper|code of conduct|7\s*\(\s*[123]\s*\)|insider trading\)?\s*reg'
+         r'|\b10\s*\(\s*[1567]\s*\)|regulation 10\b|annual disclosure|30\s*\(\s*[12]\s*\)|employee stock|\besop\b|sale of land|board meeting')
+
+STAKE_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'target_company', 'transaction_date', 'trade_date_from', 'trade_date_to', 'acquirer_name', 'acquirer_id', 'is_promoter', 'regulation',
+                 'action_type', 'mode', 'is_market', 'shares_traded', 'percent_equity_traded', 'shares_acquired', 'shares_sold', 'shares_after', 'pct_acquired', 'pct_sold', 'post_stake_pct',
+                 'broadcast_date', 'broadcast_ts', 'attachment', 'listed_on', 'source', 'held_back_reason', 'holder_kind']
+PLEDGE_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'promoter_name', 'promoter_id', 'event_type', 'encumbrance_type', 'lender', 'shares', 'pct_of_company', 'event_from', 'event_to',
+                  'encumbered_shares', 'encumbered_pct', 'post_event_holding', 'post_event_holding_pct', 'reporting_date', 'broadcast_date', 'attachment', 'listed_on', 'source']
+READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'exchange', 'about', 'broadcast_at', 'file_url', 'version', 'status', 'reason', 'tries']
+
+
+# ---- which filings ---------------------------------------------------------------------------------------------------------------
+
+def about(said: str, subcategory: str = '') -> str | None:
+    """'stake', 'pledge' or None, from the exchange's heading and the company's own line."""
+    s, sub = str(said or ''), str(subcategory or '')
+    if re.search(r'29\s*\(\s*[12]\s*\)', sub):
+        return 'stake'
+    if re.search(r'31\s*\(\s*1\s*\)', sub):
+        return 'pledge'
+    if sub and re.search(r'regulation 10|reg\.? ?10|31\s*\(\s*4|insider|trading window', sub, re.I):
+        return None
+    if re.search(OTHER, s, re.I):
+        return None
+    if re.search(TAKEOVER, s, re.I):
+        return 'stake' if re.search(REG29, s, re.I) else 'pledge' if re.search(REG31, s, re.I) else 'stake' if re.search(r'disclosure under sebi takeover', s, re.I) else None
+    m = re.search(LETTER, s, re.I)
+    return None if not m else 'pledge' if re.search(r'pledg|encumb', m.group(0), re.I) else 'stake'
+
+
+def wanted(ann: pd.DataFrame, today, days: int = WINDOW_DAYS) -> pd.DataFrame:
+    """The filings to read, newest first. `ann`: event_id, symbol, isin, company, subject, text, file_url, broadcast_at, exchange, subcategory."""
+    if ann.empty:
+        return ann.assign(about=[])
+    day = pd.to_datetime(ann['broadcast_at'].astype(str).str[:10], errors='coerce')
+    a = ann[day.gt(pd.Timestamp(today) - pd.Timedelta(days=days)) & ann['file_url'].astype(str).str.startswith('http')]
+    a = a.assign(about=[about(f'{s} {t}', c) for s, t, c in zip(a['subject'], a['text'], a['subcategory'])])
+    a = a[a['about'].notna()].sort_values('broadcast_at', ascending=False, kind='stable')
+    return a.drop_duplicates('event_id').reset_index(drop=True)
+
+
+# ---- the words -------------------------------------------------------------------------------------------------------------------
+
+MONTHS = {m: i for i, m in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
+_MON = r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+DATES = (re.compile(r'(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](20\d\d)(?!\d)'),
+         re.compile(rf'(?<!\d)(\d{{1,2}})\s*(?:st|nd|rd|th)?[\s,.-]*{_MON}[\s,.-]*(20\d\d)(?!\d)', re.I),
+         re.compile(rf'{_MON}\s*(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*,?\s*(20\d\d)(?!\d)', re.I))
+
+
+def dates(text: str) -> list:
+    """Every date in the text, in order of appearance."""
+    return [d for _, d in _dated(text)]
+
+
+def _dated(text: str) -> list:
+    out = []
+    for k, rule in enumerate(DATES):
+        for m in rule.finditer(text):
+            a, b, y = m.groups()
+            d, mo = (int(a), int(b)) if k == 0 else (int(a), MONTHS[b.lower()]) if k == 1 else (int(b), MONTHS[a.lower()])
+            try:
+                out.append((m.start(), pd.Timestamp(int(y), mo, d)))
+            except ValueError:
+                continue
+    return sorted(out)
+
+
+# Indian or western grouping, or six and more digits in one run; a scan's point for a comma (3.43.638) is read as a comma
+COUNT = re.compile(r'(?<![\d.,])(\d{1,3}(?:[,.] ?\d{2,3})*[,.] ?\d{3}|\d{3,12})(?![\d%])(?!\s*%)(?![.,]\d)')
+
+
+def counts(text: str) -> list:
+    """(position, whole number) of each share count; a percentage (two decimals, or a % after it) is not one."""
+    out = []
+    for m in COUNT.finditer(text):
+        raw = m.group(1).replace(' ', '')
+        if re.fullmatch(r'\d{1,3}\.\d{3}', raw):   # 12.554 is a percentage or a thousand: not knowable
+            continue
+        n = int(re.sub(r'[.,]', '', raw))
+        if n >= MIN_SHARES:
+            out.append((m.start(), n))
+    return out
+
+
+PCT = re.compile(r'(?<![\d.,])(\d{1,2}[.,]\d{1,4}|100(?:\.0+)?)\s*%?(?![\d,])')
+
+
+def _pct_after(text: str, pos: int, n: int) -> float | None:
+    """The percentage beside this count (at `pos`): the first one within the same row."""
+    m = COUNT.match(text, pos)
+    rest = text[m.end() if m else pos:][:60]
+    hit = re.match(r'[^\d]{0,40}?(\d{1,2}[.,]\d{1,4}|100(?:\.0+)?|0)\s*%?(?![\d,])', rest)
+    return float(hit.group(1).replace(',', '.')) if hit else None
+
+
+TITLE = r'(?:mr|mrs|ms|dr|shri|smt|m/s)\b\.?\s*'
+NAME_END = r'\s*(?:\(|,|;|:|\bpromoter|\bbeing\b|\bforming\b|\bthe\b|\bunder\b|\bin (?:respect|relation|terms|compliance)|\bregarding\b|\bwith\b|\bfor\b|\bhas\b|\bhave\b|\bon\b|\bpursuant\b|\bdated\b|\bwho\b|\bwhich\b|\bmanaging\b|\bchairman\b|\ba (?:promoter|member)|\n\s*\n|$)'
+
+
+def _clean_name(s: str | None, company: str = '') -> str | None:
+    s = re.sub(r'\s+', ' ', str(s or '')).strip(' .,:;|-–_*')
+    for _ in range(5):
+        s = re.sub(r'^(?:\(?\d{1,2}\)?[.)]?|and|persons?|the|acquirers?|sellers?|buyers?|promoters?|/|[-–:.]+)\s+', '', s, flags=re.I)
+        s = re.sub(rf'^{TITLE}', '', s, flags=re.I).strip(' .,:;|-–_*')
+    if not s[:1].isupper():
+        return None
+    if not 4 <= len(s) <= 70 or re.search(r'\d{3}|regulation|disclosure|exchange|sebi|name\(?s|target company|concert|@|not applicable', s, re.I) or not re.search(r'[A-Za-z]{3}', s):
+        return None
+    bare = lambda x: re.sub(r'[^a-z]|limited|ltd', '', str(x).lower())  # noqa: E731
+    if bare(s) == bare(company) or s.lower() in ('promoter', 'promoters', 'promoter group', 'members', 'the company', 'following', 'yes'):
+        return None
+    return s.title() if s.isupper() and ' ' in s else s
+
+
+def who(text: str, company: str = '') -> str | None:
+    """The person or firm the filing is about: from the form's own row, else from the covering letter."""
+    t = re.sub(r'[ \t]+', ' ', text)
+    tries = []
+    m = re.search(r'name\(?s?\)?\s*of the target company(.{0,900}?)whether\s+the', t, re.I | re.S)
+    if m:   # the rows between the company's name and "Whether the acquirer belongs to": what is left when the form's printed words go
+        left = re.sub(r'\(TC\)|name\s*\(?s?\)?\s*of\s*the\s*(?:acquirers?|sellers?)\s*(?:/\s*sellers?)?|and\s*persons?\s*acting|persons?\s*acting|in\s*concert|\(PACs?\)|with\s*the\s*(?:acquirer|seller)(?:\s*/\s*seller)?|^\s*acquirer\s*$|\bacting\b|\bconcert\b', '\n', m.group(1), flags=re.I | re.M)
+        rows = [r for r in re.split(r'\n| {3,}', left)]
+        tries += [re.sub(r'\((?:acquirer|seller|promoter)[^)]*\)?', '', r, flags=re.I) for r in rows if not re.search(r'\bPACs?\b', r)]
+    for rule in (rf'(?:received|receipt of (?:a )?disclosures?)\s+(?:\w+\s+){{0,3}}?from\s+(.{{4,90}}?){NAME_END}', rf'inform you that\s+(.{{4,80}}?){NAME_END}', rf'by\s+({TITLE}.{{4,60}}?){NAME_END}'):
+        k = re.search(rule, t, re.I | re.S)
+        tries.append(k.group(1) if k else None)
+    form = [n for n in (_clean_name(x, company) for x in tries[:-3]) if n]
+    letter = [n for n in (_clean_name(x, company) for x in tries[-3:]) if n]
+    # the letter names one person in a sentence; the form's row is cut by its columns. A fund's manager signs for the fund the form names.
+    if letter and not (form and re.search(r'management|asset|trustee|company secretary', letter[0], re.I)):
+        return letter[0]
+    return (form or letter or [None])[0]
+
+
+def promoter(text: str) -> bool | None:
+    m = re.search(r'(.{0,60})whether\s+the\s+(?:acquirers?|sellers?|person)?[^.]{0,40}?belongs?(.{0,260})', text, re.I | re.S)
+    if m:
+        box = m.group(1)[-12:] + ' ' + re.split(r'name\s*\(?s?\)?\s*of\s*the\s*stock', m.group(2), flags=re.I)[0]
+        box = re.sub(r'promoters?\s*/\s*promoters?\s*group', ' ', box, flags=re.I)
+        if re.search(r'yes', box, re.I):
+            return True
+        if re.search(r'\bnot?\b', box, re.I):
+            return False
+        if re.search(r'promoter', re.sub(r'(?:to|/)\s*promoters?|promoters?\s*group', ' ', box, flags=re.I), re.I):
+            return True
+    if re.search(r'mutual fund', text, re.I):
+        return False
+    return True if re.search(r'\ba (?:member of the )?promoter(?: group)?|,\s*(?:one of the )?promoters?\b|\(promoters?\)|part of the promoter', text, re.I) else None
+
+
+OFF = (('Gift', r'\bgift'), ('Inter-se Transfer', r'inter[ -]*-? *se\b'), ('Off Market', r'off[ -]*market'), ('Preferential Offer', r'preferential'), ('Rights Issue', r'rights? (?:issue|entitle)'),
+       ('Conversion of Warrants', r'warrant'), ('ESOP', r'\besops?\b|stock option'), ('Scheme', r'scheme of|amalgamation|demerger|arrangement'), ('Invocation of Pledge', r'invo[ck]'), ('Pledge', r'\bpledge'),
+       ('Transmission', r'transmission|inherit|\bwill\b'), ('Open Offer', r'open offer'), ('Offer for Sale', r'offer for sale|\bofs\b'), ('Buyback', r'buy ?-?back'))
+MARKET = r'open[ -]*market|on[ -]*market|market (?:purchase|sale|buy|sell)|(?:bulk|block) deal|secondary market|(?:on|through) (?:the )?(?:floor of the )?stock exchange'
+PRINTED = (r'open\s*market', r'off[ -]*market', r'public\s*issue', r'rights?\s*issue', r'preferential\s*(?:allotment|issue|offer)?', r'inter[ -]*-?\s*se\b')
+
+
+def how(text: str) -> tuple[str | None, bool | None]:
+    """(mode, on the market or not) from the form's "Mode of acquisition / sale" row, else from the letter's own sentence."""
+    m = re.search(r'(.{0,90})mode\s+of\s+(?:acqui|sale|dispos)\w*(.{0,420}?)(?:date\s+of\s+(?:acqui|sale|dispos|receipt)|salient|equity\s+share\s+capital|$)', text, re.I | re.S)
+    if m:
+        before = m.group(1).split('\n')[-1]   # a column printed before its label ends on the label's own line
+        box = re.sub(r'\s+', ' ', f'{before} {m.group(2)}')
+        if re.search(r'\be\.? ?g\b|off[ -]*market ?/|/ ?off[ -]*market', box, re.I):   # the form prints each of these once itself: only a second one is the answer
+            for p in PRINTED:
+                box = re.sub(p, ' ', box, count=1, flags=re.I)
+        for name, rule in OFF:
+            if re.search(rule, box, re.I):
+                return name, False
+        if re.search(MARKET, box, re.I):
+            return 'Open Market', True
+    letter = re.split(r'name\(?s?\)?\s*of the target company', text, flags=re.I)[0]
+    for name, rule in OFF[:3]:
+        if re.search(rule, letter, re.I):
+            return name, False
+    return ('Open Market', True) if re.search(MARKET, letter, re.I) else (None, None)
+
+
+# ---- Reg 29 and the letters ---------------------------------------------------------------------------------------------------------
+
+BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above)', re.I)
+MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
+AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:acqui|nequi|aequi|sale|dispos|transact|purchase|above)', re.I)
+FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
+
+
+def _triple(b: list, d: list, a: list) -> tuple | None:
+    """(before, moved, after, sign, position of after) with the most shares moved, where the three add up. None where a number both
+    adds and takes away, or nothing adds up."""
+    nb, na = {n: p for p, n in reversed(b)}, {n: p for p, n in reversed(a)}
+    up, down = [], []
+    for _, n in d:
+        up += [(n, x) for x in nb if x + n in na]
+        down += [(n, x) for x in nb if x - n in na]
+        if n in na and not any(x + n in na or x - n in na for x in nb):
+            up += [(n, 0)] if not nb else []
+        if n in nb and not na:
+            down.append((n, n))
+    if not up and not down or up and down and max(up)[0] == max(down)[0]:
+        return None
+    sign = 1 if not down or up and max(up)[0] > max(down)[0] else -1
+    n = max(up if sign > 0 else down)[0]
+    start = min(x for k, x in (up if sign > 0 else down) if k == n)   # the one who traded, not the group's total
+    after = start + sign * n
+    many = len({k for k, _ in up + down}) > 1
+    return start, n, after, sign, na.get(after), many
+
+
+def read_stake(text: str, filed_on, company: str = '') -> dict:
+    """The one trade in a Reg 29 filing or a letter, or {'reason': why not}."""
+    filed = pd.Timestamp(filed_on).normalize()
+    got, reason = None, 'the form’s figures do not add up'
+    for m in BEFORE.finditer(text):
+        k = MOVED.search(text, m.end())
+        f = AFTER.search(text, k.end()) if k else None
+        if not f or f.start() - m.start() > 6000:
+            continue
+        e = FORM_END.search(text, f.end())
+        end = e.start() if e and e.start() - f.end() < 3500 else f.end() + 2500
+        parts = text[m.end():k.start()], text[k.end():f.start()], text[f.end():end]
+        t = _triple(*(counts(x) for x in parts))
+        if t is None:
+            continue
+        b, n, a, sign, at, many = t
+        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'after_pct': _pct_after(parts[2], at, a) if at is not None else 0.0, 'box': text[f.end():end + 1800]}
+        break
+    if got is None:
+        got = _letter(text)
+        if got is None:
+            return {'reason': reason if BEFORE.search(text) else 'no form and no sentence that says how many shares moved'}
+    if got['sign'] > 0 and got['before'] == 0 and got['moved'] != got['after']:
+        return {'reason': reason}
+    d = re.search(r'date\s*(?:\(s\))?\s+of\s+\W*(?:acqui|sale|dispos|transact)(.{0,900}?)(?:equity\s*share\s*capital|total\s+voting|$)', got['box'], re.I | re.S)
+    near = f'{got["box"][max(0, d.start() - 60):d.start()]} {d.group(1)}' if d else got.get('sentence', '')
+    ok = lambda ds: [x for x in ds if 0 <= (filed - x).days <= MAX_AGE_DAYS]  # noqa: E731
+    days = ok(dates(near)) or (ok(dates(got['sentence'])) if got.get('sentence') else [])
+    if not days:   # the letter's sentence: "sold ... on December 10, 2026 in the open market", never the day it was received or dated
+        f = BEFORE.search(text)
+        days = ok(_said_on(text[:f.start()] if f else text))
+    if not days:
+        return {'reason': 'the day of the trade could not be read'}
+    mode, market = how(text)
+    pct, before_pct = got.get('after_pct'), got.get('before_pct')
+    if pct is None or pct > 100:
+        return {'reason': 'the share of the company held after it could not be read'}
+    moved_pct = round(got['moved'] / got['after'] * pct, 4) if got['after'] else before_pct
+    if moved_pct is None:
+        return {'reason': 'the share of the company held after it could not be read'}
+    name = who(text, company)
+    return {'reason': None, 'name': f'{name} and others' if name and got.get('many') else name, 'is_promoter': promoter(text), 'mode': mode, 'is_market': market, 'side': 'BUY' if got['sign'] > 0 else 'SELL', 'shares': got['moved'], 'shares_after': got['after'],
+            'pct': moved_pct, 'after_pct': pct, 'day_from': min(days), 'day_to': max(days)}
+
+
+def _said_on(letter: str) -> list:
+    t, out = re.sub(r'\s+', ' ', letter), []
+    for m in re.finditer(r'\bon\s+(?:the\s+)?(?=\d|[A-Z][a-z]{2})', t):
+        d, said = dates(t[m.end():m.end() + 24]), t[max(0, m.start() - 260):m.start()]
+        if d and re.search(r'purchase|acqui|\bsold\b|\bsale\b|dispos|transfer|gift|bought', said, re.I) and not re.search(r'(?:received|receipt|dated|signed|filed|submitted)\W*(?:\w+\W+){0,3}$', said, re.I):
+            out.append(d[0])
+    return out
+
+
+FROM_TO = re.compile(r'from\s+([\d,]{3,})\s+(?:equity\s+)?shares\s*\(\s*([\d.]+)\s*%\s*\)\s*to\s+([\d,]{3,})\s+(?:equity\s+)?shares\s*\(\s*([\d.]+)\s*%', re.I)
+
+
+def _letter(text: str) -> dict | None:
+    t = re.sub(r'\s+', ' ', text)
+    m = FROM_TO.search(t)
+    if not m:
+        return None
+    b, a = (int(m.group(i).replace(',', '')) for i in (1, 3))
+    said = t[max(0, m.start() - 700):m.start()]
+    n = abs(a - b)
+    if n < MIN_SHARES or not any(c == n for _, c in counts(said)):
+        return None
+    verb = re.search(r'\b(purchased?|acquired|bought)\b' if a > b else r'\b(sold|disposed|sale)\b', said, re.I)
+    s = max(said.rfind('inform you'), 0)
+    return {'before': b, 'moved': n, 'after': a, 'sign': 1 if a > b else -1, 'after_pct': float(m.group(4)), 'before_pct': float(m.group(2)), 'box': '', 'sentence': said[s:]} if verb else None
+
+
+# ---- Reg 31 -------------------------------------------------------------------------------------------------------------------------
+
+KIND = {'creat': 'Creation', 'relea': 'Release', 'invo': 'Invocation', 'revo': 'Release'}
+EVENT = re.compile(r'\b(creati\s*on|created?|relea\s*sed?|invo[ck]ati\s*on|invoked|revocation)\b', re.I)
+TABLE = re.compile(r'post\s*event|details\s+of\s+(?:the\s+)?events?|name\s+of\s+the\s+promoter', re.I)
+TABLE_END = re.compile(r'on\s+behalf\s+of|signature|\*+\s*the\s+names?\s+of\s+all|the\s+names\s+of\s+all\s+the|note\s*:', re.I)
+
+
+def read_pledges(text: str, filed_on, company: str = '') -> dict:
+    """The events of a Reg 31 table, or {'reason': why not}."""
+    if re.search(r'not\s+(?:a\s+pledge\s+of,?\s*(?:or\s+any\s+other\s+encumbrance\s+)?over|over)\s+any\s+shares\s+of', re.sub(r'\s+', ' ', text), re.I):
+        return {'reason': 'the pledge is over another company’s shares'}
+    filed = pd.Timestamp(filed_on).normalize()
+    starts = [m.start() for m in TABLE.finditer(text)]
+    if not starts:
+        return {'reason': 'no pledge table in the filing'}
+    out, unread = [], 0
+    body = text[starts[0]:]
+    e = [m.start() for m in TABLE_END.finditer(body) if m.start() > 400]
+    body = body[:e[0]] if e else body
+    found, used = [], set()
+    for m in EVENT.finditer(body):   # an event has its day beside it; the words of the heading have none, and "Release 30.11.2026 Release" is one event
+        for lo, hi in ((m.end(), m.end() + 45), (max(0, m.start() - 30), m.start())):
+            ds = [(lo + p, d) for p, d in _dated(body[lo:hi]) if lo + p not in used and 0 <= (filed - d).days <= 400]
+            if ds:
+                used.add(ds[0][0])
+                found.append((m.start(), m.end(), KIND[next(k for k in KIND if m.group(1).lower().startswith(k))], ds[0][1]))
+                break
+    if not found:
+        return {'reason': 'no pledge event with a day in the filing’s table'}
+    nums = [(p, n) for p, n in counts(_no_dates(body))]
+    i = 0
+    while i < len(found):
+        for k in range(len(found) - i, 0, -1):
+            got = _events(found[i:i + k], nums, body, found[i + k][0] if i + k < len(found) else len(body))
+            if got:
+                out += got
+                i += k
+                break
+        else:
+            unread += 1
+            i += 1
+    if unread or not out:
+        return {'reason': 'the pledge table’s figures do not add up'}
+    row = body[found[0][0]:]   # the heading names every kind itself: "(pledge/ lien/ non disposal undertaking/ others)"
+    kind = next((k for k, rule in (('Pledge', r'\bpledged?\b'), ('Non-disposal undertaking', r'non[ -]*disposal|\bndu\b'), ('Lien', r'\blien\b')) if re.search(rule, row, re.I)), 'Others')
+    name = _pledger(text, company)
+    return {'reason': None, 'name': name, 'events': [{**x, 'kind': kind} for x in out]}
+
+
+def _no_dates(s: str) -> str:
+    return DATES[0].sub(lambda m: ' ' * len(m.group(0)), s)
+
+
+NIL = re.compile(r'(?<![\w.,])(?:nil|0(?:\.0+)?|-{1,2}|–)(?![\w.,])', re.I)
+
+
+def _events(ev: list, nums: list, body: str, end: int) -> list | None:
+    before = [x for x in nums if x[0] < ev[0][0]][-2:]
+    after = [x for x in nums if ev[0][1] <= x[0] < end]
+    if not before or not after or len(ev) > 8:
+        return None
+    sign = [1 if x[2] == 'Creation' else -1 for x in ev]
+    starts = ([(before[-1][1], before[-2])] if len(before) == 2 else []) + [(0, before[-1])]
+    for had, hold in starts:
+        if had > hold[1]:
+            continue
+        for ns in _picks([x[1] for x in after], len(ev)):
+            left = had + sum(s * n for s, n in zip(sign, ns))
+            rest = [x[1] for x in after]
+            for n in ns:
+                rest.remove(n)
+            if left < 0 or not (left in rest or left == 0 and had and NIL.search(body[ev[-1][1]:end])):
+                continue
+            pct = _pct_after(_no_dates(body), hold[0], hold[1])
+            if not pct or pct > 100:
+                return None
+            unit = pct / hold[1]
+            return [{'event': x[2], 'day': x[3], 'shares': n, 'pct': round(n * unit, 4), 'had': had, 'had_pct': round(had * unit, 4), 'left': left, 'left_pct': round(left * unit, 4), 'holding': hold[1]} for x, n in zip(ev, ns)]
+    return None
+
+
+def _picks(ns: list, k: int, limit: int = 4000):
+    from itertools import combinations, islice
+    return islice(combinations(ns, k), limit)
+
+
+def _pledger(text: str, company: str) -> str | None:
+    m = re.search(r'encumbrance\s+has(.{0,200}?)(?:details\s+of|date\s+of)', text, re.I | re.S)
+    names = []
+    if m:
+        names = [re.sub(r'been|created|released|invoked|/|\((?:promoter)[^)]*\)', ' ', r, flags=re.I) for r in re.split(r'\n| {3,}', m.group(1))]
+    k = re.search(rf'({TITLE}.{{4,60}}?){NAME_END}', re.sub(r'\s+', ' ', text[text.lower().find('sir'):] if 'sir' in text.lower() else text), re.I)
+    return next((n for n in (_clean_name(x, company) for x in (*names, k.group(1) if k else None)) if n), None)
+
+
+# ---- the rows -----------------------------------------------------------------------------------------------------------------------
+
+def read(text: str, row: dict) -> tuple[str | None, list, list]:
+    """(reason it was not read or None, stake rows, pledge rows). `row`: a line of `wanted`."""
+    day = pd.Timestamp(str(row['broadcast_at'])[:19])
+    base = {'symbol': row['symbol'], 'isin': row['isin'], 'company': row['company'], 'broadcast_date': day, 'attachment': row['file_url'], 'listed_on': row['exchange'], 'source': 'filing'}
+    first, then = (_stake_rows, _pledge_rows) if row['about'] == 'stake' else (_pledge_rows, _stake_rows)
+    reason, a, b = first(text, day, base, row)
+    if reason and row['about'] == 'stake' and re.search(r'31\s*\(\s*1\s*\)', text):   # filed under the wrong heading
+        r2, a2, b2 = then(text, day, base, row)
+        return (None, a2, b2) if r2 is None else (reason, [], [])
+    return reason, a, b
+
+
+def _id(*x) -> str:
+    return hashlib.sha256('|'.join(map(str, x)).encode()).hexdigest()[:24]
+
+
+def _person_id(name) -> str | None:
+    return None if not name else 'F' + _id(re.sub(r'[^a-z0-9]', '', str(name).lower()))[:12]
+
+
+def _stake_rows(text, day, base, row):
+    x = read_stake(text, day, row['company'])
+    if x['reason']:
+        return x['reason'], [], []
+    if x['name'] is None:
+        return 'the holder’s name could not be read', [], []
+    buy = x['side'] == 'BUY'
+    reg = '29(1)' if re.search(r'29\s*\(\s*1\s*\)', text) and not re.search(r'29\s*\(\s*2\s*\)', text) else '29(2)' if re.search(r'29\s*\(\s*2\s*\)', text) else None
+    return None, [{**base, 'event_id': _id(row['event_id'], 'stake'), 'target_company': row['company'], 'transaction_date': x['day_to'], 'trade_date_from': x['day_from'], 'trade_date_to': x['day_to'], 'acquirer_name': x['name'],
+                   'acquirer_id': _person_id(x['name']), 'is_promoter': bool(x['is_promoter']), 'regulation': reg, 'action_type': 'Acquisition' if buy else 'Sale', 'mode': x['mode'], 'is_market': x['is_market'],
+                   'shares_traded': x['shares'], 'percent_equity_traded': x['pct'] if buy else -x['pct'], 'shares_acquired': x['shares'] if buy else None, 'shares_sold': None if buy else x['shares'], 'shares_after': x['shares_after'],
+                   'pct_acquired': x['pct'] if buy else None, 'pct_sold': None if buy else x['pct'], 'post_stake_pct': x['after_pct'], 'broadcast_ts': day}], []
+
+
+def _pledge_rows(text, day, base, row):
+    x = read_pledges(text, day, row['company'])
+    if x['reason']:
+        return x['reason'], [], []
+    return None, [], [{**base, 'event_id': _id(row['event_id'], 'pledge', i), 'promoter_name': x['name'], 'promoter_id': _person_id(x['name']), 'event_type': e['event'], 'encumbrance_type': e['kind'], 'lender': None, 'shares': e['shares'],
+                       'pct_of_company': e['pct'], 'event_from': e['day'], 'event_to': e['day'], 'encumbered_shares': e['had'], 'encumbered_pct': e['had_pct'], 'post_event_holding': e['left'], 'post_event_holding_pct': e['left_pct'],
+                       'reporting_date': day.normalize()} for i, e in enumerate(x['events'])]
+
+
+def tidy(stakes: pd.DataFrame, pledges: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One row a trade: the company and the buyer both file it, on both exchanges. The earliest filing stays."""
+    s = stakes.reindex(columns=STAKE_COLUMNS).sort_values('broadcast_ts', kind='stable')
+    s = s.drop_duplicates(['isin', 'shares_traded', 'action_type', 'shares_after']).drop_duplicates(['isin', 'shares_traded', 'action_type', 'trade_date_to'])
+    e = pledges.reindex(columns=PLEDGE_COLUMNS).sort_values('broadcast_date', kind='stable')
+    e = e.drop_duplicates(['isin', 'shares', 'event_type', 'event_from', 'encumbered_shares', 'post_event_holding'])
+    return s.reset_index(drop=True), e.reset_index(drop=True)
+
+
+# ---- what the exchanges' own lists have by now --------------------------------------------------------------------------------------
+
+def _keys(df: pd.DataFrame, shares) -> list:
+    """For each row, the company (its ISIN's first nine characters, and its symbol: NSE's stake list has no ISIN) with the number of shares."""
+    n = pd.to_numeric(shares, errors='coerce')
+    ids = [df[c].astype(str).str[:9] if c == 'isin' else 'S ' + df[c].astype(str) for c in ('isin', 'symbol') if c in df]
+    return [[(i, int(q)) for i in row] if pd.notna(q) else [] for q, *row in zip(n, *ids)]
+
+
+def without_listed(filed: pd.DataFrame, listed: pd.DataFrame, shares: tuple, when: str, filed_when: str, days: int = 4) -> pd.DataFrame:
+    """`filed` less the rows an exchange's list holds: the same company and number of shares, the trade within `days` days."""
+    if filed is None or filed.empty or listed is None or listed.empty or when not in listed:
+        return filed
+    ours = _keys(filed, filed[shares[0]])
+    wanted_ = {k for ks in ours for k in ks}
+    theirs = pd.to_datetime(listed[when], errors='coerce', format='mixed').tolist()
+    have: dict = {}
+    for c in shares:
+        for d, ks in zip(theirs, _keys(listed, listed[c]) if c in listed else ()):
+            for k in ks:
+                if k in wanted_ and pd.notna(d):
+                    have.setdefault(k, []).append(d)
+    gone = [any(pd.notna(d) and abs((x - d).days) <= days for k in ks for x in have.get(k, ())) for ks, d in zip(ours, pd.to_datetime(filed[filed_when], errors='coerce'))]
+    return filed[[not g for g in gone]].reset_index(drop=True)
+
+
+def with_filed(listed: pd.DataFrame, filed: pd.DataFrame | None, kind: str) -> pd.DataFrame:
+    """The exchanges' lists plus the filings read the same day that they do not have yet. `kind`: 'stake' or 'pledge'."""
+    if filed is None or filed.empty:
+        return listed
+    if kind == 'stake':
+        when = 'trade_date_to' if 'trade_date_to' in listed else 'transaction_date'
+        filed = without_listed(filed, listed, ('shares_traded', 'shares_acquired', 'shares_sold'), when, 'trade_date_to')
+    else:
+        filed = without_listed(filed, listed, ('shares',), 'event_from', 'event_from')
+    if filed.empty or listed is None or listed.empty:
+        return listed if filed.empty else filed
+    filed = filed.copy()   # a day the lists keep as text stays text, written their way
+    for c in filed.columns:
+        if c in listed and pd.api.types.is_datetime64_any_dtype(filed[c]) and not pd.api.types.is_datetime64_any_dtype(listed[c]):
+            filed[c] = filed[c].dt.strftime('%d-%b-%Y %H:%M:%S' if c == 'broadcast_ts' else '%Y-%m-%d')
+    cols = list(dict.fromkeys([*listed.columns, *filed.columns]))
+    return pd.concat([x.dropna(axis=1, how='all') for x in (listed, filed)], ignore_index=True).reindex(columns=cols)
+
+
+def owners_not_listed(filed: pd.DataFrame | None, trades: pd.DataFrame | None, ref, days: int = 30) -> pd.DataFrame:
+    """Owners' trades on the market in the filings read, which the exchanges' insider list does not have yet: one row a company and side with
+    the shares, % of the company, number of filings, first and last day traded, who, and the day made public. No price: the forms give none."""
+    cols = ['isin', 'symbol', 'company', 'side', 'shares', 'pct', 'filings', 'first', 'last', 'seen', 'people', 'after_pct', 'link']
+    if filed is None or filed.empty:
+        return pd.DataFrame(columns=cols)
+    flag = lambda c: filed[c].astype('boolean').fillna(False).astype(bool)  # noqa: E731
+    seen, ref = pd.to_datetime(filed['broadcast_ts'], errors='coerce'), pd.Timestamp(ref).normalize()
+    x = filed[flag('is_promoter') & flag('is_market') & filed['held_back_reason'].isna() & (seen > ref - pd.Timedelta(days=days)) & (seen < ref + pd.Timedelta(days=2))].copy()
+    x['side'] = x['action_type'].map({'Acquisition': 'BUY', 'Sale': 'SELL'})
+    a, b = (pd.to_datetime(x[c], errors='coerce').dt.normalize() for c in ('trade_date_from', 'trade_date_to'))
+    if trades is not None and len(trades) and {'isin', 'side', 'quantity', 'trade_date_to'} <= set(trades.columns):
+        t = trades[trades['isin'].isin(set(x['isin']))]
+        day, n = pd.to_datetime(t['trade_date_to'], errors='coerce').dt.normalize(), pd.to_numeric(t['quantity'], errors='coerce')
+        one = pd.Timedelta(days=1)
+        told = []
+        for i, side, q, lo, hi in zip(x['isin'], x['side'], x['shares_traded'], a, b):
+            m = n[t['isin'].eq(i) & t['side'].eq(side) & day.between(lo - one, hi + one)]
+            told.append(bool(m.eq(q).any() or m.sum() >= .95 * q))
+        x, a, b = (z[[not k for k in told]] for z in (x, a, b))
+    if x.empty:
+        return pd.DataFrame(columns=cols)
+    x = x.assign(_a=a, _b=b, _s=pd.to_datetime(x['broadcast_ts'])).sort_values('_s')
+    g = x.groupby(['isin', 'side'], sort=False)
+    out = g.agg(symbol=('symbol', 'last'), company=('company', 'last'), shares=('shares_traded', 'sum'), pct=('percent_equity_traded', lambda v: float(v.abs().sum())), filings=('event_id', 'nunique'), first=('_a', 'min'), last=('_b', 'max'),
+                seen=('_s', 'max'), people=('acquirer_name', lambda v: list(dict.fromkeys(v))), after_pct=('post_stake_pct', 'last'), link=('attachment', 'last')).reset_index()
+    return out[cols]
