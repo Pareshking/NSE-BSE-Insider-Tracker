@@ -199,3 +199,63 @@ def test_a_layout_is_shown_without_a_name_or_a_number_of_a_person(capsys):
     said = capsys.readouterr().out
     assert '1,07,00,000   0.70' in said and 'After the acquisition' in said
     assert not any(x in said for x in ('Ravi', 'Verma', 'verma', 'Some', 'Pune', '411001', 'ABCDE', '98765', '01234567', 'Alpha', 'mail'))
+
+
+def test_layouts_met_on_the_first_run():
+    # a buyer's warrants turned into shares: the shares row counts, not the warrants leaving theirs
+    t = FORM.replace('b) Shares in the nature of encumbrance   -   -   -\n', 'd) Warrants/ convertible securities   9,00,000   -   2.0\n').replace('e) Total (a+b+c+d)**', 'd) Warrants/ convertible securities   2,00,000   -   0.4\ne) Total (a+b+c+d)**')
+    r = same_day.read_stake(t, '2026-12-28')
+    assert (r['side'], r['shares'], r['shares_after']) == ('BUY', 700000, 10700000)
+    # a group's total, the same before and after a gift inside it
+    g = FORM.replace('1,07,00,000   0.70', '1,00,00,000   0.65').replace('44,37,44,594', '44,30,44,594')
+    assert 'inside one group' in same_day.read_stake(g, '2026-12-28')['reason']
+    # a scan that lost the row of shares moved: the difference counts only if the filing names it
+    lost = """acquisition of {} equity shares. Name of the Target Company (TC) Alpha Pipes Limited
+Name(s) of the acquirer and Persons Acting in  Ravi Verma
+Concert (PAC) with the acquirer
+Whether the acquirer belongs to Promoter group Yes
+Before the xxqui/sale under
+consideration, holding of: a) Shares 28,85,786 14.41 14.41
+Details of acquisition a) Shares ae ae
+After the acquisition, holding of: a) Shares 28,95,786 14.46 14.46
+Mode of acquisition Open Market Date of acquisition 23" December 2026 Equity share capital"""
+    r = same_day.read_stake(lost.format('10,000'), '2026-12-24', 'Alpha Pipes Limited')
+    assert (r['shares'], r['name'], r['day_to']) == (10000, 'Ravi Verma', pd.Timestamp('2026-12-23'))
+    assert same_day.read_stake(lost.format('12,000'), '2026-12-24')['reason']
+
+
+def test_other_owners_listed_after_the_event_never_make_it_add_up():
+    others = '\n'.join(f'Owner {k}   {n:,}   0.10' for k, n in enumerate(range(1_000_000, 9_000_000, 37_100)))
+    assert 'add up' in same_day.read_pledges(PLEDGE.format(rows=ONE.replace('83,64,100', '83,46,100') + '\n' + others), '2026-12-29')['reason']
+
+
+def test_an_owner_whose_name_a_scan_lost_is_still_an_owner():
+    t = FORM.replace('Alpha Holdings Private Limited', '|| ~').replace('disclosure received from || ~, a', 'disclosure of a')
+    assert same_day.read(t, row())[1][0]['acquirer_name'] == same_day.NO_NAME
+    assert 'name' in same_day.read(t.replace('group      Yes', 'group      No').replace('a promoter group entity', 'a holder'), row())[0]
+
+
+def test_three_releases_in_a_row_each_starting_from_the_last():
+    t = """In compliance with Regulation 31(2), Alpha Holdings Private Limited has disclosed the release.
+Name of the promoter or PAC on whose shares encumbrance has been created/released/invoked   Alpha Holdings Private Limited
+Details of the creation/invocation/release of encumbrance:  18.12.2026, 22.12.2026 and 24.12.2026
+Name of the promoter   holding (1)   already encumbered (2)   Details of events (3)   Post event holding
+Beta   1,56,49,495  13.26%  1,37,02,525  11.61%  -  -  -  -  1,37,02,525  11.61%
+Alpha  1,53,50,400  13.00%  1,53,50,400  13.00%  Release  18.12.2026  Pledge  9,50,000  Release  of  pledge  0.80%  Lender 1,44,00,400  12.20%
+  creation of fresh pledge over an equal number of shares by Beta
+  on  18.12.2026  1,44,00,400  12.20%  Release  22.12.2026  Pledge  9,50,000  Release  of  pledge  0.80%  Lender 1,34,50,400  11.39%
+  1,34,50,400  11.39%  Release  24.12.2026  Pledge  3,00,000  Release  of  pledge  0.25%  Lender 1,31,50,400  11.14%
+Signature"""
+    got = same_day.read_pledges(t, '2026-12-24')
+    assert got['reason'] is None, got
+    assert [(x['event'], x['shares'], x['day'].day) for x in got['events']] == [('Release', 950000, 18), ('Release', 950000, 22), ('Release', 300000, 24)]
+    assert got['events'][-1]['left'] == 13150400
+
+
+def test_a_scanned_pledge_row_with_a_clipped_word():
+    t = """Details of events  Promoter holding (1)  already encumbered (2)  (2)+(3)
+Alpha 15,45,962 0.39 2,00,000 0.05 Creatio 24/12/2026Pledge Exchange & Securities | 10,00,000 | 0.25 Limited 12,00,000 0.30
+Beta 29,79,278 0.74
+Gamma 5,69,64,966 14.22 | 4,48,02,734"""
+    x = same_day.read_pledges(t, '2026-12-26')['events'][0]
+    assert (x['event'], x['shares'], x['left'], round(x['pct'], 2)) == ('Creation', 1000000, 1200000, .25)

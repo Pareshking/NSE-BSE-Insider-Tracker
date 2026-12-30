@@ -137,7 +137,7 @@ NAME_END = r'\s*(?:\(|,|;|:|\bpromoter|\bbeing\b|\bforming\b|\bthe\b|\bunder\b|\
 def _clean_name(s: str | None, company: str = '') -> str | None:
     s = re.sub(r'\s+', ' ', str(s or '')).strip(' .,:;|-–_*')
     for _ in range(5):
-        s = re.sub(r'^(?:\(?\d{1,2}\)?[.)]?|and|persons?|the|acquirers?|sellers?|buyers?|promoters?|/|[-–:.]+)\s+', '', s, flags=re.I)
+        s = re.sub(r'^(?:\(?\d{1,2}\)?[.)]?|and|in|with|persons?|the|acquirers?|sellers?|buyers?|promoters?|/|[-–:.]+)[\s:–-]+', '', s, flags=re.I)
         s = re.sub(rf'^{TITLE}', '', s, flags=re.I).strip(' .,:;|-–_*')
     if not s[:1].isupper():
         return None
@@ -215,7 +215,7 @@ def how(text: str) -> tuple[str | None, bool | None]:
 
 # ---- Reg 29 and the letters ---------------------------------------------------------------------------------------------------------
 
-BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^\n]{0,60}?(?:consideration|holding))', re.I)
+BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^:]{0,60}?(?:consideration|holding))', re.I)
 MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
 AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
 FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
@@ -255,8 +255,10 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
         e = FORM_END.search(text, f.end())
         end = e.start() if e and e.start() - f.end() < 3500 else f.end() + 2500
         parts = text[m.end():k.start()], text[k.end():f.start()], text[f.end():end]
-        # the shares themselves first: warrants turned into shares leave one row and enter another
-        t = _triple(*(counts(re.split(r'warrants?\s*/', x, flags=re.I)[0]) for x in parts)) or _triple(*(counts(x) for x in parts))
+        # the shares themselves first: warrants turned into shares leave one row and enter another. Last, where a scan lost the number moved
+        # in its row: the difference between before and after, if the filing names that very number anywhere
+        own = [counts(re.split(r'warrants?\s*/', x, flags=re.I)[0]) for x in parts]
+        t = _triple(*own) or _triple(*(counts(x) for x in parts)) or (_triple(own[0], counts(text), own[2]) if not own[1] and len({n for _, n in own[0]}) == 1 == len({n for _, n in own[2]}) else None)
         if t is None:
             if same := {n for _, n in counts(parts[0])} & {n for _, n in counts(parts[2])}:
                 reason = 'the holding named is the same before and after: a transfer inside one group' if max(same) == max(n for _, n in counts(parts[0])) else reason
@@ -321,9 +323,9 @@ def _letter(text: str) -> dict | None:
 # ---- Reg 31 -------------------------------------------------------------------------------------------------------------------------
 
 KIND = {'creat': 'Creation', 'relea': 'Release', 'invo': 'Invocation', 'revo': 'Release'}
-EVENT = re.compile(r'\b(creati\s*on|created?|relea\s*sed?|invo[ck]ati\s*on|invoked|revocation)\b', re.I)
-TABLE = re.compile(r'post\s*event|details\s+of\s+(?:the\s+)?events?|name\s+of\s+the\s+promoter', re.I)
-TABLE_END = re.compile(r'on\s+behalf\s+of|signature|\*+\s*the\s+names?\s+of\s+all|the\s+names\s+of\s+all\s+the|note\s*:', re.I)
+EVENT = re.compile(r'\b(creati\s*on|created?|creat\w{0,4}|relea\s*sed?|invo[ck]ati\s*on|invoked|revocation)\b', re.I)
+TABLE = re.compile(r'post\s*event|details\s+of\s+(?:the\s+)?events?|name\s+of\s+the\s+promoter|\(2\)\s*\+\s*\(3\)|already\s+encumbered', re.I)
+TABLE_END = re.compile(r'on\s+behalf\s+of|disclosure\s+of\s+reasons?|signature|\*+\s*the\s+names?\s+of\s+all|the\s+names\s+of\s+all\s+the|note\s*:', re.I)
 
 
 def read_pledges(text: str, filed_on, company: str = '') -> dict:
@@ -340,6 +342,8 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
     body = body[:e[0]] if e else body
     found, used = [], set()
     for m in EVENT.finditer(body):   # an event has its day beside it; the words of the heading have none, and "Release 30.11.2026 Release" is one event
+        if re.match(r'\s*(?:/\s*\w+\s*)*of\s+(?:the\s+)?encumbrances?\s*:', body[m.end():m.end() + 60], re.I):
+            continue   # the heading "Details of the creation/release of encumbrance: 18.12.2026, 22.12.2026"
         for lo, hi in ((m.end(), m.end() + 45), (max(0, m.start() - 30), m.start())):
             ds = [(lo + p, d) for p, d in _dated(body[lo:hi]) if lo + p not in used and 0 <= (filed - d).days <= 400]
             if ds:
@@ -377,7 +381,7 @@ NIL = re.compile(r'(?<![\w.,])(?:nil|0(?:\.0+)?|-{1,2}|–)(?![\w.,])', re.I)
 
 def _events(ev: list, nums: list, body: str, end: int) -> list | None:
     before = [x for x in nums if x[0] < ev[0][0]][-2:]
-    after = [x for x in nums if ev[0][1] <= x[0] < end]
+    after = [x for x in nums if ev[0][1] <= x[0] < end][:3 * len(ev) + 3]   # the event's own row: a page of other owners' holdings follows
     if not before or not after or len(ev) > 8:
         return None
     sign = [1 if x[2] == 'Creation' else -1 for x in ev]
