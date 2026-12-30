@@ -23,3 +23,9 @@ def test_error_page_is_error():
 def test_blank_or_booting_is_loading():
     assert ka.page_state('') == 'loading'
     assert ka.page_state('Your app is in the oven') == 'loading'
+
+
+def test_the_redesigned_page_counts_as_awake():
+    # 29 Dec 2026: the site was up and three runs said it was not, because the new pages have no "Data to" strip
+    assert ka.page_state('Insiders\nThis week\nFilings to 29 Dec 2026. Public filings from NSE') == 'awake'
+    assert ka.page_state('Skip to main content\nInsiders\nThis week\nMy stocks') == 'loading'   # the menu alone is not a page

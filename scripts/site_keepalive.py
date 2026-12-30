@@ -3,7 +3,7 @@
 Community Cloud puts an app to sleep after 12 hours with no visitor (docs.streamlit.io, "App hibernation", read
 17 Dec 2026). A plain HTTP request does not count as a visit: the app answers a bare GET with a login redirect, and
 a visit is a browser session on the app's websocket. So this opens the site in Chromium, presses "Yes, get this app
-back up!" when the sleep page shows, waits until the app has drawn a page (the top strip's "Data to ..."), and stays
+back up!" when the sleep page shows, waits until the app has drawn a page ("Filings to ..." or the older "Data to ..."), and stays
 a little longer so the session is counted.
 
 Run by .github/workflows/site-keepalive.yml every 2 hours. Exit 0 when the site is up (awake or woken), 1 when it
@@ -30,7 +30,8 @@ def page_state(text: str) -> str:
         return 'asleep'
     if 'oh no.' in t or 'error running app' in t:
         return 'error'
-    if 'data to ' in t:      # the strip every page of the site draws first (app.py)
+    # the main pages end with "Filings to 29 Dec 2026" (from 27 Dec 2026), the older ones begin with "Data to ..."
+    if 'data to ' in t or re.search(r'filings to \d', t):
         return 'awake'
     return 'loading'
 
