@@ -29,6 +29,10 @@ on:
         required: false
         default: false
         type: boolean
+      layouts:
+        description: 'With offers_only: only show why these filed documents were not read, names masked (parts of file names, with commas)'
+        required: false
+        default: ''
   schedule:
     - cron: '15 11 * * *'  # 16:45 IST: early slot (11 Dec 2026: GitHub started crons 12-14 h late); the 3-day window takes the rest at 17:15
     - cron: '15 17 * * *'  # 22:45 IST every day (the watchdog starts it when GitHub drops it) (filings are broadcast on weekends too)
@@ -116,15 +120,17 @@ jobs:
           python -u scripts/bse_reconcile.py "${args[@]}"
       - name: Read the offers companies have announced (buybacks, share sales) from their filings
         # Both lists are in by now; one file at a time, from NSE and then from BSE for companies listed only there. Not for a history window.
-        if: always() && matrix.from == ''
+        if: always() && matrix.from == '' && !inputs.layouts
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
           python -u scripts/coming_offers.py
       - name: Read the owners' trades and pledges filed as documents (they reach the exchanges' own lists one to three weeks later)
         if: always() && matrix.from == ''   # an exchange that refused an offer's file is asked again only here, and stops at once if it refuses
+        env:
+          LAYOUTS: ${{ inputs.layouts }}
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
-          python -u scripts/same_day_filings.py
+          python -u scripts/same_day_filings.py ${LAYOUTS:+--layouts "$LAYOUTS"}
 
   # The nightly watchdog (scripts/nightly_watchdog.py), also run here as this workflow's last job (8 Dec 2026). Its
   # own cron is hours late or dropped like every schedule in this repo, and its `workflow_run` trigger fires only

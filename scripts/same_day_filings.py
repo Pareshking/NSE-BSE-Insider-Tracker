@@ -138,16 +138,50 @@ def filings(r2, today, sec: pd.DataFrame, universe: set) -> pd.DataFrame:
     return both[both['isin'].isin(universe)]
 
 
+# the printed words of the forms: every other word is masked when a layout is shown, so no name, address or tax number is printed
+FORM_WORDS = frozenset("""a an and or of the to in on by for from with as at is are be under before after holding held hold shares share carrying voting rights right details detail acquisition acquisitions acquired
+sale sold disposal disposed purchase purchased equity total capital wherever applicable number no nil na diluted target company tc name names acquirer acquirers seller sellers persons acting concert pac pacs whether
+belongs promoter promoters group yes not stock exchange exchanges listed nature encumbrance encumbered pledge lien non undertaking others otherwise than warrants convertible securities any other instrument that entitles
+receive specify each category consideration mode open market off public issue preferential allotment inter-se transfer etc date receipt intimation whichever said gift consisting divided into each paid up regulation
+disclosure disclosures sebi block deal bulk conversion secondary released invoked vr vrs post pre event events type creation release invocation reason entity favour lender table already jan feb mar apr may jun jul aug
+sep oct nov dec january february march april june july august september october november december individual trust limited private ltd pvt fund mutual e.g scheme merger amalgamation transmission""".split())
+
+
+def masked(text: str) -> str:
+    text = re.sub(r'\b[A-Z]{5}\d{4}[A-Z]\b|\b(?:\d{10}|\d{6})\b(?!,)|(?<=DIN)\W*\d+|(?<=M\. No)\W*\w+', '#', text)
+    return re.sub(r"[^\W\d_][^\s\d()/,;:|]*", lambda m: m.group(0) if m.group(0).lower().strip(".'-’") in FORM_WORDS else 'x' * min(len(m.group(0)), 4), text)
+
+
+def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.sleep) -> None:
+    """Print the form part of filings that were not read, masked: the way to see why (the text itself is never stored)."""
+    for i, p in enumerate(picks):
+        hit = reads[reads['file_url'].astype(str).str.contains(p, regex=False)]
+        if hit.empty:
+            print(f'##### {p}: not among the readings')
+            continue
+        if i:
+            sleep(PAUSE['bse'])
+        text, notes = text_of(download(hit['file_url'].iloc[0]), limit=None)
+        k = re.search(r'name\(?s?\)?\s*of the target|before\s+the|encumbrance\s+has', text, re.I)
+        lines = [re.sub(r' {3,}', '   ', x)[:170] for x in masked(text[max(0, (k.start() if k else 0) - 300):][:9000]).split('\n') if x.strip()]
+        print(f'##### {hit["symbol"].iloc[0]} {p}: {hit["reason"].iloc[0]}; {len(text)} characters, {[n for n in notes if "MB" not in n]}')
+        print('\n'.join(lines)[:4500])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--nse-minutes', type=float, default=10)
     ap.add_argument('--bse-minutes', type=float, default=12)
+    ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names, separated by commas')
     a = ap.parse_args()
     import announcement_sample
     from clean_writer import put, put_parquet, read_parquet
     from r2_writer import r2_client
     announcement_sample.log = lambda *_: None   # it prints each file's name, which can hold a person's, and this log is public
     r2, today = r2_client(), datetime.now(IST).date()
+    if a.layouts.strip():
+        layouts(read_parquet(r2, READS_KEY), [x.strip() for x in a.layouts.split(',') if x.strip()], announcement_sample.download, announcement_sample.text_of)
+        return 0
     sec, uni = read_parquet(r2, 'clean/current/securities.parquet'), read_parquet(r2, 'clean/current/universe.parquet')
     want = same_day.wanted(filings(r2, today, sec, set(uni.loc[uni['in_universe'].astype(bool), 'isin'])), today)
     reads, n = run(want, read_parquet(r2, READS_KEY), announcement_sample.download, announcement_sample.text_of, {'nse': a.nse_minutes, 'bse': a.bse_minutes})

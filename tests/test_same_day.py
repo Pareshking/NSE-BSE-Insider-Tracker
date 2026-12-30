@@ -191,3 +191,11 @@ def test_a_pledge_read_from_the_filing_counts_as_one_whichever_exchange():
     hold = {'INE000A01011': {'quarter_end': pd.Timestamp('2026-09-30'), 'total_shares': 55528000, 'promoter_holding_pct': 67.85, 'promoter_pledge_pct': 0.0}}
     got = owners_now.pledges(hold, en, '2026-12-29')['INE000A01011']
     assert got['sure'] and got['company'] == pytest.approx(.5403, abs=1e-3)
+
+
+def test_a_layout_is_shown_without_a_name_or_a_number_of_a_person(capsys):
+    t = FORM + '\nRavi Verma, House No. 21, Some Road, Pune 411001 PAN ABCDE1234F Ph 9876543210 ravi.verma@mail.com DIN: 01234567'
+    job.layouts(pd.DataFrame([{'symbol': 'ALPHA', 'reason': 'r', 'file_url': 'https://x/n1.pdf'}]), ['n1'], lambda u: b'', lambda d, limit=None: (t, []))
+    said = capsys.readouterr().out
+    assert '1,07,00,000   0.70' in said and 'After the acquisition' in said
+    assert not any(x in said for x in ('Ravi', 'Verma', 'verma', 'Some', 'Pune', '411001', 'ABCDE', '98765', '01234567', 'Alpha', 'mail'))
