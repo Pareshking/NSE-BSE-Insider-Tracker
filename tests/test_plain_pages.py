@@ -53,7 +53,7 @@ PAGES = [('home', 'render', ['One case stands out this week', 'Charlie Homes', '
          ('evidence', 'funds', ['Mutual funds bought', 'Month by month', 'One fund house']),
          ('fund_moves', 'render', ['Three fund houses new to Kilo Steel in November', 'the first time since April 2026', 'How we count', 'Bought by index funds only', 'Not compared: UTI']),
          ('evidence', 'foreign', ['Foreign money went into', 'Month by month', 'Which sectors they hold more of', 'Their large deals, day by day']),
-         ('evidence', 'deals', ['23 Dec, largest first', 'Juliet Autos', 'Who bought from whom']),
+         ('evidence', 'deals', ['23 Dec, largest first', 'Juliet Autos', 'Who bought and who sold']),
          ('evidence', 'warnings', ['owners who pledged over 90%', 'Echo Solar 94%']),
          ('evidence', 'stakes', ['2 large holders cut, 1 added', 'Lines crossed']),
          ('evidence_more', 'investors', ['Find an investor', 'Good Mutual Fund']),
@@ -184,7 +184,11 @@ def test_the_governments_sale_is_said():
 
 def test_a_deal_names_the_side_that_is_named():
     from screens.plain import evidence as e
-    assert e._between('A', 'B') == 'A bought from B' and e._between('', 'B') == 'B sold. The buyer is not named' and e._between('A', '') == 'A bought. The seller is not named'
+    assert e._between('A', 'B', 10, 10.3) == 'A bought from B' and e._between('', 'B', 0, 10) == 'B sold. The buyer is not named' and e._between('A', '', 10, 0) == 'A bought. The seller is not named'
+    # amounts that differ are two facts, not one trade (Hubtown and Dollar Industries, 29 Dec 2026)
+    assert e._between('A', 'V and 2 others', 16.8, 62.6) == 'A bought ₹16.8 Cr. V and 2 others sold ₹62.6 Cr'
+    assert e._between('D', 'S', 9.6, 8.4, ['buyer']) == 'D, an owner, bought ₹9.6 Cr. S sold ₹8.4 Cr'
+    assert e._between('D', 'S', 9, 9, ['buyer', 'seller']) == 'D, an owner, bought from S, an owner'
 
 
 def test_sebi_note_compares_on_sebis_basis():

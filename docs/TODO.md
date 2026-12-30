@@ -32,7 +32,10 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] 29 Dec: Offers shows announced buybacks before their record date, buybacks from the market and share sales open now, read from the filings (`coming_offers`); Big deals opens on the latest day; an open share sale is on Warnings.
 - [ ] The next check also looks at `coming_offers`: read again by the evening collection, PC Jeweller's sale once it closes.
 - [x] 30 Dec: `coming_offers` reads the companies listed on BSE alone too. In a year two announced a buyback (Puretrop Fruits, April; Bluechip Tex, December, under Rs 100 Cr) and none a QIP, so the page shows none today.
-- [ ] After the evening collection of 30 Dec: Bluechip Tex's December buyback in `coming_offers` against its filing (record date 9 Dec 2026).
+- [x] 30 Dec, run by hand in the morning: all 8 BSE files read, no refusal. Bluechip Tex: over, record date 9 Dec 2026, amount Rs 3.25 Cr.
+- [ ] Bluechip Tex's price: withheld, because the reader's price, shares and amount do not agree. Not on the site (under Rs 100 Cr). Look at its text when a BSE-only buyback of size appears.
+- [x] 30 Dec: Big deals said 'A bought from B' with one side's amount even when the two differ (Hubtown: Rs 62.6 Cr sold beside a buyer of Rs 16.8 Cr; PNGS Reva; Dollar). Each side now has its own amount, and an owner is called one.
+- [x] 30 Dec: SBI Mutual Fund in Dalmia Bharat, 29 Dec (Rs 263.89 Cr in the news as a purchase): NSE's file has it buying and selling the same shares at the same price, so it is rightly left out.
 - [ ] Monthly on the 11th, fund files of five houses: owner's choice.
 - [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
 - [x] 28 Dec, first real run of New and exits: 446 of November's 997 exits were houses already down to 30% before that month, listed again for a small sale with everything sold since the peak as the rupees. A cut is now told once, and rupees and % are the month's own sale. Share counts of an ISIN changed after the last month-end (Bosch) are found by company and class.

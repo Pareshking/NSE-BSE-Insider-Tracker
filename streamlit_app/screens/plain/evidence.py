@@ -532,7 +532,7 @@ def _deals(_ctx, ref_key: str) -> dict:
             pc = max(b['_p'].sum(), s['_p'].sum())
             det = [('Bought by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in bb.head(5).items()) or 'not named')), ('Sold by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in ss.head(5).items()) or 'not named'))]
             det += [('Price', f'{w.rs(paid)}, now {w.rs(now)}')] if paid else []
-            base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': f'<p class="t">{esc(_between(nm(bb), nm(ss)))}</p>', 'a': (f'{w.pct(pc)} of the company' if num(pc) else '') + (', between its own owners' if v and inside.get(i, 0) >= .8 * v else ''), 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
+            base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': f'<p class="t">{esc(_between(nm(bb), nm(ss), b["_v"].sum(), s["_v"].sum(), [o for o, q in (("buyer", b), ("seller", s)) if q["_own"].any()]))}</p>', 'a': (f'{w.pct(pc)} of the company' + ('' if _same(b['_v'].sum(), s['_v'].sum()) else ' bought' if b['_v'].sum() > s['_v'].sum() else ' sold') if num(pc) else '') + (', between its own owners' if v and inside.get(i, 0) >= .8 * v else ''), 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
                     'det': p.grid(det) + (p.btn(h, 'Open ' + c.name(ctx, i, t)) if h else ''), 'date': x['date'].max(), 'Company': t, 'Day': w.day(x['date'].max(), True), 'Value (Rs Cr)': v, 'Bought by': '; '.join(bb.head(5).index), 'Sold by': '; '.join(ss.head(5).index), 'Price': paid, 'Price now against it, %': mv}
             tags = ['all'] + (['fund'] if fund and len(b) else []) + (['own'] if s['_own'].any() else []) + (['ownb'] if b['_own'].any() else []) + (['fii'] if s['_k'].eq('Foreign funds').any() and s.loc[s['_k'].eq('Foreign funds'), '_v'].sum() >= .5 * s['_v'].sum() else [])
             out.append((base, tags))
@@ -560,8 +560,19 @@ def _deals(_ctx, ref_key: str) -> dict:
     return {'rows': rows, 'who': who, 'big': big, 'main': main, 'inside': [(c.name(ctx, i, None), float(v)) for i, v in inside.sort_values(ascending=False).items()], 'from': wk['date'].min(), 'to': end}
 
 
-def _between(buyer: str, seller: str) -> str:
-    return f'{buyer} bought from {seller}' if buyer and seller else f'{buyer} bought. The seller is not named' if buyer else f'{seller} sold. The buyer is not named'
+def _same(bought: float, sold: float) -> bool:
+    """The two sides are one trade: their amounts are within 5%."""
+    return bool(bought and sold) and abs(bought - sold) <= .05 * max(bought, sold)
+
+
+def _between(buyer: str, seller: str, bought: float, sold: float, owners=()) -> str:
+    """Who bought and who sold. The exchanges name each side on its own, never who traded with whom, so 'bought from' is said only
+    where the amounts match; else each side has its own (Hubtown, 29 Dec 2026: 62.6 Cr sold stood beside a buyer of 16.8 Cr)."""
+    buyer += ', with an owner among them,' if 'buyer' in owners and ' other' in buyer else ', an owner,' if 'buyer' in owners else ''
+    seller += ', with an owner among them,' if 'seller' in owners and ' other' in seller else ', an owner,' if 'seller' in owners else ''
+    if buyer and seller:
+        return f'{buyer} bought from {seller}'.rstrip(',') if _same(bought, sold) else f'{buyer} bought {w.cr(bought)}. {seller} sold {w.cr(sold)}'
+    return f'{buyer} bought. The seller is not named' if buyer else f'{seller} sold. The buyer is not named'
 
 
 def deals_head(ctx) -> str:
@@ -601,7 +612,7 @@ def deals():
                    + (p.note(f'{m[0]} alone is {w.cr(m[1])}, {m[2] * 100:.0f}% of that side.') if m and m[2] >= .3 else '')
                    + (p.note(f'Left out of the owners’ line: {w.cr(sum(v for _, v in d["inside"]))} that owners sold to owners of the same company' + (f', mostly {d["inside"][0][0]}.' if len(d['inside']) > 1 else f' ({d["inside"][0][0]}).')) if d.get('inside') else ''))
         with right:
-            p.show(p.h2('Who bought from whom', 'Named large deals. Traders who buy and sell the same day are left out.'))
+            p.show(p.h2('Who bought and who sold', 'Named large deals. Anyone who bought and sold the same shares in a day is left out: a trader, or a fund house moving shares between its own schemes.'))
             p.listing('dea', [('Latest day', 'day', f'{w.day(d["to"])}, largest first' if d['who'] else ''), ('Largest', 'all', 'This week, largest first'), ('Funds bought', 'fund', 'Mutual funds or insurers took half or more'), ('Owners sold', 'own', 'An owner is among the sellers'), ('Owners bought', 'ownb', 'An owner is among the buyers'), ('Foreign sold', 'fii', 'Foreign funds were half the sellers or more'),
                               ('They disagree', 'split', 'Owners bought, and others sold more, in 90 days'), ('90 days', 'q', '2% of the company or more changed hands')], frame(d['rows'], ['Company', 'Day', 'Value (Rs Cr)', 'Bought by', 'Sold by', 'Price', 'Price now against it, %']), 'Company', c.meta(ctx), csv='large-deals')
             p.show(p.full('deals-full'))
