@@ -22,7 +22,8 @@ import re
 
 import pandas as pd
 
-VERSION = 1
+VERSION = 2
+GOOD_SINCE = 1            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
 MIN_SHARES = 100
@@ -77,9 +78,9 @@ def wanted(ann: pd.DataFrame, today, days: int = WINDOW_DAYS) -> pd.DataFrame:
 
 MONTHS = {m: i for i, m in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
 _MON = r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
-DATES = (re.compile(r'(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](20\d\d)(?!\d)'),
-         re.compile(rf'(?<!\d)(\d{{1,2}})\s*(?:st|nd|rd|th)?[\s,.-]*{_MON}[\s,.-]*(20\d\d)(?!\d)', re.I),
-         re.compile(rf'{_MON}\s*(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*,?\s*(20\d\d)(?!\d)', re.I))
+DATES = (re.compile(r'(?<!\d)(\d{1,2})\s?[./-]\s?(\d{1,2})\s?[./-]\s?(20\d\s?\d)(?!\d)'),
+         re.compile(rf'(?<!\d)(\d{{1,2}})(?:\s*(?:st|nd|rd|th)|[^\s\d]{{1,3}})?[\s,.-]*{_MON}[\s,.-]*(20\d\s?\d)(?!\d)', re.I),
+         re.compile(rf'{_MON}\s*(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*,?\s*(20\d\s?\d)(?!\d)', re.I))
 
 
 def dates(text: str) -> list:
@@ -92,6 +93,7 @@ def _dated(text: str) -> list:
     for k, rule in enumerate(DATES):
         for m in rule.finditer(text):
             a, b, y = m.groups()
+            y = re.sub(r'\s', '', y)
             d, mo = (int(a), int(b)) if k == 0 else (int(a), MONTHS[b.lower()]) if k == 1 else (int(b), MONTHS[a.lower()])
             try:
                 out.append((m.start(), pd.Timestamp(int(y), mo, d)))
@@ -154,7 +156,7 @@ def who(text: str, company: str = '') -> str | None:
     m = re.search(r'name\(?s?\)?\s*of the target company(.{0,900}?)whether\s+the', t, re.I | re.S)
     if m:   # the rows between the company's name and "Whether the acquirer belongs to": what is left when the form's printed words go
         left = re.sub(r'\(TC\)|name\s*\(?s?\)?\s*of\s*the\s*(?:acquirers?|sellers?)\s*(?:/\s*sellers?)?|and\s*persons?\s*acting|persons?\s*acting|in\s*concert|\(PACs?\)|with\s*the\s*(?:acquirer|seller)(?:\s*/\s*seller)?|^\s*acquirer\s*$|\bacting\b|\bconcert\b', '\n', m.group(1), flags=re.I | re.M)
-        rows = [r for r in re.split(r'\n| {3,}', left)]
+        rows = [r for r in re.split(r'\n| {3,}|\|', left)]
         tries += [re.sub(r'\((?:acquirer|seller|promoter)[^)]*\)?', '', r, flags=re.I) for r in rows if not re.search(r'\bPACs?\b', r)]
     for rule in (rf'(?:received|receipt of (?:a )?disclosures?)\s+(?:\w+\s+){{0,3}}?from\s+(.{{4,90}}?){NAME_END}', rf'inform you that\s+(.{{4,80}}?){NAME_END}', rf'by\s+({TITLE}.{{4,60}}?){NAME_END}'):
         k = re.search(rule, t, re.I | re.S)
@@ -213,9 +215,9 @@ def how(text: str) -> tuple[str | None, bool | None]:
 
 # ---- Reg 29 and the letters ---------------------------------------------------------------------------------------------------------
 
-BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above)', re.I)
+BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^\n]{0,60}?(?:consideration|holding))', re.I)
 MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
-AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:acqui|nequi|aequi|sale|dispos|transact|purchase|above)', re.I)
+AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
 FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
 
 
@@ -253,8 +255,11 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
         e = FORM_END.search(text, f.end())
         end = e.start() if e and e.start() - f.end() < 3500 else f.end() + 2500
         parts = text[m.end():k.start()], text[k.end():f.start()], text[f.end():end]
-        t = _triple(*(counts(x) for x in parts))
+        # the shares themselves first: warrants turned into shares leave one row and enter another
+        t = _triple(*(counts(re.split(r'warrants?\s*/', x, flags=re.I)[0]) for x in parts)) or _triple(*(counts(x) for x in parts))
         if t is None:
+            if same := {n for _, n in counts(parts[0])} & {n for _, n in counts(parts[2])}:
+                reason = 'the holding named is the same before and after: a transfer inside one group' if max(same) == max(n for _, n in counts(parts[0])) else reason
             continue
         b, n, a, sign, at, many = t
         got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'after_pct': _pct_after(parts[2], at, a) if at is not None else 0.0, 'box': text[f.end():end + 1800]}
@@ -431,12 +436,17 @@ def _person_id(name) -> str | None:
     return None if not name else 'F' + _id(re.sub(r'[^a-z0-9]', '', str(name).lower()))[:12]
 
 
+NO_NAME = 'An owner, named in the filing'
+
+
 def _stake_rows(text, day, base, row):
     x = read_stake(text, day, row['company'])
     if x['reason']:
         return x['reason'], [], []
     if x['name'] is None:
-        return 'the holder’s name could not be read', [], []
+        if not x['is_promoter']:   # it may be a lender's agent, which only the name tells
+            return 'the holder’s name could not be read', [], []
+        x['name'] = NO_NAME
     buy = x['side'] == 'BUY'
     reg = '29(1)' if re.search(r'29\s*\(\s*1\s*\)', text) and not re.search(r'29\s*\(\s*2\s*\)', text) else '29(2)' if re.search(r'29\s*\(\s*2\s*\)', text) else None
     return None, [{**base, 'event_id': _id(row['event_id'], 'stake'), 'target_company': row['company'], 'transaction_date': x['day_to'], 'trade_date_from': x['day_from'], 'trade_date_to': x['day_to'], 'acquirer_name': x['name'],
