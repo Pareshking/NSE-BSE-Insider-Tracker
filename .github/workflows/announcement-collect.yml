@@ -115,7 +115,7 @@ jobs:
           args=(--days 7); [ -n "$FROM" ] && args=(--from "$FROM" --to "$TO")
           python -u scripts/bse_reconcile.py "${args[@]}"
       - name: Read the offers companies have announced (buybacks, share sales) from their filings
-        # NSE's list is in by now; one file at a time from NSE. Not for a history window.
+        # Both lists are in by now; one file at a time, from NSE and then from BSE for companies listed only there. Not for a history window.
         if: always() && matrix.from == ''
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)

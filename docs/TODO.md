@@ -26,12 +26,13 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] 29 Dec, 23:10 IST: `results`, `bse_results`, `actions`, `public_holders` rebuilt after the panel's fixes and looked at: later filings held (Rajesh Exports, Taj GVK, Asian Star), Titagarh's and MWL's quarters filled, D-Link 27.50, Linde 12, Tech Mahindra's holders across its bonus.
 - [x] 30 Dec, 00:05 IST: the main pages kept the first copy of the data until the site restarted (a key Streamlit ignores, since #442 on 28 Dec): they said 28 December while the tables held 29 December. They now follow the files. A page test that depended on the real date is pinned to its sample's day.
 - [ ] After the next nightly run, without a merge in between: the main pages show the new day by themselves.
-- [ ] `bse_public_holders`: Bright Outdoor's September 2026 holders stood twice (one filing under BSE's code and its short name); mended 29 Dec, look again after the next nightly run.
+- [x] `bse_public_holders`: Bright Outdoor's September 2026 holders stood twice; five rows, once each, after the nightly run of 29 Dec.
 - [ ] Small fixes are collected and go live with the nightly run; no rebuild for one figure (owner, 29 Dec 2026).
 - [x] 29 Dec, owner's choices: special dividends stay on the price line; where a later results filing gives no quarter, the earlier one stands (live with the nightly run).
 - [x] 29 Dec: Offers shows announced buybacks before their record date, buybacks from the market and share sales open now, read from the filings (`coming_offers`); Big deals opens on the latest day; an open share sale is on Warnings.
-- [ ] Tonight's check (29 Dec, 23:00 IST) also looks at `coming_offers`: read again by the evening collection, PC Jeweller's sale once it closes.
-- [ ] `coming_offers` covers NSE companies only: add companies listed on BSE alone (their announcements are archived; the PDFs come from BSE).
+- [ ] The next check also looks at `coming_offers`: read again by the evening collection, PC Jeweller's sale once it closes.
+- [x] 30 Dec: `coming_offers` reads the companies listed on BSE alone too. In a year two announced a buyback (Puretrop Fruits, April; Bluechip Tex, December, under Rs 100 Cr) and none a QIP, so the page shows none today.
+- [ ] After the evening collection of 30 Dec: Bluechip Tex's December buyback in `coming_offers` against its filing (record date 9 Dec 2026).
 - [ ] Monthly on the 11th, fund files of five houses: owner's choice.
 - [x] 28 Dec, 13:24 UTC: the live site was down for a few minutes, over its host's memory limit. One copy of each table, read again only when its file changes; the phone's bottom menu is clear of the host's badge, which every visitor sees.
 - [x] 28 Dec, first real run of New and exits: 446 of November's 997 exits were houses already down to 30% before that month, listed again for a small sale with everything sold since the peak as the rupees. A cut is now told once, and rupees and % are the month's own sale. Share counts of an ISIN changed after the last month-end (Bosch) are found by company and class.

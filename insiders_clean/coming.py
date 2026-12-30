@@ -1,5 +1,5 @@
 """Offers a company has announced and that have not run yet: buybacks before their record date (or still buying from the
-market), and share sales to institutions (QIP) that are open now. Read from the company's own filing on NSE.
+market), and share sales to institutions (QIP) that are open now. Read from the company's own filing on NSE, or on BSE where it is listed only there.
 
 `buybacks` and `tenders` learn of a buyback only once its window opens, which is after the record date: too late for
 anyone who does not hold the share (Vedanta Aluminium, Rs 425, record date 29 Dec 2026: announced on 22 Dec, on no page
@@ -28,7 +28,7 @@ READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'broadcast_at', 'file_u
                 'max_discount', 'issue_price', 'event_date']
 COLUMNS = ['offer_id', 'kind', 'symbol', 'isin', 'company', 'state', 'route', 'announced_on', 'price', 'max_price', 'shares', 'amount', 'pct_of_company',
            'record_date', 'last_day_to_buy', 'needs_holders_vote', 'owners_take_part', 'floor_price', 'max_discount', 'issue_price', 'ended_on',
-           'read', 'reason', 'file_url']
+           'read', 'reason', 'file_url', 'filed_on']
 
 BUYBACK = re.compile(r'buy[\s-]*back', re.I)
 QIP = re.compile(r'\bQIP\b|qualified institution', re.I)
@@ -279,6 +279,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
     x = pd.DataFrame(out).reindex(columns=COLUMNS)
     if x.empty:
         return x
+    x['filed_on'] = pd.to_datetime(x['file_url'].map(a.drop_duplicates('file_url').set_index('file_url')['broadcast_at'])).dt.normalize()   # BSE moves a file after two days: its link needs the day
     for k in ('announced_on', 'record_date', 'ended_on'):
         x[k] = pd.to_datetime(x[k])
     for k in ('price', 'max_price', 'shares', 'amount', 'pct_of_company', 'floor_price', 'max_discount', 'issue_price'):
