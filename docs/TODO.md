@@ -19,6 +19,23 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Same-day filings: data first, documents second (owner, 31 Dec 2026)
+
+Measured (`MACHINE_DATA` in Clean peek, `scripts/machine_data_peek.py`; 14 days to 30 Dec): of 313 stake readings, 142 stand as data in the
+insider list or the depositories' reports with the same company, shares and side, and 65 more have other rows there for the same company
+within four days. Of 56 pledge readings, 35 stand on BSE's pledge page. The depositories' trades are public within two days for nine in
+ten. NSE's and BSE's own takeover lists are weeks behind (one match in 313). 535667's 18 unread pledge scans are on BSE's pledge page as data.
+
+- [ ] 1. No new rule for reading documents until 2 to 7 are done.
+- [ ] 2. Data first: a trade or pledge is taken from the insider list, the depositories' reports or BSE's pledge page wherever it is there; the document is opened only for what none of them has. BSE's pledge page is asked for every company with a new pledge filing. Done when no document is opened for a filing the data already holds.
+- [ ] 3. A row read from a scan says so and links to the filing.
+- [ ] 4. A row read from a scan does not touch a company's verdict or Ideas until a data source has it.
+- [ ] 5. Every night each document reading is set beside the data that has come since: shares, day, side. Every difference is listed; the data wins.
+- [ ] 6. About 100 filings drawn at random, read from the originals by a checker who has not seen our answers: a measured error rate, clean text and scans apart.
+- [ ] 7. Pass mark: at most 1 wrong in 100 for clean text. If scans fail it, they stay alerts.
+- [ ] 8. A changed reading rule prints every stored row it changes before it goes live; every mistake found becomes a test.
+- [ ] 9. The same blind sample for funds, pledges, offers and shareholding.
+
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
