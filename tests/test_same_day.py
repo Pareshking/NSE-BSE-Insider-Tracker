@@ -418,3 +418,44 @@ def test_a_sideways_scan_is_turned():
     b = tp.without_lines(a)
     assert b[50].min() == 255 and b[110, 61] == 0 and a[50, 100] == 0
     assert tp.texts(b'not a pdf') == []
+
+
+def test_owners_who_release_everything_on_the_same_day_each_keep_a_row():
+    t = """Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding
+Alpha | 50,00,000 2.50  2,00,000 0.10 Release 15-12-2026 Release of pledge 2,00,000 0.10 | Lender 0 0
+Beta | 1,00,00,000 5.00 10,00,000 0.50 Release | 16.12.2026 Release of pledge 10,00,000 | 0.50 Lender | 0 0
+Gamma | 40,00,000 2.00  2,00,000 0.10 Release 15.12.2026 Release of pledge 2,00,000 0.10 | Lender | 0 0
+Date: 18-12-2026"""
+    x = same_day.read_pledges(t, '2026-12-18')
+    assert [(e['event'], e['shares'], e['left']) for e in x['events']] == [('Release', 200000, 0), ('Release', 1000000, 0), ('Release', 200000, 0)]
+    assert x['name'] is None   # three owners: no one name for all
+    _, _, e = same_day.read(t, {**row(), 'about': 'pledge', 'broadcast_at': '2026-12-18T10:00:00'})
+    twice = pd.DataFrame(e + [{**r, 'attachment': 'the other exchange'} for r in e])
+    assert len(same_day.tidy(pd.DataFrame(), twice)[1]) == 3
+
+
+def test_a_pledge_day_that_is_misread_or_has_lost_its_figures_gives_nothing():
+    head = 'Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding\n'
+    a = 'Alpha 5,00,00,000 50.00 80,00,000 8.00 {} Undertaking 50,00,000 5.00 1,30,00,000 13.00 given\n'
+    b = 'Alpha 5,00,00,000 50.00 1,30,00,000 13.00 {} Undertaking 10,00,000 1.00 1,40,00,000 14.00 given\n'
+    assert len(same_day.read_pledges(head + a.format('21-12-2026') + b.format('22-12-2026'), '2026-12-24')['events']) == 2
+    assert same_day.read_pledges(head + a.format('21-12-2026') + b.format('2-12-2026'), '2026-12-24')['reason']
+    assert same_day.read_pledges(head + a.format('21-12-2026') + 'Beta Creation of 22-12-2026 Pledge lender\n', '2026-12-24')['reason']
+
+
+def test_a_pledge_in_a_stake_form_is_no_purchase():
+    t = FORM.replace('Before the acquisition', 'There is no acquisition or disposal of shares, the form is for a pledge.\nBefore the acquisition', 1)
+    assert t != FORM and 'no shares moved' in same_day.read_stake(t, '2026-12-28')['reason']
+
+
+def test_a_misread_percentage_is_put_right_by_the_company_s_own_count():
+    f = _form(ROW + '21,12,000 2.2 21.12', ROW + 'sold 21,12,000 21.12 21.12', ROW + 'Nil Nil Nil').replace('Details of acquisition/sale', 'Details of sale')
+    assert same_day.read_stake(f, '2026-12-18')['pct'] == 21.12
+
+
+def test_the_answer_on_owner_or_not_is_found_where_it_stands():
+    q = 'the acquirer belongs to Promoter/Promoter group'
+    assert same_day.promoter(f'Name\nPROMOTER GROUP\nWhether {q}\nNSE') is True
+    assert same_day.promoter(f'3 Wheather {q}\nYes\nName of the stock') is True and same_day.promoter(f'Wheather {q} No\nName of the stock') is False
+    big = FORM.replace('group      Yes', 'group      ').replace('a promoter group entity', 'a holder').replace('0.70', '30.70').replace('0.65', '30.65')
+    assert 'owner' in same_day.read(big, row())[0]

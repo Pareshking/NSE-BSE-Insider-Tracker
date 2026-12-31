@@ -170,11 +170,12 @@ def who(text: str, company: str = '') -> str | None:
 
 
 def promoter(text: str) -> bool | None:
-    m = re.search(r'(.{0,60})whether\s+the\s+(?:acquirers?|sellers?|person)?[^.]{0,40}?belongs?(.{0,260})', text, re.I | re.S)
+    m = (re.search(r'(.{0,60})whether\s+the\s+(?:acquirers?|sellers?|person)?[^.]{0,40}?belongs?(.{0,260})', text, re.I | re.S)
+         or re.search(r'(.{0,60})\b\w{5,9}\s+the\s+(?:acquirers?|sellers?)\W{0,3}belongs?(.{0,260})', text, re.I | re.S))   # "Wheather" (Usha Martin)
     if m:
         box = m.group(1)[-12:] + ' ' + re.split(r'name\s*\(?s?\)?\s*of\s*the\s*stock', m.group(2), flags=re.I)[0]
         box = re.sub(r'promoters?\s*/\s*promoters?\s*group', ' ', box, flags=re.I)
-        if re.search(r'yes', box, re.I):
+        if re.search(r'yes', box, re.I) or re.search(r'(?:^|\n)\W*promoters?(?:\s+group)?\W*$', m.group(1), re.I):   # the answer printed on its own line above the question (TTL)
             return True
         if re.search(r'\bnot?\b', box, re.I):
             return False
@@ -347,6 +348,9 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
                 t = _triple(own[0], [(0, abs(now - was))], own[2])
         if t and t[2] == 0 and not NIL.search(parts[2][:400]) or t and t[0] == 0 and not NIL.search(parts[0][:250]) and not (_share(parts[1], t[1]) and _share(parts[1], t[1]) == _share(parts[2], t[2])):
             t = None   # "sold everything" and "held nothing before" need the nil to be printed: a scan may have lost the number
+        if t and t[0] == 0 and (w := re.search(r'warrants?(.*?)\btotal\b(.{0,60})', parts[0], re.I | re.S)) and counts(w.group(2)) and not counts(w.group(1)):
+            t = _triple(*(counts(x) for x in parts))   # the total says something was held: the shares' own row is unreadable (544687)
+            t = t if t and t[0] else None
         if marked and not own[1] and NIL.search(parts[1][:200]) and own[0] and own[2] and max(own[0], key=lambda x: x[1])[1] == max(own[2], key=lambda x: x[1])[1]:
             return {'reason': 'no shares moved: only the share of the company changed'}   # new shares issued to others, say
         held = held or marked and bool({n for _, n in own[0]} & {n for _, n in own[2]})
@@ -361,7 +365,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
             reason = _why_not(parts, own) or reason
             continue
         b, n, a, sign, at, many = t
-        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'before_pct': _share(parts[0], b), 'after_pct': pct or (_pct_after(parts[2], at, a) if at is not None else _share(parts[2], a) or 0.0), 'box': text[a0:end + 1800]}
+        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'before_pct': _share(parts[0], b), 'after_pct': pct or (_pct_after(parts[2], at, a) if at is not None else _share(parts[2], a) or 0.0), 'box': text[a0:end + 1800], 'rows': '\n'.join(parts)}
         break
     if got is None:
         got = _letter(text)
@@ -380,15 +384,36 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     if not days:
         return {'reason': 'the day of the trade could not be read'}
     mode, market = how(text)
+    if mode == 'Pledge' or re.search(r'there\s+is\s+no\s+acquisition\s+or\s+disposal\s+of\s+shares', text, re.I):
+        return {'reason': 'only a pledge or another undertaking: no shares moved'}
     pct, before_pct = got.get('after_pct'), got.get('before_pct')
+    if got['after']:
+        pct = _by_capital(got, got['after'], pct)
+    else:
+        before_pct = _by_capital(got, got['before'], before_pct)
     if pct is None or pct > 100:
         return {'reason': 'the share of the company held after it could not be read'}
     moved_pct = round(got['moved'] / got['after'] * pct, 4) if got['after'] else before_pct
     if moved_pct is None:
         return {'reason': 'the share of the company held after it could not be read'}
+    owner = promoter(text)
     name = who(text, company)
-    return {'reason': None, 'name': f'{name} and others' if name and got.get('many') else name, 'is_promoter': promoter(text), 'mode': mode, 'is_market': market, 'side': 'BUY' if got['sign'] > 0 else 'SELL', 'shares': got['moved'], 'shares_after': got['after'],
+    return {'reason': None, 'name': f'{name} and others' if name and got.get('many') else name, 'is_promoter': owner, 'mode': mode, 'is_market': market, 'side': 'BUY' if got['sign'] > 0 else 'SELL', 'shares': got['moved'], 'shares_after': got['after'],
             'pct': moved_pct, 'after_pct': pct, 'day_from': min(days), 'day_to': max(days)}
+
+
+def _by_capital(got: dict, n: int, pct: float | None) -> float | None:
+    """The percentage of `n` shares, held against the company's own share count where the form prints it. A scan reads 21.12 as 2.2 (IRM
+    Energy): where the count fits another percentage printed in the form and not this one, that other one is right."""
+    box, i = got.get('box') or '', 0
+    m = re.search(r'equity\s*share\s*capital|total\s+voting', box, re.I)
+    whole = [c for _, c in counts(box[m.start():])] if m else []
+    real = [n / c * 100 for c in whole if c > n]
+    if pct is None or not real or any(abs(x - pct) <= max(.02, .02 * pct) for x in real):
+        return pct
+    said = {float(x.group(1).replace(',', '.')) for x in PCT.finditer(got.get('rows') or '')}
+    right = {q for q in said for x in real if abs(q - x) <= .011}
+    return right.pop() if len(right) == 1 else pct
 
 
 def _why_not(parts: tuple, own: list) -> str | None:
@@ -448,6 +473,7 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
     if re.search(r'not\s+(?:a\s+pledge\s+of,?\s*(?:or\s+any\s+other\s+encumbrance\s+)?over|over)\s+any\s+shares\s+of', re.sub(r'\s+', ' ', text), re.I):
         return {'reason': 'the pledge is over another company’s shares'}
     filed = pd.Timestamp(filed_on).normalize()
+    text = re.sub(r'(?<=\d,\d{3})\.0\b(?!\d)', '', text)   # a sheet's 7,100,000.0
     starts = [m.start() for m in TABLE.finditer(text)]
     if not starts:
         return {'reason': 'no pledge table in the filing'}
@@ -485,6 +511,8 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
     row = body[found[0][0]:]   # the heading names every kind itself: "(pledge/ lien/ non disposal undertaking/ others)"
     kind = next((k for k, rule in (('Pledge', r'\bpledged?\b'), ('Non-disposal undertaking', r'non[ -]*disposal|\bndu\b'), ('Lien', r'\blien\b')) if re.search(rule, row, re.I)), 'Others')
     name = _pledger(text, company)
+    if any(b['had'] != a['left'] for a, b in zip(out, out[1:])):
+        name = None   # rows of different owners: one name would be put on another's shares
     return {'reason': None, 'name': name, 'events': [{**x, 'kind': kind} for x in out]}
 
 
@@ -537,21 +565,23 @@ def _by_day(body: str, filed) -> list:
     for rule in DATES:
         plain = rule.sub(lambda m: ' ' * len(m.group(0)), plain)
     nums = counts(plain)
-    out, last = [], None
+    out, last, loose = [], None, []
     for i, (p, day) in enumerate(days):
         lo = max(days[i - 1][0] if i else 0, p - 260)
         hi = min(days[i + 1][0] if i + 1 < len(days) else len(body), p + 420)
         after = [x for x in nums if p <= x[0] < hi][:4]
         before = [x for x in nums if lo <= x[0] < p][-2:]
-        if not after or not before:
-            continue   # the day beside a signature, or in the heading
-        if not 0 <= (filed - day).days <= 400 or last is not None and day < last:
-            return []
         row = plain[max(lo, p - 40):hi].lower()
+        if not after or not before:
+            if re.search(r'(?:creat|relea)\w*[^\w]{0,8}$|(?:creat|relea)\w*\s+of\W{0,4}$', plain[max(0, p - 24):p], re.I) and not re.search(r'details', row):
+                return []   # an event whose figures are lost: the filing is read whole or not at all
+            continue   # the day beside a signature, or in the heading
+        if not 0 <= (filed - day).days <= 400:
+            return []
         made, freed, seized = 'creat' in row, 'releas' in row, bool(re.search(r'invo[ck]', row))
-        got = None
+        got, said = None, [float(m.group(1).replace(',', '.')) for m in PCT.finditer(plain[p:hi])]
         for a, (at, n) in enumerate(after):
-            share = _pct_after(plain, at, n)
+            share = _pct_after(plain, at, n) or next((x for to, left in after[a + 1:] if (q := _pct_after(plain, to, left)) for x in said if abs(n * q / left - x) <= .006), None)   # its percentage stands elsewhere in the row
             if not share:
                 continue
             fits = lambda m, q: q and abs(m * share / n - q) <= .011 + .006 * m / n  # noqa: E731,B023
@@ -563,19 +593,30 @@ def _by_day(body: str, filed) -> list:
                 if had is not None and fits(left, q):
                     got = (n, had, left, share, q / left)
                     break
-            if got is None and freed and not made and before[-1][1] == n and NIL.search(plain[at:hi]) and len(after) == 1:
+            if got is None and a == 0 and freed and not made and before[-1][1] == n and _nil_after(plain, at, share, after[1][0] if len(after) > 1 else hi):
                 got = (n, n, 0, share, share / n)
             if got:
                 break
         if got is None:
-            return []
+            if EVENT.search(body[max(lo, p - 30):p + 45]):
+                return []
+            loose.append(day)
+            continue
         n, had, left, share, unit = got
+        if last is not None and had == last[1] and day < last[0]:
+            return []   # one owner's row after row runs forward in time: a day is misread
         up = left > had
         if up and freed and not made or not up and made and not freed or not up and seized and not freed and made:
             return []
         out.append({'event': 'Creation' if up else 'Invocation' if seized and not freed else 'Release', 'day': day, 'shares': n, 'pct': share, 'had': had, 'had_pct': round(had * unit, 4), 'left': left, 'left_pct': round(left * unit, 4), 'holding': None})
-        last = day
-    return out
+        last = (day, left)
+    return out if set(loose) <= {x['day'] for x in out} else []   # a day named again in the lender's or the agreement's words is one of the events' own
+
+
+def _nil_after(plain: str, at: int, share: float, end: int) -> bool:
+    """Nothing is left: a nil stands after the released shares' own percentage, before the next owner's row."""
+    m = re.search(rf'{share:g}\d*', plain[at:end])
+    return bool(m and NIL.search(plain[at + m.end():end]))
 
 
 def _pledger(text: str, company: str) -> str | None:
@@ -616,6 +657,8 @@ def _stake_rows(text, day, base, row):
     x = read_stake(text, day, row['company'])
     if x['reason']:
         return x['reason'], [], []
+    if x['is_promoter'] is None and max(x['after_pct'], x['pct']) >= 25:   # a holder this large is seldom an outsider, and the form's own answer is lost
+        return 'whether the holder is an owner could not be read', [], []
     if x['name'] is None:
         if not x['is_promoter'] and not x['is_market']:   # it may be a lender's agent, which only the name tells; an agent does not trade in the market
             return 'the holder’s name could not be read', [], []
@@ -642,7 +685,8 @@ def tidy(stakes: pd.DataFrame, pledges: pd.DataFrame) -> tuple[pd.DataFrame, pd.
     s = stakes.reindex(columns=STAKE_COLUMNS).sort_values('broadcast_ts', kind='stable')
     s = s.drop_duplicates(['isin', 'shares_traded', 'action_type', 'shares_after']).drop_duplicates(['isin', 'shares_traded', 'action_type', 'trade_date_to'])
     e = pledges.reindex(columns=PLEDGE_COLUMNS).sort_values('broadcast_date', kind='stable')
-    e = e.drop_duplicates(['isin', 'shares', 'event_type', 'event_from', 'encumbered_shares', 'post_event_holding'])
+    k = ['isin', 'shares', 'event_type', 'event_from', 'encumbered_shares', 'post_event_holding']
+    e = e.assign(_nth=e.groupby([*k, 'attachment'], dropna=False).cumcount()).drop_duplicates([*k, '_nth']).drop(columns='_nth')   # two owners in one filing can release the same number on the same day (Shilpa Medicare)
     return s.reset_index(drop=True), e.reset_index(drop=True)
 
 

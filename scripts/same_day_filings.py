@@ -38,6 +38,7 @@ DAYS = ('transaction_date', 'trade_date_from', 'trade_date_to', 'broadcast_date'
 
 
 # nothing a second look at the page could change
+LATE = 10   # days from a trade to its filing beyond which a second look's day is not believed
 SURE = re.compile('another company|no shares moved')
 
 
@@ -59,7 +60,11 @@ def read_one(row: dict, download, text_of, again=None) -> dict:
     if again is None or SURE.search(first['reason']):
         return first
     tries = [same_day.read(t, row) for t in again(data) if len(t.strip()) >= 200]
-    got = [(s, e) for reason, s, e in tries if not reason]
+    filed = pd.Timestamp(str(row['broadcast_at'])[:10])
+    late = [any((filed - r['trade_date_to']).days > LATE for r in s) for _, s, _ in tries]   # "23" read as "3": the law gives two working days
+    got = [(s, e) for (reason, s, e), old in zip(tries, late) if not reason and not old]
+    if any(late) and not got:
+        return {**first, 'reason': 'the day of the trade could not be read'}
     if got and len({_figures(*g) for g in got}) == 1:
         return ok(*got[0])
     sure = next((r for r, _, _ in tries if r and SURE.search(r)), None)
