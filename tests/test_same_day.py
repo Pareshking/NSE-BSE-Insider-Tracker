@@ -434,7 +434,7 @@ def test_a_day_that_lost_its_first_digit_and_a_range_of_years():
     assert str(day('3/12/2026', '\nPlace: Surat\nDate: 24/12/2026')['day_to'])[:10] == '2026-12-03'
     lost = FORM.replace('Date of acquisition/ sale of shares/ VR or date of receipt of', 'xx').replace('December 28, 2026', '3/12/2026')   # RPEL: the label itself is misread
     assert str(same_day.read_stake(lost + '\nPlace: Surat\nDate: 23/12/2026', '2026-12-26')['day_to'])[:10] == '2026-12-23'
-    assert 'years' in day('28/05/2018 to 21/12/2026')['reason']
+    assert 'years' in day('28/05/2018 to 21/12/2026')['reason'] and 'years' in day('28.01.2021   — 21.12.2026')['reason']   # VSSL
 
 
 def test_only_a_filing_named_again_is_reopened(monkeypatch):
@@ -527,6 +527,8 @@ def test_what_was_read_before_stands_until_a_reader_says_otherwise(monkeypatch):
     old = {'status': 'ok', 'rows': json.loads(json.dumps(job.read_one(row(), lambda u: b'', lambda d, limit=None: (FORM, []))['rows']))}
     assert scan(monkeypatch, old=old)[0]['read_by'] == 'before'
     assert scan(monkeypatch, old=old, indra=FORM)[0]['read_by'] == 'before+indra' or scan(monkeypatch, old=old, indra=FORM)[0]['read_by'] == 'indra+before'
+    years = FORM.replace('December 28, 2026', '28.01.2021 — 28.12.2026')
+    assert 'years' in scan(monkeypatch, old=old, indra=years, openocr=years)[0]['reason']                 # two say it is no one day's trade
     assert scan(monkeypatch, old=old, indra=OTHER_FORM)[0]['reason'] == 'two readings of the scan do not agree'
     assert json.loads(scan(monkeypatch, old=old, indra=OTHER_FORM, openocr=OTHER_FORM)[0]['rows'])['stakes'][0]['shares_traded'] == 800000
 
@@ -614,3 +616,14 @@ def test_the_answer_on_owner_or_not_is_found_where_it_stands():
     assert same_day.promoter(f'3 Wheather {q}\nYes\nName of the stock') is True and same_day.promoter(f'Wheather {q} No\nName of the stock') is False
     big = FORM.replace('group      Yes', 'group      ').replace('a promoter group entity', 'a holder').replace('0.70', '30.70').replace('0.65', '30.65')
     assert 'owner' in same_day.read(big, row())[0]
+
+
+def test_a_stocks_code_is_no_name():
+    """RPEL, 23 Dec 2026: the readers put the seller's name above its label, and "NSE Company Symbol: RPEL" became the name of every seller."""
+    form = lambda n: f'Name of the Target Company (TC)\nRaghav Ltd\nBSE Scrip Code: #\nNSE Company Symbol: RAGH\n{n}\nName(s) of the Seller\nWhether the Seller belongs to Promoter/Promoter group  Yes'  # noqa: E731
+    assert same_day.who(form('Asha Rao'), 'Raghav Ltd') == 'Asha Rao' and same_day.who(form('Vikram Rao'), 'Raghav Ltd') == 'Vikram Rao'
+
+
+def test_a_reading_with_an_old_fault_is_opened_again():
+    r = lambda **k: json.dumps({'stakes': [{'acquirer_name': 'Asha Rao', 'is_market': True, 'percent_equity_traded': .4, **k}], 'pledges': []})  # noqa: E731
+    assert not job._in_doubt(r()) and job._in_doubt(r(acquirer_name='NSE Company Symbol: RPEL')) and job._in_doubt(r(percent_equity_traded=-2.02)) and not job._in_doubt(None)

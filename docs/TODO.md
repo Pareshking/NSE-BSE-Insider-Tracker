@@ -66,6 +66,8 @@ Built (owner said yes, 31 Dec 2026): `scripts/scan_readers.py`. Indra and OpenOC
 
 Found in the live re-read (1 Jan 2027 IST): the two readings had to agree on the figures but not on how the shares were traded, so one reader's "open market" was enough: 543860, where one owner's 60% passed to two others, showed as owners buying in the market. Now "on the market" needs two readings with none against it (OCRia settles it), and is never believed off a scan where the group's purchases and sales of the day are the same shares or an owner takes 25% or more. The scans read under the old rule as market trades are opened once more.
 
+The full re-read ended 1 Jan 2027, 03:00 IST: 255 trades to 261, 44 pledges to 47, nothing left over. RPEL's and Aarnav's new figures equal the exchange's own list. Two more faults found and mended (version 14): the readers print a name above its label, so "NSE Company Symbol: RPEL" was every seller's name and two of three equal sales went as copies; and VSSL's "28.01.2021 — 21.12.2026" (six years of purchases) had been shown as one day's. Readings that may hold either are opened once more.
+
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
