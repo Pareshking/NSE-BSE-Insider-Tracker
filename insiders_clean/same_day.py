@@ -22,8 +22,8 @@ import re
 
 import pandas as pd
 
-VERSION = 5
-GOOD_SINCE = {'stake': 1, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
+VERSION = 6
+GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
 MIN_SHARES = 100
@@ -218,10 +218,11 @@ def how(text: str) -> tuple[str | None, bool | None]:
 BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^:]{0,60}?(?:consideration|holding))', re.I)
 MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
 AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:[^\n:]{0,24}?/?\s*(?:sale|disposal)\b|acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
+SIGNED = re.compile(r'\bdate\s*:', re.I)   # "Date: 30.12.2026" beside the signature, never the day of the trade
 FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
 
 
-ROW = re.compile(r'shares[\s_]+carrying[\s_]+voting', re.I)   # the first row of each of the form's three parts
+ROW = re.compile(r'shares[\s_]+carrying[\s_]+voting(?!\s+rights?\s+in\s)', re.I)   # the first row of each of the form's three parts
 
 
 NIL_ROW = re.compile(r'(?<![\w.,])(?:nil|0(?:\.0+)?|-{1,2}|–)(?![\w.,])|encumbrance', re.I)
@@ -329,7 +330,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     """The one trade in a Reg 29 filing or a letter, or {'reason': why not}."""
     filed = pd.Timestamp(filed_on).normalize()
     text = _mended(text)
-    got, reason = None, 'the form’s figures do not add up'
+    got, reason, held = None, 'the form’s figures do not add up', False
     for b0, b1, d0, d1, a0, marked in _parts(text):
         e = FORM_END.search(text, a0)
         end = e.start() if e and e.start() - a0 < 3500 else a0 + 2500
@@ -346,6 +347,11 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
                 t = _triple(own[0], [(0, abs(now - was))], own[2])
         if t and t[2] == 0 and not NIL.search(parts[2][:400]) or t and t[0] == 0 and not NIL.search(parts[0][:250]) and not (_share(parts[1], t[1]) and _share(parts[1], t[1]) == _share(parts[2], t[2])):
             t = None   # "sold everything" and "held nothing before" need the nil to be printed: a scan may have lost the number
+        if marked and not own[1] and NIL.search(parts[1][:200]) and own[0] and own[2] and max(own[0], key=lambda x: x[1])[1] == max(own[2], key=lambda x: x[1])[1]:
+            return {'reason': 'no shares moved: only the share of the company changed'}   # new shares issued to others, say
+        held = held or marked and bool({n for _, n in own[0]} & {n for _, n in own[2]})
+        if t and t[2] == 0 and held:
+            t = None   # the form's own last part names what is still held
         if t and not marked and not (_fits(parts[0], t[0], parts[2], t[2]) or t[2] == 0 and _share(parts[0], t[0]) and _share(parts[0], t[0]) == _share(parts[1], t[1])):
             t = None
         pct = None
@@ -364,8 +370,8 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     if got['sign'] > 0 and got['before'] == 0 and got['moved'] != got['after']:
         return {'reason': reason}
     d = re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)(.{0,900}?)(?:equity\s*share\s*capital|total\s+voting|$)', got['box'], re.I | re.S)
-    d = d or re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)(.{0,260})', got['box'], re.I | re.S)   # the capital's own label is lost: the day still stands beside its label
-    near = f'{got["box"][max(0, d.start() - 60):d.start()]} {d.group(1)}' if d else got.get('sentence', '')
+    d = d or re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)((?:(?!\bdate\s*:).){0,260})', got['box'], re.I | re.S)   # the capital's own label is lost: the day still stands beside its label
+    near = f'{got["box"][max(0, d.start() - 60):d.start()]} {SIGNED.split(d.group(1))[0]}' if d else got.get('sentence', '')
     ok = lambda ds: [x for x in ds if 0 <= (filed - x).days <= MAX_AGE_DAYS]  # noqa: E731
     days = ok(dates(near)) or (ok(dates(got['sentence'])) if got.get('sentence') else [])
     if not days:   # the letter's sentence: "sold ... on December 10, 2026 in the open market", never the day it was received or dated
