@@ -418,6 +418,8 @@ def test_a_day_that_lost_its_first_digit_and_a_range_of_years():
     day = lambda d, end='': same_day.read_stake(FORM.replace('December 28, 2026', d) + end, '2026-12-26')  # noqa: E731
     assert str(day('3/12/2026', '\nPlace: Surat\nDate: 23/12/2026')['day_to'])[:10] == '2026-12-23'
     assert str(day('3/12/2026', '\nPlace: Surat\nDate: 24/12/2026')['day_to'])[:10] == '2026-12-03'
+    lost = FORM.replace('Date of acquisition/ sale of shares/ VR or date of receipt of', 'xx').replace('December 28, 2026', '3/12/2026')   # RPEL: the label itself is misread
+    assert str(same_day.read_stake(lost + '\nPlace: Surat\nDate: 23/12/2026', '2026-12-26')['day_to'])[:10] == '2026-12-23'
     assert 'years' in day('28/05/2018 to 21/12/2026')['reason']
 
 

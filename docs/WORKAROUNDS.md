@@ -198,3 +198,9 @@ of single letters, which looked like a bad scan and was written off as one. `scr
 keeps the one with the most ordinary words, wipes out the table's lines (a line touching a figure is read as a digit) and reads it at 300 dpi.
 Used only when the first reading proves nothing; it reads the page twice, and the two must not disagree. About 2 seconds a page.
 A pledge row whose event word is lost or stands elsewhere is told by its day: pledged before, plus or less the event, must be the total after.
+
+### A trade day that lost its first digit (31 Dec 2026)
+A scan printed 23/12/2026 as 3/12/2026. The law gives two working days, so a day more than ten days before the filing, printed with one
+digit, is read as the form's own signing day, only where that is the single day in the form ending in the same digit and in time.
+`insiders_clean/same_day.py::_lost_digit`. A filing read by a rule since corrected is opened once more by naming its time in `AGAIN`,
+so one correction does not re-read every filing.
