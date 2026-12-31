@@ -1,6 +1,7 @@
 """insiders_clean/same_day.py and scripts/same_day_filings.py: owners' trades and pledges read from the filed document. The layouts are
 those of real filings of December 2026; the people, the companies and the figures are made up."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -232,7 +233,11 @@ def test_other_owners_listed_after_the_event_never_make_it_add_up():
 def test_an_owner_whose_name_a_scan_lost_is_still_an_owner():
     t = FORM.replace('Alpha Holdings Private Limited', '|| ~').replace('disclosure received from || ~, a', 'disclosure of a')
     assert same_day.read(t, row())[1][0]['acquirer_name'] == same_day.NO_NAME
-    assert 'name' in same_day.read(t.replace('group      Yes', 'group      No').replace('a promoter group entity', 'a holder'), row())[0]
+    other = t.replace('group      Yes', 'group      No').replace('a promoter group entity', 'a holder')
+    got = same_day.read(other, row())   # someone else trading in the market is a holder; off the market it may be a lender's agent, which only the name tells
+    assert got[1][0]['acquirer_name'] == same_day.NO_NAME_OTHER and not got[1][0]['is_promoter']
+    assert got[1][0]['acquirer_id'] != same_day.read(other, {**row(), 'isin': 'INE999Z01011'})[1][0]['acquirer_id']   # nobody is the same person in two companies for having no name
+    assert 'name' in same_day.read(re.sub('open market(?! ?/)', 'off market', other, flags=re.I), row())[0]
 
 
 def test_three_releases_in_a_row_each_starting_from_the_last():

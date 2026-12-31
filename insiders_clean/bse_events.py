@@ -250,6 +250,15 @@ def coming(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([nse, bse[~k(bse).isin(k(nse))]], ignore_index=True)
 
 
+def all_ahead(actions: pd.DataFrame, nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
+    """The main list and the two lists of what is ahead, each action once in NSE's words where NSE has it. On its own day an
+    action has moved to the main list while BSE's list ahead still names it (Ircon and RVNL twice, 31 Dec 2026)."""
+    main = actions if actions is not None else pd.DataFrame()
+    of_bse = main['listed_on'].eq('bse') if 'listed_on' in main else pd.Series(False, index=main.index)
+    join = lambda *x: pd.concat([d for d in x if d is not None and len(d)] or [pd.DataFrame()], ignore_index=True)  # noqa: E731
+    return coming(join(main[~of_bse], nse), join(main[of_bse], bse))
+
+
 def with_bse(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
     """NSE's table plus the BSE rows NSE has not got, for the pages: a
     filing or action on both exchanges shows once (NSE's row)."""

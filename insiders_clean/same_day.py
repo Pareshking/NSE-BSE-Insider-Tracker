@@ -22,7 +22,7 @@ import re
 
 import pandas as pd
 
-VERSION = 8
+VERSION = 9
 GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
@@ -465,8 +465,6 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
                 used.add(ds[0][0])
                 found.append((m.start(), m.end(), KIND[next(k for k in KIND if m.group(1).lower().startswith(k))], ds[0][1]))
                 break
-    if not found:
-        return {'reason': 'no pledge event with a day in the filing’s table'}
     nums = [(p, n) for p, n in counts(_no_dates(body))]
     i = 0
     while i < len(found):
@@ -480,7 +478,10 @@ def read_pledges(text: str, filed_on, company: str = '') -> dict:
             unread += 1
             i += 1
     if unread or not out:
-        return {'reason': 'the pledge table’s figures do not add up'}
+        out = _by_day(body, filed)   # the word for the event is elsewhere in the row (Paisalo) or lost: the day and the sum tell it
+        if not out:
+            return {'reason': 'the pledge table’s figures do not add up' if found else 'no pledge event with a day in the filing’s table'}
+        found = [(max(0, _dated(body)[0][0] - 60),)]
     row = body[found[0][0]:]   # the heading names every kind itself: "(pledge/ lien/ non disposal undertaking/ others)"
     kind = next((k for k, rule in (('Pledge', r'\bpledged?\b'), ('Non-disposal undertaking', r'non[ -]*disposal|\bndu\b'), ('Lien', r'\blien\b')) if re.search(rule, row, re.I)), 'Others')
     name = _pledger(text, company)
@@ -527,6 +528,56 @@ def _events(ev: list, nums: list, body: str, end: int) -> list | None:
     return None
 
 
+def _by_day(body: str, filed) -> list:
+    """The events of a table read from each day in it: before the day stands the holding pledged already, after it the event's shares
+    and then the total left. The three must add up to the share, and the two printed percentages must fit the two counts. More pledged
+    than before is a creation and less is a release; a row whose own words say the opposite, or one day that does not add up, gives nothing."""
+    days = _dated(body)
+    plain = body
+    for rule in DATES:
+        plain = rule.sub(lambda m: ' ' * len(m.group(0)), plain)
+    nums = counts(plain)
+    out, last = [], None
+    for i, (p, day) in enumerate(days):
+        lo = max(days[i - 1][0] if i else 0, p - 260)
+        hi = min(days[i + 1][0] if i + 1 < len(days) else len(body), p + 420)
+        after = [x for x in nums if p <= x[0] < hi][:4]
+        before = [x for x in nums if lo <= x[0] < p][-2:]
+        if not after or not before:
+            continue   # the day beside a signature, or in the heading
+        if not 0 <= (filed - day).days <= 400 or last is not None and day < last:
+            return []
+        row = plain[max(lo, p - 40):hi].lower()
+        made, freed, seized = 'creat' in row, 'releas' in row, bool(re.search(r'invo[ck]', row))
+        got = None
+        for a, (at, n) in enumerate(after):
+            share = _pct_after(plain, at, n)
+            if not share:
+                continue
+            fits = lambda m, q: q and abs(m * share / n - q) <= .011 + .006 * m / n  # noqa: E731,B023
+            for to, left in after[a + 1:]:
+                q = _pct_after(plain, to, left)
+                had = next((h for _, h in reversed(before) if h != n and abs(left - h) == n), None)
+                if had is None and a == 0 and left == n and made and not freed and q == share and n <= before[-1][1]:
+                    had = 0   # nothing was pledged before: the total is the event itself
+                if had is not None and fits(left, q):
+                    got = (n, had, left, share, q / left)
+                    break
+            if got is None and freed and not made and before[-1][1] == n and NIL.search(plain[at:hi]) and len(after) == 1:
+                got = (n, n, 0, share, share / n)
+            if got:
+                break
+        if got is None:
+            return []
+        n, had, left, share, unit = got
+        up = left > had
+        if up and freed and not made or not up and made and not freed or not up and seized and not freed and made:
+            return []
+        out.append({'event': 'Creation' if up else 'Invocation' if seized and not freed else 'Release', 'day': day, 'shares': n, 'pct': share, 'had': had, 'had_pct': round(had * unit, 4), 'left': left, 'left_pct': round(left * unit, 4), 'holding': None})
+        last = day
+    return out
+
+
 def _pledger(text: str, company: str) -> str | None:
     m = re.search(r'encumbrance\s+has(.{0,200}?)(?:details\s+of|date\s+of)', text, re.I | re.S)
     names = []
@@ -558,7 +609,7 @@ def _person_id(name) -> str | None:
     return None if not name else 'F' + _id(re.sub(r'[^a-z0-9]', '', str(name).lower()))[:12]
 
 
-NO_NAME = 'An owner, named in the filing'
+NO_NAME, NO_NAME_OTHER = 'An owner, named in the filing', 'A holder, named in the filing'
 
 
 def _stake_rows(text, day, base, row):
@@ -566,13 +617,13 @@ def _stake_rows(text, day, base, row):
     if x['reason']:
         return x['reason'], [], []
     if x['name'] is None:
-        if not x['is_promoter']:   # it may be a lender's agent, which only the name tells
+        if not x['is_promoter'] and not x['is_market']:   # it may be a lender's agent, which only the name tells; an agent does not trade in the market
             return 'the holder’s name could not be read', [], []
-        x['name'] = NO_NAME
+        x['name'] = NO_NAME if x['is_promoter'] else NO_NAME_OTHER
     buy = x['side'] == 'BUY'
     reg = '29(1)' if re.search(r'29\s*\(\s*1\s*\)', text) and not re.search(r'29\s*\(\s*2\s*\)', text) else '29(2)' if re.search(r'29\s*\(\s*2\s*\)', text) else None
     return None, [{**base, 'event_id': _id(row['event_id'], 'stake'), 'target_company': row['company'], 'transaction_date': x['day_to'], 'trade_date_from': x['day_from'], 'trade_date_to': x['day_to'], 'acquirer_name': x['name'],
-                   'acquirer_id': _person_id(x['name']), 'is_promoter': bool(x['is_promoter']), 'regulation': reg, 'action_type': 'Acquisition' if buy else 'Sale', 'mode': x['mode'], 'is_market': x['is_market'],
+                   'acquirer_id': _person_id(x['name'] + (row['isin'] if x['name'] in (NO_NAME, NO_NAME_OTHER) else '')), 'is_promoter': bool(x['is_promoter']), 'regulation': reg, 'action_type': 'Acquisition' if buy else 'Sale', 'mode': x['mode'], 'is_market': x['is_market'],
                    'shares_traded': x['shares'], 'percent_equity_traded': x['pct'] if buy else -x['pct'], 'shares_acquired': x['shares'] if buy else None, 'shares_sold': None if buy else x['shares'], 'shares_after': x['shares_after'],
                    'pct_acquired': x['pct'] if buy else None, 'pct_sold': None if buy else x['pct'], 'post_stake_pct': x['after_pct'], 'broadcast_ts': day}], []
 

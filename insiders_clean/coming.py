@@ -19,6 +19,7 @@ import unicodedata
 
 import pandas as pd
 
+FEWEST = 1000        # a smaller count is a face value ("2 each fully paid-up equity shares": DCW, Oct 2026)
 VERSION = 2          # raise it when the reading changes: every filing in the window is then read again
 WINDOW_DAYS = 120    # an approval can wait two months for a postal ballot, and buying from the market runs up to 66 trading days
 QIP_DAYS = 14        # a QIP closes within days; one with no closing filed after this is no longer called open
@@ -98,7 +99,7 @@ def read_buyback(text) -> dict:
     m = (re.search(rf'(?:up ?to|not exceeding|maximum (?:of|number of))\s+(?:an? )?{NUM}\s*(?:\([^)]*\))?[^.₹]{{0,80}}?(?:equity )?shares', t, re.I)
          or re.search(rf'(?:purchase|buy[\s-]*back)[^.₹]{{0,60}}?{NUM}\s*(?:\([^)]*\))?[^.₹]{{0,60}}?equity shares', t, re.I))
     amount = amount if amount and amount >= 1e6 else None
-    shares = _n(m[1]) if m else None
+    shares = _n(m[1]) if m and _n(m[1]) >= FEWEST else None
     pct = None
     if m:
         tail = t[m.start():m.start() + 700]
@@ -284,6 +285,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
         x[k] = pd.to_datetime(x[k])
     for k in ('price', 'max_price', 'shares', 'amount', 'pct_of_company', 'floor_price', 'max_discount', 'issue_price'):
         x[k] = pd.to_numeric(x[k], errors='coerce')
+    x['shares'] = x['shares'].where(x['shares'] >= FEWEST)   # readings saved before the rule
     x['last_day_to_buy'] = pd.to_datetime([last_buying_day(d, closed) for d in x['record_date']])
     x['last_day_to_buy'] = x['last_day_to_buy'].where(x['kind'].eq('buyback') & ~x['route'].eq('market'))
     open_ = x['state'].isna()
