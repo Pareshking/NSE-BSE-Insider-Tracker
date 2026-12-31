@@ -487,6 +487,13 @@ def test_a_scan_is_kept_only_when_two_readings_agree(monkeypatch):
     assert '25 pages' in scan(monkeypatch, pages=26, indra=FORM, openocr=FORM)[0]['reason']
 
 
+def test_the_reading_that_lost_the_fewest_words_is_kept(monkeypatch):
+    mode = lambda x: json.loads(x['rows'])['stakes'][0]['is_market']  # noqa: E731
+    lost, off = FORM.replace('Open Market\n', '\n'), FORM.replace('public  Open Market\n', 'public  Off Market\n')
+    assert mode(scan(monkeypatch, indra=lost, openocr=FORM)[0]) is True and mode(scan(monkeypatch, indra=FORM, openocr=lost)[0]) is True
+    assert mode(scan(monkeypatch, indra=off, openocr=off)[0]) is False and mode(scan(monkeypatch, indra=off, openocr=FORM)[0]) is None
+
+
 def test_an_owner_to_one_reader_and_not_to_another_is_no_agreement(monkeypatch):
     assert scan(monkeypatch, indra=FORM, openocr=FORM.replace('Promoter/Promoter group      Yes', 'Promoter/Promoter group      No').replace(', a promoter group entity,', ''))[0]['status'] == 'not_read'
 

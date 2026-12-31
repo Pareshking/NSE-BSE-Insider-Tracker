@@ -84,9 +84,8 @@ def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) 
         got = votes()
         best = max(got.values(), key=len, default=[])
         if len(best) >= 2 and sum(len(v) == len(best) for v in got.values()) == 1:
-            by = next((n for n in best if n not in ('before', 'layer')), None)
-            if by:
-                return ok(*tries[by][1:], '+'.join(best))
+            if set(best) - {'before', 'layer'}:
+                return ok(*_fullest([tries[n][1:] for n in best if n != 'before']), '+'.join(best))
         if not got:   # a third reading would stand alone
             break
     if len(got) > 1:
@@ -97,6 +96,18 @@ def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) 
         return {**first, 'status': 'not_read', 'reason': 'only one reader could read the scan'}
     why = [r for r, s, _ in tries.values() if r] + ['the day of the trade could not be read' for r, _, _ in tries.values() if not r]
     return {**first, 'status': 'not_read', 'reason': next((r for r in why if SURE.search(r) and why.count(r) > 1), max(why, key=why.count))}
+
+
+def _fullest(readings: list) -> tuple[list, list]:
+    """Of readings whose figures agree, the one that lost the fewest words (the name, how it was traded). Where they differ on whether it was
+    traded in the market, that is left blank: only the figures were agreed."""
+    known = lambda g: sum(v is not None and v == v and v not in (same_day.NO_NAME, same_day.NO_NAME_OTHER) for rs in g for r in rs for v in r.values())  # noqa: E731
+    stakes, pledges = max(readings, key=known)
+    out = []
+    for i, r in enumerate(stakes):
+        said = {bool(g[0][i]['is_market']) for g in readings if g[0][i].get('is_market') is not None}
+        out.append({**r, 'mode': None, 'is_market': None} if len(said) > 1 else r)
+    return out, pledges
 
 
 def _figures(stakes: list, pledges: list) -> tuple:
