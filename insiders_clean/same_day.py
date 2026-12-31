@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 
 import pandas as pd
 
-VERSION = 13              # 12: scans are read by scan_readers.py, and kept when two readings agree; 13: "on the market" needs two as well
+VERSION = 14              # 12: scans are read by scan_readers.py, and kept when two readings agree; 13: "on the market" needs two as well; 14: a stock's code is no name, and a range of years with a long dash is seen
 GOOD_SINCE = {'stake': 12, 'pledge': 12}          # a filing read whole by this version or later is not opened again: only what was not read is
 TRIED_SINCE = 12                                 # a filing this version could not read is not opened again until this number is raised
 # BSE filings (their time) read by a rule since corrected: opened once more
@@ -146,7 +146,7 @@ def _clean_name(s: str | None, company: str = '') -> str | None:
         s = re.sub(rf'^{TITLE}', '', s, flags=re.I).strip(' .,:;|-–_*')
     if not s[:1].isupper():
         return None
-    if not 4 <= len(s) <= 70 or re.search(r'\d{3}|regulation|disclosure|exchange|sebi|name\(?s|target company|concert|@|not applicable', s, re.I) or not re.search(r'[A-Za-z]{3}', s):
+    if not 4 <= len(s) <= 70 or re.search(r'\d{3}|regulation|disclosure|exchange|sebi|name\(?s|target company|concert|@|not applicable|\bsymbol\b|\bscrip\b|\bisin\b|stock code|company code', s, re.I) or not re.search(r'[A-Za-z]{3}', s):
         return None
     bare = lambda x: re.sub(r'[^a-z]|limited|ltd', '', str(x).lower())  # noqa: E731
     if bare(s) == bare(company) or s.lower() in ('promoter', 'promoters', 'promoter group', 'members', 'the company', 'following', 'yes'):
@@ -391,7 +391,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     if not days:
         return {'reason': 'the day of the trade could not be read'}
     seen = _dated(near)
-    if any((filed - a).days > 2 * MAX_AGE_DAYS and re.search(r'\d\s*(?:to|till|until|[-–])\s*$', near[p:q], re.I) for (p, a), (q, _) in zip(seen, seen[1:])):   # CGCL: "28/05/2018 to 21/12/2026"
+    if any((filed - a).days > 2 * MAX_AGE_DAYS and re.search(r'\d\s*(?:to|till|until|[-–—]+)\s*$', near[p:q], re.I) for (p, a), (q, _) in zip(seen, seen[1:])):   # CGCL: "28/05/2018 to 21/12/2026"
         return {'reason': 'the purchases or sales of years in one filing: no day for them'}
     days = _lost_digit(days, text, filed)
     mode, market = how(text)

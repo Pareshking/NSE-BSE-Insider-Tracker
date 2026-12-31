@@ -40,7 +40,7 @@ DAYS = ('transaction_date', 'trade_date_from', 'trade_date_to', 'broadcast_date'
 
 # nothing a second look at the page could change
 LATE = same_day.LATE_DAYS   # days from a trade to its filing beyond which a second look's day is not believed
-SURE = re.compile('another company|no shares moved')
+SURE = re.compile('another company|no shares moved|sales of years')
 
 
 def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) -> dict:
@@ -97,6 +97,9 @@ def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) 
             break
     if settled:
         return settled
+    told = [r for r, _, _ in tries.values() if r and SURE.search(r)]
+    if (no := next((r for r in told if told.count(r) > 1), None)):   # two readings say why there is no trade in it: an earlier reading does not stand against that
+        return {**first, 'status': 'not_read', 'reason': no}
     if len(got) > 1:
         return {**first, 'status': 'not_read', 'reason': 'two readings of the scan do not agree'}
     if best == ['before']:
@@ -126,6 +129,13 @@ def _fullest(readings: list, before: tuple | None = None, before_counts: bool = 
     return out, pledges
 
 
+def _in_doubt(rows) -> bool:
+    """A reading of before version 14 that may hold one of its two faults: the stock's own code taken for the holder's name, or the purchases of
+    years as one day's (they come to the 2% that must be filed)."""
+    return any(re.search(r'symbol|scrip|isin|\bcode\b', str(r.get('acquirer_name')), re.I) or (r.get('is_market') and abs(r.get('percent_equity_traded') or 0) >= 1.9)
+               for r in json.loads(rows or '{}').get('stakes', []))
+
+
 def _figures(stakes: list, pledges: list) -> tuple:
     """What two readings must share: the side, shares, holding left, day, and whether the holder is an owner."""
     n = lambda v: None if v is None or v != v else float(v)  # noqa: E731
@@ -142,6 +152,8 @@ def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes
         if str(r.get('broadcast_at'))[:19].replace(' ', 'T') in same_day.AGAIN and v < same_day.VERSION:
             return False
         if v == 12 and r['status'] == 'ok' and r.get('read_by') not in (None, 'text') and '"is_market": true' in str(r.get('rows')):   # one reader's "on the market" was enough then
+            return False
+        if v < 14 and r['status'] == 'ok' and _in_doubt(r.get('rows')):
             return False
         return v >= (same_day.GOOD_SINCE.get(r.get('about'), same_day.VERSION) if r['status'] == 'ok' else same_day.TRIED_SINCE) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)
     done = {e for e, r in have.items() if finished(r)}
