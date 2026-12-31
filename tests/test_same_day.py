@@ -356,3 +356,8 @@ def test_a_holding_diluted_by_new_shares_is_not_a_sale():
             'Mode of acquisition / sale (e.g. open market) preferential allotment\nDate of acquisition / sale of shares December 17, 2026\nEquity share capital 53,35,59,988\n')
     assert _got(text) == 'no shares moved: only the share of the company changed'
     assert 'SELL' not in _got(text.replace('acquired / sold(1) Nil Nil Nil', 'acquired / sold(1)'))
+
+
+def test_a_date_typed_without_a_space_keeps_its_year():
+    text = _form(f'{ROW}86475 0.5781%', f'{ROW}acquired 1200 0.0080%', f'{ROW}87675 0.5861%', day='December 16,2026')
+    assert _got(text) == ('BUY', 1200, 87_675, 0.5861)

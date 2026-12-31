@@ -22,7 +22,7 @@ import re
 
 import pandas as pd
 
-VERSION = 7
+VERSION = 8
 GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
@@ -234,9 +234,9 @@ def _rows(text: str, start: int, end: int) -> list:
 
 
 def _mended(text: str) -> str:
-    """9,03,16,39 1 is 9,03,16,391 split by the page, and 6,038,4861 is 6,038,486 with a footnote mark."""
+    """9,03,16,39 1 is 9,03,16,391 split by the page, and 6,038,4861 is 6,038,486 with a footnote mark; December 16,2026 is a date."""
     text = re.sub(r'(?<![\d.,])(\d{1,3}(?:,\d{2,3})*,)(?:(\d) (\d{2})|(\d{2}) (\d))(?![\d.,%/])', lambda m: m.group(1) + ''.join(x for x in m.groups()[1:] if x), text)
-    return re.sub(r'(?<![\d.,])(\d{1,3}(?:,\d{2,3})*,\d{3})\d(?![\d.,%])', r'\1', text)
+    return re.sub(r'(?<![\d.,])(\d{1,3}(?:,\d{2,3})+,\d{3})\d(?![\d.,%])', r'\1', text)
 
 
 def _share(part: str, n: int) -> float | None:
