@@ -67,7 +67,10 @@ def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) 
     if pages > scan_readers.MAX_PAGES:
         return ok(before['stakes'], before['pledges'], 'before') if before else {**first, 'status': 'not_read', 'reason': f'a scan of more than {scan_readers.MAX_PAGES} pages'}
     up = scans.ready()
+    prior = (before['stakes'], before['pledges']) if before else None
+    prior_counts = bool(old) and (old.get('version') or 0) < 12 and not typed   # a reading of its own, not the vote of today's readers
     tries = {'layer': typed} if typed else {}
+    settled = None
 
     def votes():
         """figures -> the readings that give them. A trade dated long before its filing is a digit the scan lost: not a reading."""
@@ -85,28 +88,41 @@ def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) 
         best = max(got.values(), key=len, default=[])
         if len(best) >= 2 and sum(len(v) == len(best) for v in got.values()) == 1:
             if set(best) - {'before', 'layer'}:
-                return ok(*_fullest([tries[n][1:] for n in best if n != 'before']), '+'.join(best))
+                same = [tries[n][1:] for n in best if n != 'before']
+                settled = ok(*_fullest(same, prior, prior_counts), '+'.join(best))
+                if any(sum(bool(g[0][i].get('is_market')) for g in same) == 1 for i in range(len(same[0][0]))) and scan_readers.THEN not in tries and scan_readers.THEN in up:
+                    continue   # one alone says "on the market": the third reader settles that
+                return settled
         if not got:   # a third reading would stand alone
             break
+    if settled:
+        return settled
     if len(got) > 1:
         return {**first, 'status': 'not_read', 'reason': 'two readings of the scan do not agree'}
     if best == ['before']:
-        return ok(before['stakes'], before['pledges'], 'before')
+        return ok(*_fullest([(before['stakes'], before['pledges'])]), 'before')
     if best:
         return {**first, 'status': 'not_read', 'reason': 'only one reader could read the scan'}
     why = [r for r, s, _ in tries.values() if r] + ['the day of the trade could not be read' for r, _, _ in tries.values() if not r]
     return {**first, 'status': 'not_read', 'reason': next((r for r in why if SURE.search(r) and why.count(r) > 1), max(why, key=why.count))}
 
 
-def _fullest(readings: list) -> tuple[list, list]:
-    """Of readings whose figures agree, the one that lost the fewest words (the name, how it was traded). Where they differ on whether it was
-    traded in the market, that is left blank: only the figures were agreed."""
+def _fullest(readings: list, before: tuple | None = None, before_counts: bool = False) -> tuple[list, list]:
+    """Of readings whose figures agree, the one that lost the fewest words (the name, how it was traded). "On the market" is what makes a trade
+    a signal, so it needs two readings too, and none against it; else it is left blank (543860: a 60% holding passed inside a family was "open
+    market" to one reader, 31 Dec 2026). `before`, the filing's earlier reading, can always speak against it, and for it with `before_counts`."""
     known = lambda g: sum(v is not None and v == v and v not in (same_day.NO_NAME, same_day.NO_NAME_OTHER) for rs in g for r in rs for v in r.values())  # noqa: E731
     stakes, pledges = max(readings, key=known)
+    earlier = {_figures([r], []): r.get('is_market') for r in before[0]} if before else {}
     out = []
     for i, r in enumerate(stakes):
-        said = {bool(g[0][i]['is_market']) for g in readings if g[0][i].get('is_market') is not None}
-        out.append({**r, 'mode': None, 'is_market': None} if len(said) > 1 else r)
+        said = [bool(g[0][i]['is_market']) for g in readings if g[0][i].get('is_market') is not None]
+        old = earlier.get(_figures([r], []))
+        if old is not None and (before_counts or not old):
+            said.append(bool(old))
+        sure = not said or not any(said) or (all(said) and len(said) > 1)
+        off = next((g[0][i] for g in readings if g[0][i].get('is_market') is False), None)
+        out.append({**r, 'mode': None, 'is_market': None} if not sure else {**r, 'mode': off['mode'], 'is_market': False} if off and r.get('is_market') is None else r)
     return out, pledges
 
 
@@ -124,6 +140,8 @@ def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes
     def finished(r):
         v = r.get('version') or 0
         if str(r.get('broadcast_at'))[:19].replace(' ', 'T') in same_day.AGAIN and v < same_day.VERSION:
+            return False
+        if v == 12 and r['status'] == 'ok' and r.get('read_by') not in (None, 'text') and '"is_market": true' in str(r.get('rows')):   # one reader's "on the market" was enough then
             return False
         return v >= (same_day.GOOD_SINCE.get(r.get('about'), same_day.VERSION) if r['status'] == 'ok' else same_day.TRIED_SINCE) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)
     done = {e for e, r in have.items() if finished(r)}
@@ -195,6 +213,7 @@ def tables(reads: pd.DataFrame, known: set = frozenset()) -> tuple[pd.DataFrame,
     named = [(str(i)[:7], _bare(re.sub(r' and others$', '', str(n)))) in known for i, n in zip(s['isin'], s['acquirer_name'])]
     s['is_promoter'] = (s['is_promoter'].astype('boolean').fillna(False) | pd.Series(named, index=s.index, dtype='boolean')).astype(bool)
     s['is_market'] = s['is_market'].astype('boolean')
+    s = same_day.not_on_market(s)
     counts: dict = {}
     if len(s):
         s, counts = sast.hold_back(s)

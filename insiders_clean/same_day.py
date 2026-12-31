@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 
 import pandas as pd
 
-VERSION = 12              # 12: scans are read by scan_readers.py, and kept when two readings agree
+VERSION = 13              # 12: scans are read by scan_readers.py, and kept when two readings agree; 13: "on the market" needs two as well
 GOOD_SINCE = {'stake': 12, 'pledge': 12}          # a filing read whole by this version or later is not opened again: only what was not read is
 TRIED_SINCE = 12                                 # a filing this version could not read is not opened again until this number is raised
 # BSE filings (their time) read by a rule since corrected: opened once more
@@ -742,6 +742,23 @@ def tidy(stakes: pd.DataFrame, pledges: pd.DataFrame) -> tuple[pd.DataFrame, pd.
     k = ['isin', 'shares', 'event_type', 'event_from', 'encumbered_shares', 'post_event_holding']
     e = e.assign(_nth=e.groupby([*k, 'attachment'], dropna=False).cumcount()).drop_duplicates([*k, '_nth']).drop(columns='_nth')   # two owners in one filing can release the same number on the same day (Shilpa Medicare)
     return s.reset_index(drop=True), e.reset_index(drop=True)
+
+
+def not_on_market(s: pd.DataFrame) -> pd.DataFrame:
+    """Off a scan, "on the market" is not believed where it cannot be so: the owners' purchases and sales of one day are the same shares (they
+    passed inside the group), or an owner bought a quarter of the company or more, which needs an open offer. Left blank, the trade stays."""
+    if s.empty:
+        return s
+    owner, n = s['is_promoter'].astype('boolean').fillna(False), pd.to_numeric(s['shares_traded'], errors='coerce')
+    keys = [s['isin'], pd.to_datetime(s['trade_date_to'], errors='coerce')]
+    bought, sold = (n.where(owner & s['action_type'].eq(a), 0).groupby(keys).transform('sum') for a in ('Acquisition', 'Sale'))
+    passed = owner & bought.gt(0) & sold.gt(0) & (bought - sold).abs().le(.01 * sold)
+    quarter = owner & s['action_type'].eq('Acquisition') & pd.to_numeric(s['percent_equity_traded'], errors='coerce').ge(25)
+    wrong = s['from_scan'].astype(str).eq('True') & s['is_market'].astype('boolean').fillna(False) & (passed | quarter).fillna(False)
+    s = s.copy()
+    s.loc[wrong.astype(bool), 'is_market'] = pd.NA
+    s.loc[wrong.astype(bool), 'mode'] = None
+    return s
 
 
 def scanned(r) -> bool:
