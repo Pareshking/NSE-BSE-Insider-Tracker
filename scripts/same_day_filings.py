@@ -59,7 +59,8 @@ def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes
         k = n[ex] = {'filings': len(w), 'already_read': int(w['event_id'].isin(done).sum()) if len(w) else 0, 'asked': 0, 'left_for_next_run': 0, 'refused': None}
         if ex == 'bse' and len(w):
             on_nse = set(zip(want.loc[want['exchange'].eq('nse'), 'isin'], want.loc[want['exchange'].eq('nse'), 'broadcast_at'].astype(str).str[:10]))
-            w = w.assign(_two=[x in on_nse for x in zip(w['isin'], w['broadcast_at'].astype(str).str[:10])]).sort_values(['_two', 'broadcast_at'], ascending=[True, False], kind='stable')
+            w = w.assign(_two=[x in on_nse for x in zip(w['isin'], w['broadcast_at'].astype(str).str[:10])], _doubt=[4 <= ((have.get(e) or {}).get('version') or 0) < same_day.VERSION and have[e]['status'] == 'ok' for e in w['event_id']]
+                         ).sort_values(['_doubt', '_two', 'broadcast_at'], ascending=[False, True, False], kind='stable')   # a reading by a rule since corrected is looked at first
         start = clock()
         for row in w[~w['event_id'].isin(done)].to_dict('records') if len(w) else []:
             if k['refused']:

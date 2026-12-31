@@ -340,3 +340,17 @@ def test_the_forms_own_printed_list_is_never_the_mode():
 def test_the_day_is_read_where_the_next_label_is_lost():
     text = _form(f'{ROW}2,65,474 2.49%', f'{ROW}acquired 44,64,812 41.93%', f'{ROW}47,30,286 44.42%').replace('Equity share capital 1,00,00,000', 'before the said deal\n' + 'notes to the form ' * 60)
     assert _got(text) == ('BUY', 4_464_812, 4_730_286, 44.42)
+    signed = text.replace('before the said deal', 'whichever is applicable\nDate: 18.12.2026')
+    assert same_day.read_stake(signed, '2026-12-20')['day_to'].day == 17   # never the day it was signed
+
+
+def test_a_holding_diluted_by_new_shares_is_not_a_sale():
+    """Shalimar Paints, 22 Dec 2026: the promoter's shares stayed the same, its percentage fell from 52.85 to 8.29. Read once as "sold everything"."""
+    held = 'a) Shares carrying voting rights 4,42,42,921'
+    warrants = 'd) Warrants / convertible securities / any other\ninstrument that entitles the acquirer to receive\nNil Nil Nil\nshares carrying voting rights in the TC (specify\nholding in each category)\n'
+    text = (f'Before the acquisition / disposal under consideration, holding of:\n{held} 52.85% 52.85%\n{warrants}e) Total 4,42,42,921 52.85% 52.85%\n'
+            f'Details of acquisition / sale:\na) Shares carrying voting rights acquired / sold(1) Nil Nil Nil\n{warrants}e) Total Nil Nil Nil\n'
+            f'After the acquisition / sale, holding of:\n{held} 8.29% 7.22%\n{warrants}e) Total 4,42,42,921 8.29% 7.22%\n'
+            'Mode of acquisition / sale (e.g. open market) preferential allotment\nDate of acquisition / sale of shares December 17, 2026\nEquity share capital 53,35,59,988\n')
+    assert _got(text) == 'no shares moved: only the share of the company changed'
+    assert 'SELL' not in _got(text.replace('acquired / sold(1) Nil Nil Nil', 'acquired / sold(1)'))
