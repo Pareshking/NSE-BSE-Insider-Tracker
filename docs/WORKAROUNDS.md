@@ -190,3 +190,11 @@ Reg 29 form, the Reg 31 table, a letter with "from A shares to B shares"). What 
 and after must add up, so a misread number drops the filing instead of showing a wrong one. Traps met: the form prints "open market / off-market /
 inter-se" itself, so one mention is not an answer; a scan writes 3.43.638 for 3,43,638; columns come out before their labels; the first filer is
 the company, the second the buyer, and both exchanges get both, so one trade is four documents.
+
+## A form scanned sideways (31 Dec 2026)
+
+Chambal, Tembo, Shilpa Medicare, Star Cement and others file a wide form scanned on its side. Tesseract reads it as it lies and gives a page
+of single letters, which looked like a bad scan and was written off as one. `scripts/turned_pages.py` draws each page in all four directions,
+keeps the one with the most ordinary words, wipes out the table's lines (a line touching a figure is read as a digit) and reads it at 300 dpi.
+Used only when the first reading proves nothing; it reads the page twice, and the two must not disagree. About 2 seconds a page.
+A pledge row whose event word is lost or stands elsewhere is told by its day: pledged before, plus or less the event, must be the total after.

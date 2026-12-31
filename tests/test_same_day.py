@@ -366,3 +366,55 @@ def test_a_holding_diluted_by_new_shares_is_not_a_sale():
 def test_a_date_typed_without_a_space_keeps_its_year():
     text = _form(f'{ROW}86475 0.5781%', f'{ROW}acquired 1200 0.0080%', f'{ROW}87675 0.5861%', day='December 16,2026')
     assert _got(text) == ('BUY', 1200, 87_675, 0.5861)
+
+
+# ---- pledges told by their day and their sum, and sideways scans (31 Dec 2026) ------------------------------------------------------
+
+BY_DAY = """Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding
+Alpha  4,32,96,000  4.52  1,07,59,774  1.12  -  -  -  -  1,07,59,774  1.12
+Beta  19,00,00,000  20.00  4,75,00,000  5.00  23.12.2026  Pledge  {}  {}  {}  {}  {}  Lender
+Gamma  43,70,000  0.46  0  0.00  -  -  -  0  0.00
+Date: 24.12.2026"""
+
+
+def _day(*a):
+    return same_day.read_pledges(BY_DAY.format(*a), '2026-12-24')
+
+
+def test_a_pledge_whose_event_word_stands_elsewhere_is_told_by_its_sum():
+    e = _day('19,00,000', '0.20', '4,94,00,000', '5.20', 'Creation')['events'][0]
+    assert (e['event'], e['shares'], e['had'], e['left'], str(e['day'])[:10]) == ('Creation', 1900000, 47500000, 49400000, '2026-12-23')
+    e = _day('19,00,000', '0.20', '4,56,00,000', '4.80', '')['events'][0]
+    assert (e['event'], e['left'], e['left_pct']) == ('Release', 45600000, 4.8)
+
+
+def test_a_sum_that_fails_or_a_word_against_it_gives_nothing():
+    assert _day('19,00,000', '0.20', '4,94,00,001', '5.20', 'Creation')['reason']
+    assert _day('19,00,000', '0.90', '4,94,00,000', '5.20', 'Creation')['reason']   # the printed percentage is not this count's
+    assert _day('19,00,000', '0.20', '4,94,00,000', '5.20', 'Release')['reason']
+
+
+def test_a_second_look_is_used_only_when_the_first_gives_nothing_and_agrees_with_itself():
+    good, bad, asked = FORM, 'x y z ' * 60, []
+    def again(*texts):
+        return lambda d: asked.append(1) or list(texts)
+    one = lambda first, *t: job.read_one(row(), lambda u: b'', lambda d, limit=None: (first, []), again(*t))  # noqa: E731
+    assert one(good, bad)['status'] == 'ok' and not asked
+    assert one(bad, bad, good)['status'] == 'ok' and one('', good, good)['status'] == 'ok'
+    other = good.replace('1,07,00,000', '1,08,00,000').replace('7,00,000', '8,00,000')
+    assert same_day.read(other, row())[0] is None
+    assert one(bad, good, other)['reason'] == 'two readings of the scan do not agree'
+    assert one(bad, bad)['status'] == 'not_read'
+
+
+def test_a_sideways_scan_is_turned():
+    import numpy as np
+    import turned_pages as tp
+    up = 'the total number of shares held before the sale by the promoter of the company'
+    assert tp.way_up({0: 'x 3 xx', 90: up, 180: 'of', 270: ''}) == 90 and tp.way_up({0: up, 90: up + ' the', 180: '', 270: ''}) == 0
+    a = np.full((300, 300), 255, dtype=np.uint8)
+    a[50, 20:280] = 0      # a table's line
+    a[100:120, 60:64] = 0  # a figure's stroke
+    b = tp.without_lines(a)
+    assert b[50].min() == 255 and b[110, 61] == 0 and a[50, 100] == 0
+    assert tp.texts(b'not a pdf') == []

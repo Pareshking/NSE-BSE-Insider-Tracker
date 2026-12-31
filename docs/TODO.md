@@ -43,7 +43,8 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] 31 Dec: dividends, splits and record dates show on Dates before their day. NSE's and BSE's action lists were asked only up to today (found through IRCTC's Rs 6 dividend); now 60 days ahead, in their own tables so no price is adjusted early.
 - [x] 31 Dec: 66 takeover forms marked "figures do not add up": the reader now takes forms without a heading, split numbers, tiny first holdings, sales of everything, and one number lost by a scan where the percentages leave one answer. What stays unread says why.
 - [x] 31 Dec: Shalimar Paints' promoter shown for an hour as having sold 52.85%: its shares had not moved, new ones were issued. Such a form is now "no shares moved"; every reading is made again by the corrected rule, the doubtful ones first.
-- [ ] `coming_offers`: DCW's `shares` reads 2.0 (a misreading; not shown on the site).
+- [x] `coming_offers`: DCW's `shares` read 2.0, the face value (31 Dec 2026).
+- [x] A dividend on both exchanges showed twice on its own day (Ircon, RVNL): one row, NSE's words (31 Dec 2026).
 - [ ] Same-day filings not read: scanned pledge tables (BlackBuck, 15 Dec) and the lender's name. Look at the counts in `clean/reports/same_day/` after a week.
 - [x] 30 Dec, 09:05 IST check: every table and main page live. The keep-alive job had failed since the redesign with the site up: it looked for the old pages' words; it now knows the new ones.
 - [x] 30 Dec: SBI Mutual Fund in Dalmia Bharat, 29 Dec (Rs 263.89 Cr in the news as a purchase): NSE's file has it buying and selling the same shares at the same price, so it is rightly left out.
