@@ -199,6 +199,7 @@ scans instead: Indra and OpenOCRv2, then OCRia-nano, all on the CPU, all free fo
 read again, and a figure is kept only when two readings agree. What was learnt choosing them: one reader's table can look perfect with a row
 missing (PP-OCRv6 on Varmora, DT-OCR on BlackBuck), so no reader is trusted alone; the readers are other people's programs and a filing holds tax
 numbers, so each runs with no network and none of the job's passwords (`unshare -n`, `env -i`).
+"On the market" needs two readings as well (543860, 29 Dec 2026: shares passed inside a family, "open market" to one reader).
 A pledge row whose event word is lost or stands elsewhere is told by its day: pledged before, plus or less the event, must be the total after.
 
 ### A trade day that lost its first digit (31 Dec 2026)

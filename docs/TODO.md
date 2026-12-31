@@ -64,6 +64,8 @@ Indra, OpenOCRv2 and OCRia never gave different figures for one filing. NEOGEN: 
 
 Built (owner said yes, 31 Dec 2026): `scripts/scan_readers.py`. Indra and OpenOCRv2 read each scan, OCRia when they do not settle it; a figure is kept only when two readings agree (the text layer a scanner made counts as one); typed documents are read from their own text; Tesseract is gone from this job. Every filing of the last 14 days is checked again once. A row off a scan says so on the site until an exchange's list has the trade (step 3 above). 17 of the 24 stay unread with every reader: letters without a form, or our form rules (BlackBuck's two lenders in one event). Still to do: steps 4 to 9, and the same readers for the offers' filings (`scripts/coming_offers.py` still uses Tesseract).
 
+Found in the live re-read (1 Jan 2027 IST): the two readings had to agree on the figures but not on how the shares were traded, so one reader's "open market" was enough: 543860, where one owner's 60% passed to two others, showed as owners buying in the market. Now "on the market" needs two readings with none against it (OCRia settles it), and is never believed off a scan where the group's purchases and sales of the day are the same shares or an owner takes 25% or more. The scans read under the old rule as market trades are opened once more.
+
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.

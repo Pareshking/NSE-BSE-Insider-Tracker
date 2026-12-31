@@ -490,8 +490,33 @@ def test_a_scan_is_kept_only_when_two_readings_agree(monkeypatch):
 def test_the_reading_that_lost_the_fewest_words_is_kept(monkeypatch):
     mode = lambda x: json.loads(x['rows'])['stakes'][0]['is_market']  # noqa: E731
     lost, off = FORM.replace('Open Market\n', '\n'), FORM.replace('public  Open Market\n', 'public  Off Market\n')
-    assert mode(scan(monkeypatch, indra=lost, openocr=FORM)[0]) is True and mode(scan(monkeypatch, indra=FORM, openocr=lost)[0]) is True
+    assert mode(scan(monkeypatch, indra=lost, openocr=FORM)[0]) is None                                # one reader alone never makes it a purchase on the market
+    x, asked = scan(monkeypatch, indra=lost, openocr=FORM, ocria=FORM)                                 # the third settles it
+    assert mode(x) is True and asked == ['indra', 'openocr', 'ocria']
+    assert mode(scan(monkeypatch, indra=lost, openocr=FORM, ocria=off)[0]) is None and mode(scan(monkeypatch, indra=lost, openocr=off)[0]) is False
+    rows = lambda t: json.loads(json.dumps(job.read_one(row(), lambda u: b'', lambda d, limit=None: (t, []))['rows']))  # noqa: E731
+    old = lambda t, v: {'status': 'ok', 'version': v, 'rows': rows(t)}  # noqa: E731
+    assert mode(scan(monkeypatch, old=old(off, 12), indra=FORM, openocr=FORM)[0]) is None               # the earlier reading said it was not
+    assert mode(scan(monkeypatch, old=old(FORM, 12), indra=lost, openocr=FORM)[0]) is None               # what today's readers said before is no second voice
+    assert mode(scan(monkeypatch, old=old(FORM, 11), indra=lost, openocr=FORM)[0]) is True
     assert mode(scan(monkeypatch, indra=off, openocr=off)[0]) is False and mode(scan(monkeypatch, indra=off, openocr=FORM)[0]) is None
+
+
+def test_shares_passed_inside_the_group_are_no_purchase_on_the_market():
+    """543860, 29 Dec 2026: one owner's 63.8 lakh shares went to two others; a scan called both sides "open market"."""
+    one = lambda a, n, pct, **k: {'isin': 'INE1', 'trade_date_to': '2026-12-29', 'action_type': a, 'shares_traded': n, 'percent_equity_traded': pct, 'is_promoter': True, 'is_market': True, 'mode': 'Open Market', 'from_scan': True, **k}  # noqa: E731
+    got = lambda *rs: same_day.not_on_market(pd.DataFrame(list(rs)))['is_market'].isna().tolist()  # noqa: E731
+    assert got(one('Acquisition', 4464812, 20), one('Acquisition', 1903491, 17), one('Sale', 6378303, -24, is_market=None)) == [True, True, True]
+    assert got(one('Acquisition', 286000, 2), one('Sale', 271559, -2)) == [False, False]                  # Mitsu: both were in the market, and not the same shares
+    assert got(one('Acquisition', 4464812, 41.9)) == [True] and got(one('Acquisition', 4464812, 41.9, from_scan=False)) == [False]
+
+
+def test_a_scan_that_one_reader_called_a_market_trade_is_opened_again(monkeypatch):
+    monkeypatch.setattr(scan_readers, 'pages', lambda d: (2, True))
+    want = pd.DataFrame([{**row(), 'event_id': x, 'exchange': 'nse', 'file_url': x} for x in ('scan', 'typed')])
+    have = pd.DataFrame([{**row(), 'event_id': x, 'version': 12, 'status': 'ok', 'read_by': b, 'rows': '{"stakes": [{"is_market": true}], "pledges": []}'} for x, b in (('scan', 'indra+openocr'), ('typed', 'text'))])
+    _, n = job.run(want, have, lambda u: b'', lambda d, limit=None: ('', []), {'nse': 5, 'bse': 5}, sleep=lambda s: None, scans=Scans(indra=FORM, openocr=FORM))
+    assert n['nse']['asked'] == 1 and n['nse']['already_read'] == 1
 
 
 def test_an_owner_to_one_reader_and_not_to_another_is_no_agreement(monkeypatch):
