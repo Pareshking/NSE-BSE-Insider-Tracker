@@ -365,7 +365,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
             reason = _why_not(parts, own) or reason
             continue
         b, n, a, sign, at, many = t
-        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'before_pct': _share(parts[0], b), 'after_pct': pct or (_pct_after(parts[2], at, a) if at is not None else _share(parts[2], a) or 0.0), 'box': text[a0:end + 1800], 'rows': '\n'.join(parts)}
+        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'before_pct': _share(parts[0], b), 'after_pct': pct or (_pct_after(parts[2], at, a) if at is not None else _share(parts[2], a) or 0.0), 'box': text[a0:end + 1800], 'rows': '\n'.join(parts), 'moved_box': parts[1]}
         break
     if got is None:
         got = _letter(text)
@@ -388,6 +388,8 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     mode, market = how(text)
     if mode == 'Pledge' or re.search(r'there\s+is\s+no\s+acquisition\s+or\s+disposal\s+of\s+shares', text, re.I):
         return {'reason': 'only a pledge or another undertaking: no shares moved'}
+    if (e := re.search(r'encumbered\W{0,3}/?\s*(?:/|invoked|released)', got.get('moved_box') or '', re.I)) and NIL.search(got['moved_box'][:e.start()]) and not counts(got['moved_box'][:e.start()]) and got['moved'] in [n for _, n in counts(got['moved_box'][e.start():])]:
+        return {'reason': 'only a pledge or another undertaking: no shares moved'}   # Piramal Pharma: a lender's release of 14 crore shares is no sale
     pct, before_pct = got.get('after_pct'), got.get('before_pct')
     if got['after']:
         pct = _by_capital(got, got['after'], pct)
@@ -595,11 +597,17 @@ def _by_day(body: str, filed) -> list:
                 if had is not None and fits(left, q):
                     got = (n, had, left, share, q / left)
                     break
+                was = _pct_after(plain, next(x for x, h in before if h == had), had) if had else None
+                if had and q and was and abs(had * q / left - was) <= .011:   # the event's own percentage is of something else (Tembo: 0.75% for 0.13%), the two holdings' fit
+                    got = (n, had, left, round(n * q / left, 4), q / left)
+                    break
             if got is None and a == 0 and freed and not made and before[-1][1] == n and _nil_after(plain, at, share, after[1][0] if len(after) > 1 else hi):
                 got = (n, n, 0, share, share / n)
             if got:
                 break
         if got is None:
+            if re.search(r'number\s+of\s+shares\b.{0,200}\breleased\s+on\W{0,3}$', body[max(0, p - 260):p], re.I | re.S):
+                continue   # the reason's words (Medplus): "an equal number of shares of ... released on 22.12.2026"
             if EVENT.search(body[max(lo, p - 30):p + 45]):
                 return []
             loose.append(day)

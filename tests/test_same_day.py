@@ -390,8 +390,21 @@ def test_a_pledge_whose_event_word_stands_elsewhere_is_told_by_its_sum():
 
 def test_a_sum_that_fails_or_a_word_against_it_gives_nothing():
     assert _day('19,00,000', '0.20', '4,94,00,001', '5.20', 'Creation')['reason']
-    assert _day('19,00,000', '0.90', '4,94,00,000', '5.20', 'Creation')['reason']   # the printed percentage is not this count's
+    assert _day('19,00,000', '0.90', '4,94,00,000', '5.90', 'Creation')['reason']   # neither the event's percentage nor the total's fits
     assert _day('19,00,000', '0.20', '4,94,00,000', '5.20', 'Release')['reason']
+
+
+def test_a_percentage_of_something_else_is_worked_out_when_the_sum_and_both_holdings_fit():
+    e = _day('19,00,000', '0.90', '4,94,00,000', '5.20', 'Creation')['events'][0]   # Tembo printed the share of the owner's own holding
+    assert (e['shares'], e['had'], e['left'], e['pct'], e['left_pct']) == (1900000, 47500000, 49400000, 0.2, 5.2)
+
+
+def test_a_lenders_release_is_no_sale():
+    moved = 'NIL NIL NIL\nd) Shares encumbered / invoked / released by the acquirer 7,00,000 0.62% 0.62%\ne) Total'
+    start = FORM.lower().find('details of acquisition')
+    end = FORM.find('7,00,000', start)
+    text = FORM[:end] + moved + FORM[FORM.index('\n', end):]
+    assert 'no shares moved' in same_day.read_stake(text, '2026-12-29')['reason']
 
 
 def test_a_second_look_is_used_only_when_the_first_gives_nothing_and_agrees_with_itself():
