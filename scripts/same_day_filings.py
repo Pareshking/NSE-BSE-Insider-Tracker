@@ -38,7 +38,7 @@ DAYS = ('transaction_date', 'trade_date_from', 'trade_date_to', 'broadcast_date'
 
 
 # nothing a second look at the page could change
-LATE = 10   # days from a trade to its filing beyond which a second look's day is not believed
+LATE = same_day.LATE_DAYS   # days from a trade to its filing beyond which a second look's day is not believed
 SURE = re.compile('another company|no shares moved')
 
 
@@ -81,7 +81,12 @@ def _figures(stakes: list, pledges: list) -> tuple:
 def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes: dict, sleep=time.sleep, clock=time.monotonic, again=None) -> tuple[pd.DataFrame, dict]:
     """(every reading so far, the counts). BSE's copy of a filing NSE's list has as well is read last: the same trade, mostly."""
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
-    done = {e for e, r in have.items() if (r.get('version') or 0) >= (same_day.GOOD_SINCE.get(r.get('about'), same_day.VERSION) if r['status'] == 'ok' else same_day.VERSION) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
+    def finished(r):
+        v = r.get('version') or 0
+        if str(r.get('broadcast_at'))[:19].replace(' ', 'T') in same_day.AGAIN and v < same_day.VERSION:
+            return False
+        return v >= (same_day.GOOD_SINCE.get(r.get('about'), same_day.VERSION) if r['status'] == 'ok' else same_day.TRIED_SINCE) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)
+    done = {e for e, r in have.items() if finished(r)}
     n = {}
     for ex in ('nse', 'bse'):
         w = want[want['exchange'].eq(ex)] if len(want) else want

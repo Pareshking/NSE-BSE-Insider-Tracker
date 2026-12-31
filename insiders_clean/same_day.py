@@ -22,9 +22,13 @@ import re
 
 import pandas as pd
 
-VERSION = 9
+VERSION = 10
 GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
+TRIED_SINCE = 9                                  # a filing this version could not read is not opened again until this number is raised
+# BSE filings (their time) read by a rule since corrected: opened once more
+AGAIN = {'2026-12-28T14:56:40', '2026-12-26T13:57:28', '2026-12-21T10:07:28', '2026-12-23T12:04:35'}
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
+LATE_DAYS = 10            # the law gives two working days: a trade dated earlier than this is looked at twice
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
 MIN_SHARES = 100
 
@@ -385,11 +389,15 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
         days = ok(_said_on(text[:f.start()] if f else text))
     if not days:
         return {'reason': 'the day of the trade could not be read'}
+    seen = _dated(near)
+    if any((filed - a).days > 2 * MAX_AGE_DAYS and re.search(r'\d\s*(?:to|till|until|[-–])\s*$', near[p:q], re.I) for (p, a), (q, _) in zip(seen, seen[1:])):   # CGCL: "28/05/2018 to 21/12/2026"
+        return {'reason': 'the purchases or sales of years in one filing: no day for them'}
+    days = _lost_digit(days, near, text, filed)
     mode, market = how(text)
     if mode == 'Pledge' or re.search(r'there\s+is\s+no\s+acquisition\s+or\s+disposal\s+of\s+shares', text, re.I):
         return {'reason': 'only a pledge or another undertaking: no shares moved'}
-    if (e := re.search(r'encumbered\W{0,3}/?\s*(?:/|invoked|released)', got.get('moved_box') or '', re.I)) and NIL.search(got['moved_box'][:e.start()]) and not counts(got['moved_box'][:e.start()]) and got['moved'] in [n for _, n in counts(got['moved_box'][e.start():])]:
-        return {'reason': 'only a pledge or another undertaking: no shares moved'}   # Piramal Pharma: a lender's release of 14 crore shares is no sale
+    if _only_encumbered(got.get('moved_box') or '', got['moved']):
+        return {'reason': 'only a pledge or another undertaking: no shares moved'}
     pct, before_pct = got.get('after_pct'), got.get('before_pct')
     if got['after']:
         pct = _by_capital(got, got['after'], pct)
@@ -404,6 +412,26 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     name = who(text, company)
     return {'reason': None, 'name': f'{name} and others' if name and got.get('many') else name, 'is_promoter': owner, 'mode': mode, 'is_market': market, 'side': 'BUY' if got['sign'] > 0 else 'SELL', 'shares': got['moved'], 'shares_after': got['after'],
             'pct': moved_pct, 'after_pct': pct, 'day_from': min(days), 'day_to': max(days)}
+
+
+def _only_encumbered(box: str, moved: int) -> bool:
+    """The form's row of shares bought or sold says nil and the number stands in its row of shares encumbered or released (Piramal Pharma:
+    a lender's release of 14 crore shares is no sale). A nil in the rows for warrants and voting rights says nothing (Symbiotec)."""
+    e = re.search(r'encumbered\W{0,3}/?\s*(?:/|invoked|released)', box, re.I)
+    if not e:
+        return False
+    first = re.split(r'\bVRs?\s|voting\s+rights\s*\(|warrants?\s*/', box[:e.start()])[0]
+    row = re.split(r'\btotal\s*\(', box[e.start():], flags=re.I)[0]
+    return bool(NIL.search(first)) and not counts(first) and not PCT.search(first) and moved in [n for _, n in counts(row)]
+
+
+def _lost_digit(days: list, near: str, text: str, filed) -> list:
+    """3/12/2026 for 23/12/2026: a day too early for its filing, printed with one digit, is the form's own signing day where that alone ends
+    in the same digit and is in time."""
+    if len(days) != 1 or (filed - days[0]).days <= LATE_DAYS or days[0].day > 9 or not re.search(rf'(?<!\d){days[0].day}\s?[./-]\s?\d', near):
+        return days
+    full = {x for x in dates(text) if x.day > 9 and x.day % 10 == days[0].day and (x.year, x.month) == (days[0].year, days[0].month) and 0 <= (filed - x).days <= LATE_DAYS}
+    return list(full) if len(full) == 1 else days
 
 
 def _by_capital(got: dict, n: int, pct: float | None) -> float | None:
