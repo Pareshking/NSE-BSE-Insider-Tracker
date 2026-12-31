@@ -342,6 +342,8 @@ def test_the_day_is_read_where_the_next_label_is_lost():
     assert _got(text) == ('BUY', 4_464_812, 4_730_286, 44.42)
     signed = text.replace('before the said deal', 'whichever is applicable\nDate: 18.12.2026')
     assert same_day.read_stake(signed, '2026-12-20')['day_to'].day == 17   # never the day it was signed
+    boxed = _form(f'{ROW}13,07,000 1.65', f'{ROW}50,000 0.06', f'{ROW}12,57,000 1.58', day='/ VR or | Date: 17.12.2026') + 'Date: 19.12.2026'
+    assert same_day.read_stake(boxed, '2026-12-20')['day_to'].day == 17
 
 
 def test_a_holding_diluted_by_new_shares_is_not_a_sale():
