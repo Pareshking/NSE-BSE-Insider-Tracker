@@ -171,7 +171,7 @@ def who(text: str, company: str = '') -> str | None:
 
 def promoter(text: str) -> bool | None:
     m = (re.search(r'(.{0,60})whether\s+the\s+(?:acquirers?|sellers?|person)?[^.]{0,40}?belongs?(.{0,260})', text, re.I | re.S)
-         or re.search(r'(.{0,60})\b\w{5,9}\s+the\s+(?:acquirers?|sellers?)\W{0,3}belongs?(.{0,260})', text, re.I | re.S))   # "Wheather" (Usha Martin)
+         or re.search(r'(.{0,60})\bthe\s+(?:acquirers?|sellers?)\W{0,3}belongs?(.{0,260})', text, re.I | re.S))   # "Wheather", or a word the scan lost (Usha Martin, Lincoln)
     if m:
         box = m.group(1)[-12:] + ' ' + re.split(r'name\s*\(?s?\)?\s*of\s*the\s*stock', m.group(2), flags=re.I)[0]
         box = re.sub(r'promoters?\s*/\s*promoters?\s*group', ' ', box, flags=re.I)
@@ -378,6 +378,8 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     near = f'{got["box"][max(0, d.start() - 60):d.start()]} {SIGNED.split(d.group(1)[:60])[-1] + SIGNED.split(d.group(1)[60:])[0]}' if d else got.get('sentence', '')
     ok = lambda ds: [x for x in ds if 0 <= (filed - x).days <= MAX_AGE_DAYS]  # noqa: E731
     days = ok(dates(near)) or (ok(dates(got['sentence'])) if got.get('sentence') else [])
+    if not days and (m := re.search(r'mode\s+of(.{0,900}?)(?:share\s+capital|total\s+voting)', got['box'], re.I | re.S)):   # the label itself is misread: the one date between the mode and the capital is the trade's
+        days = ok(dates(SIGNED.split(m.group(1))[0]))
     if not days:   # the letter's sentence: "sold ... on December 10, 2026 in the open market", never the day it was received or dated
         f = BEFORE.search(text)
         days = ok(_said_on(text[:f.start()] if f else text))
