@@ -226,7 +226,7 @@ ONLY = {'results': ('isin', 'period_end', 'consolidated', 'ytd_revenue', 'ytd_to
                     'symbol', 'company', 'quarter_derived', 'revenue_basis'),   # the Company timeline's quarter line (audit 22 Oct); Results page names, derived mark (13 Nov), revenue line (20 Nov)
         # the Stakes page nets pledges per company and day and shows % of the company, encumbered after and the filing (13 Nov)
         'encumbrances': ('isin', 'symbol', 'company', 'event_type', 'encumbrance_type', 'lender', 'shares', 'pct_of_company', 'event_from', 'encumbered_shares', 'listed_on',
-                         'post_event_holding_pct', 'promoter_id', 'broadcast_date', 'attachment'),
+                         'post_event_holding_pct', 'promoter_id', 'broadcast_date', 'attachment', 'from_scan'),
         'depository_trades': ('isin', 'is_promoter', 'side', 'route', 'trade_date', 'pct_of_company'),
         'promoter_group': ('isin', 'symbol', 'quarter_end', 'member_name', 'sub_category', 'shares', 'pct_of_company',
                            'pledged_shares'),   # the company page's card; the whole table was 76 MB in memory

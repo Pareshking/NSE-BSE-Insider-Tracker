@@ -3,7 +3,7 @@
 
 Runs after the announcements are collected (announcement-collect.yml), or alone:
 
-    python scripts/same_day_filings.py [--nse-minutes 10] [--bse-minutes 12]
+    python scripts/same_day_filings.py [--nse-minutes 25] [--bse-minutes 40]
 
 One file at a time with a pause: from NSE, then from BSE, newest first, companies of Rs 100 Cr and up. A filing read by this version is
 not asked for again; one that failed is tried on the next runs, up to 5 times. A refusal (401, 403, 429) stops that exchange at once and
@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 from coming_offers import ANN_COLUMNS, IST, REFUSED, _more, todays_isin  # noqa: E402
+import scan_readers  # noqa: E402
 from insiders_clean import same_day, sast  # noqa: E402
 
 READS_KEY = 'archive/same_day/reads.parquet'
@@ -42,43 +43,71 @@ LATE = same_day.LATE_DAYS   # days from a trade to its filing beyond which a sec
 SURE = re.compile('another company|no shares moved')
 
 
-def read_one(row: dict, download, text_of, again=None) -> dict:
-    """One filing read. `again` (`turned_pages.texts`) gives its pages read a second time, turned the right way up: asked for only when the
-    first reading proves nothing. Its two readings must not contradict each other."""
+def read_one(row: dict, download, text_of, scans=None, old: dict | None = None) -> dict:
+    """One filing read. A typed document is read from its own text. A scan is read by `scans` (`scan_readers.Readers`), and kept only when two
+    readings give the same figures: two readers, or one and the text layer the scanner made. `old`: what this filing gave before; it counts
+    as a reading, and stands while no reader gives another figure."""
     data = download(row['file_url'])
     text, notes = text_of(data, limit=None)
-    ok = lambda s, e: {'status': 'ok', 'reason': None, 'rows': json.dumps({'stakes': s, 'pledges': e}, default=str)}  # noqa: E731
+    ok = lambda s, e, by: {'status': 'ok', 'reason': None, 'read_by': by, 'rows': json.dumps({'stakes': s, 'pledges': e}, default=str)}  # noqa: E731
+    pages, scan = scan_readers.pages(data) if scans is not None else (0, False)
+    typed = None
     if len(text.strip()) < 200:
         first = {'status': 'no_text', 'reason': 'the filing is a scan with no text we could read', 'rows': None}
     elif any(n.startswith('pages without text') for n in notes):   # rule 8: never half a document
         first = {'status': 'part', 'reason': 'some of the filing’s pages could not be read', 'rows': None}
     else:
-        reason, stakes, pledges = same_day.read(text, row)
-        if not reason:
-            return ok(stakes, pledges)
-        first = {'status': 'not_read', 'reason': reason, 'rows': None}
-    if again is None or SURE.search(first['reason']):
+        typed = same_day.read(text, row)
+        if not typed[0] and not scan:
+            return ok(*typed[1:], 'text')
+        first = {'status': 'not_read', 'reason': typed[0], 'rows': None}
+    if scans is None or not pages or (not scan and SURE.search(first['reason'])):
         return first
-    tries = [same_day.read(t, row) for t in again(data) if len(t.strip()) >= 200]
+    before = json.loads(old['rows']) if old and old.get('status') == 'ok' and old.get('rows') else None
+    if pages > scan_readers.MAX_PAGES:
+        return ok(before['stakes'], before['pledges'], 'before') if before else {**first, 'status': 'not_read', 'reason': f'a scan of more than {scan_readers.MAX_PAGES} pages'}
+    up = scans.ready()
+    tries = {'layer': typed} if typed else {}
+
+    def votes():
+        """figures -> the readings that give them. A trade dated long before its filing is a digit the scan lost: not a reading."""
+        out: dict = {}
+        for by, (reason, s, e) in tries.items():
+            if not reason and not any((filed - r['trade_date_to']).days > LATE for r in s):
+                out.setdefault(_figures(s, e), []).append(by)
+        if before and 'layer' not in tries:
+            out.setdefault(_figures(before['stakes'], before['pledges']), []).append('before')
+        return out
     filed = pd.Timestamp(str(row['broadcast_at'])[:10])
-    late = [any((filed - r['trade_date_to']).days > LATE for r in s) for _, s, _ in tries]   # "23" read as "3": the law gives two working days
-    got = [(s, e) for (reason, s, e), old in zip(tries, late) if not reason and not old]
-    if any(late) and not got:
-        return {**first, 'reason': 'the day of the trade could not be read'}
-    if got and len({_figures(*g) for g in got}) == 1:
-        return ok(*got[0])
-    sure = next((r for r, _, _ in tries if r and SURE.search(r)), None)
-    if got:
-        return {**first, 'reason': 'two readings of the scan do not agree'}
-    return {**first, 'status': 'not_read', 'reason': sure} if sure else first
+    for names in ([n for n in scan_readers.FIRST if n in up], [n for n in (scan_readers.THEN,) if n in up]):
+        tries |= {n: same_day.read(t, row) if len(t.strip()) >= 200 else ('the scan could not be read', [], []) for n, t in scans.ask(names, data, pages).items()}
+        got = votes()
+        best = max(got.values(), key=len, default=[])
+        if len(best) >= 2 and sum(len(v) == len(best) for v in got.values()) == 1:
+            by = next((n for n in best if n not in ('before', 'layer')), None)
+            if by:
+                return ok(*tries[by][1:], '+'.join(best))
+        if not got:   # a third reading would stand alone
+            break
+    if len(got) > 1:
+        return {**first, 'status': 'not_read', 'reason': 'two readings of the scan do not agree'}
+    if best == ['before']:
+        return ok(before['stakes'], before['pledges'], 'before')
+    if best:
+        return {**first, 'status': 'not_read', 'reason': 'only one reader could read the scan'}
+    why = [r for r, s, _ in tries.values() if r] + ['the day of the trade could not be read' for r, _, _ in tries.values() if not r]
+    return {**first, 'status': 'not_read', 'reason': next((r for r in why if SURE.search(r) and why.count(r) > 1), max(why, key=why.count))}
 
 
 def _figures(stakes: list, pledges: list) -> tuple:
-    return (tuple((r['action_type'], r['shares_traded'], r['shares_after'], str(r['transaction_date'])) for r in stakes),
-            tuple((r['event_type'], r['shares'], r['post_event_holding'], str(r['event_from'])) for r in pledges))
+    """What two readings must share: the side, shares, holding left, day, and whether the holder is an owner."""
+    n = lambda v: None if v is None or v != v else float(v)  # noqa: E731
+    d = lambda v: str(v)[:10]  # noqa: E731
+    return (tuple((r['action_type'], n(r['shares_traded']), n(r['shares_after']), d(r['transaction_date']), bool(r['is_promoter'])) for r in stakes),
+            tuple(sorted((r['event_type'], n(r['shares']), n(r['post_event_holding']), d(r['event_from'])) for r in pledges)))
 
 
-def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes: dict, sleep=time.sleep, clock=time.monotonic, again=None) -> tuple[pd.DataFrame, dict]:
+def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes: dict, sleep=time.sleep, clock=time.monotonic, scans=None) -> tuple[pd.DataFrame, dict]:
     """(every reading so far, the counts). BSE's copy of a filing NSE's list has as well is read last: the same trade, mostly."""
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
     def finished(r):
@@ -91,10 +120,10 @@ def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes
     for ex in ('nse', 'bse'):
         w = want[want['exchange'].eq(ex)] if len(want) else want
         k = n[ex] = {'filings': len(w), 'already_read': int(w['event_id'].isin(done).sum()) if len(w) else 0, 'asked': 0, 'left_for_next_run': 0, 'refused': None}
-        if ex == 'bse' and len(w):
-            on_nse = set(zip(want.loc[want['exchange'].eq('nse'), 'isin'], want.loc[want['exchange'].eq('nse'), 'broadcast_at'].astype(str).str[:10]))
-            w = w.assign(_two=[x in on_nse for x in zip(w['isin'], w['broadcast_at'].astype(str).str[:10])], _doubt=[4 <= ((have.get(e) or {}).get('version') or 0) < same_day.VERSION and have[e]['status'] == 'ok' for e in w['event_id']]
-                         ).sort_values(['_doubt', '_two', 'broadcast_at'], ascending=[False, True, False], kind='stable')   # a reading by a rule since corrected is looked at first
+        if len(w):   # what was never read comes first, then readings an earlier version made, checked again; BSE's copy of a filing NSE has as well is last
+            on_nse = set(zip(want.loc[want['exchange'].eq('nse'), 'isin'], want.loc[want['exchange'].eq('nse'), 'broadcast_at'].astype(str).str[:10])) if ex == 'bse' else set()
+            w = w.assign(_two=[x in on_nse for x in zip(w['isin'], w['broadcast_at'].astype(str).str[:10])], _again=[(have.get(e) or {}).get('status') == 'ok' for e in w['event_id']]
+                         ).sort_values(['_again', '_two', 'broadcast_at'], ascending=[True, True, False], kind='stable')
         start = clock()
         for row in w[~w['event_id'].isin(done)].to_dict('records') if len(w) else []:
             if k['refused']:
@@ -108,16 +137,22 @@ def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes
             base = {c: row.get(c) for c in same_day.READ_COLUMNS if c in row} | {'broadcast_at': str(row['broadcast_at']), 'version': same_day.VERSION}
             tries = int((have.get(row['event_id']) or {}).get('tries') or 0) + 1
             try:
-                have[row['event_id']] = {**base, **read_one(row, download, text_of, again), 'tries': tries}
+                have[row['event_id']] = {**base, **read_one(row, download, text_of, scans, have.get(row['event_id'])), 'tries': tries}
+            except scan_readers.ReadersDown as exc:   # says nothing about the filing: it waits, and the run fails at its end
+                k['left_for_next_run'] += 1
+                n['readers_down'] = str(exc) or 'not set up'
             except Exception as exc:  # noqa: BLE001 -- one file failing is written down, and the next is read
                 code = getattr(getattr(exc, 'response', None), 'status_code', None)
                 if code in REFUSED:
                     k['refused'] = code
                     break
+                if (have.get(row['event_id']) or {}).get('status') == 'ok':   # a check of an earlier reading that did not come off: it stands, and is tried again
+                    continue
                 have[row['event_id']] = {**base, 'status': 'failed', 'reason': f'the filing could not be downloaded or opened ({code or type(exc).__name__})', 'rows': None, 'tries': tries}
-    reads = pd.DataFrame(list(have.values())).reindex(columns=same_day.READ_COLUMNS + ['rows'])
+    reads = pd.DataFrame(list(have.values())).reindex(columns=same_day.READ_COLUMNS + ['read_by', 'rows'])
     seen = reads[reads['event_id'].isin(set(want['event_id']))] if len(want) else reads
     n['of_the_window'] = seen['status'].value_counts().to_dict()
+    n['read_by'] = seen.loc[seen['status'].eq('ok'), 'read_by'].fillna('not checked again yet').value_counts().to_dict()
     n['not_read'] = seen.loc[seen['status'].ne('ok'), 'reason'].value_counts().to_dict()
     return reads, n
 
@@ -136,7 +171,9 @@ def _bare(name) -> str:
 
 
 def tables(reads: pd.DataFrame, known: set = frozenset()) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    got = [json.loads(x) for x in reads.loc[reads['status'].eq('ok'), 'rows']]
+    good = reads[reads['status'].eq('ok')]
+    by = good['read_by'] if 'read_by' in good else pd.Series(None, index=good.index, dtype=object)
+    got = [{k: [{**r, 'from_scan': None if b is None or b != b else b != 'text'} for r in rs] for k, rs in json.loads(x).items()} for x, b in zip(good['rows'], by)]
     s, e = same_day.tidy(pd.DataFrame([r for g in got for r in g['stakes']]).reindex(columns=same_day.STAKE_COLUMNS), pd.DataFrame([r for g in got for r in g['pledges']]).reindex(columns=same_day.PLEDGE_COLUMNS))
     for t in (s, e):
         for c in t.columns:
@@ -187,7 +224,7 @@ def masked(text: str) -> str:
     return re.sub(r"[^\W\d_][^\s\d()/,;:|]*", lambda m: m.group(0) if m.group(0).lower().strip(".'-’") in FORM_WORDS else 'x' * min(len(m.group(0)), 4), text)
 
 
-def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.sleep, again=None) -> None:
+def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.sleep, scans=None) -> None:
     """Print the form part of filings that were not read, masked: the way to see why (the text itself is never stored)."""
     for i, p in enumerate(picks):
         sym, _, when = p.partition('@')   # a part of the file's name, or SYMBOL@2026-12-30T17:29
@@ -200,9 +237,9 @@ def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.slee
         row = {'broadcast_at': '2026-01-01', 'isin': '', 'company': '', 'exchange': '', 'about': 'stake', 'event_id': ''} | hit.iloc[0].to_dict()
         data = download(row['file_url'])
         text, notes = text_of(data, limit=None)
-        shown = [('', text)]
-        if again is not None and same_day.read(text, row)[0]:
-            shown = [(f' look {k}', t) for k, t in enumerate(again(data), 2)] or shown
+        shown, (pages, _) = [('', text)], scan_readers.pages(data) if scans is not None else (0, False)
+        if 0 < pages <= scan_readers.MAX_PAGES and same_day.read(text, row)[0]:
+            shown = [(f' by {n}', t) for n, t in scans.ask(scans.ready(), data, pages).items()]
         for k, t in shown:
             reason, stakes, pledges = same_day.read(t, row)
             print(f'##### {row["symbol"]} {p}{k}: {reason or "READ"}; {len(t)} characters, {[n for n in notes if "MB" not in n]}')
@@ -216,22 +253,23 @@ def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.slee
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--nse-minutes', type=float, default=10)
-    ap.add_argument('--bse-minutes', type=float, default=12)
+    ap.add_argument('--nse-minutes', type=float, default=25)
+    ap.add_argument('--bse-minutes', type=float, default=40)
     ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names or SYMBOL@time, separated by commas')
     a = ap.parse_args()
     import announcement_sample
-    import turned_pages
     from clean_writer import put, put_parquet, read_parquet
     from r2_writer import r2_client
+    announcement_sample.ocr_page = lambda *_, **__: ''   # a page with no text is a scan, and scans are for the readers below
+    scans = scan_readers.Readers()
     announcement_sample.log = lambda *_: None   # it prints each file's name, which can hold a person's, and this log is public
     r2, today = r2_client(), datetime.now(IST).date()
     if a.layouts.strip():
-        layouts(read_parquet(r2, READS_KEY), [x.strip() for x in a.layouts.split(',') if x.strip()], announcement_sample.download, announcement_sample.text_of, again=turned_pages.texts)
+        layouts(read_parquet(r2, READS_KEY), [x.strip() for x in a.layouts.split(',') if x.strip()], announcement_sample.download, announcement_sample.text_of, scans=scans)
         return 0
     sec, uni = read_parquet(r2, 'clean/current/securities.parquet'), read_parquet(r2, 'clean/current/universe.parquet')
     want = same_day.wanted(filings(r2, today, sec, set(uni.loc[uni['in_universe'].astype(bool), 'isin'])), today)
-    reads, n = run(want, read_parquet(r2, READS_KEY), announcement_sample.download, announcement_sample.text_of, {'nse': a.nse_minutes, 'bse': a.bse_minutes}, again=turned_pages.texts)
+    reads, n = run(want, read_parquet(r2, READS_KEY), announcement_sample.download, announcement_sample.text_of, {'nse': a.nse_minutes, 'bse': a.bse_minutes}, scans=scans)
     trades = read_parquet(r2, 'clean/current/insider_trades.parquet')
     owners = trades[trades['person_role'].isin(['promoter', 'promoter_group'])]
     stakes, pledges, n['held_back'] = tables(reads, _known((owners, 'person_name'), (read_parquet(r2, 'clean/current/promoter_group.parquet'), 'member_name'), (read_parquet(r2, 'clean/current/bse_promoter_group.parquet'), 'member_name')))
@@ -250,7 +288,10 @@ def main() -> int:
     refused = [ex for ex in ('nse', 'bse') if n[ex]['refused']]
     for ex in refused:
         print(f'{ex.upper()} refused a file ({n[ex]["refused"]}): stopped asking; the rest is read on the next run')
-    return 1 if refused else 0
+    if n.get('readers_down'):
+        print(f'the scan readers did not start ({n["readers_down"]}): scans wait for the next run')
+    scans.close()
+    return 1 if refused or n.get('readers_down') else 0
 
 
 if __name__ == '__main__':

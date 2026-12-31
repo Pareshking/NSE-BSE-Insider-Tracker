@@ -194,9 +194,11 @@ the company, the second the buyer, and both exchanges get both, so one trade is 
 ## A form scanned sideways (31 Dec 2026)
 
 Chambal, Tembo, Shilpa Medicare, Star Cement and others file a wide form scanned on its side. Tesseract reads it as it lies and gives a page
-of single letters, which looked like a bad scan and was written off as one. `scripts/turned_pages.py` draws each page in all four directions,
-keeps the one with the most ordinary words, wipes out the table's lines (a line touching a figure is read as a digit) and reads it at 300 dpi.
-Used only when the first reading proves nothing; it reads the page twice, and the two must not disagree. About 2 seconds a page.
+of single letters, which looked like a bad scan and was written off as one. Since 31 Dec 2026 `scripts/scan_readers.py` reads
+scans instead: Indra and OpenOCRv2, then OCRia-nano, all on the CPU, all free for personal use. A page that gives few ordinary words is turned and
+read again, and a figure is kept only when two readings agree. What was learnt choosing them: one reader's table can look perfect with a row
+missing (PP-OCRv6 on Varmora, DT-OCR on BlackBuck), so no reader is trusted alone; the readers are other people's programs and a filing holds tax
+numbers, so each runs with no network and none of the job's passwords (`unshare -n`, `env -i`).
 A pledge row whose event word is lost or stands elsewhere is told by its day: pledged before, plus or less the event, must be the total after.
 
 ### A trade day that lost its first digit (31 Dec 2026)

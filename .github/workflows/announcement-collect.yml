@@ -124,13 +124,25 @@ jobs:
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
           python -u scripts/coming_offers.py
+      - name: Readers for scanned filings (kept between runs)
+        id: readers
+        if: always() && matrix.from == ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/scan_readers
+            ~/.cache/huggingface
+            ~/.cache/liteparse
+          key: scan-readers-py312-${{ hashFiles('scripts/setup_readers.sh') }}
+      - name: Set up the readers (without this job's passwords)
+        if: always() && matrix.from == ''
+        run: env -i PATH="$PATH" HOME="$HOME" bash scripts/setup_readers.sh
       - name: Read the owners' trades and pledges filed as documents (they reach the exchanges' own lists one to three weeks later)
         if: always() && matrix.from == ''   # an exchange that refused an offer's file is asked again only here, and stops at once if it refuses
         env:
           LAYOUTS: ${{ inputs.layouts }}
         run: |
-          command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
-          python -u scripts/same_day_filings.py ${LAYOUTS:+--layouts "$LAYOUTS"}
+          python -u scripts/same_day_filings.py --nse-minutes 25 --bse-minutes 40 ${LAYOUTS:+--layouts "$LAYOUTS"}
 
   # The nightly watchdog (scripts/nightly_watchdog.py), also run here as this workflow's last job (8 Dec 2026). Its
   # own cron is hours late or dropped like every schedule in this repo, and its `workflow_run` trigger fires only

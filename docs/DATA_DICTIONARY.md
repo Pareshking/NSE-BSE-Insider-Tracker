@@ -225,7 +225,8 @@ Rs 100 Cr and up, filings of the last 14 days; what was read stays. Kept only wh
 minus the shares moved, are the shares after; for a pledge, pledged before, plus and minus the events, is pledged after. Anything else is
 in `archive/same_day/reads.parquet` as not read, with the reason. `percent_equity_traded` and `pct_of_company` are worked out from the shares
 and the percentage filed beside the holding. The holder is the one who traded, not the group's total. `lender` is blank: the table's columns do not
-survive as text. The document's text is never kept (it holds tax numbers and addresses). The site drops a row once an exchange's list has the same
+survive as text. `from_scan`: true when the document is a scan, where two readings had to give the same figures (`scripts/scan_readers.py`; which ones is
+`read_by` in the reads file); blank for a row not checked again since 31 Dec 2026. The document's text is never kept (it holds tax numbers and addresses). The site drops a row once an exchange's list has the same
 company, number of shares and day within 4 (`same_day.with_filed`).
 
 ### daily_buybacks — daily buyback reports

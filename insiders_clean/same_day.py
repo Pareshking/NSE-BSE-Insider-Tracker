@@ -23,9 +23,9 @@ from difflib import SequenceMatcher
 
 import pandas as pd
 
-VERSION = 11
-GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
-TRIED_SINCE = 9                                  # a filing this version could not read is not opened again until this number is raised
+VERSION = 12              # 12: scans are read by scan_readers.py, and kept when two readings agree
+GOOD_SINCE = {'stake': 12, 'pledge': 12}          # a filing read whole by this version or later is not opened again: only what was not read is
+TRIED_SINCE = 12                                 # a filing this version could not read is not opened again until this number is raised
 # BSE filings (their time) read by a rule since corrected: opened once more
 AGAIN = {'2026-12-26T14:23:32', '2026-12-28T10:45:11'}
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
@@ -43,9 +43,9 @@ OTHER = (r'trading window|31\s*A\b|re-?classif|31\s*\(\s*4\s*\)|open offer|publi
 
 STAKE_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'target_company', 'transaction_date', 'trade_date_from', 'trade_date_to', 'acquirer_name', 'acquirer_id', 'is_promoter', 'regulation',
                  'action_type', 'mode', 'is_market', 'shares_traded', 'percent_equity_traded', 'shares_acquired', 'shares_sold', 'shares_after', 'pct_acquired', 'pct_sold', 'post_stake_pct',
-                 'broadcast_date', 'broadcast_ts', 'attachment', 'listed_on', 'source', 'held_back_reason', 'holder_kind']
+                 'broadcast_date', 'broadcast_ts', 'attachment', 'listed_on', 'source', 'held_back_reason', 'holder_kind', 'from_scan']
 PLEDGE_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'promoter_name', 'promoter_id', 'event_type', 'encumbrance_type', 'lender', 'shares', 'pct_of_company', 'event_from', 'event_to',
-                  'encumbered_shares', 'encumbered_pct', 'post_event_holding', 'post_event_holding_pct', 'reporting_date', 'broadcast_date', 'attachment', 'listed_on', 'source']
+                  'encumbered_shares', 'encumbered_pct', 'post_event_holding', 'post_event_holding_pct', 'reporting_date', 'broadcast_date', 'attachment', 'listed_on', 'source', 'from_scan']
 READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'exchange', 'about', 'broadcast_at', 'file_url', 'version', 'status', 'reason', 'tries']
 
 
@@ -744,6 +744,11 @@ def tidy(stakes: pd.DataFrame, pledges: pd.DataFrame) -> tuple[pd.DataFrame, pd.
     return s.reset_index(drop=True), e.reset_index(drop=True)
 
 
+def scanned(r) -> bool:
+    """Whether a row was read off a scan (`from_scan`); a row of an exchange's list has no such mark."""
+    return str(r.get('from_scan')) == 'True'
+
+
 # ---- what the exchanges' own lists have by now --------------------------------------------------------------------------------------
 
 def _keys(df: pd.DataFrame, shares) -> list:
@@ -792,7 +797,7 @@ def with_filed(listed: pd.DataFrame, filed: pd.DataFrame | None, kind: str) -> p
 def owners_not_listed(filed: pd.DataFrame | None, trades: pd.DataFrame | None, ref, days: int = 30) -> pd.DataFrame:
     """Owners' trades on the market in the filings read, which the exchanges' insider list does not have yet: one row a company and side with
     the shares, % of the company, number of filings, first and last day traded, who, and the day made public. No price: the forms give none."""
-    cols = ['isin', 'symbol', 'company', 'side', 'shares', 'pct', 'filings', 'first', 'last', 'seen', 'people', 'after_pct', 'link']
+    cols = ['isin', 'symbol', 'company', 'side', 'shares', 'pct', 'filings', 'first', 'last', 'seen', 'people', 'after_pct', 'link', 'scan']
     if filed is None or filed.empty:
         return pd.DataFrame(columns=cols)
     flag = lambda c: filed[c].astype('boolean').fillna(False).astype(bool)  # noqa: E731
@@ -811,8 +816,8 @@ def owners_not_listed(filed: pd.DataFrame | None, trades: pd.DataFrame | None, r
         x, a, b = (z[[not k for k in told]] for z in (x, a, b))
     if x.empty:
         return pd.DataFrame(columns=cols)
-    x = x.assign(_a=a, _b=b, _s=pd.to_datetime(x['broadcast_ts'])).sort_values('_s')
+    x = x.assign(from_scan=x.get('from_scan'), _a=a, _b=b, _s=pd.to_datetime(x['broadcast_ts'])).sort_values('_s')
     g = x.groupby(['isin', 'side'], sort=False)
     out = g.agg(symbol=('symbol', 'last'), company=('company', 'last'), shares=('shares_traded', 'sum'), pct=('percent_equity_traded', lambda v: float(v.abs().sum())), filings=('event_id', 'nunique'), first=('_a', 'min'), last=('_b', 'max'),
-                seen=('_s', 'max'), people=('acquirer_name', lambda v: list(dict.fromkeys(v))), after_pct=('post_stake_pct', 'last'), link=('attachment', 'last')).reset_index()
+                seen=('_s', 'max'), people=('acquirer_name', lambda v: list(dict.fromkeys(v))), after_pct=('post_stake_pct', 'last'), link=('attachment', 'last'), scan=('from_scan', lambda v: v.astype(str).eq('True').any())).reset_index()
     return out[cols]

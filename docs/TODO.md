@@ -62,7 +62,7 @@ Step 2, 36 real filings through our own form reader (24 the live run could not r
 
 Indra, OpenOCRv2 and OCRia never gave different figures for one filing. NEOGEN: all four give the giver's side of a gift, the site has the receiver's. No answers from outside for the newly read ones: agreement is the only check so far.
 
-Proposal, waiting for the owner: Indra and OpenOCRv2 read each scan, OCRia when one of them fails; figures are kept only when two readers agree; Tesseract goes. 17 of the 24 stay unread with every reader: letters without a form, or our form rules (BlackBuck's two lenders in one event). `scripts/reader_trial.py` is the trial (writes nothing).
+Built (owner said yes, 31 Dec 2026): `scripts/scan_readers.py`. Indra and OpenOCRv2 read each scan, OCRia when they do not settle it; a figure is kept only when two readings agree (the text layer a scanner made counts as one); typed documents are read from their own text; Tesseract is gone from this job. Every filing of the last 14 days is checked again once. A row off a scan says so on the site until an exchange's list has the trade (step 3 above). 17 of the 24 stay unread with every reader: letters without a form, or our form rules (BlackBuck's two lenders in one event). Still to do: steps 4 to 9, and the same readers for the offers' filings (`scripts/coming_offers.py` still uses Tesseract).
 
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 

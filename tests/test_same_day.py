@@ -10,6 +10,7 @@ import pytest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / 'scripts')]
 import same_day_filings as job  # noqa: E402
+import scan_readers  # noqa: E402
 from insiders_clean import owners_now, same_day  # noqa: E402
 
 FORM = """Dear Sir, we enclose the disclosure received from Alpha Holdings Private Limited, a promoter group entity, in respect of its
@@ -275,8 +276,14 @@ Gamma 1,14,02,525 9.66% - - 1,14,02,525 9.66%"""
     assert 'add up' in same_day.read_pledges(t, '2026-12-24')['reason']
 
 
-def test_pledges_read_by_the_earlier_rule_are_opened_again():
-    assert same_day.GOOD_SINCE['pledge'] == 3
+def test_what_the_old_reader_read_is_checked_again_and_a_failed_check_loses_nothing():
+    assert set(same_day.GOOD_SINCE.values()) == {12} and same_day.TRIED_SINCE == 12      # scans were read by one weak reader before 12
+    old = pd.DataFrame([{'event_id': 'n1', 'status': 'ok', 'version': 11, 'about': 'stake', 'broadcast_at': '2026-12-28T10:00:00', 'rows': '{}'}])
+
+    def cut(url):
+        raise ValueError('cut off')
+    reads, n = job.run(pd.DataFrame([{**row(), 'event_id': 'n1', 'exchange': 'nse'}]), old, cut, None, {'nse': 5, 'bse': 5}, sleep=lambda s: None)
+    assert n['nse']['asked'] == 1 and reads[['status', 'version', 'rows']].values.tolist() == [['ok', 11, '{}']]
 
 
 # ---- the 66 forms of December 2026 whose figures "did not add up" (31 Dec 2026): made-up names and numbers in the same layouts --------
@@ -431,37 +438,109 @@ def test_a_day_that_lost_its_first_digit_and_a_range_of_years():
 
 
 def test_only_a_filing_named_again_is_reopened(monkeypatch):
-    old = pd.DataFrame([{'event_id': x, 'status': 'not_read', 'version': 9, 'about': 'stake', 'broadcast_at': f'2026-12-28T10:00:0{i}'} for i, x in enumerate('ab')])
+    old = pd.DataFrame([{'event_id': x, 'status': 'not_read', 'version': same_day.TRIED_SINCE, 'about': 'stake', 'broadcast_at': f'2026-12-28T10:00:0{i}'} for i, x in enumerate('ab')])
     monkeypatch.setattr(same_day, 'AGAIN', {'2026-12-28T10:00:01'})
+    monkeypatch.setattr(same_day, 'VERSION', same_day.TRIED_SINCE + 1)
     want = pd.DataFrame([{**row(), 'event_id': x, 'exchange': 'nse'} for x in 'ab'])
     _, n = job.run(want, old, lambda u: b'', lambda d, limit=None: ('', []), {'nse': 5, 'bse': 5}, sleep=lambda s: None)
     assert n['nse']['already_read'] == 1 and n['nse']['asked'] == 1
 
 
-def test_a_second_look_is_used_only_when_the_first_gives_nothing_and_agrees_with_itself():
-    good, bad, asked = FORM, 'x y z ' * 60, []
-    def again(*texts):
-        return lambda d: asked.append(1) or list(texts)
-    one = lambda first, *t: job.read_one(row(), lambda u: b'', lambda d, limit=None: (first, []), again(*t))  # noqa: E731
-    assert one(good, bad)['status'] == 'ok' and not asked
-    assert one(bad, bad, good)['status'] == 'ok' and one('', good, good)['status'] == 'ok'
-    other = good.replace('1,07,00,000', '1,08,00,000').replace('7,00,000', '8,00,000')
-    assert same_day.read(other, row())[0] is None
-    assert one(bad, good, other)['reason'] == 'two readings of the scan do not agree'
-    assert one(bad, bad)['status'] == 'not_read'
+class Scans:
+    """Readers that say what they are told."""
+    def __init__(self, up=('indra', 'openocr', 'ocria'), **said):
+        self.up, self.said, self.asked = list(up), said, []
+
+    def ready(self):
+        if len(self.up) < 2:
+            raise scan_readers.ReadersDown('did not start')
+        return self.up
+
+    def ask(self, names, data, n):
+        self.asked += names
+        return {k: self.said.get(k, '') for k in names}
 
 
-def test_a_sideways_scan_is_turned():
-    import numpy as np
-    import turned_pages as tp
-    up = 'the total number of shares held before the sale by the promoter of the company'
-    assert tp.way_up({0: 'x 3 xx', 90: up, 180: 'of', 270: ''}) == 90 and tp.way_up({0: up, 90: up + ' the', 180: '', 270: ''}) == 0
-    a = np.full((300, 300), 255, dtype=np.uint8)
-    a[50, 20:280] = 0      # a table's line
-    a[100:120, 60:64] = 0  # a figure's stroke
-    b = tp.without_lines(a)
-    assert b[50].min() == 255 and b[110, 61] == 0 and a[50, 100] == 0
-    assert tp.texts(b'not a pdf') == []
+OTHER_FORM = FORM.replace('1,07,00,000', '1,08,00,000').replace('7,00,000', '8,00,000')
+
+
+def scan(monkeypatch, layer='', old=None, is_scan=True, pages=3, **said):
+    monkeypatch.setattr(scan_readers, 'pages', lambda d: (pages, is_scan))
+    s = Scans(**said)
+    return job.read_one(row(), lambda u: b'', lambda d, limit=None: (layer, []), s, old), s.asked
+
+
+def test_a_scan_is_kept_only_when_two_readings_agree(monkeypatch):
+    bad = 'x y z ' * 60
+    assert same_day.read(OTHER_FORM, row())[0] is None
+    x, asked = scan(monkeypatch, indra=FORM, openocr=FORM)
+    assert (x['status'], x['read_by'], asked) == ('ok', 'indra+openocr', ['indra', 'openocr'])        # the third is not needed
+    x, asked = scan(monkeypatch, indra=bad, openocr=FORM, ocria=FORM)
+    assert x['read_by'] == 'openocr+ocria' and len(asked) == 3
+    assert scan(monkeypatch, indra=FORM)[0]['reason'] == 'only one reader could read the scan'
+    assert scan(monkeypatch, indra=FORM, openocr=OTHER_FORM)[0]['reason'] == 'two readings of the scan do not agree'
+    x, _ = scan(monkeypatch, indra=FORM, openocr=OTHER_FORM, ocria=OTHER_FORM)                           # two against one
+    assert json.loads(x['rows'])['stakes'][0]['shares_traded'] == 800000
+    assert scan(monkeypatch, layer=FORM, indra=FORM)[0]['read_by'] == 'layer+indra'                  # the scanner's own text is one reading
+    assert scan(monkeypatch, layer=FORM)[0]['status'] == 'not_read'
+    assert scan(monkeypatch, layer=FORM, is_scan=False) [0]['read_by'] == 'text' and scan(monkeypatch, layer=FORM, is_scan=False)[1] == []
+    assert '25 pages' in scan(monkeypatch, pages=26, indra=FORM, openocr=FORM)[0]['reason']
+
+
+def test_an_owner_to_one_reader_and_not_to_another_is_no_agreement(monkeypatch):
+    assert scan(monkeypatch, indra=FORM, openocr=FORM.replace('Promoter/Promoter group      Yes', 'Promoter/Promoter group      No').replace(', a promoter group entity,', ''))[0]['status'] == 'not_read'
+
+
+def test_what_was_read_before_stands_until_a_reader_says_otherwise(monkeypatch):
+    old = {'status': 'ok', 'rows': json.loads(json.dumps(job.read_one(row(), lambda u: b'', lambda d, limit=None: (FORM, []))['rows']))}
+    assert scan(monkeypatch, old=old)[0]['read_by'] == 'before'
+    assert scan(monkeypatch, old=old, indra=FORM)[0]['read_by'] == 'before+indra' or scan(monkeypatch, old=old, indra=FORM)[0]['read_by'] == 'indra+before'
+    assert scan(monkeypatch, old=old, indra=OTHER_FORM)[0]['reason'] == 'two readings of the scan do not agree'
+    assert json.loads(scan(monkeypatch, old=old, indra=OTHER_FORM, openocr=OTHER_FORM)[0]['rows'])['stakes'][0]['shares_traded'] == 800000
+
+
+def test_scans_wait_when_the_readers_do_not_start_and_the_rest_is_read(monkeypatch):
+    monkeypatch.setattr(scan_readers, 'pages', lambda d: (2, d == b'scan'))
+    want = pd.DataFrame([{**row(), 'event_id': x, 'exchange': 'nse', 'file_url': x} for x in ('scan', 'typed')])
+    reads, n = job.run(want, None, lambda u: u.encode(), lambda d, limit=None: ('' if d == b'scan' else FORM, []), {'nse': 5, 'bse': 5}, sleep=lambda s: None, scans=Scans(up=['indra']))
+    assert reads['event_id'].tolist() == ['typed'] and n['readers_down'] and n['nse']['left_for_next_run'] == 1
+
+
+def test_a_row_says_whether_it_came_off_a_scan():
+    one = {'status': 'ok', 'rows': json.dumps({'stakes': same_day.read(FORM, row())[1], 'pledges': []}, default=str)}
+    got = lambda by: job.tables(pd.DataFrame([{**one, 'read_by': by}]))[0]['from_scan'].iloc[0]  # noqa: E731
+    assert got('indra+openocr') == True and got('text') == False and got(None) is None and same_day.scanned({'from_scan': True}) and not same_day.scanned({'from_scan': float('nan')})  # noqa: E712
+    assert not same_day.owners_not_listed(stakes(), None, '2026-12-29')['scan'].iloc[0] and same_day.owners_not_listed(stakes(from_scan=True), None, '2026-12-29')['scan'].iloc[0]
+
+
+def test_a_reader_is_a_program_of_its_own_that_can_fail(tmp_path):
+    prog = tmp_path / 'r.py'
+    prog.write_text("import json,sys\nif sys.argv[1]=='openocr': sys.exit(1)\nprint(json.dumps({'ready':sys.argv[1]}),flush=True)\nfor l in sys.stdin:\n    d=open(l.strip(),'rb').read()\n    if d==b'die': sys.exit(1)\n    print(json.dumps({'text':sys.argv[1]+' '+d.decode()}),flush=True)\n")
+    r = scan_readers.Readers(tmp_path, lambda python, name: [sys.executable, str(prog), name])
+    assert r.ready() == ['indra', 'ocria'] and r.broken == {'openocr': 'did not start'}
+    assert r.ask(['indra', 'ocria'], b'page', 1) == {'indra': 'indra page', 'ocria': 'ocria page'}
+    assert r.ask(['indra'], b'die', 1) == {'indra': ''} and r.ask(['indra'], b'page', 1) == {'indra': 'indra page'}      # started again
+    r.close()
+    none = scan_readers.Readers(tmp_path, lambda python, name: [str(tmp_path / 'nothing')])
+    with pytest.raises(scan_readers.ReadersDown):
+        none.ready()
+
+
+def test_a_reader_gets_no_password_and_no_network():
+    cmd = scan_readers._alone('py', 'indra')
+    assert 'unshare' in cmd and cmd[cmd.index('unshare') + 1] == '-n' and cmd[cmd.index('env') + 1] == '-i' and not any(x.startswith(('R2_', 'CLOUDFLARE')) for x in cmd)
+
+
+def test_words_level_on_the_page_make_one_line_and_a_picture_is_a_scan():
+    box = lambda x, y, w=40: [(x, y), (x + w, y), (x + w, y + 10), (x, y + 10)]  # noqa: E731
+    assert scan_readers.rows([(box(200, 1), '7,00,000'), (box(0, 0), 'Shares'), (box(45, 0), 'sold'), (box(0, 30), 'Total')]) == 'Shares sold   7,00,000\nTotal'
+    import pymupdf
+    typed = pymupdf.open()
+    typed.new_page().insert_text((50, 50), 'The number of shares held before the sale by the promoter\n' * 3)
+    assert scan_readers.pages(typed.tobytes()) == (1, False) and scan_readers.pages(b'<x>') == (0, False)
+    pix = typed[0].get_pixmap()
+    typed[0].insert_image(typed[0].rect, pixmap=pix)       # a scanner's page: a picture with text behind it
+    assert scan_readers.pages(typed.tobytes()) == (1, True)
 
 
 def test_owners_who_release_everything_on_the_same_day_each_keep_a_row():
