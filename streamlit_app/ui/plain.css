@@ -13,8 +13,8 @@
 .pl .tabs { display:flex;gap:20px;padding:0 20px;height:44px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--p-line) }
 .pl .tabs a { display:flex;align-items:center;white-space:nowrap;color:var(--p-mute);text-decoration:none;border-bottom:3px solid transparent;border-top:3px solid transparent }
 .pl .tabs a[aria-current] { color:var(--p-ink);font-weight:600;border-bottom-color:var(--p-ink) }
-/* the right 124px are the host's own button (Streamlit's badge, "Manage app"), drawn over the page for every visitor */
-.pl .bot { padding-right:124px;position:fixed;left:0;right:0;bottom:0;height:56px;background:var(--bg);border-top:1px solid var(--p-line);display:flex;z-index:5 }
+/* the right 136px are the host's own button (Streamlit's badge, "Manage app"), drawn over the page for every visitor */
+.pl .bot { padding-right:136px;position:fixed;left:0;right:0;bottom:0;height:56px;background:var(--bg);border-top:1px solid var(--p-line);display:flex;z-index:5 }
 .pl .bot a { flex:1;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:14px;color:var(--p-mute);text-decoration:none;border-top:3px solid transparent }
 .pl .bot a[aria-current] { color:var(--p-ink);font-weight:600;border-top-color:var(--p-ink) }
 .pl h1 { font-family:var(--f-head);font-size:26px;line-height:30px;font-weight:700;letter-spacing:-.01em;margin:0;text-wrap:balance }
@@ -34,7 +34,7 @@
 .pl .l1 b { font-weight:600 }
 .pl .n { white-space:nowrap }
 .pl .l3 { display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:18px;color:var(--p-mute);margin-top:2px }
-.pl .l3>:last-child { text-align:right }
+.pl .l3>:last-child:not(:first-child) { text-align:right }
 .pl .l3>.k { white-space:nowrap }
 .pl .l3 b { color:var(--p-ink);font-weight:600 }
 .pl .w { color:var(--p-warn) }

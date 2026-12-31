@@ -17,7 +17,7 @@ from insiders_clean import week
 I, M, L, B, W, G, B2 = (C[k] for k in ('p-ink', 'p-mute', 'p-line', 'p-blue', 'p-warn', 'p-grey', 'p-blue2'))
 num = week.num
 
-MAIN = [('', 'This week'), ('my-stocks', 'My stocks'), ('evidence', 'Evidence')]
+MAIN = [('', 'This week'), ('evidence', 'Evidence'), ('my-stocks', 'My stocks')]   # Evidence in the middle (owner, 31 Dec 2026)
 GROUPS = [('Who is buying and selling', [('insiders', 'Insiders'), ('funds', 'Funds'), ('new-and-exits', 'New and exits'), ('foreign-investors', 'Foreign'), ('deals', 'Big deals'), ('investors', 'Investors'), ('sectors', 'Sectors')]),
           ('What can hurt', [('warnings', 'Warnings'), ('stakes', 'Stakes'), ('dates', 'Dates'), ('offers', 'Offers')]),
           ('Look it up', [('ideas', 'All ideas'), ('results', 'Results'), ('filings-all', 'Filings'), ('about', 'About the data')])]

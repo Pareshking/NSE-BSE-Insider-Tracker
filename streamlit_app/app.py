@@ -97,7 +97,7 @@ M = lambda name: f':material/{name}:'  # noqa: E731 -- Material icon shortcode
 # Redesign of 13 Nov 2026 (owner: dense tables, a Situations page, 9 pages; design synthesis of 12 Nov from the raw
 # exchange data): the menu holds the 9 pages; the earlier pages stay reachable by their addresses.
 # Redesign of 27 Dec 2026 (owner: "even 1 name is good if it's strong signal"; "I want clean and informative website"; approved: "build
-# the design"): three places (This week, My stocks, Evidence), one finding a page, drawn by screens/plain with ui/plain.py. Nothing was
+# the design"): three places (This week, Evidence, My stocks), one finding a page, drawn by screens/plain with ui/plain.py. Nothing was
 # dropped ("don't drop anything without asking"): each page it replaced is kept whole at its name with "-full", linked from the new one,
 # and every other earlier page stays at its own address, from "Older pages" at the foot.
 PLAIN = [

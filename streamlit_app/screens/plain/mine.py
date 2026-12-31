@@ -87,7 +87,7 @@ def render():
             got.append((s, facts.one(ctx, i))) if i else miss.append(s)
         said = sorted(((s, f, w.mine(f)) for s, f in got), key=lambda x: 'wng'.index(x[2][0]))
         n, bad = len(said), sum(x[2][0] == 'w' for x in said)
-        head = ('Add the stocks you own' if not have else f'{w.count(bad, "")} of your {n} stocks need{"s" if bad == 1 else ""} a look'.replace('  ', ' ') if bad else f'Nothing urgent in your {n} stock{"s" * (n != 1)}')
+        head = ('Add the stocks you own' if not have else 'None of your stocks is in our data' if not n else 'Your one stock needs a look' if n == bad == 1 else f'{w.count(bad, "")} of your {n} stocks need{"s" if bad == 1 else ""} a look'.replace('  ', ' ') if bad else f'Nothing urgent in your {n} stock{"s" * (n != 1)}')
         left, right = p.two()
         with left:
             p.show(p.h1(head, 'Worst first. Your list stays in this browser; we never store it.'))
