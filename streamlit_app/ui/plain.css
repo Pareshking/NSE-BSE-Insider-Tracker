@@ -34,7 +34,7 @@
 .pl .l1 b { font-weight:600 }
 .pl .n { white-space:nowrap }
 .pl .l3 { display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:18px;color:var(--p-mute);margin-top:2px }
-.pl .l3>:last-child { text-align:right }
+.pl .l3>:last-child:not(:first-child) { text-align:right }
 .pl .l3>.k { white-space:nowrap }
 .pl .l3 b { color:var(--p-ink);font-weight:600 }
 .pl .w { color:var(--p-warn) }

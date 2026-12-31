@@ -84,6 +84,15 @@ def test_the_company_page_has_both_sides(site, monkeypatch):
     assert 'sold ₹40 Cr on the market in 30 days' in t and 'none of it in the last 30 days' not in t and 'Owners sold' in t
 
 
+def test_my_stocks_counts_one_stock_in_words(site, monkeypatch):
+    _, t = draw(site, monkeypatch, 'mine', 'render', watch='ECHOS')
+    assert 'Your one stock needs a look' in t and 'your 1 stocks' not in t, t[:600]
+    _, t = draw(site, monkeypatch, 'mine', 'render', watch='ECHOS,HOTELL')
+    assert re.search(r'of your 2 stocks needs? a look', t), t[:600]
+    _, t = draw(site, monkeypatch, 'mine', 'render', watch='NOSUCH')
+    assert 'None of your stocks is in our data' in t and '0 stocks' not in t, t[:600]
+
+
 def test_a_list_filters_searches_and_downloads(site, monkeypatch):
     at, t = draw(site, monkeypatch, 'evidence', 'insiders')
     at.text_input(key='ins_q').set_value('charlie').run()
