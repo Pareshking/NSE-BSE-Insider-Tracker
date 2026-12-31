@@ -271,4 +271,67 @@ Gamma 1,14,02,525 9.66% - - 1,14,02,525 9.66%"""
 
 
 def test_pledges_read_by_the_earlier_rule_are_opened_again():
-    assert same_day.GOOD_SINCE['pledge'] == same_day.VERSION
+    assert same_day.GOOD_SINCE['pledge'] == 3
+
+
+# ---- the 66 forms of December 2026 whose figures "did not add up" (31 Dec 2026): made-up names and numbers in the same layouts --------
+
+def _form(before, moved, after, heading='Details of acquisition/sale\n', after_heading='After the acquisition/sale, holding of:\n', day='17-12-2026'):
+    others = 'b) Shares in the nature of encumbrance - - -\nc) Warrants/convertible securities/any other instrument that entitles the acquirer to receive shares carrying voting rights in the TC\n'
+    return (f'Name of the Target Company (TC) Made Up Limited\nBefore the acquisition under consideration, holding of:\n{before}\n{others}'
+            f'{heading}{moved}\n{others}{after_heading}{after}\n{others}'
+            f'Mode of acquisition / sale (e.g. open market / off-market) Open market\nDate of acquisition / sale of shares {day}\nEquity share capital 1,00,00,000\n')
+
+
+ROW = 'a) Shares carrying voting rights '
+
+
+def _got(text):
+    x = same_day.read_stake(text, '2026-12-20')
+    return x['reason'] or (x['side'], x['shares'], x['shares_after'], x['after_pct'])
+
+
+def test_a_form_without_the_middle_heading_is_read_from_its_rows():
+    text = _form(f'{ROW}2,00,000 2.00 2.00\ne) Total 2,00,000 2.00 2.00', f'{ROW}acquired 50,000 0.50 0.50', f'{ROW}2,50,000 2.50 2.50', heading='')
+    assert _got(text) == ('BUY', 50_000, 250_000, 2.5)
+    assert _got(text.replace('After the acquisition/sale, holding of:\n', '')) == ('BUY', 50_000, 250_000, 2.5)
+    assert 'add up' in _got(text.replace('After the acquisition/sale, holding of:\n', '').replace('2,50,000 2.50', '2,50,000 9.50'))   # no headings, and the percentages do not bear it out
+
+
+def test_a_number_split_by_the_page_or_with_a_footnote_mark_is_mended():
+    assert _got(_form(f'{ROW}9,03,16,39 1 25.39 25.39', f'{ROW}acquired 83,868 0.02 0.02', f'{ROW}9,04,00,25 9 25.41 25.41')) == ('BUY', 83_868, 90_400_259, 25.41)
+    assert _got(_form(f'{ROW}6,038,4861 5.7744%1', f'{ROW}sold -2,152,676 -2.0625%', f'{ROW}3,885,810 3.7119%')) == ('SELL', 2_152_676, 3_885_810, 3.7119)
+
+
+def test_a_tiny_first_holding_and_a_sale_of_everything():
+    assert _got(_form(f'{ROW}10 0.00 0.00', f'{ROW}acquired 1,48,650 1.49 1.49', f'{ROW}1,48,660 1.49 1.49')) == ('BUY', 148_650, 148_660, 1.49)
+    assert _got(_form(f'{ROW}3,02,500 3.03 3.03', f'{ROW}sold 3,02,500 3.03 3.03', f'{ROW}Nil Nil Nil')) == ('SELL', 302_500, 0, 0.0)
+    assert _got(_form(f'{ROW}Nil Nil Nil', f'{ROW}acquired 3,02,500 3.03 3.03', f'{ROW}3,02,500 3.03 3.03')) == ('BUY', 302_500, 302_500, 3.03)
+
+
+def test_a_holding_lost_by_a_scan_is_never_taken_as_nothing():
+    lost = _form(f'{ROW}%', f'{ROW}sold 3,02,500', f'{ROW}3,02,500 3.03 3.03').replace(' - - -', '')
+    assert 'add up' in _got(lost)
+    assert 'add up' in _got(_form(f'{ROW}3,02,500 3.03 3.03', f'{ROW}3,02,500 3.03 3.03', f'{ROW}~~').replace(' - - -', ''))
+
+
+def test_a_number_lost_by_a_scan_is_worked_out_only_when_the_percentages_leave_one_answer():
+    total = 'e) Total '
+    before, after = (f'{ROW}{x}\n{total}{x}' for x in ('28,85,786 14.41', '28,95,786 14.46'))
+    assert _got(_form(before, f'{ROW}~~', after)) == ('BUY', 10_000, 2_895_786, 14.46)
+    assert 'add up' in _got(_form(before, f'{ROW}~~', after.replace('14.46', '15.46')))
+    moved, after = (f'{ROW}{x}\n{total}{x}' for x in ('2,70,975 0.05', '43,76,76,799 74.27'))
+    assert _got(_form(f'{ROW}3,74,05,824 74.22', moved, after)) == ('BUY', 270_975, 437_676_799, 74.27)
+    assert 'add up' in _got(_form(f'{ROW}3,74,05,824 74.27', moved.replace('2,70,975', '2,975'), after))   # too small to tell a purchase from a sale
+
+
+def test_the_reason_says_what_the_filing_is():
+    assert _got(_form(f'{ROW}5700 0.04 0.04', f'{ROW}acquired 22 0.0002 0.0002', f'{ROW}5722 0.04 0.04')) == 'fewer than 100 shares moved'
+    assert _got(_form(f'{ROW}As per Annexure', f'{ROW}acquired As per Annexure', f'{ROW}As per Annexure')) == 'the figures are only in an annexure'
+    gave = _form(f'{ROW}\nOne 5,00,000 5.00\nTwo 2,00,000 2.00', f'{ROW}\nOne 1,00,000 1.00', f'{ROW}\nOne 4,00,000 4.00\nTwo 3,00,000 3.00')
+    assert 'inside one group' in _got(gave)
+
+
+def test_the_forms_own_printed_list_is_never_the_mode():
+    text = 'Before the acquisition, holding\nMode of acquisition / sale (e.g. open market / inter-se transfer etc) ~~\nDate of acquisition December.17,2026'
+    assert same_day.how(text) == (None, None) and [d.day for d in same_day.dates('December.17,2026 and December 18;2026')] == [17, 18]

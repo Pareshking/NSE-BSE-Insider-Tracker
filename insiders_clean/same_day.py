@@ -22,7 +22,7 @@ import re
 
 import pandas as pd
 
-VERSION = 3
+VERSION = 4
 GOOD_SINCE = {'stake': 1, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
@@ -79,8 +79,8 @@ def wanted(ann: pd.DataFrame, today, days: int = WINDOW_DAYS) -> pd.DataFrame:
 MONTHS = {m: i for i, m in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
 _MON = r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
 DATES = (re.compile(r'(?<!\d)(\d{1,2})\s?[./-]\s?(\d{1,2})\s?[./-]\s?(20\d\s?\d)(?!\d)'),
-         re.compile(rf'(?<!\d)(\d{{1,2}})(?:\s*(?:st|nd|rd|th)|[^\s\d]{{1,3}})?[\s,.-]*{_MON}[\s,.-]*(20\d\s?\d)(?!\d)', re.I),
-         re.compile(rf'{_MON}\s*(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*,?\s*(20\d\s?\d)(?!\d)', re.I))
+         re.compile(rf'(?<!\d)(\d{{1,2}})(?:\s*(?:st|nd|rd|th)|[^\s\d]{{1,3}})?[\s,.-]*{_MON}[\s,.;-]*(20\d\s?\d)(?!\d)', re.I),
+         re.compile(rf'{_MON}[\s.]*(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*[,;.]?\s*(20\d\s?\d)(?!\d)', re.I))
 
 
 def dates(text: str) -> list:
@@ -126,7 +126,7 @@ def _pct_after(text: str, pos: int, n: int) -> float | None:
     """The percentage beside this count (at `pos`): the first one within the same row."""
     m = COUNT.match(text, pos)
     rest = text[m.end() if m else pos:][:60]
-    hit = re.match(r'[^\d]{0,40}?(\d{1,2}[.,]\d{1,4}|100(?:\.0+)?|0)\s*%?(?![\d,])', rest)
+    hit = re.match(r'[^\d]{0,40}?(\d{1,2}[.,]\d{1,6}|100(?:\.0+)?|0)\s*%?(?![\d,])', rest)
     return float(hit.group(1).replace(',', '.')) if hit else None
 
 
@@ -194,7 +194,7 @@ PRINTED = (r'open\s*market', r'off[ -]*market', r'public\s*issue', r'rights?\s*i
 
 def how(text: str) -> tuple[str | None, bool | None]:
     """(mode, on the market or not) from the form's "Mode of acquisition / sale" row, else from the letter's own sentence."""
-    m = re.search(r'(.{0,90})mode\s+of\s+(?:acqui|sale|dispos)\w*(.{0,420}?)(?:date\s+of\s+(?:acqui|sale|dispos|receipt)|salient|equity\s+share\s+capital|$)', text, re.I | re.S)
+    m = re.search(r'(.{0,90})mode\s+of\s+(?:acqui|sale|dispos)\w*(.{0,900}?)(?:date\s+of\s+(?:acqui|sale|dispos|receipt)|salient|equity\s+share\s+capital|$)', text, re.I | re.S)
     if m:
         before = m.group(1).split('\n')[-1]   # a column printed before its label ends on the label's own line
         box = re.sub(r'\s+', ' ', f'{before} {m.group(2)}')
@@ -206,7 +206,7 @@ def how(text: str) -> tuple[str | None, bool | None]:
                 return name, False
         if re.search(MARKET, box, re.I):
             return 'Open Market', True
-    letter = re.split(r'name\(?s?\)?\s*of the target company', text, flags=re.I)[0]
+    letter = re.split(r'name\(?s?\)?\s*of the target company|before\s+the\s+(?:acqui|sale|dispos)|mode\s+of\s+(?:acqui|sale|dispos)', text, flags=re.I)[0]   # never the form's own printed list
     for name, rule in OFF[:3]:
         if re.search(rule, letter, re.I):
             return name, False
@@ -217,8 +217,90 @@ def how(text: str) -> tuple[str | None, bool | None]:
 
 BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^:]{0,60}?(?:consideration|holding))', re.I)
 MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
-AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
+AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:[^\n:]{0,24}?/?\s*(?:sale|disposal)\b|acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
 FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
+
+
+ROW = re.compile(r'shares[\s_]+carrying[\s_]+voting', re.I)   # the first row of each of the form's three parts
+
+
+NIL_ROW = re.compile(r'(?<![\w.,])(?:nil|0(?:\.0+)?|-{1,2}|–)(?![\w.,])|encumbrance', re.I)
+
+
+def _rows(text: str, start: int, end: int) -> list:
+    """Where the row "Shares carrying voting rights" stands, not the warrants' "entitles the acquirer to receive shares carrying voting rights"."""
+    return [m.start() for m in ROW.finditer(text, start, end) if not re.search(r'(?:receive|equity)\s*$', text[max(0, m.start() - 14):m.start()], re.I)]
+
+
+def _mended(text: str) -> str:
+    """9,03,16,39 1 is 9,03,16,391 split by the page, and 6,038,4861 is 6,038,486 with a footnote mark."""
+    text = re.sub(r'(?<![\d.,])(\d{1,3}(?:,\d{2,3})*,)(?:(\d) (\d{2})|(\d{2}) (\d))(?![\d.,%/])', lambda m: m.group(1) + ''.join(x for x in m.groups()[1:] if x), text)
+    return re.sub(r'(?<![\d.,])(\d{1,3}(?:,\d{2,3})*,\d{3})\d(?![\d.,%])', r'\1', text)
+
+
+def _share(part: str, n: int) -> float | None:
+    """The percentage printed beside this count, wherever the part has it."""
+    return next((x for p, c in counts(part) if c == n and (x := _pct_after(part, p, n))), None)
+
+
+def _agree(b: int, pb: float | None, a: int, pa: float | None) -> bool:
+    """The two holdings and their percentages point to one share capital, to the rounding: the figures are read right."""
+    return bool(pb and pa and a and b) and abs(b / pb * pa / a - 1) <= .006 * (1 / pb + 1 / pa)
+
+
+def _fits(part_b: str, b: int, part_a: str, a: int) -> bool:
+    return _agree(b, _share(part_b, b), a, _share(part_a, a))
+
+
+def _lost_one(parts: tuple, own: list) -> tuple | None:
+    """Where a scan lost the holding before or after: the other one and the number moved are each printed twice, and of adding and taking
+    away only one agrees with the percentage printed for the lost holding."""
+    n = _named_twice(parts[1], own[1])
+    for lost, kept in ((0, 2), (2, 0)):
+        k = _named_twice(parts[kept], own[kept])
+        said = {x for p, c in counts(parts[lost]) if (x := _pct_after(parts[lost], p, c))}
+        if n and k and len(said) == 1 and (pk := _share(parts[kept], k)):
+            ps = said.pop()
+            fit = [x for x in (k - n, k + n) if x > 0 and _agree(x, ps, k, pk)]
+            if len(fit) == 1:
+                b, a = (fit[0], k) if lost == 0 else (k, fit[0])
+                return b, n, a, 1 if a > b else -1, None, False, ps if lost == 2 else pk
+    return None
+
+
+def _named_twice(part: str, own: list) -> int | None:
+    """The one holding in the part, printed in its row and again in the total."""
+    seen = [n for _, n in counts(part)]
+    return own[0][1] if own and len({n for _, n in own}) == 1 and set(seen) == {own[0][1]} and len(seen) > 1 else None
+
+
+def _few(part: str) -> list:
+    """(position, count) of a holding below 100 shares, known by the nil percentage beside it: "10 0.00"."""
+    return [(m.start(1), int(m.group(1))) for m in re.finditer(r'(?<![\d.,])([1-9]\d?)\s+0?\.0\d*(?!\d)', part)]
+
+
+def _parts(text: str):
+    """(before, moved, after, where the after part starts and ends, whether the form's own headings mark them) for each place the form may be."""
+    for m in BEFORE.finditer(text):
+        a0 = AFTER.search(text, m.end())
+        rows = _rows(text, m.end(), min(a0.start() if a0 else len(text), m.end() + 6000))
+        k = MOVED.search(text, m.end())
+        if k and (not a0 or k.start() < a0.start()):
+            cut = k.start(), k.end()
+        elif len(rows) > 1 or rows and not counts(text[m.end():rows[0]]) == []:
+            cut = rows[-1], rows[-1]
+        elif len(rows) == 1 and NIL_ROW.search(text[m.end():rows[0]]):
+            cut = rows[0], rows[0]
+        else:
+            cut = None
+        f = AFTER.search(text, cut[1]) if cut else None
+        if f and f.start() - m.start() <= 6000:
+            yield (m.end(), *cut, f.start(), f.end(), True)
+    if not AFTER.search(text) and len(rows := _rows(text, 0, len(text))) == 2 and rows[1] - rows[0] <= 3000:   # the last heading and its row are lost
+        yield rows[0], rows[1], rows[1], min(rows[1] + 160, len(text)), min(rows[1] + 160, len(text)), False
+    rows = _rows(text, 0, len(text))   # a scan lost the headings: the three rows alone, and the percentages must bear the figures out
+    if len(rows) > 2 and rows[2] - rows[0] <= 6000:
+        yield rows[0], rows[1], rows[1], rows[2], rows[2], False
 
 
 def _triple(b: list, d: list, a: list) -> tuple | None:
@@ -246,25 +328,34 @@ def _triple(b: list, d: list, a: list) -> tuple | None:
 def read_stake(text: str, filed_on, company: str = '') -> dict:
     """The one trade in a Reg 29 filing or a letter, or {'reason': why not}."""
     filed = pd.Timestamp(filed_on).normalize()
+    text = _mended(text)
     got, reason = None, 'the form’s figures do not add up'
-    for m in BEFORE.finditer(text):
-        k = MOVED.search(text, m.end())
-        f = AFTER.search(text, k.end()) if k else None
-        if not f or f.start() - m.start() > 6000:
-            continue
-        e = FORM_END.search(text, f.end())
-        end = e.start() if e and e.start() - f.end() < 3500 else f.end() + 2500
-        parts = text[m.end():k.start()], text[k.end():f.start()], text[f.end():end]
+    for b0, b1, d0, d1, a0, marked in _parts(text):
+        e = FORM_END.search(text, a0)
+        end = e.start() if e and e.start() - a0 < 3500 else a0 + 2500
+        parts = text[b0:b1], text[d0:d1], text[a0:end]
         # the shares themselves first: warrants turned into shares leave one row and enter another. Last, where a scan lost the number moved
         # in its row: the difference between before and after, if the filing names that very number anywhere
         own = [counts(re.split(r'warrants?\s*/', x, flags=re.I)[0]) for x in parts]
         t = _triple(*own) or _triple(*(counts(x) for x in parts)) or (_triple(own[0], counts(text), own[2]) if not own[1] and len({n for _, n in own[0]}) == 1 == len({n for _, n in own[2]}) else None)
+        if t is None and (few := _few(parts[0].split('Warrants')[0])):   # 10 shares held, then 1,48,650 bought
+            t = _triple(few, own[1], own[2])
+        if t is None and not own[1]:   # the number moved is unreadable, both holdings are printed twice and their percentages agree
+            was, now = _named_twice(parts[0], own[0]), _named_twice(parts[2], own[2])
+            if was and now and was != now and _fits(parts[0], was, parts[2], now):
+                t = _triple(own[0], [(0, abs(now - was))], own[2])
+        if t and t[2] == 0 and not NIL.search(parts[2][:400]) or t and t[0] == 0 and not NIL.search(parts[0][:250]) and not (_share(parts[1], t[1]) and _share(parts[1], t[1]) == _share(parts[2], t[2])):
+            t = None   # "sold everything" and "held nothing before" need the nil to be printed: a scan may have lost the number
+        if t and not marked and not (_fits(parts[0], t[0], parts[2], t[2]) or t[2] == 0 and _share(parts[0], t[0]) and _share(parts[0], t[0]) == _share(parts[1], t[1])):
+            t = None
+        pct = None
+        if t is None and (found := _lost_one(parts, own)):
+            t, pct = found[:6], found[6]
         if t is None:
-            if same := {n for _, n in counts(parts[0])} & {n for _, n in counts(parts[2])}:
-                reason = 'the holding named is the same before and after: a transfer inside one group' if max(same) == max(n for _, n in counts(parts[0])) else reason
+            reason = _why_not(parts, own) or reason
             continue
         b, n, a, sign, at, many = t
-        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'after_pct': _pct_after(parts[2], at, a) if at is not None else 0.0, 'box': text[f.end():end + 1800]}
+        got = {'before': b, 'moved': n, 'after': a, 'sign': sign, 'many': many, 'before_pct': _share(parts[0], b), 'after_pct': pct or (_pct_after(parts[2], at, a) if at is not None else _share(parts[2], a) or 0.0), 'box': text[a0:end + 1800]}
         break
     if got is None:
         got = _letter(text)
@@ -272,7 +363,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
             return {'reason': reason if BEFORE.search(text) else 'no form and no sentence that says how many shares moved'}
     if got['sign'] > 0 and got['before'] == 0 and got['moved'] != got['after']:
         return {'reason': reason}
-    d = re.search(r'date\s*(?:\(s\))?\s+of\s+\W*(?:acqui|sale|dispos|transact)(.{0,900}?)(?:equity\s*share\s*capital|total\s+voting|$)', got['box'], re.I | re.S)
+    d = re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)(.{0,900}?)(?:equity\s*share\s*capital|total\s+voting|$)', got['box'], re.I | re.S)
     near = f'{got["box"][max(0, d.start() - 60):d.start()]} {d.group(1)}' if d else got.get('sentence', '')
     ok = lambda ds: [x for x in ds if 0 <= (filed - x).days <= MAX_AGE_DAYS]  # noqa: E731
     days = ok(dates(near)) or (ok(dates(got['sentence'])) if got.get('sentence') else [])
@@ -291,6 +382,23 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
     name = who(text, company)
     return {'reason': None, 'name': f'{name} and others' if name and got.get('many') else name, 'is_promoter': promoter(text), 'mode': mode, 'is_market': market, 'side': 'BUY' if got['sign'] > 0 else 'SELL', 'shares': got['moved'], 'shares_after': got['after'],
             'pct': moved_pct, 'after_pct': pct, 'day_from': min(days), 'day_to': max(days)}
+
+
+def _why_not(parts: tuple, own: list) -> str | None:
+    before, moved, after = parts
+    b, a = ({n for _, n in own[i]} for i in (0, 2))
+    if any({x + n for x in b} & a and {x - n for x in b} & a for _, n in own[1]):
+        return 'one member of the group gave to another: a transfer inside one group'
+    if same := {n for _, n in counts(before)} & {n for _, n in counts(after)}:
+        if max(same) == max(n for _, n in counts(before)) and max(same) not in {n for _, n in counts(moved)}:
+            return 'the holding named is the same before and after: a transfer inside one group'
+    if re.search(r'as\s+per\s+(?:the\s+)?(?:annex|table|list|enclos|attach)', before + moved, re.I):
+        return 'the figures are only in an annexure'
+    if _few(moved) and not own[1]:
+        return f'fewer than {MIN_SHARES} shares moved'
+    if not own[0] and not own[1] and re.search(r'encumbered.{0,60}?(?:released|invoked)[^\n]{0,40}\s\d{4,}', moved, re.I | re.S):
+        return 'only a pledge or another undertaking: no shares moved'
+    return None
 
 
 def _said_on(letter: str) -> list:
