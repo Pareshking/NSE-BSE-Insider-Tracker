@@ -335,3 +335,8 @@ def test_the_reason_says_what_the_filing_is():
 def test_the_forms_own_printed_list_is_never_the_mode():
     text = 'Before the acquisition, holding\nMode of acquisition / sale (e.g. open market / inter-se transfer etc) ~~\nDate of acquisition December.17,2026'
     assert same_day.how(text) == (None, None) and [d.day for d in same_day.dates('December.17,2026 and December 18;2026')] == [17, 18]
+
+
+def test_the_day_is_read_where_the_next_label_is_lost():
+    text = _form(f'{ROW}2,65,474 2.49%', f'{ROW}acquired 44,64,812 41.93%', f'{ROW}47,30,286 44.42%').replace('Equity share capital 1,00,00,000', 'before the said deal\n' + 'notes to the form ' * 60)
+    assert _got(text) == ('BUY', 4_464_812, 4_730_286, 44.42)
