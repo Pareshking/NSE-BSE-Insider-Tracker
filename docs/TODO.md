@@ -45,7 +45,7 @@ Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `
 - [x] 31 Dec: Shalimar Paints' promoter shown for an hour as having sold 52.85%: its shares had not moved, new ones were issued. Such a form is now "no shares moved"; every reading is made again by the corrected rule, the doubtful ones first.
 - [x] `coming_offers`: DCW's `shares` read 2.0, the face value (31 Dec 2026).
 - [x] A dividend on both exchanges showed twice on its own day (Ircon, RVNL): one row, NSE's words (31 Dec 2026).
-- [ ] Same-day filings not read: sideways scans are now turned and read twice (31 Dec 2026). What stays unread is a scan whose day, name or figures cannot be made out, or a letter with no table (NCC, Kesoram, KCP); each is listed on the site with its reason. The lender's name is still not kept. Counts: `clean/reports/same_day/`.
+- [ ] Same-day filings not read: sideways scans are now turned and read twice (31 Dec 2026). What stays unread is a scan whose day, name or figures cannot be made out, or a letter with no table (NCC, Kesoram, KCP); the reason is kept with each (`archive/same_day/reads.parquet`). The lender's name is still not kept. Counts: `clean/reports/same_day/`.
 - [x] 30 Dec, 09:05 IST check: every table and main page live. The keep-alive job had failed since the redesign with the site up: it looked for the old pages' words; it now knows the new ones.
 - [x] 30 Dec: SBI Mutual Fund in Dalmia Bharat, 29 Dec (Rs 263.89 Cr in the news as a purchase): NSE's file has it buying and selling the same shares at the same price, so it is rightly left out.
 - [ ] Monthly on the 11th, fund files of five houses: owner's choice.
