@@ -36,6 +36,34 @@ ten. NSE's and BSE's own takeover lists are weeks behind (one match in 313). 535
 - [ ] 8. A changed reading rule prints every stored row it changes before it goes live; every mistake found becomes a test.
 - [ ] 9. The same blind sample for funds, pledges, offers and shareholding.
 
+### Page readers tested on real scans (owner asked, 31 Dec 2026). Nothing switched yet
+
+Step 1, 8 real form pages plus damaged copies of them (sideways, tilted photo, bad fax); answers read off the pages by eye. Different share counts read right, of 26, and wrong ones printed:
+
+| Reader | Clean | Photo | Fax | Wrong on fax | s a page |
+|---|---|---|---|---|---|
+| Indra 1.3.1 | 26 | 26 | 19 | 13 | 1 |
+| OpenOCRv2-CPU (CTC, INT8) | 26 | 26 | 21 | 10 | 13 |
+| OCRia-nano (LiteParse 2.26.0) | 26 | 26 | 19 | 9 | 2 |
+| PP-OCRv6 small (RapidOCR 3.10.1) | 26 | 26 | 17 | 12 | 8 |
+| Caspian OCR Mini 1.0.3 | 26 | 23 | 13 | 17 | 3 |
+| Tesseract (live) | 23 | 14 | 9 | 20 | 1.5 |
+
+ShunyaOCR v1 read 4 of 69 figures on clean pages: out. DT-OCR 1.0 (Q8, 4 pages): 67-92 s a page and it left out a whole pledge row on BlackBuck's form (5,90,000 shares): out.
+
+Step 2, 36 real filings through our own form reader (24 the live run could not read, 12 it could):
+
+| Reader | Of 24 unread, now read | Of 12 read, same figures |
+|---|---|---|
+| Indra | 6 | 9 |
+| OpenOCRv2 | 6 | 8 |
+| OCRia-nano | 4 | 7 |
+| PP-OCRv6 | 4 | 7 (and one with 3 of 4 rows missing) |
+
+Indra, OpenOCRv2 and OCRia never gave different figures for one filing. NEOGEN: all four give the giver's side of a gift, the site has the receiver's. No answers from outside for the newly read ones: agreement is the only check so far.
+
+Proposal, waiting for the owner: Indra and OpenOCRv2 read each scan, OCRia when one of them fails; figures are kept only when two readers agree; Tesseract goes. 17 of the 24 stay unread with every reader: letters without a form, or our form rules (BlackBuck's two lenders in one event). `scripts/reader_trial.py` is the trial (writes nothing).
+
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.
