@@ -31,6 +31,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/tradability.parquet` | One ISIN (NSE equity series, or on an NSE surveillance list) | NSE `/api/reportASM`, `/api/reportGSM`, `/api/reportESM`, `sec_list.csv`, NSE bhavcopy | Nightly (R2 Storage Write; also Tradability flags) |
 | `clean/current/tenders.parquet` | One tender offer (buyback, takeover, delisting) | NSE `/api/liveTenderPast-issues` + `liveTenderActive-issues` | Daily |
 | `clean/current/filed_stakes.parquet`, `filed_pledges.parquet` | One owner's or large holder's trade; one pledge event | the document filed on NSE or BSE that day (`insiders_clean/same_day.py`) | Daily, twice |
+| `clean/current/coming_actions.parquet`, `bse_coming_actions.parquet` | One dividend, split, bonus, rights or buyback whose ex-date is still ahead (60 days), columns as `actions`; tonight's list replaces last night's, nothing archived until the day | NSE and BSE corporate-action lists | Daily |
 | `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
 | `clean/current/buybacks.parquet` | One buyback, with price and route | tenders + daily buyback reports + corporate actions (`insiders_clean/buybacks.py`) | Daily |

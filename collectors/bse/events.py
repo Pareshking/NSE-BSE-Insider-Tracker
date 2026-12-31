@@ -795,7 +795,7 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             continue
         progress = (store.json(progress_key(stream)) if store and history else None) or {'stream': stream, 'chunks': {}}
         done = {} if redo or not history else progress['chunks']
-        last = b + timedelta(days=AHEAD_DAYS) if stream == 'meetings' and end is None else b
+        last = b + timedelta(days=AHEAD_DAYS) if stream in ('meetings', 'actions') and end is None and not (stream == 'actions' and history) else b
         # BSE keys Reg 29 filings in by hand, three to five weeks late (27 Dec 2026: none yet for 14-18 Dec, 60 October rows
         # had come after our last look): once a week the nightly looks further back
         first = min(a, today - timedelta(days=SAST_LATE_DAYS)) if stream == 'sast' and today.weekday() == 4 else a
@@ -816,6 +816,13 @@ def run(store: Store | None, bse: BSEClient, today: date, streams=STREAMS, start
             except Failed as exc:
                 stats['errors'].append({'chunk': key, 'error': str(exc)})
                 continue
+            if stream == 'actions' and not history:   # what is announced and not yet due has its own table: prices and past actions never see it
+                frame, coming = archive.not_yet(frame, today)
+                stats['announced_ahead'] = len(coming)
+                if store is not None:
+                    body = store.cw.get(store.r2, 'clean/current/coming_actions.parquet')
+                    due = bse_events.clean(coming, get_master(), pd.read_parquet(io.BytesIO(body)) if body else None, stream)[0]
+                    store.cw.put_parquet(store.r2, 'clean/current/bse_coming_actions.parquet', due)
             added, parts = store.merge(stream, frame, run_date) if store else (0, [])
             stats['added'] += added
             stats['chunks_done'] += 1

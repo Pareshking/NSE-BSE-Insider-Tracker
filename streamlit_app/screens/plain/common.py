@@ -10,8 +10,8 @@ from screens import facts
 from screens.ctx import load, looking_from, need_data
 from ui import plain as p
 
+from insiders_clean import bse_events, week
 from insiders_clean import plain_words as w
-from insiders_clean import week
 
 num = week.num
 AHEAD = 30
@@ -96,8 +96,8 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
         for r in m[(when >= ref) & (when <= end) & m['results'].astype('boolean').fillna(False)].to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())
             rows.append({'kind': 'results', 'date': pd.Timestamp(r['meeting_date']), 'isin': i, 'sym': r.get('symbol'), 'what': 'Board approves results', 'more': '', 'alt': r.get('company')})
-    a = ctx.actions
-    if a is not None and not a.empty and 'ex_date' in a:
+    a = pd.concat([x for x in (ctx.actions, bse_events.coming(store.table('coming_actions'), store.table('bse_coming_actions'))) if x is not None and len(x)] or [pd.DataFrame()], ignore_index=True)
+    if not a.empty and 'ex_date' in a:
         when = pd.to_datetime(a['ex_date'], errors='coerce')
         for r in a[(when >= ref) & (when <= end)].to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())

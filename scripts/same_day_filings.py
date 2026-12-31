@@ -155,14 +155,15 @@ def masked(text: str) -> str:
 def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.sleep) -> None:
     """Print the form part of filings that were not read, masked: the way to see why (the text itself is never stored)."""
     for i, p in enumerate(picks):
-        hit = reads[reads['file_url'].astype(str).str.contains(p, regex=False)]
+        sym, _, when = p.partition('@')   # a part of the file's name, or SYMBOL@2026-12-30T17:29
+        hit = reads[reads['symbol'].astype(str).eq(sym) & reads['broadcast_at'].astype(str).str.startswith(when)] if when else reads[reads['file_url'].astype(str).str.contains(p, regex=False)]
         if hit.empty:
             print(f'##### {p}: not among the readings')
             continue
         if i:
             sleep(PAUSE['bse'])
         text, notes = text_of(download(hit['file_url'].iloc[0]), limit=None)
-        k = re.search(r'name\(?s?\)?\s*of the target|before\s+the|encumbrance\s+has', text, re.I)
+        k = re.search(r'name\(?s?\)?\s*of the target|before\s+the\s(?!said)|carrying\s+voting|encumbrance\s+has', text, re.I)
         lines = [re.sub(r' {3,}', '   ', x)[:170] for x in masked(text[max(0, (k.start() if k else 0) - 300):][:9000]).split('\n') if x.strip()]
         print(f'##### {hit["symbol"].iloc[0]} {p}: {hit["reason"].iloc[0]}; {len(text)} characters, {[n for n in notes if "MB" not in n]}')
         print('\n'.join(lines)[:4500])
@@ -172,7 +173,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--nse-minutes', type=float, default=10)
     ap.add_argument('--bse-minutes', type=float, default=12)
-    ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names, separated by commas')
+    ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names or SYMBOL@time, separated by commas')
     a = ap.parse_args()
     import announcement_sample
     from clean_writer import put, put_parquet, read_parquet

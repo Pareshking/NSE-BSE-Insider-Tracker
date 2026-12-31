@@ -74,6 +74,7 @@ TABLES += ('market_flows',)   # FPI, DII and mutual fund flows a day (scripts/ma
 TABLES += ('industry',)   # four-level industry per ISIN, NSE else BSE else VR export (scripts/industry.py): industry_of, with_industry
 TABLES += ('depository_trades',)   # owners' trades as the depositories reported them: a sale no filing and no large deal shows (insiders_clean/owners_now.py)
 TABLES += ('coming_offers',)   # buybacks announced and not yet run, and QIPs open now, read from the filings (scripts/coming_offers.py): Offers, Warnings
+TABLES += ('coming_actions', 'bse_coming_actions')   # dividends, splits and record dates announced and still ahead
 TABLES += ('filed_stakes', 'filed_pledges')   # owners' trades and pledges read from the document the day it was filed (scripts/same_day_filings.py): joined in screens/ctx.py
 TABLES += ('fpi_sector_flows',)   # NSDL's fortnightly FPI net by sector (scripts/market_flows.py): the Dashboard
 
@@ -111,7 +112,7 @@ def _read(key: str) -> bytes | None:
 PREFETCH = tuple(f'clean/current/{t}.parquet' for t in (
     'universe', 'insider_trades', 'deals', 'securities', 'sast', 'bse_sast', 'actions', 'bse_actions', 'meetings',
     'shareholding', 'bse_shareholding', 'preferential', 'rights', 'results', 'buybacks', 'tradability', 'qip', 'promoter_group',
-    'public_holders', 'bse_public_holders', 'bse_results', 'bse_encumbrances', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances', 'filed_stakes', 'filed_pledges')) + tuple(f'artifacts/{a}' for a in (
+    'public_holders', 'bse_public_holders', 'bse_results', 'bse_encumbrances', 'preferential_lockins', 'preferential_allottees', 'qip_allottees', 'encumbrances', 'filed_stakes', 'filed_pledges', 'coming_actions', 'bse_coming_actions')) + tuple(f'artifacts/{a}' for a in (
         'prices_summary_slim.parquet', 'price_history.parquet', 'track_summary.parquet',
         'track_events.parquet', 'forward_outcomes.parquet', 'basket_positions.parquet', 'basket_nav.parquet')) + (
     'clean/latest.json',)

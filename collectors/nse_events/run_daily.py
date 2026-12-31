@@ -611,6 +611,9 @@ def filed_actions() -> pd.DataFrame:
     return parsers.parse_corporate_actions(json.loads(FILED_ACTIONS.read_text()), keep_all=True)[0]
 
 
+ACTIONS_AHEAD = 60   # dividends, splits and record dates are listed days before: until 31 Dec 2026 only what had passed was asked for
+
+
 def fetch_actions(nse, start: date, today: date, raw=None, backfill_from: date | None = None):
     """(actions, dropped). A backfill goes one calendar month per call. Audit 20 Nov 2026: NSE's action archive
     began with the nightly of 28 Sep 2026 (10 days back each run) and was never backfilled, so every split or bonus
@@ -1057,7 +1060,11 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
                 if stream == 'sast':
                     new = parsers.parse_sast([r for lo, hi in month_windows(start, today) for r in nse.sast_reg29(lo, hi)])
                 elif stream == 'actions':
-                    new, entry['dropped_other_purposes'] = fetch_actions(nse, start, today, raw, backfill_from)
+                    new, entry['dropped_other_purposes'] = fetch_actions(nse, start, today if backfill_from else today + timedelta(days=ACTIONS_AHEAD), raw, backfill_from)
+                    if not backfill_from:
+                        new, coming = archive.not_yet(new, today)
+                        entry['announced_ahead'] = len(coming)
+                        put_parquet(r2, 'clean/current/coming_actions.parquet', add_identity(coming, master) if len(coming) else coming)
                     new = pd.concat([filed_actions(), new], ignore_index=True).drop_duplicates('event_id', keep='last')
                 elif stream == ISSUES:
                     known = merge_into_archive(r2, stream, None, run_date)[0]

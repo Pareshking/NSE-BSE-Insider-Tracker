@@ -176,6 +176,10 @@ def write(root: Path) -> Path:
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),
                                        'event_date': pd.Timestamp(x), 'lender': l, 'holder_name': 'Owner Person', 'promoter_name': 'Owner Person', 'reason': 'Loan', 'post_pct_of_company': p} for n, k, p, x, l in en]))
+    # a dividend announced and still ahead (IRCTC, 31 December 2026); BSE lists it too
+    div = {'event_id': 'ca1', 'symbol': SYM['Alpha Pipes'], 'isin': ISIN['Alpha Pipes'], 'company': 'Alpha Pipes', 'purpose': 'dividend', 'subject': 'Interim Dividend - Rs 6 Per Share', 'ex_date': pd.Timestamp('2026-12-29'), 'record_date': pd.Timestamp('2026-12-29'), 'dividend_per_share': 6.0}
+    out('coming_actions', pd.DataFrame([div]))
+    out('bse_coming_actions', pd.DataFrame([div | {'event_id': 'cb1', 'subject': 'Interim Dividend - Rs. - 6.0000', 'on_nse': False}]))
     # read from the document the day it was filed: an owner's buy no list has yet, and a pledge
     fs = [('Alpha Pipes', 'Owner Person', 'Acquisition', .09, '2026-12-24'), ('Golf Projects', 'Second Owner', 'Sale', .09, '2026-12-23')]
     out('filed_stakes', pd.DataFrame([{'event_id': f'fs{n}', 'symbol': SYM[n], 'isin': ISIN[n], 'company': n, 'target_company': n, 'transaction_date': pd.Timestamp(x), 'trade_date_from': pd.Timestamp(x), 'trade_date_to': pd.Timestamp(x), 'acquirer_name': w, 'acquirer_id': 'F1',
