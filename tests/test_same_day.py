@@ -407,6 +407,13 @@ def test_a_lenders_release_is_no_sale():
     assert 'no shares moved' in same_day.read_stake(text, '2026-12-29')['reason']
 
 
+def test_two_owners_who_sold_the_same_number_are_two_trades():
+    r = lambda n, after: {'isin': 'X', 'shares_traded': 145350, 'action_type': 'Sale', 'shares_after': after, 'trade_date_to': pd.Timestamp('2026-12-23'), 'acquirer_name': n}  # noqa: E731
+    n = lambda *rows: len(same_day.tidy(pd.DataFrame(rows), pd.DataFrame())[0])  # noqa: E731
+    assert n(r('Asha Rao', 1), r('Vikram Rao', 2), r('Meena Rao', 3)) == 3
+    assert n(r('Mr. Asha Rao', 1), r('Asha K Rao', 2)) == 1 and n(r('Asha Rao', 1), r('Vikram Rao and others', 2)) == 1 and n(r('Asha Rao', 1), r(same_day.NO_NAME, 2)) == 1
+
+
 def test_a_nil_beside_warrants_does_not_make_a_sale_a_pledge():
     rest = '\nb) VRs acquired /sold otherwise than by shares NIL NIL\nd) Shares encumbered / invoked / released by the acquirer NIL NIL\n'
     at = FORM.index('\n', FORM.index('7,00,000', FORM.index('Details of acquisition/')))

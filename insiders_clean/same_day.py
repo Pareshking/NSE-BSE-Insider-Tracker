@@ -19,14 +19,15 @@ from __future__ import annotations
 
 import hashlib
 import re
+from difflib import SequenceMatcher
 
 import pandas as pd
 
-VERSION = 10
+VERSION = 11
 GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 TRIED_SINCE = 9                                  # a filing this version could not read is not opened again until this number is raised
 # BSE filings (their time) read by a rule since corrected: opened once more
-AGAIN = {'2026-12-28T14:56:40', '2026-12-26T13:57:28', '2026-12-23T12:04:35'}
+AGAIN = {'2026-12-26T14:23:32', '2026-12-28T10:45:11'}
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 LATE_DAYS = 10            # the law gives two working days: a trade dated earlier than this is looked at twice
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
@@ -718,10 +719,25 @@ def _pledge_rows(text, day, base, row):
                        'reporting_date': day.normalize()} for i, e in enumerate(x['events'])]
 
 
+def _another(kept: list, name) -> bool:
+    """Whether a trade of the same size on the same day is another person's, given the names already kept. The company and the buyer both
+    file one trade, once with the group's holding and once with the buyer's own: only two people each named alone, by names that are not
+    alike, are two trades (three owners of RPEL sold 1,45,350 shares each)."""
+    n = '' if str(name) in (NO_NAME, NO_NAME_OTHER, 'None', 'nan', '') or str(name).endswith(' and others') else ' '.join(re.sub(rf'^{TITLE}|[^a-z ]', ' ', str(name), flags=re.I).lower().split())
+    alike = lambda a, b: not a or not b or set(a.split()) <= set(b.split()) or set(b.split()) <= set(a.split()) or SequenceMatcher(None, a, b).ratio() >= .85  # noqa: E731
+    if any(alike(n, x) for x in kept):
+        return False
+    kept.append(n)
+    return True
+
+
 def tidy(stakes: pd.DataFrame, pledges: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One row a trade: the company and the buyer both file it, on both exchanges. The earliest filing stays."""
     s = stakes.reindex(columns=STAKE_COLUMNS).sort_values('broadcast_ts', kind='stable')
-    s = s.drop_duplicates(['isin', 'shares_traded', 'action_type', 'shares_after']).drop_duplicates(['isin', 'shares_traded', 'action_type', 'trade_date_to'])
+    s = s.drop_duplicates(['isin', 'shares_traded', 'action_type', 'shares_after'])
+    kept: dict = {}
+    stay = [_another(kept.setdefault(k, []), n) for *k_, n in zip(*(s[c] for c in ('isin', 'shares_traded', 'action_type', 'trade_date_to', 'acquirer_name'))) for k in [tuple(k_)]]
+    s = s[pd.Series(stay, index=s.index, dtype=bool)]
     e = pledges.reindex(columns=PLEDGE_COLUMNS).sort_values('broadcast_date', kind='stable')
     k = ['isin', 'shares', 'event_type', 'event_from', 'encumbered_shares', 'post_event_holding']
     e = e.assign(_nth=e.groupby([*k, 'attachment'], dropna=False).cumcount()).drop_duplicates([*k, '_nth']).drop(columns='_nth')   # two owners in one filing can release the same number on the same day (Shilpa Medicare)
