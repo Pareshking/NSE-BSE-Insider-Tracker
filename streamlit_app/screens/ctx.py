@@ -73,7 +73,7 @@ def load() -> Ctx:
 # The tables below are built again when one of these files changed, not every ten minutes.
 MADE_OF = tuple(dict.fromkeys(f for t in ('insider_trades', 'deals', 'shareholding', 'bse_shareholding', 'securities', 'sast',
                                           'bse_sast', 'actions', 'bse_actions', 'meetings', 'preferential', 'rights', 'results',
-                                          'encumbrances', 'filed_stakes', 'filed_pledges') for f in store._files(t))) + (
+                                          'encumbrances', 'filed_stakes', 'filed_pledges', 'coming_actions', 'bse_coming_actions') for f in store._files(t))) + (
     'artifacts/prices_summary_slim.parquet', 'artifacts/price_history.parquet', 'clean/latest.json')
 
 

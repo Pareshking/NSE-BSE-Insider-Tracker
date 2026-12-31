@@ -241,6 +241,15 @@ def no_file(sh: pd.DataFrame) -> pd.Series:
     return sh['xbrl_status'].astype('string').str.contains('^(?:failed|no_xbrl)').fillna(False).astype(bool)
 
 
+def coming(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
+    """Actions announced and still ahead, NSE's and BSE's, each once: the two lists are fetched hours apart, so BSE's row is matched
+    again here by company, kind and day."""
+    if nse is None or nse.empty or bse is None or bse.empty:
+        return bse if nse is None or nse.empty else nse
+    k = lambda d: pd.MultiIndex.from_arrays([d['isin'].astype(str), d['purpose'].astype(str), pd.to_datetime(d['ex_date'], errors='coerce')])  # noqa: E731
+    return pd.concat([nse, bse[~k(bse).isin(k(nse))]], ignore_index=True)
+
+
 def with_bse(nse: pd.DataFrame, bse: pd.DataFrame) -> pd.DataFrame:
     """NSE's table plus the BSE rows NSE has not got, for the pages: a
     filing or action on both exchanges shows once (NSE's row)."""

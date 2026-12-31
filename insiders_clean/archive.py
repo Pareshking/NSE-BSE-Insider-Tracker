@@ -75,6 +75,15 @@ def kept_mask(df: pd.DataFrame) -> pd.Series:
     return df[KEPT].astype('boolean').fillna(True).astype(bool)
 
 
+def not_yet(df: pd.DataFrame, today) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(actions whose ex-date has come, kept actions still ahead). The exchange lists both; a date ahead can still move or be dropped,
+    so it is not archived: tonight's list replaces last night's."""
+    if df is None or df.empty or 'ex_date' not in df:
+        return df, pd.DataFrame()
+    ahead = pd.to_datetime(df['ex_date'], errors='coerce') > pd.Timestamp(today)
+    return df[~ahead].copy(), clean_view(df[ahead & kept_mask(df)].copy())[0]
+
+
 def clean_view(df: pd.DataFrame | None) -> tuple[pd.DataFrame | None, dict]:
     """(the archive rows and columns a clean table is built from, {drop_reason: rows left out})."""
     if df is None or df.empty:

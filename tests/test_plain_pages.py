@@ -266,6 +266,12 @@ def test_a_share_sale_is_a_warning(site, monkeypatch):
     assert 'from ₹13.41' in text(at) and 'opened 23 Dec' in text(at)
 
 
+def test_a_dividend_is_shown_before_its_day(site, monkeypatch):
+    at, _ = draw(site, monkeypatch, 'evidence_more', 'dates')
+    at.pills[0].set_value('Dividends and splits').run()
+    assert 'Rs 6 Per Share' in text(at) and '6.0000' not in text(at)
+
+
 def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
     """HFCL and Edelweiss, December 2026: owners bought for weeks before an exchange's list said so."""
     draw(site, monkeypatch, 'evidence', 'insiders')
