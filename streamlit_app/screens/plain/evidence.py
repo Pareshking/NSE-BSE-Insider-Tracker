@@ -140,6 +140,9 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
     return rows
 
 
+SCAN = 'A scanned letter. Two readings gave the same figures; check it against the filing'
+
+
 def _just_filed(ctx) -> list[dict]:
     """Owners' trades on the market read from the document filed the same day, that the exchanges' insider list does not have yet."""
     rows = []
@@ -149,7 +152,7 @@ def _just_filed(ctx) -> list[dict]:
     for r in x.to_dict('records'):
         sold, h, nm = r['side'] == 'SELL', c.href(ctx, r['isin'], r['symbol']), c.name(ctx, r['isin'], r['company'])
         when = w.day(r['last']) if r['first'] == r['last'] else f'{w.day(r["first"])} to {w.day(r["last"])}'
-        det = [('Who', c.who_line(r['people'], True)), ('Traded', when), ('Shares', w.inr(r['shares'])), ('They hold after it', f'{r["after_pct"]:.2f}% of the company'), ('Filings', plural(int(r['filings']), 'filing')), ('Company size', w.rupees(c.mcap(ctx, r['isin'])))]
+        det = [('Who', c.who_line(r['people'], True)), ('Traded', when), ('Shares', w.inr(r['shares'])), ('They hold after it', f'{r["after_pct"]:.2f}% of the company'), ('Filings', plural(int(r['filings']), 'filing')), ('Company size', w.rupees(c.mcap(ctx, r['isin'])))] + ([('Read from', SCAN)] if r['scan'] else [])
         link = str(r['link'] or '')
         rows.append({'tag': 'filed', 'isin': r['isin'], 'sym': r['symbol'], 'name': nm, 'right': w.pct(r['pct']) + (' sold' if sold else ' bought'), 'a': f'About {w.rupees(r["_v"])} at today’s price' if num(r['_v']) else 'No price', 'b': f'Filed {w.day(r["seen"])}', 'warn': sold,
                      'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else '') + (f'<a class="btn alt" href="{esc(link)}" target="_blank" rel="noopener">Open the filing</a>' if link.startswith('https://') else ''), 'date': r['seen'],
@@ -670,8 +673,8 @@ def _warnings(_ctx, ref_key: str) -> dict:
     if en is not None and not en.empty and {'symbol', 'event_type', 'pct_of_company', 'broadcast_date'} <= set(en):
         when = pd.to_datetime(en['broadcast_date'], errors='coerce')
         x = en[(when > ref - pd.Timedelta(days=30)) & (when <= ref + pd.Timedelta(days=1))].assign(_w=when)
-        x = x.assign(_n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map({'Creation': 1, 'Release': -1, 'Invocation': -1}).fillna(0))
-        g = x.groupby('symbol').agg(n=('_n', 'sum'), day=('_w', 'max'), co=('company', 'last') if 'company' in x else ('symbol', 'last'), inv=('event_type', lambda v: (v == 'Invocation').any()))
+        x = x.assign(_scan=x['from_scan'].astype(str).eq('True') if 'from_scan' in x else False, _n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map({'Creation': 1, 'Release': -1, 'Invocation': -1}).fillna(0))
+        g = x.groupby('symbol').agg(n=('_n', 'sum'), day=('_w', 'max'), co=('company', 'last') if 'company' in x else ('symbol', 'last'), inv=('event_type', lambda v: (v == 'Invocation').any()), scan=('_scan', 'any'))
         for sy, r in g.reindex(g['n'].abs().sort_values(ascending=False).index).iterrows():
             i = by.get(str(sy).upper())
             if abs(r['n']) < .1 and not r['inv']:
@@ -679,7 +682,7 @@ def _warnings(_ctx, ref_key: str) -> dict:
             lend = x[(x['symbol'] == sy) & x['event_type'].eq('Creation')]
             to = w.lender(lend['lender'].iloc[0]) if len(lend) and 'lender' in lend and isinstance(lend['lender'].iloc[0], str) and r['n'] > 0 else ''
             rows.append({'tag': 'new', 'isin': i, 'sym': sy, 'name': c.name(ctx, i, r['co']), 'right': f'{w.pct(r["n"])} {"pledged" if r["n"] > 0 else "released"}', 'mid': p.bar(abs(r['n']), 100, p.W if r['n'] > 0 else p.B),
-                         'a': ('To ' + esc(to)) if to else 'Of the company', 'b': 'The lender took shares' if r['inv'] else w.day(r['day']), 'warn': bool(r['inv']), 'href': c.href(ctx, i, sy), 'Company': r['co'], 'Symbol': sy, 'Pledge change, % of company in 30 days': r['n'], 'Warnings': 'Pledge changed'})
+                         'a': ('To ' + esc(to)) if to else 'Of the company', 'b': ('The lender took shares' if r['inv'] else w.day(r['day'])) + (', from a scan' if r['scan'] else ''), 'warn': bool(r['inv']), 'href': c.href(ctx, i, sy), 'Company': r['co'], 'Symbol': sy, 'Pledge change, % of company in 30 days': r['n'], 'Warnings': 'Pledge changed'})
     rf = more_pages.red_flags(ctx, ref_key)
     for r in rf.to_dict('records') if len(rf) else []:
         f = [str(x).replace('promoters sold', 'owners sold').replace('promoter shares', 'owners’ shares').replace('shares to promoters', 'new shares to owners').replace('insider filings', 'filings') for x in r['flags']]
@@ -741,13 +744,16 @@ def _stakes(_ctx, ref_key: str) -> dict:
         lender = bool(ideas.SECURITY_HOLDER.search(str(r['acquirer_name'])))
         why = 'May be loan security, not a purchase' if lender else 'Off the exchange' if 'is_market' in r and not r['is_market'] and str(r.get('mode') or '').strip() else ''
         base = {'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{r["before"]:.1f}% to {r["after"]:.1f}%', 'mid': p.move(r['before'], r['after']), 'a': esc(w.person(r['acquirer_name'], 36)), 'b': why, 'warn': lender, 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_f'],
-                'Company': r['company'], 'Holder': r['acquirer_name'], 'Before, %': r['before'], 'After, %': r['after'], 'How': r.get('mode'), 'Made public': w.day(r['_f'], True)}
+                'Company': r['company'], 'Holder': r['acquirer_name'], 'Before, %': r['before'], 'After, %': r['after'], 'How': r.get('mode'), 'Made public': w.day(r['_f'], True), 'scan': same_day.scanned(r)}
         if own(r):
             rows.append({**base, 'tag': 'own', 'b': 'Passed to an owner, off the exchange' if passed(r) else 'Owner, off the exchange'})
             continue
         rows.append({**base, 'tag': 'up' if r['up'] else 'down'})
         if r['cross']:
             rows.append({**base, 'tag': 'cross', 'b': f'Went {"above" if r["up"] else "below"} {r["cross"]}'})
+    for row in rows:
+        if row.pop('scan'):
+            row['b'] = f'{row["b"]}, from a scan' if row['b'] else 'From a scan'
     x = x[[not own(r) for r in x.to_dict('records')]]
     for t in LEVELS:
         a, b = int(((x['before'] < t) & (x['after'] >= t)).sum()), int(((x['after'] < t) & (x['before'] >= t)).sum())

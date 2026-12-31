@@ -234,7 +234,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
                          'SAST', name, "lender's trustee or agent: shares held as security" if lender else ('promoter' if r.get('is_promoter') else ''),
                          ' · '.join(q for q in (str(r.get('action_type') or '').lower(), f'now holds {kit.pct(r.get("post_stake_pct"))}' if kit._finite(r.get('post_stake_pct')) is not None else '') if q), None, net,
                          [('Bought', kit.pct(r.get('pct_acquired'))), ('Sold', kit.pct(r.get('pct_sold'))),
-                          ('Mode as filed', str(r.get('mode') or '')), ('Traded to', kit.day(r.get('transaction_date')) if pd.notna(pd.to_datetime(r.get('transaction_date'), errors='coerce')) else '')],
+                          ('Mode as filed', str(r.get('mode') or '')), ('Read from', 'a scanned letter; two readings gave the same figures' if str(r.get('from_scan')) == 'True' else ''), ('Traded to', kit.day(r.get('transaction_date')) if pd.notna(pd.to_datetime(r.get('transaction_date'), errors='coerce')) else '')],
                          _link(r.get('attachment'))))
     for label, x in raises.items():
         for r in x.to_dict('records'):
