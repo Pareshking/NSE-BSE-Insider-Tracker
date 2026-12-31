@@ -22,7 +22,7 @@ import re
 
 import pandas as pd
 
-VERSION = 6
+VERSION = 7
 GOOD_SINCE = {'stake': 6, 'pledge': 3}            # a filing read whole by this version or later is not opened again: only what was not read is
 WINDOW_DAYS = 14          # the exchanges' lists catch up in one to three weeks
 MAX_AGE_DAYS = 150        # a trade dated longer than this before its filing is a misread date
@@ -218,7 +218,7 @@ def how(text: str) -> tuple[str | None, bool | None]:
 BEFORE = re.compile(r'before\s+the\s+(?:said\s+)?(?:acqui|aequi|sale|dispos|transact|purchase|above|[^:]{0,60}?(?:consideration|holding))', re.I)
 MOVED = re.compile(r'details\s*of\s*(?:the\s*)?(?:acqui|aequi|sale|dispos|shares|transact|purchase)', re.I)
 AFTER = re.compile(r'after\s+the\s+(?:said\s+)?(?:[^\n:]{0,24}?/?\s*(?:sale|disposal)\b|acqui|nequi|aequi|sale|dispos|transact|purchase|above|[^\n]{0,40}?holding)', re.I)
-SIGNED = re.compile(r'\bdate\s*:', re.I)   # "Date: 30.12.2026" beside the signature, never the day of the trade
+SIGNED = re.compile(r'\bdate\s*:', re.I)   # "Date: 30.12.2026" beside the signature, never the day of the trade; right after the label it is the answer itself
 FORM_END = re.compile(r'mode\s+of\s+\W*acqui|mode\s+of\s+(?:sale|dispos)|date\s+of\s+(?:acqui|sale|dispos)|equity\s+share\s+capital', re.I)
 
 
@@ -371,7 +371,7 @@ def read_stake(text: str, filed_on, company: str = '') -> dict:
         return {'reason': reason}
     d = re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)(.{0,900}?)(?:equity\s*share\s*capital|total\s+voting|$)', got['box'], re.I | re.S)
     d = d or re.search(r'date\s*(?:\(s\))?\s+of\s+[^\n]{0,14}?(?:acqui|sale|dispos|transact)((?:(?!\bdate\s*:).){0,260})', got['box'], re.I | re.S)   # the capital's own label is lost: the day still stands beside its label
-    near = f'{got["box"][max(0, d.start() - 60):d.start()]} {SIGNED.split(d.group(1))[0]}' if d else got.get('sentence', '')
+    near = f'{got["box"][max(0, d.start() - 60):d.start()]} {SIGNED.split(d.group(1)[:60])[-1] + SIGNED.split(d.group(1)[60:])[0]}' if d else got.get('sentence', '')
     ok = lambda ds: [x for x in ds if 0 <= (filed - x).days <= MAX_AGE_DAYS]  # noqa: E731
     days = ok(dates(near)) or (ok(dates(got['sentence'])) if got.get('sentence') else [])
     if not days:   # the letter's sentence: "sold ... on December 10, 2026 in the open market", never the day it was received or dated
