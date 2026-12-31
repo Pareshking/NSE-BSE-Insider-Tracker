@@ -1534,6 +1534,9 @@ def main() -> int:
             print('>>', one)
             rows_peek.rows(r2, one)
         return None
+    if syms == ['MACHINE_DATA']:   # the same-day readings beside the exchanges' own data (31 Dec 2026)
+        import machine_data_peek
+        return machine_data_peek.run(r2)
     if syms == ['MF_SEBI']:   # SEBI's thin days, placements and index funds apart (28 Dec 2026)
         import mf_sebi_peek
         return mf_sebi_peek.run(r2)
