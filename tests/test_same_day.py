@@ -1,6 +1,7 @@
 """insiders_clean/same_day.py and scripts/same_day_filings.py: owners' trades and pledges read from the filed document. The layouts are
 those of real filings of December 2026; the people, the companies and the figures are made up."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -232,7 +233,11 @@ def test_other_owners_listed_after_the_event_never_make_it_add_up():
 def test_an_owner_whose_name_a_scan_lost_is_still_an_owner():
     t = FORM.replace('Alpha Holdings Private Limited', '|| ~').replace('disclosure received from || ~, a', 'disclosure of a')
     assert same_day.read(t, row())[1][0]['acquirer_name'] == same_day.NO_NAME
-    assert 'name' in same_day.read(t.replace('group      Yes', 'group      No').replace('a promoter group entity', 'a holder'), row())[0]
+    other = t.replace('group      Yes', 'group      No').replace('a promoter group entity', 'a holder')
+    got = same_day.read(other, row())   # someone else trading in the market is a holder; off the market it may be a lender's agent, which only the name tells
+    assert got[1][0]['acquirer_name'] == same_day.NO_NAME_OTHER and not got[1][0]['is_promoter']
+    assert got[1][0]['acquirer_id'] != same_day.read(other, {**row(), 'isin': 'INE999Z01011'})[1][0]['acquirer_id']   # nobody is the same person in two companies for having no name
+    assert 'name' in same_day.read(re.sub('open market(?! ?/)', 'off market', other, flags=re.I), row())[0]
 
 
 def test_three_releases_in_a_row_each_starting_from_the_last():
@@ -361,3 +366,109 @@ def test_a_holding_diluted_by_new_shares_is_not_a_sale():
 def test_a_date_typed_without_a_space_keeps_its_year():
     text = _form(f'{ROW}86475 0.5781%', f'{ROW}acquired 1200 0.0080%', f'{ROW}87675 0.5861%', day='December 16,2026')
     assert _got(text) == ('BUY', 1200, 87_675, 0.5861)
+
+
+# ---- pledges told by their day and their sum, and sideways scans (31 Dec 2026) ------------------------------------------------------
+
+BY_DAY = """Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding
+Alpha  4,32,96,000  4.52  1,07,59,774  1.12  -  -  -  -  1,07,59,774  1.12
+Beta  19,00,00,000  20.00  4,75,00,000  5.00  23.12.2026  Pledge  {}  {}  {}  {}  {}  Lender
+Gamma  43,70,000  0.46  0  0.00  -  -  -  0  0.00
+Date: 24.12.2026"""
+
+
+def _day(*a):
+    return same_day.read_pledges(BY_DAY.format(*a), '2026-12-24')
+
+
+def test_a_pledge_whose_event_word_stands_elsewhere_is_told_by_its_sum():
+    e = _day('19,00,000', '0.20', '4,94,00,000', '5.20', 'Creation')['events'][0]
+    assert (e['event'], e['shares'], e['had'], e['left'], str(e['day'])[:10]) == ('Creation', 1900000, 47500000, 49400000, '2026-12-23')
+    e = _day('19,00,000', '0.20', '4,56,00,000', '4.80', '')['events'][0]
+    assert (e['event'], e['left'], e['left_pct']) == ('Release', 45600000, 4.8)
+
+
+def test_a_sum_that_fails_or_a_word_against_it_gives_nothing():
+    assert _day('19,00,000', '0.20', '4,94,00,001', '5.20', 'Creation')['reason']
+    assert _day('19,00,000', '0.90', '4,94,00,000', '5.90', 'Creation')['reason']   # neither the event's percentage nor the total's fits
+    assert _day('19,00,000', '0.20', '4,94,00,000', '5.20', 'Release')['reason']
+
+
+def test_a_percentage_of_something_else_is_worked_out_when_the_sum_and_both_holdings_fit():
+    e = _day('19,00,000', '0.90', '4,94,00,000', '5.20', 'Creation')['events'][0]   # Tembo printed the share of the owner's own holding
+    assert (e['shares'], e['had'], e['left'], e['pct'], e['left_pct']) == (1900000, 47500000, 49400000, 0.2, 5.2)
+
+
+def test_a_lenders_release_is_no_sale():
+    moved = 'NIL NIL NIL\nd) Shares encumbered / invoked / released by the acquirer 7,00,000 0.62% 0.62%\ne) Total'
+    start = FORM.lower().find('details of acquisition')
+    end = FORM.find('7,00,000', start)
+    text = FORM[:end] + moved + FORM[FORM.index('\n', end):]
+    assert 'no shares moved' in same_day.read_stake(text, '2026-12-29')['reason']
+
+
+def test_a_second_look_is_used_only_when_the_first_gives_nothing_and_agrees_with_itself():
+    good, bad, asked = FORM, 'x y z ' * 60, []
+    def again(*texts):
+        return lambda d: asked.append(1) or list(texts)
+    one = lambda first, *t: job.read_one(row(), lambda u: b'', lambda d, limit=None: (first, []), again(*t))  # noqa: E731
+    assert one(good, bad)['status'] == 'ok' and not asked
+    assert one(bad, bad, good)['status'] == 'ok' and one('', good, good)['status'] == 'ok'
+    other = good.replace('1,07,00,000', '1,08,00,000').replace('7,00,000', '8,00,000')
+    assert same_day.read(other, row())[0] is None
+    assert one(bad, good, other)['reason'] == 'two readings of the scan do not agree'
+    assert one(bad, bad)['status'] == 'not_read'
+
+
+def test_a_sideways_scan_is_turned():
+    import numpy as np
+    import turned_pages as tp
+    up = 'the total number of shares held before the sale by the promoter of the company'
+    assert tp.way_up({0: 'x 3 xx', 90: up, 180: 'of', 270: ''}) == 90 and tp.way_up({0: up, 90: up + ' the', 180: '', 270: ''}) == 0
+    a = np.full((300, 300), 255, dtype=np.uint8)
+    a[50, 20:280] = 0      # a table's line
+    a[100:120, 60:64] = 0  # a figure's stroke
+    b = tp.without_lines(a)
+    assert b[50].min() == 255 and b[110, 61] == 0 and a[50, 100] == 0
+    assert tp.texts(b'not a pdf') == []
+
+
+def test_owners_who_release_everything_on_the_same_day_each_keep_a_row():
+    t = """Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding
+Alpha | 50,00,000 2.50  2,00,000 0.10 Release 15-12-2026 Release of pledge 2,00,000 0.10 | Lender 0 0
+Beta | 1,00,00,000 5.00 10,00,000 0.50 Release | 16.12.2026 Release of pledge 10,00,000 | 0.50 Lender | 0 0
+Gamma | 40,00,000 2.00  2,00,000 0.10 Release 15.12.2026 Release of pledge 2,00,000 0.10 | Lender | 0 0
+Date: 18-12-2026"""
+    x = same_day.read_pledges(t, '2026-12-18')
+    assert [(e['event'], e['shares'], e['left']) for e in x['events']] == [('Release', 200000, 0), ('Release', 1000000, 0), ('Release', 200000, 0)]
+    assert x['name'] is None   # three owners: no one name for all
+    _, _, e = same_day.read(t, {**row(), 'about': 'pledge', 'broadcast_at': '2026-12-18T10:00:00'})
+    twice = pd.DataFrame(e + [{**r, 'attachment': 'the other exchange'} for r in e])
+    assert len(same_day.tidy(pd.DataFrame(), twice)[1]) == 3
+
+
+def test_a_pledge_day_that_is_misread_or_has_lost_its_figures_gives_nothing():
+    head = 'Name of the promoter  holding (1)  already encumbered (2)  Details of events (3)  Post event holding\n'
+    a = 'Alpha 5,00,00,000 50.00 80,00,000 8.00 {} Undertaking 50,00,000 5.00 1,30,00,000 13.00 given\n'
+    b = 'Alpha 5,00,00,000 50.00 1,30,00,000 13.00 {} Undertaking 10,00,000 1.00 1,40,00,000 14.00 given\n'
+    assert len(same_day.read_pledges(head + a.format('21-12-2026') + b.format('22-12-2026'), '2026-12-24')['events']) == 2
+    assert same_day.read_pledges(head + a.format('21-12-2026') + b.format('2-12-2026'), '2026-12-24')['reason']
+    assert same_day.read_pledges(head + a.format('21-12-2026') + 'Beta Creation of 22-12-2026 Pledge lender\n', '2026-12-24')['reason']
+
+
+def test_a_pledge_in_a_stake_form_is_no_purchase():
+    t = FORM.replace('Before the acquisition', 'There is no acquisition or disposal of shares, the form is for a pledge.\nBefore the acquisition', 1)
+    assert t != FORM and 'no shares moved' in same_day.read_stake(t, '2026-12-28')['reason']
+
+
+def test_a_misread_percentage_is_put_right_by_the_company_s_own_count():
+    f = _form(ROW + '21,12,000 2.2 21.12', ROW + 'sold 21,12,000 21.12 21.12', ROW + 'Nil Nil Nil').replace('Details of acquisition/sale', 'Details of sale')
+    assert same_day.read_stake(f, '2026-12-18')['pct'] == 21.12
+
+
+def test_the_answer_on_owner_or_not_is_found_where_it_stands():
+    q = 'the acquirer belongs to Promoter/Promoter group'
+    assert same_day.promoter(f'Name\nPROMOTER GROUP\nWhether {q}\nNSE') is True
+    assert same_day.promoter(f'3 Wheather {q}\nYes\nName of the stock') is True and same_day.promoter(f'Wheather {q} No\nName of the stock') is False
+    big = FORM.replace('group      Yes', 'group      ').replace('a promoter group entity', 'a holder').replace('0.70', '30.70').replace('0.65', '30.65')
+    assert 'owner' in same_day.read(big, row())[0]

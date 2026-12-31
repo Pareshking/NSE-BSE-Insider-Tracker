@@ -195,3 +195,11 @@ def test_a_company_with_an_nse_symbol_that_files_only_on_bse_is_read_there():
     a = job.bse_only(raw, SEC, on_nse={'TCS'})
     assert list(a['symbol']) == ['REL'] and list(a['isin']) == ['INN']
     assert job.bse_only(raw, SEC, on_nse={'REL'}).empty and job.bse_only(raw, SEC).empty   # it files on NSE, or we cannot tell
+
+
+def test_a_face_value_is_not_a_count_of_shares():
+    # DCW, Oct 2026: "purchase of face value of 2 each fully paid-up equity shares"
+    ann = _ann(('V', '2026-12-22T16:22:00', 'Buyback', 'x'))
+    reads, t, _, _ = _run(ann, {'u/0': TENDER})
+    again = c.build(ann, reads.assign(shares=2.0), pd.Timestamp('2026-12-23'))
+    assert t['shares'].notna().all() and again['shares'].isna().all()

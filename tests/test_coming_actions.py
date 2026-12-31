@@ -49,3 +49,14 @@ def test_both_lists_are_asked_sixty_days_ahead(monkeypatch):
     rep = events.run(None, bse, date(2025, 10, 10), ('actions',), days=5, log=lambda *_: None)
     got = rep['streams']['actions']
     assert got['announced_ahead'] > 0 and got['fetched'] > got['announced_ahead']
+
+
+def test_on_its_day_a_dividend_on_both_exchanges_shows_once():
+    day = pd.Timestamp('2026-12-31')
+    row = lambda isin, said, at: {'isin': isin, 'purpose': 'dividend', 'ex_date': day, 'subject': said, 'listed_on': at}  # noqa: E731
+    main = pd.DataFrame([row('A', 'Interim Dividend - Rs 2 Per Share', 'nse'), row('C', 'Dividend - Rs. - 1.0000', 'bse')])
+    bse = pd.DataFrame([row('A', 'Interim Dividend - Rs. - 2.0000', 'bse'), row('B', 'Dividend - Rs. - 5.0000', 'bse')])
+    nse = pd.DataFrame([row('C', 'Dividend - Re 1 Per Share', 'nse')])
+    x = bse_events.all_ahead(main, nse, bse)
+    assert sorted(x['subject']) == ['Dividend - Re 1 Per Share', 'Dividend - Rs. - 5.0000', 'Interim Dividend - Rs 2 Per Share']
+    assert len(bse_events.all_ahead(None, None, bse)) == 2 and len(bse_events.all_ahead(main, None, None)) == 2

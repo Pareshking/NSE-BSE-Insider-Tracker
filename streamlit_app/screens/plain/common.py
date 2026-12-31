@@ -96,7 +96,7 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
         for r in m[(when >= ref) & (when <= end) & m['results'].astype('boolean').fillna(False)].to_dict('records'):
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())
             rows.append({'kind': 'results', 'date': pd.Timestamp(r['meeting_date']), 'isin': i, 'sym': r.get('symbol'), 'what': 'Board approves results', 'more': '', 'alt': r.get('company')})
-    a = pd.concat([x for x in (ctx.actions, bse_events.coming(store.table('coming_actions'), store.table('bse_coming_actions'))) if x is not None and len(x)] or [pd.DataFrame()], ignore_index=True)
+    a = bse_events.all_ahead(ctx.actions, store.table('coming_actions'), store.table('bse_coming_actions'))
     if not a.empty and 'ex_date' in a:
         when = pd.to_datetime(a['ex_date'], errors='coerce')
         for r in a[(when >= ref) & (when <= end)].to_dict('records'):
