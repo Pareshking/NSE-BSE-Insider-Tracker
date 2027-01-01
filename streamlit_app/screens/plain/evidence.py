@@ -597,34 +597,24 @@ LEGS = 3   # lines shown a side; the rest open with the row
 def _legs(b: pd.DataFrame, s: pd.DataFrame) -> str:
     """A line for each name: Buy or Sell, who, what kind, how many shares at what price, and the amount (owner, 1 Jan 2027: a table like the
     day's deal lists, not a sentence). A side the exchanges do not name says so, and a kind we only guessed is left out."""
-    out = ''
+    out = []
     for side, x in (('Buy', b), ('Sell', s)):
         if not len(x):
-            out += f'<div class="dl no"><i>{side}</i><span>{"Buyer" if side == "Buy" else "Seller"} not named</span></div>'
+            out.append(p.leg(side, ''))
             continue
-        g = x.assign(_q=pd.to_numeric(x['quantity'], errors='coerce'), _t=x['client_type'].where(~x['client_type_confidence'].eq('low') | x['client_type'].eq('fund_other')) if 'client_type_confidence' in x else x['client_type']).groupby('client_name').agg(v=('_v', 'sum'), q=('_q', 'sum'), t=('_t', 'last'), own=('_own', 'any')).sort_values('v', ascending=False)
+        kind = x['client_type'].where(~x['client_type_confidence'].eq('low') | x['client_type'].eq('fund_other')) if 'client_type_confidence' in x else x['client_type']
+        g = x.assign(_q=pd.to_numeric(x['quantity'], errors='coerce'), _t=kind).groupby('client_name').agg(v=('_v', 'sum'), q=('_q', 'sum'), t=('_t', 'last'), own=('_own', 'any')).sort_values('v', ascending=False)
         for k, r in g.head(LEGS).iterrows():
-            kind = 'Owner' if r['own'] else WHO.get(r['t'], '')
             at = f'{w.shares(r["q"])} at {w.rs(r["v"] * CR / r["q"])}' if r['q'] and r['q'] > 0 else ''
-            out += f'<div class="dl {side.lower()}"><i>{side}</i><span>{esc(w.person(k, 60))}<small>{" · ".join(z for z in (kind, at) if z)}</small></span><b>{w.cr(r["v"])}</b></div>'
+            out.append(p.leg(side, w.person(k, 60), ' · '.join(z for z in ('Owner' if r['own'] else WHO.get(r['t'], ''), at) if z), w.cr(r['v'])))
         if len(g) > LEGS:
-            out += f'<div class="dl no"><i></i><span>and {len(g) - LEGS} more, {w.cr(g["v"].iloc[LEGS:].sum())}</span></div>'
-    return f'<div class="dls">{out}</div>'
+            out.append(p.rest(len(g) - LEGS, w.cr(g['v'].iloc[LEGS:].sum())))
+    return p.legs(out)
 
 
 def _same(bought: float, sold: float) -> bool:
     """The two sides are one trade: their amounts are within 5%."""
     return bool(bought and sold) and abs(bought - sold) <= .05 * max(bought, sold)
-
-
-def _between(buyer: str, seller: str, bought: float, sold: float, owners=()) -> str:
-    """Who bought and who sold. The exchanges name each side on its own, never who traded with whom, so 'bought from' is said only
-    where the amounts match; else each side has its own (Hubtown, 29 Dec 2026: 62.6 Cr sold stood beside a buyer of 16.8 Cr)."""
-    buyer += ', with an owner among them,' if 'buyer' in owners and ' other' in buyer else ', an owner,' if 'buyer' in owners else ''
-    seller += ', with an owner among them,' if 'seller' in owners and ' other' in seller else ', an owner,' if 'seller' in owners else ''
-    if buyer and seller:
-        return f'{buyer} bought from {seller}'.rstrip(',') if _same(bought, sold) else f'{buyer} bought {w.cr(bought)}. {seller} sold {w.cr(sold)}'
-    return f'{buyer} bought. The seller is not named' if buyer else f'{seller} sold. The buyer is not named'
 
 
 def deals_head(ctx) -> str:

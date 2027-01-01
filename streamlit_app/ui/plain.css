@@ -41,12 +41,12 @@
 .pl .row svg { margin:3px 0 }
 .pl .dls { margin:6px 0 4px;display:grid;gap:7px }
 .pl .dl { display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:start;font-size:15px;line-height:20px }
-.pl .dl i { font-style:normal;font-size:12px;font-weight:600;line-height:20px;text-align:center;border-radius:4px;color:var(--on-accent) }
-.pl .dl.buy i { background:var(--p-blue) }
-.pl .dl.sell i { background:var(--p-warn) }
+.pl .tg { display:inline-block;width:42px;font-style:normal;font-size:12px;font-weight:600;line-height:20px;text-align:center;border-radius:4px;color:var(--on-accent) }
+.pl .tg.buy { background:var(--p-blue) }
+.pl .tg.sell { background:var(--p-warn) }
+.pl .l1 .tg { margin-right:8px;vertical-align:top }
 .pl .dl.no { color:var(--p-mute);font-size:13px }
-.pl .dl.no i { color:var(--p-mute);border:1px solid var(--p-line);line-height:18px }
-.pl .dl.no i:empty { border:0 }
+.pl .dl.no .tg { background:none;color:var(--p-mute);border:1px solid var(--p-line);line-height:18px }
 .pl .dl small { display:block;font-size:13px;line-height:18px;color:var(--p-mute) }
 .pl .dl b { font-weight:500;white-space:nowrap }
 .pl .t { margin:2px 0 0;font-size:15px;line-height:20px }

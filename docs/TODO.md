@@ -19,6 +19,11 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Deals as a list, not a sentence (owner, 1 Jan 2027, with a sample list)
+
+- [x] Big deals page: the day's deals first, a line for each buyer and seller (Buy or Sell, full name, kind, shares, price, amount); who bought and sold over the week is below. A kind we only guessed is left out.
+      The same lines for large deals on a company's page.
+
 ## The blind sample (owner, 1 Jan 2027, 3 pm): large deals, fund files, offers
 
 Drawn at random and read from the exchange's or fund house's own file first, then set beside ours, both ways (`scripts/blind_wide.py`;

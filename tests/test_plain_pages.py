@@ -53,7 +53,7 @@ PAGES = [('home', 'render', ['One case stands out this week', 'Charlie Homes', '
          ('evidence', 'funds', ['Mutual funds bought', 'Month by month', 'One fund house']),
          ('fund_moves', 'render', ['Three fund houses new to Kilo Steel in November', 'the first time since April 2026', 'How we count', 'Bought by index funds only', 'Not compared: UTI']),
          ('evidence', 'foreign', ['Foreign money went into', 'Month by month', 'Which sectors they hold more of', 'Their large deals, day by day']),
-         ('evidence', 'deals', ['23 Dec, largest first', 'Juliet Autos', 'Who bought and who sold']),
+         ('evidence', 'deals', ['Large deals, 23 Dec', 'Juliet Autos', 'bought less sold']),
          ('evidence', 'warnings', ['owners who pledged over 90%', 'Echo Solar 94%']),
          ('evidence', 'stakes', ['2 large holders cut, 1 added', 'Lines crossed']),
          ('evidence_more', 'investors', ['Find an investor', 'Good Mutual Fund']),
@@ -240,13 +240,18 @@ def test_the_governments_sale_is_said():
     assert w.person('Jovial Investment And Trading Company PrivateLtd', 60) == 'Jovial Investment And Trading Company Pvt Ltd'
 
 
-def test_a_deal_names_the_side_that_is_named():
-    from screens.plain import evidence as e
-    assert e._between('A', 'B', 10, 10.3) == 'A bought from B' and e._between('', 'B', 0, 10) == 'B sold. The buyer is not named' and e._between('A', '', 10, 0) == 'A bought. The seller is not named'
-    # amounts that differ are two facts, not one trade (Hubtown and Dollar Industries, 29 Dec 2026)
-    assert e._between('A', 'V and 2 others', 16.8, 62.6) == 'A bought ₹16.8 Cr. V and 2 others sold ₹62.6 Cr'
-    assert e._between('D', 'S', 9.6, 8.4, ['buyer']) == 'D, an owner, bought ₹9.6 Cr. S sold ₹8.4 Cr'
-    assert e._between('D', 'S', 9, 9, ['buyer', 'seller']) == 'D, an owner, bought from S, an owner'
+def test_a_deal_is_a_line_for_each_name():
+    """Kilburn and Shadowfax, 31 Dec 2026: "Carnelian… and 2 others bought" hid the others (owner, 1 Jan 2027: a list, not a sentence)."""
+    from screens.plain import company, evidence as e
+    row = lambda n, v, t, sure='high', own=False: {'client_name': n, '_v': v, 'quantity': v * 1e7 / 325.05, 'client_type': t, 'client_type_confidence': sure, '_own': own}  # noqa: E731
+    buy = pd.DataFrame([row('HELIOS MUTUAL FUND', 27, 'mutual_fund'), row('AXIS MAX LIFE INSURANCE LIMITED', 25, 'insurer')])
+    sell = pd.DataFrame([row('A B', 52, 'individual', 'low', True)])
+    h = e._legs(buy, sell)
+    assert h.count('class="tg buy"') == 2 and h.count('class="tg sell"') == 1 and 'Mutual fund · 8.3 lakh at ₹325' in h and 'Owner · 16 lakh at ₹325' in h
+    guess = e._legs(pd.DataFrame([row(f'N{i}', 9 - i, 'broker', 'low') for i in range(5)]), sell.iloc[0:0])
+    assert 'Seller not named' in guess and 'Broker' not in guess and 'and 2 more, ₹11 Cr' in guess
+    b = company._deal_legs([('Buyers named', '2 buyers'), ('Bought: HELIOS MUTUAL FUND', '₹27 Cr · 8.3 lakh shares'), ('Sold: A B', '₹27 Cr · 8.3 lakh shares')])
+    assert 'Helios Mutual Fund<small>8.3 lakh shares</small>' in b and '<b>₹27 Cr</b>' in b and 'not named' not in b
 
 
 def test_sebi_note_compares_on_sebis_basis():
@@ -304,9 +309,9 @@ def test_shares_given_into_a_buyback_are_named():
 def test_the_latest_day_of_deals_comes_first(site, monkeypatch):
     # 28 Dec 2026: 20 of the week's 76 names had their deal that day, and the list by size hid them
     at, t = draw(site, monkeypatch, 'evidence', 'deals')
-    assert at.pills[0].options[:2] == ['Latest day', 'Largest'] and 'Good Mutual Fund bought from' not in t
-    at.pills[0].set_value('Largest').run()
-    assert 'Good Mutual Fund bought from' in text(at)
+    assert at.pills[0].options[:2] == ['Latest day', 'This week'] and 'Good Mutual Fund' not in t
+    at.pills[0].set_value('This week').run()
+    assert 'Good Mutual Fund' in text(at)
 
 
 def test_a_share_sale_is_a_warning(site, monkeypatch):
