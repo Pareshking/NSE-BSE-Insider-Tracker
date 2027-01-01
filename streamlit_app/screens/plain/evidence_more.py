@@ -595,8 +595,8 @@ def checked(t: pd.DataFrame, since=None) -> str:
         return ''
     n = t['result'].value_counts()
     same, other = int(n.get('same', 0)), t[t['result'].eq('differs')].sort_values('filed', ascending=False)
-    rows = [p.row(esc(r['company'] if isinstance(r['company'], str) else r['symbol']), w.day(r['day']), '', f'We read {r["shares"]:,.0f} shares' + (', from a scan' if str(r['from_scan']) == 'True' else ''),
-                  f'The {r["source"]} has ' + esc(' and '.join(DIFFERS.get(x, x) for x in r['what'].split(', '))) + (f': {r["data_shares"]:,.0f}' if 'shares' in r['what'] else f': {w.day(r["data_day"])}' if r['what'] == 'day' else '')) for r in other.to_dict('records')]
+    rows = [p.row(esc(r['company'] if isinstance(r['company'], str) else r['symbol']), w.day(r['day']), '', f'We read {r["shares"]:,.0f} shares' + (', from a scan' if str(r['from_scan']) == 'True' else '') +
+                  f'. The {r["source"]} has ' + esc(' and '.join(DIFFERS.get(x, x) for x in r['what'].split(', '))) + (f': {r["data_shares"]:,.0f}' if 'shares' in r['what'] else f': {w.day(r["data_day"])}' if r['what'] == 'day' else '')) for r in other.to_dict('records')]
     return (p.h2('Read from documents, then checked', 'Every night, against the exchanges’ own lists.')
             + p.row('The same on the lists', f'{same:,}') + p.row('Different', f'{len(other):,}', '', 'The list wins where the shares differ' if len(other) else '') + p.row('Not listed yet', f'{int(n.get("waiting", 0)):,}', '', 'Nothing to check them against so far')
             + p.more(rows, 5))
