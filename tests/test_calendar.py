@@ -110,3 +110,12 @@ def test_seed_state_round_trips():
     assert st['confirmed_through'] == '2026-10-01'
     with pytest.raises(KeyError):
         Calendar.from_state({})
+
+
+def test_2027s_holidays_come_from_the_circular_until_nses_list_answers():
+    from insiders_clean.calendar import listed_holidays
+    from insiders_clean.coming import last_buying_day
+    days = listed_holidays({'holidays': {'2026': {'2026-12-25': 'Christmas'}}})
+    import pandas as pd
+    assert {'2026-12-25', '2027-01-26', '2027-10-29'} <= days and all(pd.Timestamp(d).weekday() < 5 for d in days)
+    assert last_buying_day(pd.Timestamp('2027-01-27'), sorted(days)) == pd.Timestamp('2027-01-25')     # the 26th is Republic Day

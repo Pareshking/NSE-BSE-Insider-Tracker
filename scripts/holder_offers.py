@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from takeover_offers import IST, PAUSE, REFUSED, both_orders  # noqa: E402
 
+from insiders_clean.calendar import listed_holidays  # noqa: E402
 from insiders_clean import holder_offers as ho  # noqa: E402
 from insiders_clean.coming import last_buying_day  # noqa: E402
 
@@ -93,7 +94,7 @@ def inputs(r2, today) -> tuple:
     sec = read_parquet(r2, 'clean/current/securities.parquet')
     ann = announcements(r2, today, sec, ho.ABOUT, MONTHS)
     cal = json.loads(get(r2, CALENDAR_KEY) or b'{}')
-    closed = [d for year in (cal.get('holidays') or {}).values() for d in year]
+    closed = sorted(listed_holidays(cal))
     totals = {}
     for t in ('bse_shareholding', 'shareholding'):
         h = read_parquet(r2, f'clean/current/{t}.parquet')
