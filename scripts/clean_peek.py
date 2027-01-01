@@ -1540,6 +1540,9 @@ def main() -> int:
     if syms == ['FILED_CHECK']:   # the nightly check of readings against the exchanges' data, printed (1 Jan 2027)
         import filed_check_run
         return filed_check_run.peek(r2)
+    if syms and syms[0].startswith('CROSS_CHECK'):   # the site's own tables set side by side (1 Jan 2027)
+        import cross_check_run
+        return cross_check_run.peek(r2, [x.lower() for x in syms[0].split(':')[1:]])
     if syms == ['MF_SEBI']:   # SEBI's thin days, placements and index funds apart (28 Dec 2026)
         import mf_sebi_peek
         return mf_sebi_peek.run(r2)
