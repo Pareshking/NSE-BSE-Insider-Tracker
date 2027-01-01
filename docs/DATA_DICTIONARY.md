@@ -210,8 +210,8 @@ every buyback, takeover and delisting tender since Aug 2015 (225 on 12 Oct
 ### coming_offers — offers announced and not yet run
 
 `insiders_clean/coming.py`, `scripts/coming_offers.py` (29 Dec 2026), after each NSE announcement collection. One row an offer of the last 120
-days, read from the company's own filing on NSE. `kind` buyback or qip; `state` coming (before the record date, or none set), buying (from the
-market), open (a QIP, at most 14 days), over, dropped. `price` (tender) or `max_price` (market), `shares`, `amount` (Rs), `pct_of_company`,
+days, read from the company's own filing on NSE. `kind` buyback or qip; `state` coming (before the record date, or none set), hand_in (past the record date: holders hand in
+their shares, at most 14 days; the days themselves are in `buybacks`), buying (from the market), open (a QIP, at most 14 days), over, dropped. `price` (tender) or `max_price` (market), `shares`, `amount` (Rs), `pct_of_company`,
 `record_date`, `last_day_to_buy` (the trading day before the record date: a trade settles in one), `needs_holders_vote`, `owners_take_part`
 (blank when the filing does not say), `floor_price`, `max_discount` (%), `issue_price` (once closed), `read` and `reason` (why a filing or a figure
 is not shown), `file_url`. A tender price is kept only when price x shares is the amount the filing names, within 3%. What each filing said is in

@@ -68,6 +68,8 @@ Found in the live re-read (1 Jan 2027 IST): the two readings had to agree on the
 
 The full re-read ended 1 Jan 2027, 03:00 IST: 255 trades to 261, 44 pledges to 47, nothing left over. RPEL's and Aarnav's new figures equal the exchange's own list. Two more faults found and mended (version 14): the readers print a name above its label, so "NSE Company Symbol: RPEL" was every seller's name and two of three equal sales went as copies; and VSSL's "28.01.2021 — 21.12.2026" (six years of purchases) had been shown as one day's. Readings that may hold either are opened once more.
 
+Found against the owner's market note of 1 Jan 2027: a tender buyback was called over at its letter of offer or the day after its record date, which is when holders begin to hand in shares (Vedanta Aluminium, Rs 425, open 1 to 7 Jan; Kama Holdings next). State `hand_in` added, with the days from `buybacks`, and "For holders: hand in your shares" on Offers. The note's other lines agree with our tables; its large deals were those of 30 December.
+
 ## Every table checked, night of 27-28 Dec 2026 (owner: "we need to clean each and every data, not just fund but all other data on site")
 
 Read-only audit: Clean peek, `SITE_AUDIT` (all), `COPIES`, `COPIES2`. Rules in `docs/CLEAN_LAYER.md`, ways round in `docs/WORKAROUNDS.md`.

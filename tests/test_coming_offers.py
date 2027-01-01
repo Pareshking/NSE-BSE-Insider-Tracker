@@ -95,9 +95,22 @@ def test_one_row_an_offer_with_its_state():
     assert x['state'].to_dict() == {'VAML': 'coming', 'NIIT': 'coming', 'SUDAR': 'coming', 'SUPRI': 'buying', 'PATAN': 'dropped', 'PCJ': 'open', 'OLDQ': 'over'}
     assert x.at['VAML', 'last_day_to_buy'] == pd.Timestamp('2026-12-28') and x.at['VAML', 'price'] == 425
     assert pd.isna(x.at['NIIT', 'record_date']) and x.at['NIIT', 'needs_holders_vote'] and x.at['OLDQ', 'issue_price'] == 13.65
-    # read once: the next run asks for nothing, and the day after the record date the offer is over
+    # read once: the next run asks for nothing. After the record date holders hand in their shares: the offer is not over
     _, t2, n2, asked2 = _run(ann, texts, today='2026-12-30', old=reads)
-    assert not asked2 and n2['already_read'] == 10 and t2.set_index('symbol').at['VAML', 'state'] == 'over'
+    assert not asked2 and n2['already_read'] == 10 and t2.set_index('symbol').at['VAML', 'state'] == 'hand_in'
+
+
+def test_the_letter_of_offer_opens_an_offer_and_does_not_end_it():
+    # Vedanta Aluminium: record date 29 Dec 2026, letter of offer 31 Dec, open 1 to 7 Jan 2027; the site called it over on 31 Dec
+    rows = [('VAML', '2026-12-22T16:22:00', 'Buyback', 'informed about Buyback'),
+            ('VAML', '2026-12-22T16:23:00', 'Record Date', 'Record date for the purpose of Buyback  is 29-Dec-2026.'),
+            ('VAML', '2026-12-31T12:21:23', 'Updates', 'regarding Submission of Letter of Offer for the Buy Back of Equity Shares')]
+    state = lambda day, more=(): _run(_ann(*rows, *more), {'u/0': TENDER, 'u/1': TENDER}, today=day)[1].set_index('symbol').loc['VAML']   # noqa: E731
+    assert [state(d)['state'] for d in ('2026-12-29', '2026-12-30', '2027-01-01', '2027-01-12', '2027-01-13')] == ['coming', 'hand_in', 'hand_in', 'hand_in', 'over']
+    assert pd.isna(state('2027-01-01')['ended_on'])
+    for said in ('Post Buyback public announcement', 'Extinguishment of Equity Shares bought under the Buyback'):
+        x = state('2027-01-10', [('VAML', '2027-01-09T18:00:00', 'Updates', said)])
+        assert x['state'] == 'over' and x['ended_on'] == pd.Timestamp('2027-01-09')
 
 
 def test_a_refusal_stops_and_a_failure_is_named():
