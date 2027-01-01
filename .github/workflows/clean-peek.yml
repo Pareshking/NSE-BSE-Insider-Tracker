@@ -25,7 +25,7 @@ jobs:
       - run: pip install -r requirements.txt
       - if: startsWith(inputs.symbols, 'FUND_LIST')   # reads a fund house's page as a visitor would
         run: pip install playwright && python -m playwright install --with-deps chromium
-      - if: startsWith(inputs.symbols, 'TAKEOVER_T')   # many of these filings are scans
+      - if: startsWith(inputs.symbols, 'TAKEOVER_') && inputs.symbols != 'TAKEOVER_LIST'   # many of these filings are scans
         run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr
       - name: Peek
         env:

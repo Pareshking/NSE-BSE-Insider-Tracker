@@ -115,3 +115,30 @@ def trial(r2, part: str, parts: str, minutes: str = '25') -> int:
         print(table[['symbol', 'state', 'stage', 'announced_on', 'price', 'shares', 'pct', 'buyers', 'opens', 'closes', 'dates_firm', 'conditional', 'approvals', 'last_filed_on', 'reason']].assign(buyer=table['buyer'].notna()).to_string(index=False))
         print(reads[['symbol', 'stage', 'exchange', 'status', 'price', 'shares', 'pct', 'checked', 'target', 'opens', 'closes', 'firm', 'broadcast_at']].sort_values(['symbol', 'broadcast_at']).to_string(index=False))
     return 0
+
+
+def find(r2, codes: str, kinds: str, words: str, width: str = '160') -> int:
+    """What a filing says around given words (joined by +), in the file's own order and row by row; and every heading of the company's."""
+    import time
+    import takeover_offers as to
+    from announcement_sample import download, text_of
+    x = rows(r2)
+    x = x[x['code'].isin(codes.split('+'))].sort_values('broadcast_at')
+    x['kind'] = [to.tk.stage_of(re.sub(r'^.*? - \d{6} - ', '', s.split(' | ')[0]), s.split(' | ', 1)[1]) for s in x['said']]
+    for c, g in x.groupby('code'):
+        for r in g.to_dict('records'):
+            print('#', c, r['ex'], str(r['broadcast_at'])[:10], r['kind'], '|', masked(re.sub(r'^.*? - \d{6} - ', '', r['said']))[:150])
+        for k in kinds.split('+'):
+            h = g[g['kind'].eq(k) & g['file_url'].notna()]
+            if not len(h):
+                continue
+            time.sleep(5)
+            data = download(h.iloc[-1]['file_url'])
+            text, notes = text_of(data, limit=None)
+            for o, t in enumerate(to.both_orders(data, text, notes)):
+                t = masked(t)
+                print(f'## {c} {k} order {o}', notes[:2])
+                for w in words.split('+'):
+                    for m in list(re.finditer(w, t, re.I))[:4]:
+                        print('   ·', t[max(0, m.start() - 60):m.end() + int(width)])
+    return 0
