@@ -6,7 +6,7 @@ agreement between readers is not the proof. The data is: the insider list, the t
 For each row read: `result`
   same      the data has it: the company, the side and the shares (or the lots that make them up), within four days;
   differs   the data has it otherwise; `what` says how: shares, side, day, market, owner, or `lost` (the data lists more such trades than we kept);
-  waiting   the data has nothing on it yet.
+  waiting   the data has nothing on it yet, or only a part of it (`what` 'part').
 Where the shares or the side differ the data wins: the row is held back (`held_back_reason` 'exchange_differs'; `hold`)."""
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import re
 from difflib import SequenceMatcher
 from itertools import combinations
 
+import numpy as np
 import pandas as pd
 
 COLUMNS = ['event_id', 'isin', 'symbol', 'company', 'kind', 'side', 'shares', 'day', 'filed', 'result', 'what', 'source', 'data_shares', 'data_side', 'data_day', 'data_market', 'from_scan']
@@ -53,7 +54,8 @@ def _rows(t, source: str, shares: str, to: str, side: str, name: str, frm: str |
     last = _day(t[to])
     first = _day(t[frm]).fillna(last) if frm and frm in t else last
     kind = t[side].astype(str).str.upper().str[:3].map({'ACQ': 'BUY', 'BUY': 'BUY', 'SAL': 'SELL', 'SEL': 'SELL', 'DIS': 'SELL', 'CRE': 'CRE', 'REL': 'REL', 'INV': 'INV'})
-    return pd.DataFrame({'i': t['isin'].astype(str).str[:9], 'q': pd.to_numeric(t[shares], errors='coerce'), 'a': first, 'b': last, 'side': kind, 'who': t[name].map(_name) if name in t else '',
+    return pd.DataFrame({'i': t['isin'].astype(str).str[:9], 'q': pd.to_numeric(t[shares], errors='coerce').abs(),   # a takeover list writes a sale with a minus
+                          'a': first, 'b': last, 'side': kind, 'who': t[name].map(_name) if name in t else '',
                          'market': t[market].astype('boolean') if market and market in t else pd.array([pd.NA] * len(t), 'boolean'), 'owner': owner(t) if owner else pd.array([pd.NA] * len(t), 'boolean'),
                          'source': source}).dropna(subset=['q', 'b', 'side'])
 
@@ -75,49 +77,57 @@ def data(insider=None, sast=None, bse_sast=None, depository=None, pledges=(), si
     return out[0], out[1]
 
 
-def _makes_up(lots: pd.DataFrame, q: float) -> bool:
+def _makes_up(lots: list, q: float) -> bool:
     """Whether some of these lots come to q: one filing can hold several people's trades, listed one by one (Aarnav, 22 Dec 2026)."""
-    n = lots['q'].tolist()
-    return len(n) > 1 and (abs(sum(n) - q) < 1 or (len(n) <= 10 and any(abs(sum(c) - q) < 1 for k in range(2, len(n)) for c in combinations(n, k))))
+    return len(lots) > 1 and (abs(sum(lots) - q) < 1 or (len(lots) <= 10 and any(abs(sum(c) - q) < 1 for k in range(2, len(lots)) for c in combinations(lots, k))))
 
 
-def _one(r: dict, near: pd.DataFrame, ours: list) -> dict:
-    """The verdict on one row. `near`: the data on the company within four days; `ours`: the company's other rows read, same side and day."""
+def _one(r: dict, near: pd.DataFrame, ours: list, read: int = 0) -> dict:
+    """The verdict on one row. `near`: the data on the company within four days; `ours`: the company's other rows read, same side, within four
+    days; `read`: how many such trades with different holdings left the filings hold, before copies were taken out."""
     say = lambda result, what=None, m=None: {'result': result, 'what': what, **({} if m is None else {'source': m['source'], 'data_shares': m['q'], 'data_side': m['side'], 'data_day': m['b'], 'data_market': m['market']})}  # noqa: E731
     if near.empty:
         return say('waiting')
-    off = ((near['a'] - r['day']).clip(lower=pd.Timedelta(0)) + (r['day'] - near['b']).clip(lower=pd.Timedelta(0)))
+    off = (near['a'] - r['day']).clip(lower=pd.Timedelta(0)) + (r['day'] - near['b']).clip(lower=pd.Timedelta(0))
     near = near.assign(_off=off, _who=[not alike(r['who'], w) for w in near['who']], _src=near['source'].ne('insider list')).sort_values(['_off', '_who', '_src'], kind='stable')
     hit = near[near['q'].sub(r['shares']).abs().lt(1)]
     same = hit[hit['side'].eq(r['side'])]
+    # the depositories date the day the shares moved, after the trade; another day's round number is another trade
+    late = lambda m: m['_off'] > pd.Timedelta(0) and not (m['source'] == DEPOSITORY and 0 <= np.busday_count(r['day'].date(), m['b'].date()) <= 2)  # noqa: E731
+    same = same[[not late(m) or not m['_who'] or (not r['who'] and not str(int(r['shares'])).endswith('00')) for _, m in same.iterrows()]]
     if len(same):
         m = same.iloc[0]
-        slack = pd.Timedelta(days=3 if m['source'] == DEPOSITORY else 0)   # the depositories date the day the shares moved, after the trade
-        what = [w for w, bad in (('day', m['_off'] > slack), ('market', pd.notna(m['market']) and pd.notna(r['market']) and bool(m['market']) != bool(r['market'])),
-                                 ('owner', pd.notna(m['owner']) and alike(r['who'], m['who']) and bool(m['owner']) != bool(r['owner']))) if bad]
-        listed = same[same['source'].eq(m['source']) & same['_off'].le(slack)]
-        if len(listed) > 1 and len(listed) > 1 + sum(abs(o['shares'] - r['shares']) < 1 for o in ours) and not any(_makes_up(listed, o['shares']) for o in ours):
+        what = [w for w, bad in (('day', late(m)), ('market', pd.notna(m['market']) and pd.notna(r['market']) and bool(m['market']) != bool(r['market'])),
+                                 # a promoter who is a director is often listed as a director: only the other way round contradicts us
+                                 ('owner', pd.notna(m['owner']) and not m['_who'] and bool(m['owner']) and not bool(r['owner']))) if bad]
+        kept = 1 + sum(abs(o['shares'] - r['shares']) < 1 and o['day'] == r['day'] for o in ours)
+        if read > kept and int((same['source'].eq(m['source']) & same['_off'].eq(m['_off'])).sum()) > kept:
             what.append('lost')
         return say('differs' if what else 'same', ', '.join(what) or None, m)
-    day = near[near['_off'].eq(pd.Timedelta(0))]
-    on = day[day['side'].eq(r['side'])]
-    for s, g in on.groupby('source', sort=False):
-        if _makes_up(g, r['shares']):
-            return say('same', None, g.iloc[0] | {'q': r['shares']} if isinstance(g.iloc[0], dict) else g.iloc[0].to_dict() | {'q': r['shares']})
-    mine = [o for o in ours if alike(r['who'], o['who'])]
-    if any(abs(m - r['shares'] - sum(o['shares'] for o in mine)) < 1 for m in on['q']) and mine:   # listed as the day's total, filed in lots
-        return say('same', None, on.iloc[0])
-    if len(hit) and not hit.iloc[0]['_who'] and hit.iloc[0]['_off'] == pd.Timedelta(0):   # the same person, day and number of shares, the other way
+    on = near[near['_off'].eq(pd.Timedelta(0)) & near['side'].eq(r['side'])]
+    for _, g in on.groupby('source', sort=False):
+        if _makes_up(g['q'].tolist(), r['shares']):
+            return say('same', None, {**g.iloc[0].to_dict(), 'q': r['shares']})
+    for _, m in on.iterrows():   # listed as a total, filed in lots
+        lots = [o['shares'] for o in ours if m['a'] <= o['day'] <= m['b'] and (alike(r['who'], o['who']) or not r['who'] or not o['who'])]
+        if m['q'] > r['shares'] and any(abs(sum(c) + r['shares'] - m['q']) < 1 for k in range(1, min(len(lots), 8) + 1) for c in combinations(lots[:8], k)):
+            return say('same', None, m)
+    if len(hit) and not hit.iloc[0]['_who'] and hit.iloc[0]['_off'] == pd.Timedelta(0) and hit.iloc[0]['side'] != r['side']:   # the same person, day and number of shares, the other way
         return say('differs', 'side', hit.iloc[0])
-    taken = {o['shares'] for o in ours}
+    taken, part = {o['shares'] for o in ours}, None
     for _, m in on.iterrows():
-        if m['q'] not in taken and ((not m['_who'] and m['source'] == 'insider list') or ((not m['_who'] or not r['who']) and one_digit(m['q'], r['shares']))):
+        if m['q'] in taken:
+            continue
+        if (not m['_who'] or not r['who']) and one_digit(m['q'], r['shares']):
             return say('differs', 'shares', m)
-    return say('waiting')
+        if not m['_who'] and m['q'] > r['shares'] and m['a'] == m['b'] and m['source'] != DEPOSITORY:   # the same person's day, and more of it than we read
+            return say('differs', 'shares', m)
+        part = m if part is None and m['q'] < r['shares'] else part
+    return say('waiting') if part is None else say('waiting', 'part', part)   # the rest of a group's filing is listed later, person by person
 
 
-def compare(stakes: pd.DataFrame | None, pledges: pd.DataFrame | None, trades: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
-    """One row for each trade or pledge read from a filing. Rows held back as a lender's or a pledge's entry are no trades and are left out."""
+def compare(stakes: pd.DataFrame | None, pledges: pd.DataFrame | None, trades: pd.DataFrame, events: pd.DataFrame, read: dict | None = None) -> pd.DataFrame:
+    """One row for each trade or pledge read from a filing. `read`: `in_filings` of the readings. Rows held back as a lender's or a pledge's entry are no trades and are left out."""
     out = []
     for kind, t, have, n, d, side, who, filed in (('trade', stakes, trades, 'shares_traded', 'trade_date_to', 'action_type', 'acquirer_name', 'broadcast_ts'),
                                                  ('pledge', pledges, events, 'shares', 'event_from', 'event_type', 'promoter_name', 'broadcast_date')):
@@ -133,11 +143,12 @@ def compare(stakes: pd.DataFrame | None, pledges: pd.DataFrame | None, trades: p
         by = dict(tuple(have.groupby('i'))) if len(have) else {}
         groups: dict = {}
         for r in rows:
-            groups.setdefault((str(r['isin'])[:9], r['side'], r['day']), []).append(r)
+            groups.setdefault((str(r['isin'])[:9], r['side']), []).append(r)
         for r in rows:
             g = by.get(str(r['isin'])[:9], have.iloc[:0])
             g = g[(g['a'] - NEAR).le(r['day']) & (g['b'] + NEAR).ge(r['day'])] if len(g) else g
-            out.append(r | _one(r, g, [o for o in groups[(str(r['isin'])[:9], r['side'], r['day'])] if o is not r]))
+            near = [o for o in groups[(str(r['isin'])[:9], r['side'])] if o is not r and abs(o['day'] - r['day']) <= NEAR]
+            out.append(r | _one(r, g, near, (read or {}).get((str(r['isin'])[:9], r['side'], r['shares'], r['day']), 0)))
     x = pd.DataFrame(out).reindex(columns=COLUMNS)
     for c in ('shares', 'data_shares'):
         x[c] = pd.to_numeric(x[c], errors='coerce')
@@ -145,6 +156,15 @@ def compare(stakes: pd.DataFrame | None, pledges: pd.DataFrame | None, trades: p
         x[c] = pd.to_datetime(x[c], errors='coerce')
     x['data_market'] = x['data_market'].astype('boolean')
     return x.sort_values(['filed', 'symbol'], kind='stable').reset_index(drop=True)
+
+
+def in_filings(stakes: list) -> dict:
+    """(company, side, shares, day) -> how many different holdings were left after such a trade, in every reading before copies are taken out."""
+    seen: dict = {}
+    for r in stakes:
+        k = (str(r['isin'])[:9], 'BUY' if r['action_type'] == 'Acquisition' else 'SELL', float(r['shares_traded']), pd.Timestamp(r['trade_date_to']).normalize())
+        seen.setdefault(k, set()).add(r.get('shares_after'))
+    return {k: len(v) for k, v in seen.items()}
 
 
 def hold(t: pd.DataFrame, checked: pd.DataFrame, kind: str) -> pd.DataFrame:
