@@ -285,7 +285,8 @@ def _parquet(name: str, cut: bool = True) -> pd.DataFrame:
         return pd.DataFrame()
     df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
     uni = universe_isins() if cut and name != 'universe' and 'isin' in df else None
-    df = df[df['isin'].isin(uni)].reset_index(drop=True) if uni is not None else df
+    if uni is not None:     # a share that has left the exchange has no size any more, and its holders can still sell to the buyer (Hitech, Elpro: 2 Jan 2027)
+        df = df[df['isin'].isin(uni) | (df['state'].eq('exit') if name == 'holder_offers' else False)].reset_index(drop=True)
     return _latest_only(df, *LATEST[name], n=LATEST_N.get(name, 1)) if name in LATEST else df
 
 
