@@ -149,3 +149,14 @@ def test_an_old_price_says_when_it_was(folder, monkeypatch):
     p.to_parquet(f)
     assert 'The price is old, last traded 3 Nov' in draw(folder, monkeypatch, 'company', 'render', symbol=GOLF[1])[1]
     assert 'last traded' not in draw(folder, monkeypatch, 'company', 'render', symbol=CHARLIE[1])[1]
+
+
+def test_about_keeps_contradictions_apart_from_rows_only_one_table_has():
+    import pandas as pd
+    from screens.plain import evidence_more as em
+    t = pd.DataFrame({'check': ['rights', 'rights', 'rights', 'one_company_one_name_and_symbol'], 'kind': ['differs', 'missing', 'missing', 'differs'],
+                      'first_seen': ['2026-12-01', '2027-01-01', '2026-12-01', '2026-12-01']})
+    out = em.tables_agree(t, pd.Timestamp('2027-01-01'))
+    said, gap = out.split('In one table and not the other')
+    assert 'They say different things</b><b class="n">1<' in said and 'None new this week' in said
+    assert '>2<' in gap and '1 of them first seen this week' in gap

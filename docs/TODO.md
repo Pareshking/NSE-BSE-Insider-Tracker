@@ -36,6 +36,8 @@ Left, with the reason:
 - [ ] 89 dividends and splits stand on one exchange's list only; 14 rights issues on the action list have no terms of their own (Mahapexltd's year is typed wrong).
 - [ ] Board met, no result found: RNBDENIMS 5 Dec, BRNL 14 and 28 Nov, MUTHOOTMF 19 Nov, SANDHAR 16 Nov.
 - [ ] `announcement_reads` stops on 21 Oct: the model reader is parked; no main page reads it.
+- [ ] First evening of the nightly comparison (1 Jan 2027), 1,371 rows: 64 only an older symbol, 1,277 in one table and not the other (1,054 owners' trades of the insider
+      list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (DELPHIFX, KRISHIVAL), one dividend (ANDHRSUGAR 1.4 / 1.2), one pledge (KMCSHIL).
 - [ ] The blind sample once a month, with the other tables (deals, offers, funds).
 
 ## Same-day filings: data first, documents second (owner, 31 Dec 2026)
