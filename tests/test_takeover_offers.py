@@ -64,6 +64,14 @@ def test_a_date_broken_over_two_lines():
     assert r['opens'] is None
 
 
+def test_an_opening_notices_old_schedule_is_not_the_offers_days():
+    # Oseaspre, 29 Dec 2026: the notice printed the first plan (9 to 23 Nov) beside the new days; the letter had them (30 Dec to 12 Jan)
+    text = 'Open Offer. Target Company. The Tendering Period opens on Monday, November 9, 2026 and closes on Monday, November 23, 2026.'
+    assert t.read(text, 'opening', filed='2026-12-29 12:16:52')['opens'] is None
+    r = t.read(text, 'opening', filed='2026-11-06 18:00:00')
+    assert (r['opens'], r['closes'], r['firm']) == (pd.Timestamp('2026-11-09'), pd.Timestamp('2026-11-23'), True)
+
+
 def test_a_person_is_never_named():
     x = ANNOUNCED.replace('Travel Holdings Limited (“Acquirer”)', 'Mr. Ravi Example (“Acquirer 1”), Mrs. Sita Example (“Acquirer 2”) and Example Family HUF (“Acquirer 3”)')
     r = t.read(x, 'announced', 'Golf Online Ltd')

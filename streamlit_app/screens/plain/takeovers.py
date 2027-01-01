@@ -40,6 +40,8 @@ def _public(isin) -> float | None:
 def _dates(r, ref) -> str:
     a, b = pd.to_datetime(r['opens'], errors='coerce'), pd.to_datetime(r['closes'], errors='coerce')
     firm = str(r['dates_firm']) == 'True'
+    if r.get('stage') == 'opening' and not firm:
+        return 'its opening notice is out, but we could not read the days: see the filing'
     if pd.isna(a) or pd.isna(b):
         return 'dates not set yet'
     if firm:
