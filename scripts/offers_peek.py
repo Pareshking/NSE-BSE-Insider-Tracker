@@ -1,4 +1,4 @@
-"""Rights issues and offers to leave the exchange, as announced (read only, 2 Jan 2027). Logs are public: no person's name (`takeover_peek.masked`).
+"""Rights issues and offers to leave the exchange, as announced (read only, 2 Jan 2027). Logs are public: no person's name (`masked`).
 
     OFFERS_HEADS:rights:2026-10        every heading since that month, a line each
     OFFERS_TEXT:symbols+:words+:width  what the newest filings of a company say around the words
@@ -10,6 +10,25 @@ import re
 import pandas as pd
 
 ABOUT = {'rights': re.compile(r'rights? issue|issue of .{0,60}\brights\b|rights entitlement|rights equity', re.I), 'delisting': re.compile(r'delist', re.I)}
+
+
+# words of a filing's own headings: a run of capitalised words made of these alone is no name
+VOC = set("""rights right issue issues equity share shares record date dates price opening closing open close opens closes last on off market renunciation period entitlement entitlements ratio letter of offer offers draft size
+terms payment application allotment call first final board meeting outcome intimation for the and or by to in from with announcement public detailed initial post exit floor discovered delisting voluntary delist bid bidding bids
+counter indicative book building process reverse fixed acquirer acquirers promoter promoters shareholders shareholder total amount per face value premium security securities committee regulation regulations sebi lodr bse nse stock
+exchange exchanges limited exchange manager schedule activity activities tentative number basis credit trading commence commencement finalisation finalization listing expected day time monday tuesday wednesday thursday friday saturday
+sunday january february march april may june july august september october november december company companies directors eligible paid up partly fully paid-up approval approved principle revised extension extended withdrawal success
+successful failure outstanding before after assuming full subscription details type issued particulars general updates update disclosure submission notice newspaper advertisement publication corrigendum addendum re res asba scsb
+isin rs inr crore crores lakh lakhs under pursuant no reg sr sl nature purpose postal ballot special resolution results scheme substantial acquisition takeovers target residual facility specified clearing corporation""".split())
+
+
+def masked(text: str) -> str:
+    import blind_wide as b
+    t = re.sub(r'\s+', ' ', text)
+    for rx, w in b.HIDE:
+        t = rx.sub(w, t)
+    ok = lambda run: all(re.sub(r"[^a-z-]", '', x.lower()) in VOC or not re.sub(r'[^A-Za-z]', '', x) for x in run.split())  # noqa: E731
+    return re.sub(r'\b[A-Z][A-Za-z.&-]*(?:\s+(?:[A-Z][A-Za-z.&-]*|of|and|for|the|to|in|on|&))*', lambda m: m[0] if ok(m[0]) else ' '.join(x if x.lower() in VOC or x.islower() else '~' for x in m[0].split()), t)
 
 
 def rows(r2, about: str, since: str) -> pd.DataFrame:
@@ -29,7 +48,6 @@ def rows(r2, about: str, since: str) -> pd.DataFrame:
 
 
 def heads(r2, about: str, since: str = '2026-11', n: str = '400') -> int:
-    from takeover_peek import masked
     x = rows(r2, about, since).sort_values(['ex', 'code', 'broadcast_at'])
     print(len(x), 'filings;', x.groupby('ex')['code'].nunique().to_dict(), 'companies')
     for r in x.head(int(n)).to_dict('records'):
@@ -41,7 +59,6 @@ def texts(r2, about: str, codes: str, words: str, width: str = '300', since: str
     import time
 
     from announcement_sample import download, text_of
-    from takeover_peek import masked
     x = rows(r2, about, since)
     for c in codes.split('+'):
         g = x[x['code'].eq(c) & x['file_url'].notna()].sort_values('broadcast_at', ascending=False).drop_duplicates('file_url').head(int(files))
