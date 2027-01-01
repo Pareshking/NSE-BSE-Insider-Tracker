@@ -3,6 +3,8 @@
 each stay whole at the same address with "-full"."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import streamlit as st
 from data import store
@@ -591,6 +593,7 @@ def _deals(_ctx, ref_key: str) -> dict:
 
 
 WHO = {'mutual_fund': 'Mutual fund', 'insurer': 'Insurer', 'pension': 'Pension fund', 'fpi': 'Foreign fund', 'pms_aif': 'PMS or AIF', 'fund_other': 'Fund', 'bank': 'Bank', 'broker': 'Broker or trader', 'trust': 'Trust', 'corporate': 'Company'}
+MANAGER = re.compile(r'(?i)\b(asset|portfolio|wealth|investment) (management|managers?|advisors?|advisers?)\b')   # a company whose business is others' money (Carnelian, 31 Dec 2026)
 LEGS = 3   # lines shown a side; the rest open with the row
 
 
@@ -606,7 +609,7 @@ def _legs(b: pd.DataFrame, s: pd.DataFrame) -> str:
         g = x.assign(_q=pd.to_numeric(x['quantity'], errors='coerce'), _t=kind).groupby('client_name').agg(v=('_v', 'sum'), q=('_q', 'sum'), t=('_t', 'last'), own=('_own', 'any')).sort_values('v', ascending=False)
         for k, r in g.head(LEGS).iterrows():
             at = f'{w.shares(r["q"])} at {w.rs(r["v"] * CR / r["q"])}' if r['q'] and r['q'] > 0 else ''
-            out.append(p.leg(side, w.person(k, 60), ' · '.join(z for z in ('Owner' if r['own'] else WHO.get(r['t'], ''), at) if z), w.cr(r['v'])))
+            out.append(p.leg(side, w.person(k, 110), ' · '.join(z for z in ('Owner' if r['own'] else 'Money manager' if r['t'] == 'corporate' and MANAGER.search(str(k)) else WHO.get(r['t'], ''), at) if z), w.cr(r['v'])))
         if len(g) > LEGS:
             out.append(p.rest(len(g) - LEGS, w.cr(g['v'].iloc[LEGS:].sum())))
     return p.legs(out)

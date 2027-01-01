@@ -248,6 +248,8 @@ def test_a_deal_is_a_line_for_each_name():
     sell = pd.DataFrame([row('A B', 52, 'individual', 'low', True)])
     h = e._legs(buy, sell)
     assert h.count('class="tg buy"') == 2 and h.count('class="tg sell"') == 1 and 'Mutual fund · 8.3 lakh at ₹325' in h and 'Owner · 16 lakh at ₹325' in h
+    firm = e._legs(pd.DataFrame([row('CARNELIAN ASSET MANAGEMENT & ADVISORS PRIVATE LIMITED A/C CARNELIAN CAPITAL COMPOUNDER FUND', 62, 'corporate')]), sell)
+    assert 'Money manager' in firm and 'Compounder Fund' in firm
     guess = e._legs(pd.DataFrame([row(f'N{i}', 9 - i, 'broker', 'low') for i in range(5)]), sell.iloc[0:0])
     assert 'Seller not named' in guess and 'Broker' not in guess and 'and 2 more, ₹11 Cr' in guess
     b = company._deal_legs([('Buyers named', '2 buyers'), ('Bought: HELIOS MUTUAL FUND', '₹27 Cr · 8.3 lakh shares'), ('Sold: A B', '₹27 Cr · 8.3 lakh shares')])
