@@ -28,13 +28,14 @@ COLUMNS = ['offer_id', 'kind', 'symbol', 'isin', 'company', 'state', 'announced_
            'last_filed_on', 'read', 'reason', 'file_url', 'filed_on', 'exchange', 'source']
 ABOUT = re.compile(r'rights? issue|issue of .{0,60}\brights\b|rights? basis|rights entitlement|rights equity|delist', re.I)
 QUIET_DAYS = 150       # a plan nothing was filed about for this long is left out
+CLOSED_DAYS = 90      # a closed rights issue waits this long for its new shares
 EXIT_MONTHS = 14       # the exit letter stays good for a year
 
 # ---- which filings ----------------------------------------------------------------------------------------------------------------
 
 DELIST = re.compile(r'delist', re.I)
 NOT_RIGHTS = re.compile(r'monitoring agency|deviation|variation|reg(?:ulation|\.)? ?32\b|utili[sz]ation|subsidiar|investment (?:in|through|by|under)|further investment|acqui(?:sition|red)|\bcall (?:money|notice)|first (?:and final )?call|final call|'
-                        r'conversion of partly|partly paid[- ]up .{0,40}(?:into|to) fully|debenture|\bncd|credit rating|trading window|\bESOP|employee stock', re.I)
+                        r'subscri(?:ption|be|bed|bing) (?:to|in|on|of) |for payment of|conversion of partly|partly paid[- ]up .{0,40}(?:into|to) fully|debenture|\bncd|credit rating|trading window|\bESOP|employee stock', re.I)
 # another exchange's list that no one trades on, the exchange's own order, or leaving one exchange while the other stays (regulation 6): no one is offered a price
 NOT_DELIST = re.compile(r'c[au]l?c?[uta]{2,4}a? stock|\bCSE\b|calcutta|metropolitan|\bMSEI?\b|compulsor|show cause|(?:regulation|reg\.?)s? ?(?:5|6)\b|\b6\(1\)|revocation|suspension|liquidat|resolution plan|NCLT', re.I)
 RIGHTS = [('withdrawn', r'withdraw\w*|cancel\w*|abandon\w*|not (?:to )?proceed'), ('allotted', r'allotment|allotted|allot\b|successful completion|closure of (?:the )?(?:rights )?issue|clos(?:ed|ure) of the .{0,20}rights|post[ -]issue|listing (?:and trading )?approval|trading approval'),
@@ -42,7 +43,7 @@ RIGHTS = [('withdrawn', r'withdraw\w*|cancel\w*|abandon\w*|not (?:to )?proceed')
           ('notice', r'newspaper|advertisement|publication|dispatch|despatch'), ('board', r'.')]
 LEAVE = [('withdrawn', r'withdraw\w*'), ('exit', r'exit (?:letter|offer|window|price)'), ('post', r'post[ -]?offer|successful|success of'), ('result', r'17\(3\)|reverse book|discovered|counter offer|offer price|failure'),
          ('change', r'corrigend\w*|addend\w*'), ('letter', r'letter of offer'), ('detailed', r'detailed public|regulation 15\b'), ('initial', r'initial public|regulation 8\b'), ('board', r'.')]
-READ = {'rights': ('letter', 'extended', 'terms', 'notice', 'board', 'draft'), 'delisting': ('exit', 'post', 'result', 'letter', 'detailed', 'change', 'initial')}
+READ = {'rights': ('letter', 'extended', 'terms', 'notice', 'board', 'draft'), 'delisting': ('exit', 'post', 'result', 'letter', 'detailed', 'change', 'initial', 'board')}
 
 
 def stage_of(head: str, body: str = '') -> tuple[str, str] | None:
@@ -89,18 +90,18 @@ def wanted(ann: pd.DataFrame, today) -> pd.DataFrame:
     a = a[a['ended'].isna() & a['file_url'].notna()]
     last = a.groupby('offer_id')['broadcast_at'].transform('max')
     a = a[(a['kind'].eq('delisting') & (last > today - pd.DateOffset(months=EXIT_MONTHS))) | (last > today - pd.Timedelta(days=QUIET_DAYS))]
-    a = a[[s in READ[k] for k, s in zip(a['kind'], a['stage'])]]
+    a = a[pd.Series([s in READ[k] for k, s in zip(a['kind'], a['stage'])], index=a.index, dtype=bool)]
     a = a.assign(_t=[READ[k].index(s) for k, s in zip(a['kind'], a['stage'])]).sort_values('broadcast_at', ascending=False, kind='stable')
     a['alike'] = a.groupby(['offer_id', 'stage']).cumcount()
     a['_new'] = a.groupby('offer_id')['broadcast_at'].transform('max')
-    return a[a['alike'] < 3].sort_values(['alike', '_t', '_new'], ascending=[True, True, False], kind='stable').drop(columns=['_t', '_new'])
+    return a[a['alike'] < [6 if k == 'delisting' else 3 for k in a['kind']]].sort_values(['alike', '_t', '_new'], ascending=[True, True, False], kind='stable').drop(columns=['_t', '_new'])
 
 
 def enough(reads: list[dict]) -> bool:
-    """A rights issue whose price, ratio and days are known; a delisting whose exit price and window are. Then only newer papers are opened."""
+    """A rights issue whose price, ratio and days are known; a delisting whose price and days are. Then only newer papers are opened."""
     ok = [r for r in reads if r and r['status'] == 'ok']
     has = lambda k, q=ok: any(_has(r.get(k)) for r in q)  # noqa: E731
-    return any(r['stage'] == 'exit' and _has(r.get('price')) and _has(r.get('closes')) for r in ok) or (bool(ok) and ok[0]['kind'] == 'rights' and all(has(k) for k in ('price', 'new', 'opens', 'closes', 'record_date')))
+    return any(r['stage'] == 'exit' for r in ok) or (has('price') and has('closes') and ok[0]['kind'] == 'delisting') or (bool(ok) and ok[0]['kind'] == 'rights' and all(has(k) for k in ('price', 'new', 'opens', 'closes', 'record_date')))
 
 
 # ---- one filing -------------------------------------------------------------------------------------------------------------------
@@ -121,6 +122,8 @@ LABEL = {'opens': r'issue\s+open(?:s|ing)?(?:\s+(?:date|on))*|(?:date\s+of\s+)?o
 LABEL = {k: re.compile(v, re.I) for k, v in LABEL.items()}
 BID = {'opens': re.compile(r'(?:bid|offer|tender\w*)(?:\s+period)?\s+open(?:s|ing)?(?:\s+(?:date|on))*|date of opening of (?:the )?(?:bid|offer|tender)\w*(?: period)?', re.I),
        'closes': re.compile(r'(?:bid|offer|tender\w*)(?:\s+period)?\s+clos(?:es|ing|ure)?(?:\s+(?:date|on))*|date of clos(?:ing|ure) of (?:the )?(?:bid|offer|tender)\w*(?: period)?', re.I)}
+BLANK = re.compile(r'(?:price|ratio)[^.]{0,80}\[\s*[^\w\s\]]{1,2}\s*\]', re.I)     # "issue price of ₹ [●]": a draft's own terms are not set, and the prices it does print are of other issues
+CALL = re.compile(r'\bcall (?:money|monies|notice|amount)|\b(?:first|second|third|final|and final)\s+call\b|(?:reminder|demand)[\s-]*(?:cum[\s-]*\w+ )?notice', re.I)
 HEADER = re.compile(r'issue\s+opens?(?:\s+on)?.{0,40}?last\s+date.{0,90}?issue\s+closes?(?:\s+on)?\W{0,6}', re.I)
 BEFORE = re.compile(r'(?:prior to|before|preceding|after|from)\s+(?:the\s+)?$', re.I)     # "two working days prior to the Issue Closing Date, i.e. January 15": not the closing day
 
@@ -169,10 +172,15 @@ def _rights(t: str, stage: str, total=None) -> dict:
         out['sell_by'] = None
     if out.get('record_date') is not None and o is not None and not 0 <= (o - out['record_date']).days <= 45:
         out['record_date'] = None
+    if stage in ('board', 'terms', 'notice', 'extended') and out.get('closes') is None and len(CALL.findall(t)) > 1:
+        return {'result': 'call'}       # money still due on an older issue's shares, with a record date of its own: not a new issue
+    if BLANK.search(t[:60000]) and stage == 'draft':
+        big = {a for m in SUM.finditer(t[:20000]) if _n(m[1]) and 1e6 <= (a := _n(m[1]) * UNIT.get((m[2] or '').lower().rstrip('s'), 1)) <= 1e12}
+        return {'amount': max(big, default=None)}
     sizes = Counter(x for m in SIZE.finditer(t) if (x := _n(m[1])) and x >= 10000)
     shares = sizes.most_common(1)[0][0] if sizes else None
     sums = {round(_n(m[1]) * UNIT.get((m[2] or '').lower().rstrip('s'), 1), 2) for m in SUM.finditer(t) if _n(m[1])}
-    prices = Counter(x for m in PRICE.finditer(t) if (x := _n(m[1])))
+    prices = Counter(x for m in PRICE.finditer(t) if (x := _n(m[1])) and x < 25000)
     fits = [(x, n) for x in prices for n in sizes if any(abs(x * n / a - 1) < .006 for a in sums if a >= 1e5)]
     if fits:
         out['price'], shares = max(fits, key=lambda f: prices[f[0]])
@@ -185,8 +193,8 @@ def _rights(t: str, stage: str, total=None) -> dict:
         out['new'], out['held'] = pick
     out['shares'] = shares
     if out.get('price'):
-        paid = Counter(x for m in NOW.finditer(t) if (x := _n(m[1])) and x < out['price'] * .995)
-        out['pay_now'] = paid.most_common(1)[0][0] if paid and re.search(r'partly[\s-]*paid', t, re.I) and paid.most_common(1)[0][1] > 1 else None
+        paid = Counter(x for m in NOW.finditer(t) if (x := _n(m[1])) and x <= out['price'] and not (')' in (q := m[0][m.end(1) - m.start():]) and '(' not in q.split(')')[0]))     # "₹11 a share (including a premium of ₹1) is payable on application": the 1 is inside the brackets
+        out['pay_now'] = paid.most_common(1)[0][0] if paid and out['price'] not in paid and re.search(r'partly[\s-]*paid', t, re.I) and paid.most_common(1)[0][1] > 1 else None     # the whole price on application: nothing is due later
         out['amount'] = out['price'] * shares if shares else None
     elif stage in ('board', 'draft') and sums:
         out['amount'] = max((a for a in sums if 1e6 <= a <= 1e12), default=None)
@@ -194,13 +202,14 @@ def _rights(t: str, stage: str, total=None) -> dict:
     return out
 
 
-NAMED = [('exit', r'exit price|final (?:exit |offer |delisting )?price|discovered price'), ('counter', r'counter[\s-]*offer price'), ('fixed', r'fixed (?:delisting |exit |offer )?price|fixed price (?:delisting|process)'), ('indicative', r'indicative (?:offer |delisting )?price'), ('floor', r'floor price')]
+NAMED = [('exit', r'exit price|final (?:exit |offer |delisting )?price|discovered price'), ('counter', r'counter[\s-]*offer price'), ('fixed', r'fixed (?:delisting |exit |offer )?price|fixed price (?:delisting|process)'), ('indicative', r'indicative (?:exit |offer |delisting )?price'), ('floor', r'floor price')]
+FIRST = rf'{CUR}\s*{NUM}[^;₹]{{0,110}}?\(\s*(?:the\s+|hereinafter[^)]{{0,30}})?[“"‘\']{{0,2}}'     # INR 400/- per Equity Share ("Fixed Delisting Price")
 AT = rf'[^.₹]{{0,70}}?{CUR}\s*{NUM}'
 
 
 def _leave(t: str, stage: str) -> dict:
     out, d = {}, _dates(t)
-    for i, (pa, a) in enumerate(d[:-1]):     # the exit window: one year, both days named together
+    for i, (pa, a) in enumerate(d[:-1] if stage in ('exit', 'post') else ()):     # a letter also names the twelve months its turnover is counted over. The exit window: one year, both days named together
         pb, b = d[i + 1]
         if pb - pa < 90 and 355 <= (b - a).days <= 370 and re.search(r'(?:\bto|till|until|closes?|up ?to)\W*$|closes?', t[pa:pb], re.I):
             out.update(opens=a, closes=b, window='exit')
@@ -209,14 +218,14 @@ def _leave(t: str, stage: str) -> dict:
         v = {k: _top(_votes(t, rx, d)) for k, rx in BID.items()}
         if all(x is not None for x in v.values()) and 3 <= (v['closes'] - v['opens']).days <= 21:
             out.update(v)
-    got = {k: Counter(x for m in re.finditer(rf'(?:{rx}){AT}', t, re.I) if (x := _n(m[1]))) for k, rx in NAMED}
+    got = {k: Counter(x for way in (rf'(?:{rx}){AT}', rf'{FIRST}(?:{rx})') for m in re.finditer(way, t, re.I) if (x := _n(m[1]))) for k, rx in NAMED}
     order = ('exit', 'counter', 'fixed', 'indicative', 'floor') if stage in ('exit', 'post', 'result') else ('fixed', 'indicative', 'floor')
     k = next((k for k in order if _top(got[k])), None)
     if k:
         out['price'], out['price_is'] = _top(got[k]), k
     if re.search(r'(?:delisting )?offer (?:is|has|shall|stands?|was)\b[^.]{0,80}(?:fail|unsuccessful|rejected|not (?:been )?successful)|failure of (?:the )?(?:delisting )?offer', t, re.I) and stage in ('result', 'post'):
         out['result'] = 'failed'
-    elif re.search(r'(?:delisting )?offer (?:is|has been|was|is deemed to be|is thus)\b[^.]{0,60}\bsuccessful', t, re.I) and stage in ('result', 'post', 'exit'):
+    elif re.search(r'(?:delisting )?offer (?:is|has been|was|is deemed to be|is thus)\b[^.]{0,60}\bsuccessful', t, re.I) and stage in ('post', 'exit'):     # the exchange's result says "successful if the buyers accept the price"
         out['result'] = 'done'
     return out
 
@@ -240,9 +249,10 @@ DATES = ('announced_on', 'record_date', 'last_day_to_buy', 'opens', 'sell_by', '
 NUMBERS = ('price', 'pay_now', 'new', 'held', 'shares', 'amount')
 
 
-def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None) -> pd.DataFrame:
-    """A row an offer. `state`, rights: 'planned' (no terms yet), 'terms' (price or ratio known, not open), 'open', 'closed', 'dropped'; delisting: 'planned', 'dates_set', 'open', 'closed', 'exit' (delisted or
-    about to be, and the buyer still pays the exit price), 'failed', 'dropped'. The newest paper that gives a figure wins."""
+def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None, past: dict | None = None) -> pd.DataFrame:
+    """A row an offer. `state`, rights: 'planned' (no terms yet), 'terms' (price or ratio known, not open), 'open', 'closed', 'dropped'; delisting: 'planned', 'dates_set', 'open', 'closed' (bids in, the buyers' answer not), 'succeeded', 'exit' (delisted or
+    about to be, and the buyer still pays the exit price), 'failed', 'dropped'. The newest paper that gives a figure wins.
+    `past`: ISIN -> record dates of rights issues on the exchanges' lists: a plan whose record date has gone by is no plan, even where its letter was not among the filings."""
     a, today = staged(ann, today), pd.Timestamp(today).normalize()
     got = {r['event_id']: r for r in reads.to_dict('records')} if reads is not None and len(reads) else {}
     out = []
@@ -251,16 +261,23 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None) -> pd.Data
         kind, last = g[0]['kind'], g[-1]['broadcast_at'].normalize()
         cur = {'offer_id': oid, 'kind': kind, 'symbol': g[0]['symbol'], 'isin': g[-1]['isin'], 'company': g[-1]['company'], 'exchange': g[-1]['exchange'], 'announced_on': g[0]['broadcast_at'].normalize(), 'last_filed_on': last, 'read': False,
                'file_url': g[-1]['file_url'], 'filed_on': last, 'source': 'filing'}
-        said, seen, why, result, window = {r['stage'] for r in g}, 0, None, None, None
+        said, seen, why, result, window, calls = {r['stage'] for r in g}, 0, None, None, None, 0
         for r in g:
             rd = got.get(r['event_id'])
             if rd is None:
+                continue
+            if rd.get('result') == 'call':
+                calls += 1
                 continue
             seen += 1
             if rd['status'] != 'ok':
                 why = why or rd['reason']
                 continue
             day = r['broadcast_at'].normalize()
+            if kind == 'rights':
+                if _has(cur.get('closes')) and day > pd.Timestamp(cur['closes']) + pd.Timedelta(days=3):     # what comes after is about the money still due on those shares, or the next plan
+                    continue
+                rd = {k: None if k in ('sell_by', 'closes') and _has(v) and pd.Timestamp(v) <= day else v for k, v in rd.items()}     # the day it was signed is not a last day
             if r['stage'] in ('terms', 'notice', 'board', 'draft') and cur.get('_letter'):      # the letter's own figures stand; a later short note adds only what it left out
                 keep = {k for k in READ_COLUMNS if _has(cur.get(k))}
             else:
@@ -278,12 +295,21 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None) -> pd.Data
         if kind == 'rights':
             if gone or g[-1]['ended'] == g[-1]['ended']:
                 continue                                   # allotted or dropped: the exchanges' own lists have the finished ones
+            if _has(e) and pd.Timestamp(e) < today - pd.Timedelta(days=CLOSED_DAYS):
+                continue
             if _has(e) and pd.Timestamp(e) < today:
                 cur['state'] = 'closed'
             elif _has(o) and pd.Timestamp(o) <= today and _has(e):
                 cur['state'] = 'open'
             else:
                 cur['state'] = 'terms' if _has(cur.get('price')) or _has(cur.get('record_date')) else 'planned'
+            rec = cur.get('record_date')
+            if calls and not cur['read'] and not _has(cur.get('amount')):
+                continue                                   # only calls on an older issue's shares
+            if not _has(e) and ((_has(rec) and pd.Timestamp(rec) < today - pd.Timedelta(days=75)) or (_has(o) and pd.Timestamp(o) < today - pd.Timedelta(days=35))):
+                continue                                   # open for 30 days at most: over, its last papers not among ours
+            if cur['state'] != 'closed' and not _has(rec) and any(cur['announced_on'] <= x < today for x in (past or {}).get(cur['isin'], ())):
+                continue
             if _has(cur.get('record_date')) and buy_by:
                 cur['last_day_to_buy'] = buy_by(cur['record_date'])
             if cur['state'] in ('planned', 'terms') and last < today - pd.Timedelta(days=QUIET_DAYS):
@@ -297,15 +323,17 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None) -> pd.Data
                     continue
             elif result == 'failed':
                 cur['state'] = 'failed'
-            elif _has(e) and pd.Timestamp(e) < today or result == 'done':
+            elif result == 'done':
+                cur['state'] = 'succeeded'
+            elif _has(e) and pd.Timestamp(e) < today:
                 cur['state'] = 'closed'
             elif _has(o):
                 cur['state'] = 'open' if pd.Timestamp(o) <= today else 'dates_set'
             else:
                 cur['state'] = 'planned'
-            if cur['state'] in ('failed', 'planned', 'closed') and last < today - pd.Timedelta(days=QUIET_DAYS):
+            if cur['state'] in ('failed', 'planned', 'closed', 'succeeded') and last < today - pd.Timedelta(days=QUIET_DAYS):
                 continue
-        cur['reason'] = None if cur['read'] else why or ('the filing gives no terms yet' if seen else 'the filing is not read yet')
+        cur['reason'] = None if cur['read'] else why or ('the filings give no terms yet' if seen else 'the filing is not read yet')
         out.append(cur)
     return shaped(pd.DataFrame(out))
 

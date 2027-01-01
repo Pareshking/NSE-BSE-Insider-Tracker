@@ -139,7 +139,7 @@ def write(root: Path) -> Path:
                         'broadcast_at': pd.Timestamp(q) + pd.Timedelta(days=40), 'broadcast_date': pd.Timestamp(q) + pd.Timedelta(days=40), 'kind': 'INDAS', 'xbrl_status': 'ok', 'quarter_revenue': r * 1e7, 'quarter_total_income': r * 1e7, 'quarter_profit': p * 1e7,
                         'quarter_profit_owners': p * 1e7, 'revenue_basis': 'ind_as_revenue', 'ytd_disagrees': False, 'superseded': False, 'quarter_derived': False, 'revision': None, 'period_type': 'Quarter'})
     out('results', pd.DataFrame(res))
-    from insiders_clean import coming, takeovers, same_day
+    from insiders_clean import coming, holder_offers, takeovers, same_day
     from insiders_clean import mf_holdings as m
     houses = ['sbi', 'nippon', 'hdfc', 'icici', 'axis', 'uti', 'dsp', 'tata']
     rng = np.random.default_rng(7)
@@ -178,6 +178,15 @@ def write(root: Path) -> Path:
         take('Golf Projects', 'announced', '2026-12-15', stage='draft', price=18.0, shares=2e7, pct=26.0, buyer='Travel Holdings Limited', opens=pd.Timestamp('2027-02-05'), closes=pd.Timestamp('2027-02-18'), dates_firm=False, conditional=False, approvals=True),
         take('Hotel Labs', 'dates_set', '2026-11-03', stage='letter', price=150.0, shares=1e6, pct=26.0, buyers=3, opens=pd.Timestamp('2027-01-05'), closes=pd.Timestamp('2027-01-18'), dates_firm=True, conditional=False, approvals=False),
         take('Delta Stores', 'announced', '2026-12-24', stage='announced', read=False, reason='the filing is a scan with no text we could read')]).reindex(columns=takeovers.COLUMNS))
+    hold = lambda n, kind, state, day, **x: {'offer_id': f'{kind}:{SYM[n]}:{day}', 'kind': kind, 'symbol': SYM[n], 'isin': ISIN[n], 'company': n + ' Limited', 'state': state, 'announced_on': pd.Timestamp(day), 'last_filed_on': pd.Timestamp(day), 'read': True, 'file_url': 'https://www.bseindia.com/xml-data/corpfiling/AttachHis/h.pdf', 'filed_on': pd.Timestamp(day)} | x  # noqa: E731
+    D = pd.Timestamp
+    out('holder_offers', holder_offers.shaped(pd.DataFrame([
+        hold('Kilo Steel', 'rights', 'terms', '2026-12-18', price=CLOSE['Kilo Steel'] / 2, price_is='issue', new=1, held=4, amount=5e8, record_date=D('2027-01-05'), last_day_to_buy=D('2027-01-04'), opens=D('2027-01-12'), sell_by=D('2027-01-20'), closes=D('2027-01-25')),
+        hold('Lima Power', 'rights', 'open', '2026-12-08', price=CLOSE['Lima Power'] * 1.2, price_is='issue', new=2, held=7, record_date=D('2026-12-14'), last_day_to_buy=D('2026-12-11'), opens=D('2026-12-21'), sell_by=D('2026-12-28'), closes=D('2026-12-31')),
+        hold('Bravo Tiles', 'rights', 'planned', '2026-12-10', read=False, amount=9e8, reason='the filing gives no terms yet'),
+        hold('Juliet Autos', 'delisting', 'dates_set', '2026-12-16', price=CLOSE['Juliet Autos'] * 1.1, price_is='floor', opens=D('2027-01-07'), closes=D('2027-01-13')),
+        hold('Echo Solar', 'delisting', 'exit', '2026-12-02', price=90.0, price_is='exit', opens=D('2026-12-05'), closes=D('2027-12-04')),
+        hold('Charlie Homes', 'rights', 'finished', '2026-12-04', price=CLOSE['Charlie Homes'] / 1.25, price_is='issue', new=3, held=10, amount=4e8, allotted_on=D('2026-12-04'), source='list')])))
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),
                                        'event_date': pd.Timestamp(x), 'lender': l, 'holder_name': 'Owner Person', 'promoter_name': 'Owner Person', 'reason': 'Loan', 'post_pct_of_company': p} for n, k, p, x, l in en]))

@@ -37,6 +37,15 @@ def _public(isin) -> float | None:
     return tot * pub / 100 if tot and pub else None
 
 
+def lakh(least, gap) -> tuple[float, float | None] | None:
+    """₹1 lakh put in today when everyone hands in, so the fewest shares are taken: (the gain on those taken, in rupees; how far the price of
+    the shares that come back can fall, in %, before the gain is gone). Arithmetic on the filed terms, no forecast."""
+    if not least or gap is None or gap <= 0:
+        return None
+    t = least / 100
+    return 1e5 * t * gap / 100, t * gap / (1 - t) if t < .995 else None
+
+
 def _dates(r, ref) -> str:
     a, b = pd.to_datetime(r['opens'], errors='coerce'), pd.to_datetime(r['closes'], errors='coerce')
     firm = str(r['dates_firm']) == 'True'
@@ -80,6 +89,9 @@ def rows(_ctx, ref_key: str) -> list[dict]:
         det = [('The buyer', who)]
         det += [('Wants', f'{w.shares(shares)} shares, {w.pct(pct)} of the company')] if shares and pct else []
         det += [('If everyone sells to it', 'All your shares are taken' if least >= 99.5 else f'About {least:.0f} of every 100 you hand in are taken')] if least else []
+        sum_ = lakh(least, gap) if not c.old_price(ctx, i) else None
+        if sum_:
+            det += [('₹1 lakh put in today', f'If everyone hands in, the shares taken gain about ₹{w.inr(round(sum_[0], -2))}' + (f'. The ones you get back can fall about {min(sum_[1], 100):.0f}% before that gain is gone' if sum_[1] else ''))]
         det += [('Hand in', (lambda s: s[:1].upper() + s[1:])(_dates(r, ref)))]
         det += [('Approvals', 'Needed before the money is paid' if app == 'True' else 'Not needed, the filing says')] if app in ('True', 'False') else []
         det += [('Could be dropped', 'Yes, if too few shares are handed in')] if cond == 'True' else []

@@ -131,6 +131,13 @@ jobs:
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
           python -u scripts/takeover_offers.py
+      - name: Read the rights issues and the offers to leave the exchange from their filings
+        if: always() && matrix.from == '' && !inputs.layouts
+        env:
+          HOLDER_MINUTES: ${{ inputs.offers_only && '40' || '15' }}
+        run: |
+          command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
+          python -u scripts/holder_offers.py
       - name: Readers for scanned filings (kept between runs)
         id: readers
         if: always() && matrix.from == ''

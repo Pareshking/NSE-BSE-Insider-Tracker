@@ -152,6 +152,7 @@ window (from 8 Oct 2025).
 | Stakes (`/stakes`) | `sast`, `bse_sast`, `encumbrances`, with `filed_stakes` and `filed_pledges` until those lists have the filing, `bse_reg31` (BSE's Reg 31 filings, listed with the PDF, not read) | range |
 | Offers (`/offers`) and Warnings (`/warnings`): Coming up, buying from the market, new shares on sale | `coming_offers`, last price paid from `qip` | today on |
 | Offers, Dates and the company page: takeover offers | `takeover_offers`, `shareholding` (how much of the public's shares the offer could take), prices | offers that are on; the fixed dates only on Dates |
+| Offers, Dates and the company page: rights issues, leaving the exchange | `holder_offers`, prices (what a right is worth and what doing nothing costs: arithmetic on today's price) | on or planned; finished BSE-only rights issues join the "To shareholders" list, 90 days |
 | Situations (`/situations`) | `tenders`, `rights`, `qip`, `preferential` | range, default 3M |
 | Results (`/results`) | `results`, `industry` (else `securities`), price summary (size bucket) | a financial-year quarter |
 | Calendar (`/calendar`) | `meetings`, `actions`, `preferential`, `preferential_lockins`, `buybacks` | forward range |

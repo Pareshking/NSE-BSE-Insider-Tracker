@@ -11,7 +11,7 @@ from screens import dashboard as dash
 from screens import facts
 from screens.ctx import looking_from
 from screens.filings_read import filing_link
-from screens.plain import common as c, takeovers
+from screens.plain import common as c, holder_offers, takeovers
 from screens.plain.evidence import frame, plural
 from ui import plain as p
 from ui.theme import C
@@ -241,6 +241,10 @@ def _offers(_ctx, ref_key: str) -> dict:
             who = to or {'PROMOTER': 'Owners', 'NON_PROMOTER': 'Chosen buyers', 'MIXED': 'Owners and others'}.get(r.get('allottee_category'), 'Chosen buyers')
             rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.rs(paid) if paid else 'no price', 'mid': p.ladder(mv, 40) if mv is not None else '', 'a': (f'{who}' + (f', raised {w.rupees(amt)}' if amt else '')) if tag != 'r' else f'{esc(r.get("ratio") or "")} new for old' + (f', raised {w.rupees(amt)}' if amt else ''),
                          'b': w.day(r['_a']), 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_a'], 'mv': mv, 'Company': r['company'], 'Kind': {'q': 'Sold to institutions', 'p': 'Sold to chosen buyers', 'r': 'Rights issue'}[tag], 'Issue price': paid, 'Price now': now, 'Price now against it, %': mv, 'Raised (Rs)': amt, 'To': who, 'Allotted': w.day(r['_a'], True)})
+    for r in holder_offers.finished(ctx, since, ref):     # rights issues on BSE alone
+        mv = r['mv']
+        rows.append({'tag': 'r', 'isin': r['isin'], 'sym': r['sym'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.rs(r['paid']), 'mid': p.ladder(mv, 40) if mv is not None else '', 'a': f'{r["ratio"]} new for old' + (f', raised {w.rupees(r["amount"])}' if r['amount'] else ''), 'b': w.day(r['date']),
+                     'href': c.href(ctx, r['isin'], r['sym']), 'date': r['date'], 'mv': mv, 'Company': r['company'], 'Kind': 'Rights issue', 'Issue price': r['paid'], 'Price now': r['now'], 'Price now against it, %': mv, 'Raised (Rs)': r['amount'], 'To': 'Shareholders', 'Allotted': w.day(r['date'], True)})
     q = [r['mv'] for r in rows if r['tag'] == 'q' and r['mv'] is not None]
     return {'rows': rows, 'back': back, 'live': live, 'qn': len(q), 'qb': sum(v < 0 for v in q)}
 
@@ -349,9 +353,9 @@ def _coming(_ctx, ref_key: str) -> dict:
 
 
 def offers_head(ctx) -> str:
-    d, take = _offers(ctx, c.key(ctx)), takeovers.rows(ctx, c.key(ctx))
-    can = _not_twice(d['live'], take)
-    k = sum(not x['late'] for x in can) + sum(x['state'] == 'open' for x in take)
+    d, take, own = _offers(ctx, c.key(ctx)), takeovers.rows(ctx, c.key(ctx)), holder_offers.rows(ctx, c.key(ctx))
+    can = _not_twice(d['live'], take, own)
+    k = sum(not x['late'] for x in can) + sum(x['state'] == 'open' for x in take) + sum(x['open'] and x['kind'] == 'delisting' for x in own)   # a rights issue that is open is for those who already held
     if k:
         return f'{w.count(k, "offer is", "offers are")} open today'
     e = _coming(ctx, c.key(ctx))
@@ -366,10 +370,10 @@ def offers_head(ctx) -> str:
     return 'No offer is open to you today'
 
 
-def _not_twice(live: list[dict], take: list[dict]) -> list[dict]:
-    """NSE's list of open offers without the takeovers the section above already shows."""
-    have = {x['isin'] for x in take}
-    return [x for x in live if not (x['Kind'] == 'Takeover offer' and x['isin'] in have)]
+def _not_twice(live: list[dict], take: list[dict], leave: list[dict] = ()) -> list[dict]:
+    """NSE's list of open offers without the takeovers and delistings the sections below already show."""
+    have = {('Takeover offer', x['isin']) for x in take} | {('Leaving the exchange', x['isin']) for x in leave if x['kind'] == 'delisting'}
+    return [x for x in live if (x['Kind'], x['isin']) not in have]
 
 
 def offers():
@@ -377,26 +381,25 @@ def offers():
     if ctx is None:
         return
     d, e = _offers(ctx, c.key(ctx)), _coming(ctx, c.key(ctx))
-    live = _not_twice(d['live'], takeovers.rows(ctx, c.key(ctx)))
+    live = _not_twice(d['live'], takeovers.rows(ctx, c.key(ctx)), holder_offers.rows(ctx, c.key(ctx)))
     line = lambda x: p.row(x['name'], x['right'], '', x['a'], x['b'], x.get('warn', False), det=x['det'])  # noqa: E731
     with p.page():
         left, right = p.two()
         with left:
-            body = p.h1(offers_head(ctx), 'Buybacks, takeovers and new shares, 90 days.')
+            body = p.h1(offers_head(ctx), 'Buybacks, takeovers, rights issues and new shares, 90 days.')
             if e['soon']:
                 body += p.h2('Coming up', 'Buybacks announced and not begun. For an offer to holders, own the share by the record date; only part of your shares may be taken.') + p.more([line(x) for x in e['soon']], 6)
             if e['sale']:
                 body += p.h2('New shares on sale now', 'To institutions only. More shares means each one owns a little less.') + ''.join(line({**x, 'b': x['last'] or x['b']}) for x in e['sale'])
             if live:
                 body += p.h2('Open now') + ''.join(p.row(x['name'], x['right'], '', x['a'], x['b'] + (', only if you held it on the record date' if x['late'] else ''), href=x['href']) for x in live)
-            body += takeovers.section(ctx, c.key(ctx))
+            body += takeovers.section(ctx, c.key(ctx)) + holder_offers.section(ctx, c.key(ctx))
             if e['hand']:
                 body += p.h2('For holders: hand in your shares', 'The record date has passed. Buying now does not get you in. Your broker’s app takes the request.') + p.more([line(x) for x in e['hand']], 4)
             if e['buying']:
                 body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
             if e['soon'] or e['hand'] or e['buying'] or e['sale']:
                 body += p.note('From each company’s own filing on NSE, or on BSE where it files only there.')
-            body += p.note('Not here: most rights issues on BSE only, and offers to leave the exchange that are not on NSE’s list.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)
