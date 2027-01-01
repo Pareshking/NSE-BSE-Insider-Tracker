@@ -336,6 +336,8 @@ def filings(r2) -> int:
         f = win[a]
         print(f.get('symbol'), f.get('broadcastDateTime'), 'file' if f.get('xmlFileName') else 'NO FILE', 'held' if f.get('xmlFileName') in have else 'not held', [(x['type'], x['q'], x['mode']) for x in got[a] or []][:3])
     by, sby, rby = ({k: g for k, g in d.groupby(d['app_id'].astype('string'))} for d in (raw, site, rows))
+    ssym, rsym = ({k: g for k, g in d.groupby(d['symbol'].astype('string'))} for d in (site, rows))
+    got_list = lambda a: [listed[a].get(k) for k in ('broadcastDateTime', 'revisionFlag', 'remarks', 'prevAppId')]    # noqa: E731
     c, bad = Counter(), []
     for a, tr in got.items():
         for x in tr or []:
@@ -349,20 +351,37 @@ def filings(r2) -> int:
             s = s[(N(s['quantity']) - x['q']).abs().le(.5)] if s is not None else None
             if s is None or not len(s):
                 h = rby.get(a); h = h[(N(h['quantity']) - x['q']).abs().le(.5)] if h is not None else None
-                c['left out: ' + (str(h['flags'].iloc[0] or h['kind'].iloc[0]) if h is not None and len(h) else 'removed before the checks')] += 1
+                if h is not None and len(h):
+                    c['left out: ' + str(h['flags'].iloc[0] or h['kind'].iloc[0])] += 1; continue
+                sym, day = str(g['symbol'].iloc[0]), str(D(pd.Series([x['day']]))[0])[:10]
+                near = lambda d, k: d is not None and len(d) and bool(((N(d['quantity']) - x['q']).abs().le(.5) & d['trade_date_to'].astype(str).str[:10].eq(day)).any()) and k    # noqa: E731
+                why = near(ssym.get(sym), 'on the site from another filing of the same trade') or near(rsym.get(sym), 'left out, from another filing of the same trade')
+                if not why:
+                    why = 'pledge' if 'pledge' in x['type'].lower() else f"removed early: {x['inst']}" if 'equity' not in x['inst'].lower() else 'NOT EXPLAINED'
+                    if why == 'NOT EXPLAINED':
+                        bad.insert(0, (sym, x['type'], x['q'], x['mode'], x['day'], 'NOT EXPLAINED', x['v'], [x['before'], x['after']], str(got_list(a))))
+                c[why] += 1
                 continue
-            r = s.iloc[0]
-            side = 'SELL' if any(w in x['type'].lower() for w in ('sell', 'sale', 'dispos')) else 'BUY' if any(w in x['type'].lower() for w in ('buy', 'acqui')) else None
-            wrong = [k for k, y, z in (('value', r['value_filed'], x['v']), ('before', r['holding_before'], x['before']), ('after', r['holding_after'], x['after'])) if pd.notna(z) and not (pd.notna(y) and abs(float(y) - z) <= max(1, abs(z) * .001))]
-            if str(r['trade_date_to'])[:10] != str(D(pd.Series([x['day']]))[0])[:10]:
-                wrong.append('day')
-            if side and r['side'] != side:
-                wrong.append('side')
+            kind = x['type'].lower()
+            side = None if 'pledge' in kind else 'SELL' if any(w in kind for w in ('sell', 'sale', 'dispos')) else 'BUY' if any(w in kind for w in ('buy', 'acqui')) else None
+
+            def misses(r):       # one filing can hold a sale and a purchase of the same size: the row it agrees with most is its own
+                out = [k for k, y, z in (('value', r['value_filed'], x['v']), ('before', r['holding_before'], x['before']), ('after', r['holding_after'], x['after']))
+                       if pd.notna(z) and not (pd.notna(y) and abs(float(y) - z) <= 1) and not (k == 'value' and 'pledge' in kind and pd.isna(y))]
+                out += ['day'] * (str(r['trade_date_to'])[:10] != str(D(pd.Series([x['day']]))[0])[:10])
+                return out + ['side'] * bool(side and r['side'] != side)
+            best = min((r for _, r in s.iterrows()), key=lambda r: len(misses(r)))
+            r, wrong = best, misses(best)
+            if wrong and any(h is not None and len(h) for h in [rby.get(a)]):
+                h = rby[a]; h = h[(N(h['quantity']) - x['q']).abs().le(.5)]
+                held = [q for _, q in h.iterrows() if not misses(q.reindex(s.columns))]
+                if held:
+                    c['left out: ' + str(held[0]['flags'] or held[0]['kind'])] += 1; continue
             c['on the site, ' + ('right' if not wrong else 'differs: ' + ' '.join(wrong))] += 1
             if wrong:
                 bad.append((r['symbol'], x['type'], x['q'], x['mode'], x['day'], ' '.join(wrong), [x['v'], x['before'], x['after']], [r['value_filed'], r['holding_before'], r['holding_after'], r['side'], str(r['trade_date_to'])[:10], r['value_repair']]))
     print('\n== every transaction in the filings themselves:', sum(c.values()))
     print(pd.Series(c).sort_values(ascending=False).to_string())
-    for b in bad[:70]:
+    for b in bad[:110]:
         print(b)
     return 0
