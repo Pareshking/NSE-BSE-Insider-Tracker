@@ -677,8 +677,14 @@ def tables_agree(t: pd.DataFrame, ref) -> str:
     """How many places two of our own tables disagree, and how many began this week (insiders_clean/cross_check.py)."""
     if t is None or 'first_seen' not in t:
         return ''
-    new = int((pd.to_datetime(t['first_seen'], errors='coerce') > pd.Timestamp(ref) - pd.Timedelta(days=7)).sum())
-    return p.h2('Our tables against each other', 'Every evening: one event in two tables must read the same.') + p.row('They disagree', f'{len(t):,}', '', f'{new:,} of them new this week' if new else 'None new this week')
+    def line(name, rows, note=''):
+        new = int((pd.to_datetime(rows['first_seen'], errors='coerce') > pd.Timestamp(ref) - pd.Timedelta(days=7)).sum())
+        return p.row(name, f'{len(rows):,}', '', note + (f'{new:,} of them first seen this week' if new else 'None new this week'))
+    old = t['check'].eq('one_company_one_name_and_symbol') if 'check' in t else pd.Series(False, index=t.index)    # a renamed company: the pages go by ISIN
+    gap = t['kind'].eq('missing') & ~old if 'kind' in t else pd.Series(False, index=t.index)
+    return (p.h2('Our tables against each other', 'Every evening: one event in two tables must read the same.') + line('They say different things', t[~gap & ~old])
+            + (line('In one table and not the other', t[gap], 'Not always a fault: the two lists need not hold the same trades. ') if gap.any() else '')
+            + (line('Only an older symbol of the same company', t[old], 'The pages know both. ') if old.any() else ''))
 
 
 def about():
