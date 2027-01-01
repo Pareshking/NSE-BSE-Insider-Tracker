@@ -364,7 +364,8 @@ def _narrow(key: str, x: pd.DataFrame, meta: dict | None) -> pd.DataFrame:
         if 'date' in x and x['date'].notna().any():
             d = pd.to_datetime(x['date'], errors='coerce')
             lo, hi = d.min().date(), d.max().date()
-            r = st.date_input('Dates', (lo, hi), min_value=lo, max_value=hi, format='DD/MM/YYYY', key=f'{key}_dates') if hi > lo else None
-            if isinstance(r, (tuple, list)) and len(r) == 2:
+            # a box for each span: one box for all kept the first list's week, and "30 days" showed 7 (1 Jan 2027). Untouched, it takes nothing out
+            r = st.date_input('Dates', (lo, hi), min_value=lo, max_value=hi, format='DD/MM/YYYY', key=f'{key}_dates_{lo}_{hi}') if hi > lo else None
+            if isinstance(r, (tuple, list)) and len(r) == 2 and tuple(r) != (lo, hi):
                 x = x[(d >= pd.Timestamp(r[0])) & (d < pd.Timestamp(r[1]) + pd.Timedelta(days=1))]
     return x
