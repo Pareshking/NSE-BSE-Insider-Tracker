@@ -137,7 +137,7 @@ def actions_on_both_exchanges(t, today):
     key = ['isin', 'purpose']
     a = pd.concat([t('actions'), t('coming_actions')], ignore_index=True)
     b = pd.concat([t('bse_actions'), t('bse_coming_actions')], ignore_index=True)
-    a, b = (x[x['isin'].notna() & x['ex_date'].notna()].assign(_x=lambda d: _d(d['ex_date'])).drop_duplicates([*key, '_x', 'dividend_per_share', 'ratio']) for x in (a, b))
+    a, b = (x[x['isin'].notna() & x['ex_date'].notna()].assign(_x=lambda d: _d(d['ex_date'])).drop_duplicates([*key, '_x', 'dividend_per_share', 'ratio', 'subject']) for x in (a, b))
     b = b[b['_x'] >= pd.Timestamp('2025-10-08')]
     a = a[a['_x'] >= pd.Timestamp('2025-10-01')]
     m = a.merge(b, on=key, suffixes=('', '_b'))
@@ -145,7 +145,7 @@ def actions_on_both_exchanges(t, today):
     m['gap'] = (m['_x'] - m['_x_b']).abs()
     same = m[m['gap'].eq(pd.Timedelta(0))]
     # two dividends on one day are paired by amount: only a day's whole total is compared
-    tot = lambda x, c: x.assign(_v=_n(x['dividend_per_share'])).drop_duplicates([*key, '_x', '_v']).groupby([*key, '_x'])['_v'].sum(min_count=1).rename(c)  # noqa: E731
+    tot = lambda x, c: x.assign(_v=_n(x['dividend_per_share']), _s=x['subject'].astype(str)).drop_duplicates([*key, '_x', '_v', '_s']).groupby([*key, '_x'])['_v'].sum(min_count=1).rename(c)  # noqa: E731
     d = pd.concat([tot(a, 'one'), tot(b, 'two')], axis=1, join='inner').reset_index()
     d['symbol'] = d['isin'].map(a.drop_duplicates('isin').set_index('isin')['symbol'])
     days = set(zip(same['isin'], same['purpose'], same['_x']))
