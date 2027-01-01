@@ -19,6 +19,7 @@ from collections import Counter
 import pandas as pd
 
 from insiders_clean.coming import CUR, NUM, UNIT, _n, flat
+from insiders_clean.securities import display_name
 from insiders_clean.takeovers import _dates
 
 VERSION = 2     # 2: a fixed price named after its figure with "i.e." (Tips Films): only filings of a delisting that gave the floor price alone are read again
@@ -277,7 +278,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None, past: dict
     for oid, g in a.groupby('offer_id', sort=False):
         g = g.to_dict('records')
         kind, last = g[0]['kind'], g[-1]['broadcast_at'].normalize()
-        cur = {'offer_id': oid, 'kind': kind, 'symbol': g[0]['symbol'], 'isin': g[-1]['isin'], 'company': g[-1]['company'], 'exchange': g[-1]['exchange'], 'announced_on': g[0]['broadcast_at'].normalize(), 'last_filed_on': last, 'read': False,
+        cur = {'offer_id': oid, 'kind': kind, 'symbol': g[0]['symbol'], 'isin': g[-1]['isin'], 'company': display_name(g[-1]['company']), 'exchange': g[-1]['exchange'], 'announced_on': g[0]['broadcast_at'].normalize(), 'last_filed_on': last, 'read': False,
                'file_url': g[-1]['file_url'], 'filed_on': last, 'source': 'filing'}
         said, seen, why, result, window, calls = {r['stage'] for r in g}, 0, None, None, None, 0
         for r in g:
@@ -390,6 +391,6 @@ def finished(terms: pd.DataFrame | None, securities: pd.DataFrame, nse: pd.DataF
             continue
         new, held = map(int, str(r['ratio']).split(':'))
         n = pd.to_numeric(r.get('shares_allotted'), errors='coerce')
-        out.append({'offer_id': f'rights:{who[1]}:done:{day:%Y%m%d}', 'kind': 'rights', 'symbol': who[1], 'isin': who[0], 'company': who[2], 'state': 'finished', 'price': r['issue_price'], 'price_is': 'issue', 'new': new, 'held': held, 'shares': n,
+        out.append({'offer_id': f'rights:{who[1]}:done:{day:%Y%m%d}', 'kind': 'rights', 'symbol': who[1], 'isin': who[0], 'company': display_name(who[2]), 'state': 'finished', 'price': r['issue_price'], 'price_is': 'issue', 'new': new, 'held': held, 'shares': n,
                     'amount': n * r['issue_price'] if pd.notna(n) else None, 'record_date': r.get('record_date'), 'allotted_on': day, 'last_filed_on': day, 'read': True, 'file_url': r.get('url'), 'filed_on': day, 'exchange': 'bse', 'source': 'list'})
     return shaped(pd.DataFrame(out)).drop_duplicates('offer_id')

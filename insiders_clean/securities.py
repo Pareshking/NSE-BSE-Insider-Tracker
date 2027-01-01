@@ -73,7 +73,7 @@ def display_name(name) -> str | None:
     exchanges are already written the company's way and are left alone."""
     if is_missing(name):
         return None
-    s = re.sub(r'\s+', ' ', str(name)).strip()
+    s = re.sub(r'\s*-?\s*\$+$', '', re.sub(r'\s+', ' ', str(name)).strip())     # BSE's own mark after a name: 'Hitech Corporation Ltd-$'
     if not s:
         return None
     s = _SUFFIX_RE.sub('', s).strip() or s

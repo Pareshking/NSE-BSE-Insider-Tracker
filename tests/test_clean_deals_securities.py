@@ -126,6 +126,7 @@ def test_entity_spelling_variants_share_an_id():
 def test_display_names():
     assert display_name('JAY SHREE TEA & INDUSTRIES LTD') == 'Jay Shree Tea & Industries'
     assert display_name('HCL Technologies Limited') == 'HCL Technologies'
+    assert display_name('Hitech Corporation Ltd-$') == 'Hitech Corporation'
     assert display_name('KESORAM INDUSTRIES LIMITED') == 'Kesoram Industries'
 
 
