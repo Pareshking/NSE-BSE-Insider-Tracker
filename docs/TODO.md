@@ -64,7 +64,7 @@ Left, with the reason:
 - [ ] `announcement_reads` stops on 21 Oct: the model reader is parked; no main page reads it.
 - [ ] First evening of the nightly comparison (1 Jan 2027), 1,371 rows: 64 only an older symbol, 1,277 in one table and not the other (1,054 owners' trades of the insider
       list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (KRISHIVAL: 105 was the first payment of 300, mended 2 Jan; DELPHIFX: 191 by both lists now), one dividend (ANDHRSUGAR 1.4 / 1.2: NSE's line gives the whole and its special part, added twice; 1.2 from 2 Jan), one pledge (KMCSHIL: pledged 4 Aug and 4 Sep by BSE's pledge page, filed 14 Oct; its September shareholding says none pledged. The company's own two filings disagree, and the pledge is shown).
-- [x] The blind sample once a month (`blind-sample.yml`, the 3rd, from 2 Jan 2027): trades, results, shareholdings, share issues and deals. Offers and funds stay by hand: a person has to read those filings.
+- [x] The blind sample once a month (`blind-sample.yml`, the 3rd, from 2 Jan 2027): trades, results, shareholdings, share issues and deals (tried on 2 Jan: NSE answered with a web page for a while at 03:30 IST, so it asks again). Offers and funds stay by hand: a person has to read those filings.
 
 ## Same-day filings: data first, documents second (owner, 31 Dec 2026)
 

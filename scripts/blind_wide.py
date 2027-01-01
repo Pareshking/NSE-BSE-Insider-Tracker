@@ -10,6 +10,7 @@ import io
 import json
 import random
 import re
+import time
 import warnings
 import zipfile
 from collections import Counter, defaultdict
@@ -201,8 +202,10 @@ def again(f, tries: int = 3):
         try:
             return f()
         except Exception as exc:  # noqa: BLE001 -- a slow answer from our own store is asked for again; anything else is the caller's
-            if k == tries - 1 or 'imeout' not in type(exc).__name__ + str(exc):
+            page = 'not CSV' in str(exc)     # NSE's web page in place of the file, for some minutes (2 Jan 2027, 03:30 IST): not a refusal
+            if k == tries - 1 or not (page or 'imeout' in type(exc).__name__ + str(exc)):
                 raise
+            time.sleep(60 if page else 0)
 
 
 def funds(r2, seed: int) -> int:
