@@ -127,7 +127,7 @@ jobs:
       - name: Read the takeover offers from their filings (BSE's, NSE's for the companies BSE does not list, SEBI's copy as the second)
         if: always() && matrix.from == '' && !inputs.layouts
         env:
-          TAKEOVER_MINUTES: ${{ inputs.offers_only && '45' || '20' }}
+          TAKEOVER_MINUTES: ${{ inputs.offers_only && '85' || '20' }}
         run: |
           command -v pdftoppm >/dev/null && command -v tesseract >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr)
           python -u scripts/takeover_offers.py
