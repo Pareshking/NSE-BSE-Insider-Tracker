@@ -325,6 +325,9 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=(), lists=()) ->
                     cur.update(state='over', ended_on=cur.get('ended_on') or day)
                     if rd is not None and _has(rd.get('issue_price')):
                         cur['issue_price'] = rd['issue_price']
+    for r in out:   # one letter names the price and another says it is bought from the market: that price is the most it may pay (SIS, 2026)
+        if r['kind'] == 'buyback' and r.get('route') == 'market' and _has(r.get('price')):
+            r.update(max_price=r['max_price'] if _has(r.get('max_price')) else r['price'], price=None)
     public = pd.Series([bool(r.get('_public')) for r in out], dtype=bool)
     letter = pd.Series([r.get('_letter') for r in out], dtype='datetime64[ns]')
     x = pd.DataFrame(out).reindex(columns=COLUMNS)

@@ -115,6 +115,21 @@ def tenders_and_buybacks(t, today):
 
 
 @check
+def takeover_offers_and_nses_list(t, today):
+    """A takeover offer read from the filings against NSE's own list, which has it from the day it opens: the price, the days, and one we missed."""
+    c, n = t('takeover_offers'), t('tenders')
+    if 'opens' not in c:
+        return _join([])
+    n = n[n['offer_type'].eq('takeover') & n['isin'].notna()].assign(_o1=lambda d: _d(d['offer_open']), _c1=lambda d: _d(d['offer_close'])).rename(columns={'offer_price': 'price_n'})
+    n = n[n['_c1'] >= today - pd.Timedelta(days=60)]
+    c = c.assign(_o=lambda d: _d(d['opens']), _c=lambda d: _d(d['closes']))
+    m = n[['isin', 'symbol', '_o1', '_c1', 'price_n']].merge(c[['isin', '_o', '_c', 'price', 'dates_firm']], on='isin')
+    lost, firm = n[~n['isin'].isin(c['isin'])], m[m['dates_firm'].astype('boolean').fillna(False).astype(bool) & ((m['_o'] - m['_o1']).abs() <= pd.Timedelta(days=60))]
+    return _join([_rows(lost, 'missing', lambda r: 'not in takeover_offers', lambda r: f'open {_day(r["_o1"])} to {_day(r["_c1"])}', '_o1'),
+                  _differ(m, 'price', 'price_n', 'price', '_o1', .001), _differ(firm, '_o', '_o1', 'opens', '_o1'), _differ(firm, '_c', '_c1', 'closes', '_o1')])
+
+
+@check
 def share_sales_to_institutions(t, today):
     """A QIP read from the filings against the exchange's record of it: the price paid, and one that is still 'open' after its allotment."""
     c, q = t('coming_offers'), t('qip')
@@ -358,7 +373,7 @@ def one_company_one_name_and_symbol(t, today):
     """A symbol that stands for two companies, or an ISIN under two symbols, across every table."""
     sec = t('securities').dropna(subset=['isin', 'nse_symbol']).drop_duplicates('isin').set_index('isin')['nse_symbol']
     out = []
-    for name in ('insider_trades', 'deals', 'sast', 'actions', 'coming_actions', 'meetings', 'preferential', 'rights', 'qip', 'shareholding', 'results', 'encumbrances', 'tenders', 'buybacks', 'coming_offers', 'filed_stakes', 'filed_pledges', 'depository_trades'):
+    for name in ('insider_trades', 'deals', 'sast', 'actions', 'coming_actions', 'meetings', 'preferential', 'rights', 'qip', 'shareholding', 'results', 'encumbrances', 'tenders', 'buybacks', 'coming_offers', 'takeover_offers', 'filed_stakes', 'filed_pledges', 'depository_trades'):
         x = t(name)
         col = 'nse_symbol' if 'nse_symbol' in x else 'symbol'
         x = x[x['isin'].notna() & x[col].notna()][['isin', col]].drop_duplicates()

@@ -10,7 +10,7 @@ from screens import company as old
 from screens import company_glance as cg
 from screens import buybacks, company_past, facts
 from screens.ctx import issue_rows, qip_rows, rights_rows
-from screens.plain import common as c
+from screens.plain import common as c, takeovers
 from screens.plain import mine
 from screens.plain.home import paid
 from ui import plain as p
@@ -222,7 +222,7 @@ def render():
             if f.get('symbol'):
                 mine.button(f['symbol'])
         with right:
-            p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym, ctx.prices) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
+            p.show(takeovers.block(ctx, isin, k) + _case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym, ctx.prices) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
             x = _filings(ctx, sym, t, d, _raises(ctx, sym, isin), isin)
             p.show(p.h2('Every filing', f'{int((x["tag"] == "all").sum()) if len(x) else 0:,} in our files, newest first.'))
             p.listing(f'co_{isin}', [('All', 'all', 'Staff trades, gifts and transfers are under Staff'), ('Owners', 'own', 'Owners, directors and senior officers'), ('Big deals', 'deal', 'Large deals and stake changes'), ('Results', 'res', ''),

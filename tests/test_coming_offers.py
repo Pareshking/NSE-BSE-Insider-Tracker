@@ -242,3 +242,11 @@ def test_the_exchanges_record_date_fills_what_no_letter_gave():
     t = c.build(ann, reads, '2026-12-28', lists=lists)
     assert t.at[0, 'record_date'] == pd.Timestamp('2026-12-30') and t.at[0, 'last_day_to_buy'] == pd.Timestamp('2026-12-29') and t.at[0, 'state'] == 'coming'
     assert t.attrs['record_dates'] == {'filled': ['N 2026-12-30'], 'changed': []}
+
+
+def test_a_buyback_from_the_market_shows_its_price_as_the_most_it_may_pay():
+    # SIS, 2026: one letter named the price, another the way of buying, and the page called it a fixed price
+    a = pd.DataFrame([{'event_id': i, 'symbol': 'SISX', 'isin': 'I', 'company': 'S', 'subject': 'Buyback', 'text': 'Board approved the buyback', 'file_url': i, 'broadcast_at': d} for i, d in (('a', '2026-12-01 10:00'), ('b', '2026-12-02 10:00'))])
+    base = {'symbol': 'SISX', 'isin': 'I', 'company': 'S', 'about': 'buyback', 'version': c.VERSION, 'status': 'ok', 'says': 'approved'}
+    x = c.build(a, pd.DataFrame([{**base, 'event_id': 'a', 'price': 478.5}, {**base, 'event_id': 'b', 'route': 'market'}]).reindex(columns=c.READ_COLUMNS), '2026-12-10')
+    assert pd.isna(x['price'].iloc[0]) and x['max_price'].iloc[0] == 478.5 and x['route'].iloc[0] == 'market'
