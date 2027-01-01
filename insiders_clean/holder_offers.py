@@ -38,6 +38,7 @@ NOT_RIGHTS = re.compile(r'monitoring agency|deviation|variation|reg(?:ulation|\.
                         r'subscri(?:ption|be|bed|bing) (?:to|in|on|of) |for payment of|conversion of partly|partly paid[- ]up .{0,40}(?:into|to) fully|debenture|\bncd|credit rating|trading window|\bESOP|employee stock', re.I)
 # another exchange's list that no one trades on, the exchange's own order, or leaving one exchange while the other stays (regulation 6): no one is offered a price
 NOT_DELIST = re.compile(r'c[au]l?c?[uta]{2,4}a? stock|\bCSE\b|calcutta|metropolitan|\bMSEI?\b|compulsor|show cause|(?:regulation|reg\.?)s? ?(?:5|6)\b|\b6\(1\)|revocation|suspension|liquidat|resolution plan|NCLT', re.I)
+LEFT = re.compile(r'admission to dealing|dealings? in (?:the )?(?:securit|equity|share)|(?:has|have) applied for voluntary delisting|regulation 25\b', re.I)     # the exchange withdraws the share from dealing because the offer went through (Hitech, NSE, 15 Dec 2026)
 RIGHTS = [('withdrawn', r'withdraw\w*|cancel\w*|abandon\w*|not (?:to )?proceed'), ('allotted', r'allotment|allotted|allot\b|successful completion|closure of (?:the )?(?:rights )?issue|clos(?:ed|ure) of the .{0,20}rights|post[ -]issue|listing (?:and trading )?approval|trading approval'),
           ('extended', r'exten[dst]\w*|revis\w*|corrigend\w*|addend\w*'), ('draft', r'draft letter of offer|in-? ?princip\w*'), ('letter', r'letter of offer|\bLOF\b'), ('terms', r'record date|issue price|terms of (?:the )?(?:rights )?issue|ratio'),
           ('notice', r'newspaper|advertisement|publication|dispatch|despatch'), ('board', r'.')]
@@ -52,7 +53,8 @@ def stage_of(head: str, body: str = '') -> tuple[str, str] | None:
     if DELIST.search(said):
         if NOT_DELIST.search(said):
             return None
-        return 'delisting', next(k for where in (head, said) for k, rx in LEAVE if k != 'board' and re.search(rx, where, re.I)) if any(re.search(rx, said, re.I) for k, rx in LEAVE if k != 'board') else 'board'
+        stages = [(k, rx) for k, rx in LEAVE if k != 'board' and not (k == 'withdrawn' and LEFT.search(said))]
+        return 'delisting', next((k for where in (head, said) for k, rx in stages if re.search(rx, where, re.I)), 'board')
     if not ABOUT.search(said) or NOT_RIGHTS.search(said):
         return None
     return 'rights', next(k for k, rx in RIGHTS if re.search(rx, said, re.I))
@@ -78,6 +80,9 @@ def staged(ann: pd.DataFrame, today) -> pd.DataFrame:
             ids[i], last = cur, day
             if over and end is None:
                 end = ends[cur] = day
+            elif end is not None and kind == 'delisting' and r['stage'] == 'exit':     # an exit letter: whatever was read as the end was not
+                end = None
+                ends.pop(cur)
     a['offer_id'] = a.index.map(ids)
     a = a[a['offer_id'].notna()].copy()
     a['ended'] = pd.to_datetime(a['offer_id'].map(ends))

@@ -188,3 +188,11 @@ def test_the_corrected_ratio_and_the_paper_only_nse_has():     # ASMS, December 
     from takeover_offers import one_a_day
     x = pd.DataFrame([('GOLF', '2026-12-22T10', 'bse'), ('GOLF', '2026-12-22T11', 'nse'), ('GOLF', '2026-12-23T01', 'nse')], columns=['symbol', 'broadcast_at', 'exchange'])
     assert list(one_a_day(x)['broadcast_at']) == ['2026-12-22T10', '2026-12-23T01']
+
+
+def test_a_share_withdrawn_from_dealing_is_not_an_offer_withdrawn():     # Hitech Corporation, NSE, 15 Dec 2026: the offer had gone through
+    said = 'Hotel Limited has applied for Voluntary Delisting in terms of Regulation 25 of the SEBI (Delisting) Regulations, 2021. The admission to dealings shall be withdrawn from December 30, 2026'
+    assert h.stage_of('Delisting', said) == ('delisting', 'board') and h.stage_of('Withdrawal of the delisting offer') == ('delisting', 'withdrawn')
+    a = ann(('HOTEL', 'Withdrawal of voluntary delisting', '2026-12-15T10:00:00'), ('HOTEL', 'Initial public announcement - delisting', '2026-11-25T10:00:00'), ('HOTEL', 'Exit Letter Of Offer - delisting', '2026-12-23T10:00:00'))
+    s = h.staged(a, '2027-01-01')
+    assert s['offer_id'].nunique() == 1 and s['ended'].isna().all()
