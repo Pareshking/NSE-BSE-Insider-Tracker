@@ -125,7 +125,8 @@ def leg(side: str, name: str, small: str = '', right: str = '') -> str:
     """One side of a deal on its own line: Buy or Sell, who, what kind and how many shares, the amount. With no `name`, that side is not named."""
     if not name:
         return f'<div class="dl no">{tag(side)}<span>{"Buyer" if side == "Buy" else "Seller"} not named</span></div>'
-    return f'<div class="dl">{tag(side)}<span>{esc(name)}{f'<small>{esc(small)}</small>' if small else ''}</span><b>{right}</b></div>'
+    small = f'<small>{esc(small)}</small>' if small else ''
+    return f'<div class="dl">{tag(side)}<span>{esc(name)}{small}</span><b>{right}</b></div>'
 
 
 def legs(lines: list[str]) -> str:
