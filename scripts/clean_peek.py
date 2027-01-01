@@ -1546,6 +1546,9 @@ def main() -> int:
     if syms and syms[0].startswith('BLIND'):   # random rows against the filing itself (1 Jan 2027)
         import blind_sample
         return blind_sample.run(r2, int((syms[0].split(':') + ['1'])[1]))
+    if syms == ['AUDIT_MORE']:
+        import audit_count
+        return audit_count.more(r2)
     if syms == ['AUDIT_OWNERS']:
         import audit_count
         return audit_count.owners(r2)

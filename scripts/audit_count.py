@@ -182,3 +182,78 @@ def owners(r2) -> int:
     print('gap of 0.1 or more', int(o['gap'].ge(.1).sum()), '1 or more', int(o['gap'].ge(1).sum()), 'of 0.1+, page silent because someone filed any sale', int((o['gap'].ge(.1) & o['anyfiled']).sum()))
     print(o[o['gap'].ge(.5)].sort_values('gap', ascending=False).round(2).to_string(index=False))
     return 0
+
+
+def more(r2) -> int:
+    """Findings on the other tables: trustees in the stake filings, the depository trades called covered, notices read as buybacks, pledges counted
+    twice on Home, an old symbol with the right ISIN, half a fund month, open offers missing from Dates."""
+    import clean_writer as cw
+    from insiders_clean import depository, sast as S
+    pd.set_option('display.width', 220)
+
+    def get(t):
+        try:
+            return pd.read_parquet(io.BytesIO(r2.get_object(Bucket=cw.BUCKET, Key=f'clean/current/{t}.parquet')['Body'].read()))
+        except Exception as exc:  # noqa: BLE001
+            print('no', t, type(exc).__name__)
+            return pd.DataFrame()
+    for t in ('sast', 'bse_sast'):
+        d = get(t)
+        if d.empty:
+            continue
+        x = d[d['held_back_reason'].eq('lender_or_trustee')]
+        nm = x['acquirer_name'].astype(str)
+        fam = nm.str.contains(r'family|\bhuf\b|\btrust\b', case=False, regex=True) & ~nm.str.contains(r'trusteeship|debenture|lender|catalyst|vistra|beacon|idbi|axis|sbicap|glas|agent|security', case=False, regex=True)
+        pr = x[B(x['is_promoter']) | B(x['promoter_as_filed'])]
+        print(f'\n== 5 {t}: held as a lender {len(x)}, filed as a promoter {len(pr)}, a family trust by name {int(fam.sum())}')
+        show(x[fam].assign(pct=x['percent_equity_traded'] if 'percent_equity_traded' in x else None), ['symbol', 'transaction_date', 'trade_date_to', 'mode', 'pct', 'pct_acquired', 'pct_sold', 'post_stake_pct', 'is_promoter'], 30)
+        show(pr[~fam.reindex(pr.index)], ['symbol', 'trade_date_to', 'mode', 'pct_acquired', 'pct_sold', 'post_stake_pct'], 20)
+    dep = get('depository_trades')
+    f = [get('sast'), get('bse_sast')]
+    d = depository.disclosures(dep[dep['isin'].notna()].assign(in_group=False)) if 'in_group' not in dep else depository.disclosures(dep)
+    c = depository.covered(d, *f)
+    strict = depository.covered.__globals__
+    y = d[c]
+    fl = depository._filings(*f)
+    g = {k: v for k, v in fl.groupby(['issuer', 'side'])}
+    far = []
+    for i, r in y.iterrows():
+        k = g[(str(r['isin'])[:7], r['side'])]
+        k = k[(k['day'] - r['trade_date']).abs() <= depository.NEAR]
+        near = ((k['shares'] - abs(r['moved'])).abs() <= abs(r['moved']) * .25) | (k['after'] - r['pct_after']).abs().le(.3) | (k['shares'] - r['shares']).abs().le(r['shares'] * .25)
+        far.append(not near.any())
+    far = pd.Series(far, index=y.index, dtype=bool)
+    print(f'\n== 6 depository moves {len(d)}, covered {int(c.sum())}, of them by name only and another size {int(far.sum())}')
+    z = y[far]
+    show(z, ['company', 'trade_date', 'side', 'shares', 'moved', 'pct_of_company', 'pct_after', 'route', 'is_promoter'], 40)
+    o = get('coming_offers')
+    print('\n== 11 offers by kind and state'); print(o.groupby(['kind', 'state']).size().to_string())
+    show(o[o['kind'].eq('buyback') & ~o['state'].eq('over')], ['symbol', 'state', 'announced_on', 'record_date', 'route', 'price', 'reason'], 30)
+    # Home and Warnings: the raw sum beside each event once
+    e = get('encumbrances')
+    last = D(e['broadcast_date']).max()
+    w = e[D(e['broadcast_date']) > last - pd.Timedelta(days=30)]
+    k = {'Creation': 1, 'Release': -1, 'Invocation': -1}
+    raw = (N(w['pct_of_company']) * w['event_type'].map(k).fillna(0)).groupby(w['symbol']).sum()
+    one = owners_now.pledge_events(w)
+    once = (N(one['pct_of_company']) * one['event_type'].map(k).fillna(0)).groupby(one['symbol']).sum()
+    t = pd.DataFrame({'page': raw, 'once': once}).fillna(0).round(2)
+    print('\n== B3 pledged in 30 days, as summed on the page and each event once'); print(t[(t['page'] - t['once']).abs() > .3].to_string())
+    # symbols that are not today's
+    sec = get('securities')
+    now = sec.drop_duplicates('isin').set_index('isin')['nse_symbol'].to_dict()
+    print('\n== B10 rows whose symbol is not the one in use for the ISIN')
+    for tb in ('encumbrances', 'bse_encumbrances', 'sast', 'preferential', 'rights', 'meetings', 'buybacks', 'tenders', 'results', 'shareholding', 'insider_trades', 'deals', 'qip'):
+        q = get(tb)
+        if {'isin', 'symbol'} <= set(q.columns):
+            n = q['isin'].map(now)
+            bad = q[n.notna() & q['symbol'].notna() & n.astype(str).ne(q['symbol'].astype(str))]
+            print(tb, len(bad), list(dict.fromkeys(f'{a}>{now[b]}' for a, b in zip(bad['symbol'], bad['isin'])))[:12])
+    m = get('mf_stock_month')
+    mc = next((x for x in ('month', 'as_of') if x in m), None)
+    print('\n== B12 houses per month', m.groupby(mc)['amc' if 'amc' in m else 'house'].nunique().tail(3).to_dict() if mc and ('amc' in m or 'house' in m) else list(m.columns))
+    t, b = get('tenders'), get('buybacks')
+    today = pd.Timestamp('2027-01-01')
+    print('\n== B4/5 open now'); show(t[D(t['offer_close']) >= today], ['symbol', 'offer_type', 'status', 'offer_open', 'offer_close'])
+    show(b[D(b['offer_close']) >= today], ['symbol', 'route', 'record_date', 'offer_open', 'offer_close'])
+    return 0
