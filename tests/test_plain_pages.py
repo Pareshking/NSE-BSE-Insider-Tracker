@@ -212,6 +212,23 @@ def test_no_missing_figure_of_an_offer_breaks_the_page(site, tmp_path, monkeypat
         assert 'Leaving the exchange' in t and 'nan' not in t.lower().replace('finan', '') and 'NaT' not in t, (cols, t[-600:])
 
 
+def test_a_share_that_has_left_the_exchange_keeps_its_last_way_out(site, tmp_path, monkeypatch):
+    # 2 Jan 2027: no market size once it has left, so the Rs 100 Cr rule hid Elpro's and Hitech's exit price from the people still holding
+    import shutil
+
+    import pandas as pd
+    root = tmp_path / 's'
+    shutil.copytree(site, root)
+    x = pd.read_parquet(root / 'clean' / 'current' / 'holder_offers.parquet')
+    sec = pd.read_parquet(root / 'clean' / 'current' / 'securities.parquet')
+    out = set(x.loc[x['state'].isin(['exit', 'dates_set']), 'isin'])
+    assert len(out) == 2
+    pd.DataFrame({'isin': sec['isin'], 'in_universe': ~sec['isin'].isin(out)}).to_parquet(root / 'clean' / 'current' / 'universe.parquet')
+    _, t = draw(root, monkeypatch, 'evidence_more', 'offers')
+    d = t[t.index('Leaving the exchange', t.index('Rights issues')):]
+    assert 'sell to the buyer by 4 Dec 2027' in d and 'Echo Solar' in d and 'Juliet Autos' not in d, d[:900]
+
+
 def test_one_lakh_in_a_takeover():
     from screens.plain import takeovers as tk
     gain, fall = tk.lakh(37, 47)

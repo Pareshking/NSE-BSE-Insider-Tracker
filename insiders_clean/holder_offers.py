@@ -21,7 +21,7 @@ import pandas as pd
 from insiders_clean.coming import CUR, NUM, UNIT, _n, flat
 from insiders_clean.takeovers import _dates
 
-VERSION = 1
+VERSION = 2     # 2: a fixed price named after its figure with "i.e." (Tips Films): only filings of a delisting that gave the floor price alone are read again
 READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'broadcast_at', 'file_url', 'exchange', 'kind', 'stage', 'version', 'status', 'reason', 'price', 'price_is', 'pay_now', 'new', 'held', 'shares', 'amount',
                 'record_date', 'opens', 'sell_by', 'closes', 'result']
 COLUMNS = ['offer_id', 'kind', 'symbol', 'isin', 'company', 'state', 'announced_on', 'price', 'price_is', 'pay_now', 'new', 'held', 'shares', 'amount', 'record_date', 'last_day_to_buy', 'opens', 'sell_by', 'closes', 'allotted_on',
@@ -38,6 +38,7 @@ NOT_RIGHTS = re.compile(r'monitoring agency|deviation|variation|reg(?:ulation|\.
                         r'subscri(?:ption|be|bed|bing) (?:to|in|on|of) |for payment of|conversion of partly|partly paid[- ]up .{0,40}(?:into|to) fully|debenture|\bncd|credit rating|trading window|\bESOP|employee stock', re.I)
 # another exchange's list that no one trades on, the exchange's own order, or leaving one exchange while the other stays (regulation 6): no one is offered a price
 NOT_DELIST = re.compile(r'c[au]l?c?[uta]{2,4}a? stock|\bCSE\b|calcutta|metropolitan|\bMSEI?\b|compulsor|show cause|(?:regulation|reg\.?)s? ?(?:5|6)\b|\b6\(1\)|revocation|suspension|liquidat|resolution plan|NCLT', re.I)
+LEFT = re.compile(r'admission to dealing|dealings? in (?:the )?(?:securit|equity|share)|(?:has|have) applied for voluntary delisting|regulation 25\b', re.I)     # the exchange withdraws the share from dealing because the offer went through (Hitech, NSE, 15 Dec 2026)
 RIGHTS = [('withdrawn', r'withdraw\w*|cancel\w*|abandon\w*|not (?:to )?proceed'), ('allotted', r'allotment|allotted|allot\b|successful completion|closure of (?:the )?(?:rights )?issue|clos(?:ed|ure) of the .{0,20}rights|post[ -]issue|listing (?:and trading )?approval|trading approval'),
           ('extended', r'exten[dst]\w*|revis\w*|corrigend\w*|addend\w*'), ('draft', r'draft letter of offer|in-? ?princip\w*'), ('letter', r'letter of offer|\bLOF\b'), ('terms', r'record date|issue price|terms of (?:the )?(?:rights )?issue|ratio'),
           ('notice', r'newspaper|advertisement|publication|dispatch|despatch'), ('board', r'.')]
@@ -52,7 +53,8 @@ def stage_of(head: str, body: str = '') -> tuple[str, str] | None:
     if DELIST.search(said):
         if NOT_DELIST.search(said):
             return None
-        return 'delisting', next(k for where in (head, said) for k, rx in LEAVE if k != 'board' and re.search(rx, where, re.I)) if any(re.search(rx, said, re.I) for k, rx in LEAVE if k != 'board') else 'board'
+        stages = [(k, rx) for k, rx in LEAVE if k != 'board' and not (k == 'withdrawn' and LEFT.search(said))]
+        return 'delisting', next((k for where in (head, said) for k, rx in stages if re.search(rx, where, re.I)), 'board')
     if not ABOUT.search(said) or NOT_RIGHTS.search(said):
         return None
     return 'rights', next(k for k, rx in RIGHTS if re.search(rx, said, re.I))
@@ -78,6 +80,9 @@ def staged(ann: pd.DataFrame, today) -> pd.DataFrame:
             ids[i], last = cur, day
             if over and end is None:
                 end = ends[cur] = day
+            elif end is not None and kind == 'delisting' and r['stage'] == 'exit':     # an exit letter: whatever was read as the end was not
+                end = None
+                ends.pop(cur)
     a['offer_id'] = a.index.map(ids)
     a = a[a['offer_id'].notna()].copy()
     a['ended'] = pd.to_datetime(a['offer_id'].map(ends))
@@ -216,7 +221,7 @@ def _rights(t: str, stage: str, total=None) -> dict:
 
 
 NAMED = [('exit', r'exit price|final (?:exit |offer |delisting )?price|discovered price'), ('counter', r'counter[\s-]*offer price'), ('fixed', r'fixed (?:delisting |exit |offer )?price|fixed price (?:delisting|process)'), ('indicative', r'indicative (?:exit |offer |delisting )?price'), ('floor', r'floor price')]
-FIRST = rf'{CUR}\s*{NUM}[^;₹]{{0,110}}?\(\s*(?:the\s+|hereinafter[^)]{{0,30}})?[“"‘\']{{0,2}}'     # INR 400/- per Equity Share ("Fixed Delisting Price")
+FIRST = rf'{CUR}\s*{NUM}[^;₹]{{0,110}}?(?:\(\s*|\bi\.?\s?e\.?,?\s*)(?:the\s+|hereinafter[^)]{{0,30}})?[“"‘\']{{0,2}}'     # INR 400/- per Equity Share ("Fixed Delisting Price"), or "... per Equity Share, i.e., the fixed delisting price" (Tips Films, 7 Dec 2026)
 AT = rf'[^.₹]{{0,70}}?{CUR}\s*{NUM}'
 
 

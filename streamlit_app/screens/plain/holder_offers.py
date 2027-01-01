@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 from data import store
 from screens import ctx as cx
+from screens import facts
 from screens.ctx import looking_from
 from screens.filings_read import filing_link
 from screens.plain import common as c
@@ -138,6 +139,7 @@ def rows(_ctx, ref_key: str) -> list[dict]:
         if y is None:
             continue
         name, href = c.name(ctx, r['isin'], r['company']), c.href(ctx, r['isin'], r['symbol'])
+        href = href if r['state'] != 'exit' or r['isin'] in facts.shared(ctx)['names'] else ''     # no page for a share that has left
         g, f = p.grid(y.pop('det')), _file(r)
         out.append({**y, 'kind': r['kind'], 'isin': r['isin'], 'sym': r['symbol'], 'name': name, 'href': href, 'grid': g, 'file': f, 'det': g + f + (p.btn(href, 'Open ' + name) if href else ''), 'state': r['state']})
     return sorted(out, key=lambda r: (r['rank'], r['next']))
@@ -156,7 +158,7 @@ def section(ctx, key: str) -> str:
     if plans:
         out += f'<details class="row mo"><summary>{w.count(len(plans), "more is", "more are") if live else w.count(len(plans), "is", "are")} planned, no price yet</summary>{_list(plans, 99)}</details>'
     out += p.h2('Leaving the exchange', LEAVING) + (_list(d, 6) if d else '<p class="t">None on now among companies of ₹100 Cr and more.</p>')
-    return out + p.note('From the companies’ own filings with BSE and NSE. Sums are at today’s price, before tax and costs. Companies below ₹100 Cr are left out.')
+    return out + p.note('From the companies’ own filings with BSE and NSE. Sums are at today’s price, before tax and costs. Companies below ₹100 Cr are left out, except those that have left the exchange: they have no market size.')
 
 
 def block(ctx, isin, key: str) -> str:

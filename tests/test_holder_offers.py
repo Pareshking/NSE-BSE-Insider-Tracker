@@ -171,6 +171,8 @@ def test_successful_if_the_buyers_accept_is_not_done_and_failure_is():     # Nit
 def test_the_price_before_its_name():     # Tips Films, December 2026
     r = h.read('Delisting. The Floor Price certificate also certifies that INR 400/- (Indian Rupees Four Hundred only) per Equity Share ("Fixed Delisting Price") is offered. the floor price for the Delisting Offer is INR 338/- per Equity Share.', 'delisting', 'board')
     assert (r['price'], r['price_is']) == (400, 'fixed')
+    r = h.read('the floor price for the Delisting Offer is INR 338/- (Indian Rupees only) per Equity Share ("Floor Price"). It also certifies that INR 400/- (Indian Rupees Four Hundred only) per Equity Share, i.e., the fixed delisting price proposed by the Acquirers is 18.34% more than the Floor Price', 'delisting', 'board')
+    assert (r['price'], r['price_is']) == (400, 'fixed')
 
 
 def test_a_plan_whose_record_date_has_gone_by_is_no_plan():
@@ -186,3 +188,11 @@ def test_the_corrected_ratio_and_the_paper_only_nse_has():     # ASMS, December 
     from takeover_offers import one_a_day
     x = pd.DataFrame([('GOLF', '2026-12-22T10', 'bse'), ('GOLF', '2026-12-22T11', 'nse'), ('GOLF', '2026-12-23T01', 'nse')], columns=['symbol', 'broadcast_at', 'exchange'])
     assert list(one_a_day(x)['broadcast_at']) == ['2026-12-22T10', '2026-12-23T01']
+
+
+def test_a_share_withdrawn_from_dealing_is_not_an_offer_withdrawn():     # Hitech Corporation, NSE, 15 Dec 2026: the offer had gone through
+    said = 'Hotel Limited has applied for Voluntary Delisting in terms of Regulation 25 of the SEBI (Delisting) Regulations, 2021. The admission to dealings shall be withdrawn from December 30, 2026'
+    assert h.stage_of('Delisting', said) == ('delisting', 'board') and h.stage_of('Withdrawal of the delisting offer') == ('delisting', 'withdrawn')
+    a = ann(('HOTEL', 'Withdrawal of voluntary delisting', '2026-12-15T10:00:00'), ('HOTEL', 'Initial public announcement - delisting', '2026-11-25T10:00:00'), ('HOTEL', 'Exit Letter Of Offer - delisting', '2026-12-23T10:00:00'))
+    s = h.staged(a, '2027-01-01')
+    assert s['offer_id'].nunique() == 1 and s['ended'].isna().all()
