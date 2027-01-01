@@ -24,7 +24,7 @@ def rows(r2, about: str, since: str) -> pd.DataFrame:
             if d is None or not len(d):
                 continue
             said = d['subject'].fillna('').astype(str) + ' | ' + d.get('subcategory', pd.Series('', index=d.index)).fillna('').astype(str) + ' | ' + (d['headline'] if 'headline' in d else d['text']).fillna('').astype(str)
-            out.append(d.assign(said=said.str.replace(r'^.*? - \d{6} - ', '', regex=True), code=d[code].astype(str), ex=ex).loc[said.str.contains(ABOUT[about]), ['ex', 'code', 'company', 'said', 'file_url', 'broadcast_at']])
+            out.append(d.assign(said=said.str.replace(r'^.*? - \d{6} - ', '', regex=True), code=d[code].astype(str), ex=ex).loc[said.str.contains(ABOUT[about.lower()]), ['ex', 'code', 'company', 'said', 'file_url', 'broadcast_at']])
     return pd.concat(out, ignore_index=True)
 
 
