@@ -29,9 +29,10 @@ Drawn at random and read from the exchange's or fund house's own file first, the
       5.3 crore of Airtel (Rs 8,000 Cr, Feb 2026), Adani Enterprises (Rs 1,100 Cr), Ola, Fusion, Spandana. Paid up in March 2026, they read as fund buying.
       Not checked: 13 house-months of small houses whose file of that month is not stored, and the months we never had (Union, Angel One, most of Baroda).
 - [x] Offers we hold: 73 of 200 days read beside their filing. No wrong price, size or date seen in what the filing's text shows. Missing terms mended: 4 of 25 tender record dates (now also from NSE's list), a floor
-      price in a scan, the new size after a raised price, a market buyback's price shown as a fixed one (SIS).
-- [ ] **Offers we do not hold.** Of 70 companies with takeover filings in Oct-Dec 2026, 64 are in no table: we have NSE's list only, which starts on the day an offer opens. About 35 rights issues on BSE and a few delistings
-      likewise. Said on the Offers page; collecting them from the announcements is new work, for the owner to decide.
+      price in a scan, the new size after a raised price. A market buyback's price shown as a fixed one (SIS) was noted as mended but was not: mended with the takeover build below.
+- [x] **Takeover offers, from the day they are announced** (owner, 1 Jan 2027, "after 8PM IST"; "merge it once the trial checks out"). NSE's list starts on the day an offer opens; the offer's own papers on BSE (NSE where BSE does
+      not list the company; SEBI's newest 25 as a second copy) are now read after each announcement collection: `insiders_clean/takeovers.py`, `scripts/takeover_offers.py`, table `takeover_offers`. On Offers, Dates and company pages.
+- [ ] **Still not held, for the owner to decide:** about 35 rights issues on BSE only, and offers to leave the exchange before NSE lists them. Said on the Offers page.
 - [ ] 506981 (Blue Chip Tex) has no buyback price: the scan is unreadable there. Issue price of 8 closed QIPs not read (CGCL, AEGISLOG, INOXGREEN, ADANIENSOL, DIACABS, KIMS, CRAFTSMAN, MANORAMA); `qip` has it from NSE where listed.
 
 ## The slow audit (owner, 1 Jan 2027: "one slow audit of our codes to find out issues")

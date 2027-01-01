@@ -212,7 +212,7 @@ every buyback, takeover and delisting tender since Aug 2015 (225 on 12 Oct
 ### takeover_offers — takeover offers from the day they are announced
 
 `insiders_clean/takeovers.py`, `scripts/takeover_offers.py` (1 Jan 2027), after each announcement collection. `state`: announced (no fixed dates), dates_set, open,
-closed, withdrawn. `price`, `shares`, `pct`, `amount`: the newest document that gives them, kept only where shares x price is the amount it names (or both are said twice),
+closed, withdrawn, quiet (nothing filed for months). `price`, `shares`, `pct`, `amount`: the newest document that gives them, kept only where shares x price is the amount it names (or both are said twice),
 and only for the offer's own 26% (less where the public holds less, from the offer's heading): the documents also multiply the seller's shares by the seller's price.
 `opens`, `closes`: two dates ten working days apart whose own words say opening and closing; `dates_firm` False is the plan in a draft, which moves. `buyer` is a
 company's name; a person is never named (`buyers`: how many, where they are numbered). `conditional`: too few shares handed in would end it. `approvals`: needed or

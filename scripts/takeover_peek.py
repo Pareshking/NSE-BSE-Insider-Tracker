@@ -104,7 +104,8 @@ def trial(r2, part: str, parts: str, minutes: str = '25') -> int:
     ann = to.announcements(r2, today, sec)
     w = to.tk.wanted(ann, today)
     print(len(ann), 'announcements,', w['offer_id'].nunique(), 'offers to read;', w['stage'].value_counts().to_dict())
-    mine = sorted(w['symbol'].unique())[int(part)::int(parts)]
+    nse = set(w.loc[w['exchange'].eq('nse'), 'symbol'])   # NSE is never asked by two at once: all of its files go to the first share
+    mine = sorted(set(w['symbol']) - nse)[int(part)::int(parts)] + (sorted(nse) if part == '0' else [])
     ann = ann[ann['symbol'].isin(mine)]
     reads, table, n = to.run(ann, None, today, download, text_of, minutes=float(minutes))
     print(n)
