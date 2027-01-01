@@ -732,12 +732,7 @@ def _superseded_by_marker(d: pd.DataFrame) -> tuple[pd.Index, dict]:
         if len(apps) != 1:
             out['ambiguous'] += len(g)
             continue
-        hit = pool[pool['app_id'].fillna('') == apps[0]]
-        # a row that ends where the new filing's begins came before it: a trade of its own, not the one corrected (Super Spinning, 30 and 31 Dec
-        # 2026: 1,19,931 shares bought to 5,79,715, then 5,424 from 5,79,735; audit, 1 Jan 2027)
-        starts, sizes = list(pd.to_numeric(g['holding_before'], errors='coerce').dropna()), set(g['quantity'].dropna())
-        led_up = [any(abs(a - b) <= max(1, .001 * q) for b in starts) and q not in sizes for a, q in zip(pd.to_numeric(hit['holding_after'], errors='coerce'), pd.to_numeric(hit['quantity'], errors='coerce'))]
-        hit = hit.index[~pd.array(led_up, dtype=bool)] if len(hit) else hit.index
+        hit = pool.index[pool['app_id'].fillna('') == apps[0]]
         removed.update(hit)
         out['replaced_rows'] += len(hit)
     return pd.Index(sorted(removed)), out
@@ -952,7 +947,13 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     if len(replaced):
         bse_rows = df[keep & df['exchange'].eq('bse')]
         to_old = {j for _, j in _pair_copies(df.loc[replaced], bse_rows)}
+        # ... and the copy BSE words or spells another way (SS Retail, 22 Dec 2026: 1,127 shares, corrected at NSE to 605 and 522, stood
+        # beside both; audit, 1 Jan 2027)
+        for one in (True, False):
+            to_old |= {j for _, j in _pair_other_wording(df.loc[replaced], bse_rows[~bse_rows.index.isin(to_old)], one)}
         to_kept = {j for _, j in _pair_copies(df[keep & df['exchange'].eq('nse')], bse_rows.loc[list(to_old)])}
+        for one in (True, False):
+            to_kept |= {j for _, j in _pair_other_wording(df[keep & df['exchange'].eq('nse')], bse_rows.loc[list(to_old - to_kept)], one)}
         old_copies = pd.Index(sorted(to_old - to_kept))
         report.removed('insider_trades', 'bse_copy_of_replaced_filing', df.loc[old_copies, 'source_id'])
         keep.loc[old_copies] = False

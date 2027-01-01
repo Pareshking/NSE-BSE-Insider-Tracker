@@ -135,3 +135,15 @@ def test_two_trades_of_one_filing_are_never_a_repeat():
     two = pd.DataFrame([{'isin': 'I', 'person_id': 'p', 'side': 'BUY', 'quantity': 3600., 'value': 173160., 'holding_before': b, 'holding_after': b + 3600, 'app_id': a} for a, b in (('5287', 7290163.), ('5287', 7270913.))])
     assert not len(again(two, key))
     assert list(again(two.assign(app_id=['5288', '5287']), key)) == [1]
+
+
+def test_bses_copy_goes_with_the_filing_nse_replaced_even_in_other_words(master, calendar, report):
+    from test_audit_data_layer import bse, nse, run
+    code = master.record(master.resolve('nse', 'HCLTECH')[0])['bse_code']
+    n = lambda app, qty, after, **k: nse('Ravi Kumar Shah', qty, qty * 1400, '2026-09-04', '2026-09-04', b=101050, a=after, app=app, **k)    # noqa: E731
+    first, again = n('9001', 1127, 102177), n('9002', 605, 101655, prev='9001', bcast='10-Sep-2026 16:00:00')
+    copy = bse(code, 'Ravi K Shah', 1127, 1127 * 1400, '2026-09-04', b=101050, a=102177)      # BSE spells the name another way
+    out = run(master, calendar, report, [first, again], [copy])
+    assert out.loc[out['is_primary'].astype(bool), 'quantity'].tolist() == [605]
+    out = run(master, calendar, report, [n('9003', 1127, 102177)], [copy])      # a filing nobody replaced stays, with its copy
+    assert out.loc[out['is_primary'].astype(bool), 'quantity'].tolist() == [1127]
