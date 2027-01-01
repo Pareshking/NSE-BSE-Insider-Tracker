@@ -78,3 +78,25 @@ def texts(r2, about: str, codes: str, words: str, width: str = '300', since: str
                         print('   ·', w)
                         last = m.start() + int(width)
     return 0
+
+
+def trial(r2, part: str = '0', parts: str = '1', minutes: str = '20', kind: str = '') -> int:
+    """A share of the offers read as the nightly run would, nothing written."""
+    from datetime import datetime
+
+    import holder_offers as h
+    from announcement_sample import download, text_of
+    today = datetime.now(h.IST).date()
+    ann, totals, buy_by, past = h.inputs(r2, today)
+    st = h.ho.staged(ann, today)
+    print(st.groupby(['kind', 'stage']).size().to_string())
+    if kind:
+        ann = ann[ann['event_id'].isin(st.loc[st['kind'].eq(kind.lower()), 'event_id'])]
+    nse = set(ann.loc[ann['exchange'].eq('nse'), 'symbol'])      # NSE is never asked by two at once: its files all go to the first share
+    mine = sorted(set(ann['symbol'].astype(str)) - nse)[int(part)::int(parts)] + (sorted(nse) if part == '0' else [])
+    reads, table, n = h.run(ann[ann['symbol'].isin(mine)], None, today, download, text_of, totals, buy_by, minutes=float(minutes))
+    print(n, len(past), 'finished')
+    print(h.show(table))
+    with pd.option_context('display.width', 260, 'display.max_rows', 400):
+        print(reads[['symbol', 'stage', 'status', 'price', 'price_is', 'pay_now', 'new', 'held', 'shares', 'record_date', 'opens', 'sell_by', 'closes', 'result', 'broadcast_at']].sort_values(['symbol', 'broadcast_at']).to_string(index=False))
+    return 0

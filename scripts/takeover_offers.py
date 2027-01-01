@@ -140,7 +140,7 @@ def _reads(have: dict) -> pd.DataFrame:
     return reads
 
 
-def announcements(r2, today, securities: pd.DataFrame) -> pd.DataFrame:
+def announcements(r2, today, securities: pd.DataFrame, about=tk.OFFER, months: int = MONTHS_BACK) -> pd.DataFrame:
     """BSE's announcements that speak of an offer, and NSE's for a company BSE does not list, with today's ISIN and the site's symbol."""
     from clean_writer import read_parquet
     from coming_offers import _more
@@ -149,10 +149,10 @@ def announcements(r2, today, securities: pd.DataFrame) -> pd.DataFrame:
     ids = {c: (i, sym if isinstance(sym, str) else c) for c, i, sym in zip(code, s['isin'], s['nse_symbol']) if isinstance(c, str)}
     only_nse = {sym: i for c, i, sym in zip(code, s['isin'], s['nse_symbol']) if not isinstance(c, str) and isinstance(sym, str)}
     out = []
-    for m in pd.period_range(pd.Timestamp(today) - pd.DateOffset(months=MONTHS_BACK), today, freq='M'):
+    for m in pd.period_range(pd.Timestamp(today) - pd.DateOffset(months=months), today, freq='M'):
         b = read_parquet(r2, f'archive/announcements/bse/year={m.year}/month={m.month:02d}.parquet')
         if b is not None and len(b):
-            b = b[(b['subject'].fillna('').astype(str) + ' ' + b['headline'].fillna('').astype(str) + ' ' + b['subcategory'].fillna('').astype(str)).str.contains(tk.OFFER)]
+            b = b[(b['subject'].fillna('').astype(str) + ' ' + b['headline'].fillna('').astype(str) + ' ' + b['subcategory'].fillna('').astype(str)).str.contains(about)]
             k = b['bse_code'].astype(str)
             out.append(pd.DataFrame({'event_id': b['event_id'], 'symbol': k.map(lambda c: ids.get(c, (None, c))[1]), 'isin': k.map(lambda c: ids.get(c, (None, c))[0]), 'company': b['company'],
                                      # "<Company> Ltd - 532648 - Public Announcement - Open Offer": the heading without the name
@@ -160,7 +160,7 @@ def announcements(r2, today, securities: pd.DataFrame) -> pd.DataFrame:
                                      'file_url': b['file_url'], 'broadcast_at': b['broadcast_at'].astype(str).str[:19], 'exchange': 'bse'}))
         a = read_parquet(r2, f'archive/announcements/nse/year={m.year}/month={m.month:02d}.parquet')
         if a is not None and len(a):
-            a = a[a['symbol'].isin(only_nse) & (a['subject'].fillna('').astype(str) + ' ' + a['text'].fillna('').astype(str)).str.contains(tk.OFFER)]
+            a = a[a['symbol'].isin(only_nse) & (a['subject'].fillna('').astype(str) + ' ' + a['text'].fillna('').astype(str)).str.contains(about)]
             out.append(a.assign(isin=a['symbol'].map(only_nse), broadcast_at=a['broadcast_at'].astype(str).str[:19], exchange='nse')[tk.ANN])
     if not out:
         raise SystemExit('no announcements in the archive for the window: nothing written')
