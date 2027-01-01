@@ -59,7 +59,7 @@ def read_one(row: dict, download, text_of) -> dict:
         return {**base, 'status': 'no_text', 'reason': 'the filing is a scan with no text we could read'}
     if any(n.startswith('pages without text') for n in notes):   # rule 8: never half a document
         return {**base, 'status': 'part', 'reason': 'some of the filing’s pages could not be read'}
-    return {**base, 'status': 'ok', 'reason': None, **tk.read(both_orders(data, text, notes), row['stage'], row['company'])}
+    return {**base, 'status': 'ok', 'reason': None, **tk.read(both_orders(data, text, notes), row['stage'], row['company'], row['broadcast_at'])}
 
 
 def _known(reads: list[dict]) -> tuple[bool, bool, bool]:

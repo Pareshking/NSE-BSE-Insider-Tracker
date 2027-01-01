@@ -147,10 +147,11 @@ def _last_cue(t: str) -> str | None:
     return None if o < 0 and c < 0 else 'open' if o > c else 'close'
 
 
-def tendering(t: str) -> tuple | None:
+def tendering(t: str, stage: str = '', filed=None) -> tuple | None:
     """(first day, last day) to hand in shares: two dates ten working days apart, the word before the first one of opening and before the
     second one of closing (payment is due ten working days after the close: that pair is not it). The latest pair wins, as a letter's
-    table gives the first plan beside the revised dates."""
+    table gives the first plan beside the revised dates. The opening notice comes out a day before the offer opens: days already over when
+    it was filed are the first plan, its new ones not read (two offers by one buyer, Dec 2026: open to 12 Jan, and shown as closed in November)."""
     for rx, to in BROKEN:
         t = rx.sub(to, t)
     d, got = _dates(t), {}
@@ -164,6 +165,8 @@ def tendering(t: str) -> tuple | None:
             if window(a, b) and not PAID.search(t[pa:pb]) and re.search(r'tender|offer', t[max(0, pa - 250):pb + 60], re.I) and (_last_cue(t[pa:pb]) == 'close' or re.fullmatch(DATE + r'[^.]{0,30}?\b(?:to|till|until)\s*', t[pa:pb], re.I)):
                 got[(a, b)] = got.get((a, b), 0) + 1
     got = {k: n for k, n in got.items() if not any(o[1] == k[0] for o in got)}   # the days after the close, to the payment
+    if stage == 'opening' and filed is not None and pd.notna(filed):
+        got = {k: n for k, n in got.items() if k[1] >= pd.Timestamp(filed).normalize()}
     return max(got, key=lambda k: (k[0], got[k])) if got else None
 
 
@@ -259,7 +262,7 @@ def same_company(a, b) -> bool:
     return bool(k(a)) and k(a) == k(b)
 
 
-def read(texts, stage: str, company: str = '') -> dict:
+def read(texts, stage: str, company: str = '', filed=None) -> dict:
     """The terms one filing gives. `texts`: the same filing in one or two reading orders (a newspaper page in columns reads rightly in only
     one of them); the first that agrees with itself is taken. Nothing of the text is kept."""
     ts = [flat(x) for x in ([texts] if isinstance(texts, str) else texts) if x and x.strip()]
@@ -269,7 +272,7 @@ def read(texts, stage: str, company: str = '') -> dict:
         return {**_terms(''), **{k: None for k in ('buyer', 'buyers', 'opens', 'closes', 'firm', 'conditional', 'approvals')}, 'target': 'other'}
     first = lambda f: next((v for v in map(f, ts) if v is not None), None)  # noqa: E731
     buyer, n = first(lambda t: _buyer(t)[0]), first(lambda t: _buyer(t)[1])
-    w = first(tendering) if stage != 'announced' else None
+    w = first(lambda t: tendering(t, stage, filed)) if stage != 'announced' else None
     t = ts[0]
     low = re.search(r'not (?:conditional|subject to) (?:up)?on (?:any |the )?(?:minimum|a minimum)|not conditional on any|(?:is|being) not (?:a )?conditional', t, re.I)
     cond = False if low else True if re.search(r'(?:is|being) (?:a )?conditional (?:offer|upon|on)[^.]{0,80}minimum', t, re.I) else None
