@@ -257,3 +257,112 @@ def more(r2) -> int:
     print('\n== B4/5 open now'); show(t[D(t['offer_close']) >= today], ['symbol', 'offer_type', 'status', 'offer_open', 'offer_close'])
     show(b[D(b['offer_close']) >= today], ['symbol', 'route', 'record_date', 'offer_open', 'offer_close'])
     return 0
+
+
+def filings(r2) -> int:
+    """Every insider filing NSE listed since we keep its raw file: is its XML held, is every transaction in it in the archive, and on the site or
+    left out with a reason? The XML is read here by code that shares nothing with the collector."""
+    import gzip
+    import json
+    import xml.etree.ElementTree as ET
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+
+    import clean_writer as cw
+    from insiders_clean import raw_store
+    pd.set_option('display.width', 230)
+
+    def body(k):
+        try:
+            return r2.get_object(Bucket=cw.BUCKET, Key=k)['Body'].read()
+        except Exception as exc:  # noqa: BLE001
+            if raw_store._missing(exc):
+                return None
+            raise
+
+    def records(ds):
+        keys, kw = [], {'Bucket': cw.BUCKET, 'Prefix': f'raw_v2/nse/{ds}/fetches/'}
+        while True:
+            p = r2.list_objects_v2(**kw)
+            keys += [o['Key'] for o in p.get('Contents', [])]
+            if not p.get('IsTruncated'):
+                break
+            kw['ContinuationToken'] = p['NextContinuationToken']
+        def one(k):
+            b = body(k)
+            return json.loads(gzip.decompress(b) if b[:2] == b'\x1f\x8b' else b)
+        with ThreadPoolExecutor(24) as ex:
+            return list(ex.map(one, keys))
+    lst, xml = records('insider_filing_list'), records('insider_xbrl')
+    print('fetch record', {k: str(v)[:60] for k, v in xml[0].items()})
+    bk = next(k for k in ('blob_key', 'blob', 'object', 'key', 'stored_as') if k in xml[0])
+    listed = {}
+    for r in {x[bk]: x for x in lst if x.get('http_status') == 200}.values():
+        try:
+            for f in json.loads(raw_store.read_blob(body, r[bk])).get('data', []):
+                listed[str(f.get('appId'))] = f
+        except ValueError:
+            pass
+    have = {r['url']: r[bk] for r in xml if r.get('http_status') == 200}
+    print('filings listed', len(listed), 'XML held', sum(f.get('xmlFileName') in have for f in listed.values()))
+
+    def read(f):
+        k = have.get(f.get('xmlFileName'))
+        if not k:
+            return None
+        ctx: dict = {}
+        for e in ET.fromstring(raw_store.read_blob(body, k)).iter():
+            c, t = e.attrib.get('contextRef'), (e.text or '').strip()
+            if c and t:
+                ctx.setdefault(c, {})[e.tag.split('}')[-1]] = t
+        out = []
+        for c in ctx.values():
+            q = N(pd.Series([c.get('SecuritiesAcquiredOrDisposedNumberOfSecurity')]))[0]
+            if q > 0:
+                out.append({'q': q, 'v': N(pd.Series([c.get('SecuritiesAcquiredOrDisposedValueOfSecurity')]))[0], 'type': c.get('SecuritiesAcquiredOrDisposedTransactionType', ''), 'mode': c.get('ModeOfAcquisitionOrDisposal', ''),
+                            'before': N(pd.Series([c.get('SecuritiesHeldPriorToAcquisitionOrDisposalNumberOfSecurity')]))[0], 'after': N(pd.Series([c.get('SecuritiesHeldPostAcquistionOrDisposalNumberOfSecurity')]))[0],
+                            'day': c.get('DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyToDate'), 'inst': c.get('TypeOfInstrument', '')})
+        return out
+    with ThreadPoolExecutor(24) as ex:
+        got = dict(zip(listed, ex.map(read, listed.values())))
+    rows, raw = insider_rows(r2)
+    site = pd.read_parquet(io.BytesIO(body('clean/current/insider_trades.parquet')))
+    raw = raw.assign(app=raw['app_id'].astype('string'))
+    print('the same number on an archive row:', int(raw['app'].isin(listed).sum()))
+    win = {a: f for a, f in listed.items() if D(pd.Series([f.get('broadcastDateTime')]))[0] >= pd.Timestamp('2026-07-11')}
+    lost = [a for a in win if a not in set(raw['app'].dropna())]
+    print(f'\n== listed since 11 Jul 2026: {len(win)}; no row in the archive: {len(lost)}; of them XML never held {sum(win[a].get("xmlFileName") not in have for a in lost)}, XML held but no shares in it {sum(got[a] == [] for a in lost)}')
+    for a in lost[:40]:
+        f = win[a]
+        print(f.get('symbol'), f.get('broadcastDateTime'), 'file' if f.get('xmlFileName') else 'NO FILE', 'held' if f.get('xmlFileName') in have else 'not held', [(x['type'], x['q'], x['mode']) for x in got[a] or []][:3])
+    by, sby, rby = ({k: g for k, g in d.groupby(d['app_id'].astype('string'))} for d in (raw, site, rows))
+    c, bad = Counter(), []
+    for a, tr in got.items():
+        for x in tr or []:
+            g = by.get(a)
+            if g is None:
+                c['filing not in the archive'] += 1; continue
+            m = g[(N(g['quantity']) - x['q']).abs().le(.5) | N(g['quantity']).isna()]
+            if not len(m):
+                c['shares not in the archive row'] += 1; bad.append((g['symbol'].iloc[0] if 'symbol' in g else a, x['type'], x['q'], x['mode'], x['day'], 'archive', list(g['quantity'])[:4])); continue
+            s = sby.get(a)
+            s = s[(N(s['quantity']) - x['q']).abs().le(.5)] if s is not None else None
+            if s is None or not len(s):
+                h = rby.get(a); h = h[(N(h['quantity']) - x['q']).abs().le(.5)] if h is not None else None
+                c['left out: ' + (str(h['flags'].iloc[0] or h['kind'].iloc[0]) if h is not None and len(h) else 'removed before the checks')] += 1
+                continue
+            r = s.iloc[0]
+            side = 'SELL' if any(w in x['type'].lower() for w in ('sell', 'sale', 'dispos')) else 'BUY' if any(w in x['type'].lower() for w in ('buy', 'acqui')) else None
+            wrong = [k for k, y, z in (('value', r['value_filed'], x['v']), ('before', r['holding_before'], x['before']), ('after', r['holding_after'], x['after'])) if pd.notna(z) and not (pd.notna(y) and abs(float(y) - z) <= max(1, abs(z) * .001))]
+            if str(r['trade_date_to'])[:10] != str(D(pd.Series([x['day']]))[0])[:10]:
+                wrong.append('day')
+            if side and r['side'] != side:
+                wrong.append('side')
+            c['on the site, ' + ('right' if not wrong else 'differs: ' + ' '.join(wrong))] += 1
+            if wrong:
+                bad.append((r['symbol'], x['type'], x['q'], x['mode'], x['day'], ' '.join(wrong), [x['v'], x['before'], x['after']], [r['value_filed'], r['holding_before'], r['holding_after'], r['side'], str(r['trade_date_to'])[:10], r['value_repair']]))
+    print('\n== every transaction in the filings themselves:', sum(c.values()))
+    print(pd.Series(c).sort_values(ascending=False).to_string())
+    for b in bad[:70]:
+        print(b)
+    return 0

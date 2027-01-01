@@ -1549,6 +1549,9 @@ def main() -> int:
     if syms == ['AUDIT_MORE']:
         import audit_count
         return audit_count.more(r2)
+    if syms == ['AUDIT_FILINGS']:
+        import audit_count
+        return audit_count.filings(r2)
     if syms == ['AUDIT_OWNERS']:
         import audit_count
         return audit_count.owners(r2)
