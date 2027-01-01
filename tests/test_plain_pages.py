@@ -372,3 +372,10 @@ def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
     assert a['right'].endswith('bought') and a['a'].startswith('Valued at today') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
     assert g['right'].endswith('sold') and g['warn']
     assert 'Owner Person' in a['mid'] and 'about ₹' in a['mid'] and ' at ₹' not in a['mid'] and 'tg sell' in g['mid']   # no price in the letter, so none is shown
+
+
+def test_a_number_typed_into_a_name_is_not_shown():
+    from insiders_clean import plain_words as w
+    assert w.person('Boon Investment and Trading Company Private Limited U65923MH2010PTC202488', 110) == 'Boon Investment and Trading Company Pvt Ltd'
+    assert w.person('SOME HOLDER (PAN: ABCDE1234F)') == w.person('SOME HOLDER - ABCDE1234F') == 'Some Holder'
+    assert w.person('Pan Asia Trust 2019') == 'Pan Asia Trust 2019'
