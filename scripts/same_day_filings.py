@@ -26,8 +26,9 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 from coming_offers import ANN_COLUMNS, IST, REFUSED, _more, todays_isin  # noqa: E402
+import filed_check_run  # noqa: E402
 import scan_readers  # noqa: E402
-from insiders_clean import same_day, sast  # noqa: E402
+from insiders_clean import filed_check, same_day, sast  # noqa: E402
 
 READS_KEY = 'archive/same_day/reads.parquet'
 STAKES_KEY, PLEDGES_KEY = 'clean/current/filed_stakes.parquet', 'clean/current/filed_pledges.parquet'
@@ -293,6 +294,16 @@ def layouts(reads: pd.DataFrame, picks: list, download, text_of, sleep=time.slee
             print('\n'.join(lines)[:4500])
 
 
+def beside_the_data(r2, stakes: pd.DataFrame, pledges: pd.DataFrame, reads: pd.DataFrame) -> tuple:
+    """(trades, pledges, the check's table, its counts): what was read beside the exchanges' own data, which wins where the shares or the side
+    differ. If the check fails, what was read is still written, the table is None and the run ends red."""
+    try:
+        checked = filed_check_run.run(r2, stakes, pledges, reads)
+        return filed_check.hold(stakes, checked, 'trade'), filed_check.hold(pledges, checked, 'pledge'), checked, filed_check.counts(checked)
+    except Exception as exc:  # noqa: BLE001
+        return stakes, pledges, None, f'failed: {type(exc).__name__}: {str(exc)[:200]}'
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--nse-minutes', type=float, default=25)
@@ -315,10 +326,13 @@ def main() -> int:
     trades = read_parquet(r2, 'clean/current/insider_trades.parquet')
     owners = trades[trades['person_role'].isin(['promoter', 'promoter_group'])]
     stakes, pledges, n['held_back'] = tables(reads, _known((owners, 'person_name'), (read_parquet(r2, 'clean/current/promoter_group.parquet'), 'member_name'), (read_parquet(r2, 'clean/current/bse_promoter_group.parquet'), 'member_name')))
+    stakes, pledges, checked, n['check'] = beside_the_data(r2, stakes, pledges, reads)
     n['stakes'], n['pledges'] = len(stakes), len(pledges)
     put_parquet(r2, READS_KEY, reads)
     put_parquet(r2, STAKES_KEY, stakes)
     put_parquet(r2, PLEDGES_KEY, pledges)
+    if checked is not None:
+        put_parquet(r2, filed_check_run.CHECK_KEY, checked)
     put(r2, f'clean/reports/same_day/{today}.json', json.dumps(n, indent=2, default=str).encode(), 'application/json')
     print(json.dumps(n, indent=2, default=str))
     # company, day and figures only: the log is public
@@ -327,13 +341,17 @@ def main() -> int:
     bad = reads[reads['event_id'].isin(set(want['event_id'])) & reads['status'].ne('ok')]
     bad = bad.assign(file_url=[u.rsplit('/', 1)[-1] if x == 'bse' else '_'.join(u.rsplit('/', 1)[-1].split('_')[:2]) for x, u in zip(bad['exchange'], bad['file_url'])])
     print(bad[['symbol', 'exchange', 'broadcast_at', 'about', 'reason', 'file_url']].to_string(index=False) if len(bad) else 'every filing asked for was read')
+    if checked is not None:
+        filed_check_run.show(checked)
     refused = [ex for ex in ('nse', 'bse') if n[ex]['refused']]
     for ex in refused:
         print(f'{ex.upper()} refused a file ({n[ex]["refused"]}): stopped asking; the rest is read on the next run')
     if n.get('readers_down'):
         print(f'the scan readers did not start ({n["readers_down"]}): scans wait for the next run')
     scans.close()
-    return 1 if refused or n.get('readers_down') else 0
+    if checked is None:
+        print(f'the check against the exchanges\' data did not run ({n["check"]})')
+    return 1 if refused or n.get('readers_down') or checked is None else 0
 
 
 if __name__ == '__main__':

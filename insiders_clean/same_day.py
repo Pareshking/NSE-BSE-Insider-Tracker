@@ -794,6 +794,8 @@ def without_listed(filed: pd.DataFrame, listed: pd.DataFrame, shares: tuple, whe
 
 def with_filed(listed: pd.DataFrame, filed: pd.DataFrame | None, kind: str) -> pd.DataFrame:
     """The exchanges' lists plus the filings read the same day that they do not have yet. `kind`: 'stake' or 'pledge'."""
+    if filed is not None and 'held_back_reason' in filed:   # the lists have that trade with other figures (insiders_clean/filed_check.py)
+        filed = filed[filed['held_back_reason'].ne('exchange_differs')]
     if filed is None or filed.empty:
         return listed
     if kind == 'stake':

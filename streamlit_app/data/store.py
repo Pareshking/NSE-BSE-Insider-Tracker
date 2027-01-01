@@ -75,6 +75,7 @@ TABLES += ('industry',)   # four-level industry per ISIN, NSE else BSE else VR e
 TABLES += ('depository_trades',)   # owners' trades as the depositories reported them: a sale no filing and no large deal shows (insiders_clean/owners_now.py)
 TABLES += ('coming_offers',)   # buybacks announced and not yet run, and QIPs open now, read from the filings (scripts/coming_offers.py): Offers, Warnings
 TABLES += ('coming_actions', 'bse_coming_actions')   # dividends, splits and record dates announced and still ahead
+TABLES += ('filed_check',)   # those readings beside the exchanges' own data (insiders_clean/filed_check.py): the About page
 TABLES += ('filed_stakes', 'filed_pledges')   # owners' trades and pledges read from the document the day it was filed (scripts/same_day_filings.py): joined in screens/ctx.py
 TABLES += ('fpi_sector_flows',)   # NSDL's fortnightly FPI net by sector (scripts/market_flows.py): the Dashboard
 
