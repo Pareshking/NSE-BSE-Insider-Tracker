@@ -193,6 +193,25 @@ def test_rights_issues_and_delistings_say_what_doing_nothing_costs(site, monkeyp
     assert 'Rights issue at ₹350' in t and 'If you do nothing' in t, t[:900]
 
 
+def test_no_missing_figure_of_an_offer_breaks_the_page(site, tmp_path, monkeypatch):
+    # 2 Jan 2027, live: a finished rights issue whose letter was not read had no ratio, and the whole Offers page stopped
+    import shutil
+
+    import pandas as pd
+    root = tmp_path / 's'
+    shutil.copytree(site, root)
+    f = next(root.rglob('holder_offers.parquet'))
+    x = pd.read_parquet(f)
+    must = {'offer_id', 'kind', 'symbol', 'isin', 'company', 'state'}
+    for cols in (['new', 'held'], ['price', 'price_is'], ['opens', 'closes'], ['last_day_to_buy', 'sell_by', 'record_date'], ['amount', 'file_url', 'filed_on', 'reason'], ['announced_on', 'last_filed_on', 'allotted_on'], [c for c in x if c not in must]):
+        y = x.copy()
+        y[cols] = None
+        y = y.astype({c: x[c].dtype for c in cols if str(x[c].dtype).startswith(('float', 'datetime'))})
+        y.to_parquet(f)
+        _, t = draw(root, monkeypatch, 'evidence_more', 'offers')
+        assert 'Leaving the exchange' in t and 'nan' not in t.lower().replace('finan', '') and 'NaT' not in t, (cols, t[-600:])
+
+
 def test_one_lakh_in_a_takeover():
     from screens.plain import takeovers as tk
     gain, fall = tk.lakh(37, 47)

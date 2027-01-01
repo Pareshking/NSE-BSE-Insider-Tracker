@@ -243,7 +243,7 @@ def _offers(_ctx, ref_key: str) -> dict:
                          'b': w.day(r['_a']), 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_a'], 'mv': mv, 'Company': r['company'], 'Kind': {'q': 'Sold to institutions', 'p': 'Sold to chosen buyers', 'r': 'Rights issue'}[tag], 'Issue price': paid, 'Price now': now, 'Price now against it, %': mv, 'Raised (Rs)': amt, 'To': who, 'Allotted': w.day(r['_a'], True)})
     for r in holder_offers.finished(ctx, since, ref):     # rights issues on BSE alone
         mv = r['mv']
-        rows.append({'tag': 'r', 'isin': r['isin'], 'sym': r['sym'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.rs(r['paid']), 'mid': p.ladder(mv, 40) if mv is not None else '', 'a': f'{r["ratio"]} new for old' + (f', raised {w.rupees(r["amount"])}' if r['amount'] else ''), 'b': w.day(r['date']),
+        rows.append({'tag': 'r', 'isin': r['isin'], 'sym': r['sym'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.rs(r['paid']), 'mid': p.ladder(mv, 40) if mv is not None else '', 'a': ', '.join(v for v in (f'{r["ratio"]} new for old' if r['ratio'] else 'To its holders', f'raised {w.rupees(r["amount"])}' if r['amount'] else '') if v), 'b': w.day(r['date']),
                      'href': c.href(ctx, r['isin'], r['sym']), 'date': r['date'], 'mv': mv, 'Company': r['company'], 'Kind': 'Rights issue', 'Issue price': r['paid'], 'Price now': r['now'], 'Price now against it, %': mv, 'Raised (Rs)': r['amount'], 'To': 'Shareholders', 'Allotted': w.day(r['date'], True)})
     q = [r['mv'] for r in rows if r['tag'] == 'q' and r['mv'] is not None]
     return {'rows': rows, 'back': back, 'live': live, 'qn': len(q), 'qb': sum(v < 0 for v in q)}

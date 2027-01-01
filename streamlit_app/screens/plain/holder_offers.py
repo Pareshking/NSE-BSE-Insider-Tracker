@@ -195,6 +195,6 @@ def finished(ctx, since, ref) -> list[dict]:
         if pd.isna(d) or not since <= d <= ref or not paid:
             continue
         paid *= float(cx.split_since(pd.DataFrame({'isin': [r['isin']], 'd': [d]}), ctx.prices, 'd').iloc[0])
-        now = c.close(ctx, r['isin'])
-        out.append({'isin': r['isin'], 'sym': r['symbol'], 'company': r['company'], 'paid': paid, 'now': now, 'mv': (now / paid - 1) * 100 if now else None, 'amount': num(r['amount']), 'ratio': f'{num(r["new"]):.0f}:{num(r["held"]):.0f}', 'date': d})
+        now, new, held = c.close(ctx, r['isin']), num(r['new']), num(r['held'])     # the two can be missing: a finished issue whose letter of offer we have not read (Shraddha Prime, Nov 2026)
+        out.append({'isin': r['isin'], 'sym': r['symbol'], 'company': r['company'], 'paid': paid, 'now': now, 'mv': (now / paid - 1) * 100 if now else None, 'amount': num(r['amount']), 'ratio': f'{new:.0f}:{held:.0f}' if new and held else '', 'date': d})
     return out
