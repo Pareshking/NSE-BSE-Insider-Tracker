@@ -162,6 +162,8 @@ def repeats(r2, _seed: int = 0) -> int:
             a = read_archive(r2, ex, cat)
             have = Counter(zip([iso(x) for x in a['canonical_event_date']], a['canonical_symbol'].astype(str).str.replace(r'\.0$', '', regex=True),
                                [who(str(c)) for c in a['canonical_client']], a['canonical_side'].astype(str).str[:1], [_num(x) for x in a['canonical_quantity']], [_num(x) for x in a['canonical_price']]))
+            whole = {k[0] for k in best}
+            print(f'   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
             short = {k: (v, have.get(k, 0)) for k, (v, _) in best.items() if v > have.get(k, 0)}
             print(f'== {ex} {cat}: {files} files {stats}; {sum(v for v, _ in best.values()):,} lines, {sum(v > 1 for v, _ in best.values())} kinds repeated; archive {len(a):,}; short {len(short)}')
             for k, (v, h) in sorted(short.items(), key=lambda x: x[0][:2])[-40:]:
