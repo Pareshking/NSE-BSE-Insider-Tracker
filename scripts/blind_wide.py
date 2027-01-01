@@ -98,7 +98,7 @@ def compare_day(ours: pd.DataFrame, code: str, theirs: dict, say) -> Counter:
 
 def deals(r2, seed: int) -> int:
     from collectors.bse.client import BSEClient
-    from nse_history_backfill import NSEClient
+    from nse_history_backfill import NseHistory as NSEClient
     d = _read(r2, 'clean/current/deals.parquet')
     d['day'] = pd.to_datetime(d['date']).dt.date
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
@@ -242,4 +242,97 @@ def funds(r2, seed: int) -> int:
             if len(say) > 6:
                 print('     and', len(say) - 6, 'more')
     print('\n==', dict(total))
+    return 0
+
+
+# --- offers -----------------------------------------------------------------------------------------------------------
+
+OFFER_WORDS = {'buyback': r'buy[\s-]*back', 'qip': r'\bqip\b|qualified institution', 'takeover': r'open offer|detailed public statement|letter of offer.{0,60}takeover|\bSAST\b.{0,40}offer',
+               'rights': r'rights issue|rights entitlement|issue of .{0,40}rights basis', 'delisting': r'(?:voluntary )?delisting offer|delisting of (?:the )?equity'}
+TELLS = re.compile(r'(?:rs\.?|inr|₹|rupees)\s*[\d,]+|record date|floor price|offer price|issue price|not exceeding|up\s*to [\d,]{5,}|maximum|tender|stock exchange mechanism|open market|clos(?:e|ing|ure)', re.I)
+HIDE = [(re.compile(r'\b[A-Z]{5}\d{4}[A-Z]\b'), '<pan>'), (re.compile(r'\S+@\S+'), '<mail>'), (re.compile(r'(?:\+91|\b0\d{2,4})[\s-]?\d[\d\s-]{6,}'), '<phone>'),
+        (re.compile(r'\b(?:mr|mrs|ms|dr|shri|smt)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*){0,3}', re.I), '<name>'), (re.compile(r'\bDIN\b[\s:.-]*\d+', re.I), '<din>')]
+
+
+def tells(text: str, n: int = 9) -> list[str]:
+    """The sentences of a filing that hold its terms, without people, phone or tax numbers."""
+    t, out = re.sub(r'\s+', ' ', text), []
+    for s in re.split(r'(?<=[a-z\)])\.\s+(?=[A-Z])|;\s', t):
+        if len(TELLS.findall(s)) >= 2 and re.search(r'\d', s):
+            for rx, w in HIDE:
+                s = rx.sub(w, s)
+            out.append((len(set(x.lower()[:6] for x in TELLS.findall(s))), s.strip()[:330]))
+    keep = sorted(range(len(out)), key=lambda i: -out[i][0])[:n]
+    return [out[i][1] for i in sorted(keep)]
+
+
+def offers(r2, seed: int) -> int:
+    """For a reader: the terms as each filing gives them, first; our answers after all of them; then every company whose announcements of
+    90 days speak of an offer no table of ours has."""
+    import time
+
+    import fitz
+    from announcement_sample import download
+    co = _read(r2, 'clean/current/coming_offers.parquet')
+    co['d'] = pd.to_datetime(co['announced_on'])
+    part = {1: co[~co['state'].isin(['over', 'dropped'])], 2: co[co['state'].isin(['over', 'dropped'])].iloc[:30], 3: co[co['state'].isin(['over', 'dropped'])].iloc[30:]}.get(seed)
+    if part is not None:
+        for r in part.to_dict('records'):
+            print(f"\n## {r['symbol']} {r['kind']} filed {str(r['filed_on'])[:10]}")
+            try:
+                pdf = fitz.open(stream=download(r['file_url']), filetype='pdf')
+                text = ' '.join(pg.get_text() for pg in pdf)
+                print(f'{len(pdf)} pages, {len(text)} letters')
+                for s in tells(text):
+                    print('  -', s)
+            except Exception as exc:  # noqa: BLE001
+                print('  not read:', type(exc).__name__, str(exc)[:80])
+            time.sleep(1.5)
+        print('\n\n===== OURS')
+        pd.set_option('display.width', 260); pd.set_option('display.max_rows', 200); pd.set_option('display.max_columns', 30)
+        print(part[['symbol', 'kind', 'state', 'route', 'announced_on', 'price', 'max_price', 'shares', 'amount', 'record_date', 'last_day_to_buy', 'floor_price', 'issue_price', 'ended_on']].to_string(index=False))
+        return 0
+    # seed 9: NSE's own list of tenders now, and the announcements of offers no table has
+    from collectors.nse_events.client import NSEClient
+    nse, t = NSEClient(), _read(r2, 'clean/current/tenders.parquet')
+    for what, rows in (('active', nse.tender_offers_active()), ('past', nse.tender_offers_past())):
+        print(what, len(rows), 'on NSE; the first as sent:', {k: str(v)[:40] for k, v in (rows[0] if rows else {}).items() if not isinstance(v, (list, dict))})
+        n = Counter()
+        for r in rows:
+            vals = [str(v) for v in r.values()]
+            x = t[t['symbol'].astype(str).eq(str(r.get('symbol')).strip())]
+            want = {'price': _num(re.sub(r'(?i)rs\.?', '', str(r.get('band') or r.get('floorPrice') or ''))), 'size': _num(r.get('issueSize')), 'tendered': _num(r.get('totQty'))}
+            days = {pd.to_datetime(v, errors='coerce', dayfirst=True) for v in vals if re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{4}', v)}
+            hit = [q for q in x.to_dict('records') if pd.Timestamp(q['offer_close']).normalize() in {d.normalize() for d in days if d == d}] if len(x) and len(days) else []
+            bad = [k for k, c in (('price', 'offer_price'), ('size', 'shares_sought'), ('tendered', 'shares_tendered')) if hit and want[k] is not None and _num(hit[0].get(c)) is not None and abs(_num(hit[0][c]) - want[k]) > .01]
+            n['not with us' if not hit else 'differs' if bad else 'right'] += 1
+            if not hit or bad:
+                recent = any(d >= pd.Timestamp(2025, 10, 1) for d in days if d == d)
+                n['of them since Oct 2025'] += recent
+                if recent:
+                    print('   ', r.get('symbol'), sorted(str(d)[:10] for d in days if d == d), want, 'ours:', [(str(q['offer_close'])[:10], q.get('offer_price'), q.get('shares_sought'), q.get('shares_tendered')) for q in x.to_dict('records')][:3], bad)
+        print('   ', dict(n))
+    sec = _read(r2, 'clean/current/securities.parquet')
+    code = {re.sub(r'\.0$', '', str(b)): s for b, s in zip(sec['bse_code'], sec['nse_symbol']) if b == b and isinstance(s, str)}
+    cols = {'buyback': {'coming_offers', 'buybacks', 'tenders'}, 'qip': {'coming_offers', 'qip'}, 'takeover': {'tenders'}, 'rights': {'rights'}, 'delisting': {'tenders'}}
+    have = {k: {str(s).upper() for name in v for s in _read(r2, f'clean/current/{name}.parquet')['symbol']} for k, v in cols.items()}
+    said = defaultdict(list)
+    for m in ('2026-10', '2026-11', '2026-12'):
+        for ex in ('nse', 'bse'):
+            a = _read(r2, f'archive/announcements/{ex}/year={m[:4]}/month={m[5:]}.parquet')
+            sym = a['symbol'] if ex == 'nse' else a['bse_code'].astype(str).map(lambda b: code.get(b, b))
+            text = a['subject'].fillna('').astype(str) + ' ' + a[[c for c in ('text', 'headline') if c in a][0]].fillna('').astype(str)
+            for kind, rx in OFFER_WORDS.items():
+                for i in a.index[text.str.contains(rx, case=False, regex=True)]:
+                    said[(kind, str(sym[i]).upper())].append((str(a.at[i, 'broadcast_at'])[:10], ex, text[i]))
+    for kind in OFFER_WORDS:
+        who_ = [s for k, s in said if k == kind]
+        miss = [s for s in who_ if s not in have[kind]]
+        print(f'\n== {kind}: {len(who_)} companies speak of one in Oct-Dec 2026, {len(who_) - len(miss)} in our tables, {len(miss)} not')
+        for s in sorted(miss, key=lambda s: -len(said[(kind, s)]))[:70]:
+            x = said[(kind, s)]
+            one = re.sub(r'\s+', ' ', x[-1][2])
+            for rx, w in HIDE:
+                one = rx.sub(w, one)
+            print(f'   {s} {len(x)}x last {x[-1][0]} {x[-1][1]}: {one[:170]}')
     return 0
