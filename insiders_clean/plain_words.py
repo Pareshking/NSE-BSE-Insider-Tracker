@@ -119,9 +119,13 @@ KEEP = {'LLP', 'HUF', 'SBI', 'LIC', 'HDFC', 'ICICI', 'UTI', 'DSP', 'BNP', 'JM', 
         'HSBC', 'PGIM', 'IDFC', 'IIFL', 'USA', 'UK', 'UAE', 'GQG', 'BOFA', 'IFC', 'IDBI', 'NTPC', 'ONGC', 'REC', 'IRFC'}
 
 
+# a company's registration number (U65923MH2010PTC202488) or a tax number (five letters, four figures, a letter) typed into the name's own box
+NUMBER_IN_NAME = re.compile(r'(?i)[\s,(:-]*(?:\b(?:cin|pan)\b[\s:.-]*(?:no\b[\s:.-]*)?)?\b(?:[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{5}\d{4}[A-Z])\b\s*\)?')
+
+
 def person(name, n: int = 44) -> str:
-    """A name as filed, out of capitals and with Limited shortened."""
-    s = re.sub(r'(?i)\bprivate(?=(ltd|limited)\b)', 'Private ', ' '.join(str(name or '').split()))
+    """A name as filed, without a registration or tax number typed after it, out of capitals and with Limited shortened."""
+    s = re.sub(r'(?i)\bprivate(?=(ltd|limited)\b)', 'Private ', ' '.join(NUMBER_IN_NAME.sub(' ', str(name or '')).split()))
     if s.isupper() or s.islower():
         s = ' '.join(w if w.strip('.,()').upper() in KEEP and w.isupper() else w.title() for w in s.split())
     for a, b in (('Private Limited', 'Pvt Ltd'), ('Private Ltd', 'Pvt Ltd'), ('Pvt. Ltd.', 'Pvt Ltd'), ('Limited', 'Ltd')):

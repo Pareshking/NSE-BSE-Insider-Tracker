@@ -372,3 +372,19 @@ def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
     assert a['right'].endswith('bought') and a['a'].startswith('Valued at today') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
     assert g['right'].endswith('sold') and g['warn']
     assert 'Owner Person' in a['mid'] and 'about ₹' in a['mid'] and ' at ₹' not in a['mid'] and 'tg sell' in g['mid']   # no price in the letter, so none is shown
+
+
+def test_a_number_typed_into_a_name_is_not_shown():
+    from insiders_clean import plain_words as w
+    assert w.person('Boon Investment and Trading Company Private Limited U65923MH2010PTC202488', 110) == 'Boon Investment and Trading Company Pvt Ltd'
+    assert w.person('SOME HOLDER (PAN: ABCDE1234F)') == w.person('SOME HOLDER - ABCDE1234F') == 'Some Holder'
+    assert w.person('Pan Asia Trust 2019') == 'Pan Asia Trust 2019'
+
+
+def test_an_offer_inside_its_planned_days_is_not_said_to_have_passed():
+    from screens.plain import takeovers as tk
+    r = lambda a, b: {'opens': a, 'closes': b, 'dates_firm': False, 'stage': 'draft'}  # noqa: E731
+    ref = pd.Timestamp('2027-01-01')
+    assert tk._dates(r('2026-12-24', '2027-01-07'), ref) == 'was planned 24 Dec to 7 Jan, no opening notice found yet: ask your broker'
+    assert 'have passed' in tk._dates(r('2026-12-14', '2026-12-28'), ref)
+    assert 'can move' in tk._dates(r('2027-01-15', '2027-01-29'), ref)
