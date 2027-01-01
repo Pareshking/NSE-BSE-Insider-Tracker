@@ -33,6 +33,15 @@ def insider_rows(r2):
         out = roles(df, report)
         got['raw'] = out.copy()
         return out
+    from insiders_clean.report import Report
+    real_removed, got['why'] = Report.removed, {}
+
+    def removed(self, table, reason, ids):
+        ids = list(ids)
+        if table == 'insider_trades':
+            got['why'].update({str(i): reason for i in ids})
+        return real_removed(self, table, reason, ids)
+    Report.removed = removed
     pipeline.clean_insider, insider._fill_missing_roles = keep_all, before
     cw.r2_client = lambda: clean_trial.ReadOnly(r2)
     try:
@@ -40,7 +49,8 @@ def insider_rows(r2):
     except Done:
         pass
     finally:
-        pipeline.clean_insider, insider._fill_missing_roles = real, roles
+        pipeline.clean_insider, insider._fill_missing_roles, Report.removed = real, roles, real_removed
+    got['rows'].attrs['why'] = got['why']
     return got['rows'], got['raw']
 
 
@@ -337,7 +347,7 @@ def filings(r2) -> int:
         print(f.get('symbol'), f.get('broadcastDateTime'), 'file' if f.get('xmlFileName') else 'NO FILE', 'held' if f.get('xmlFileName') in have else 'not held', [(x['type'], x['q'], x['mode']) for x in got[a] or []][:3])
     by, sby, rby = ({k: g for k, g in d.groupby(d['app_id'].astype('string'))} for d in (raw, site, rows))
     ssym, rsym = ({k: g for k, g in d.groupby(d['symbol'].astype('string'))} for d in (site, rows))
-    got_list = lambda a: [listed[a].get(k) for k in ('broadcastDateTime', 'revisionFlag', 'remarks', 'prevAppId')]    # noqa: E731
+    why_ = rows.attrs['why']
     c, bad = Counter(), []
     for a, tr in got.items():
         for x in tr or []:
@@ -355,11 +365,11 @@ def filings(r2) -> int:
                     c['left out: ' + str(h['flags'].iloc[0] or h['kind'].iloc[0])] += 1; continue
                 sym, day = str(g['symbol'].iloc[0]), str(D(pd.Series([x['day']]))[0])[:10]
                 near = lambda d, k: d is not None and len(d) and bool(((N(d['quantity']) - x['q']).abs().le(.5) & d['trade_date_to'].astype(str).str[:10].eq(day)).any()) and k    # noqa: E731
-                why = near(ssym.get(sym), 'on the site from another filing of the same trade') or near(rsym.get(sym), 'left out, from another filing of the same trade')
-                if not why:
-                    why = 'pledge' if 'pledge' in x['type'].lower() else f"removed early: {x['inst']}" if 'equity' not in x['inst'].lower() else 'NOT EXPLAINED'
-                    if why == 'NOT EXPLAINED':
-                        bad.insert(0, (sym, x['type'], x['q'], x['mode'], x['day'], 'NOT EXPLAINED', x['v'], [x['before'], x['after']], str(got_list(a))))
+                rsn = next((why_[i] for i in m['source_id'].astype(str) if i in why_), None)
+                twin = near(ssym.get(sym), 'on the site from another filing of the same trade')
+                why = f'{rsn}: {twin}' if rsn and twin else twin or (f'removed: {rsn}' if rsn else None) or near(rsym.get(sym), 'left out, from another filing of the same trade') or 'NOT EXPLAINED'
+                if why == 'NOT EXPLAINED' or rsn in ('superseded_by_revision', 'superseded_by_revision_marker', 'refiled_with_other_holdings'):
+                    bad.insert(0, (sym, a, x['type'], x['q'], x['mode'], x['day'], why, x['v'], [x['before'], x['after']]))
                 c[why] += 1
                 continue
             kind = x['type'].lower()
@@ -382,6 +392,6 @@ def filings(r2) -> int:
                 bad.append((r['symbol'], x['type'], x['q'], x['mode'], x['day'], ' '.join(wrong), [x['v'], x['before'], x['after']], [r['value_filed'], r['holding_before'], r['holding_after'], r['side'], str(r['trade_date_to'])[:10], r['value_repair']]))
     print('\n== every transaction in the filings themselves:', sum(c.values()))
     print(pd.Series(c).sort_values(ascending=False).to_string())
-    for b in bad[:110]:
+    for b in bad[:150]:
         print(b)
     return 0

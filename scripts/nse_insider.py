@@ -70,7 +70,9 @@ CACHE_KEY = 'cache/nse_insider/parsed_filings.json'
 # immediately re-fetched when the window edge moves past it day to day.
 CACHE_RETENTION_DAYS = LOOKBACK + 30
 
-TAG_RE = re.compile(r'<in-bse-co:([A-Za-z0-9]+)[^>]*>([^<]*)</in-bse-co:\1>')
+TAG_RE = re.compile(r'<in-bse-co:([A-Za-z0-9]+)([^>]*)>([^<]*)</in-bse-co:\1>')
+CONTEXT = re.compile(r'contextRef="([^"]+)"')
+SHARES_TAG = 'SecuritiesAcquiredOrDisposedNumberOfSecurity'
 
 session = requests.Session()
 session.headers.update({'User-Agent': UA, 'Accept': 'application/json, text/plain, */*'})
@@ -107,12 +109,19 @@ def parse_broadcast_date(v):
 
 
 def parse_disclosures(xml_text):
-    """Split a filing's flat XBRL tag stream into per-person disclosure records."""
+    """Split a filing's flat XBRL tag stream into per-person disclosure records. A record starts at its type of security. A file can leave that
+    out of its second trade: until 1 Jan 2027 the second then wrote over the first (Paradeep Phosphates, 19 Aug 2026: a release of 4 crore pledged
+    shares lost), so a second number of shares in another context starts a record too."""
     tags = TAG_RE.findall(xml_text)
     company = filing_date = None
-    records, current = [], None
-    for name, val in tags:
-        val = val.strip()
+    records, current, at = [], None, None
+    own: dict = {}      # the fields of each context, for the trades whose record has to be made from them
+    for name, attrs, val in tags:
+        m = CONTEXT.search(attrs)
+        own.setdefault(m[1] if m else None, {})[name] = val.strip()
+    for name, attrs, val in tags:
+        val, m = val.strip(), CONTEXT.search(attrs)
+        ctx = m[1] if m else None
         if name == 'NameOfTheCompany' and company is None:
             company = val
         elif name == 'DateOfFiling' and filing_date is None:

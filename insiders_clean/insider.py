@@ -639,7 +639,10 @@ def _refiled_with_other_holdings(order: pd.DataFrame, key_cols: list[str]) -> pd
         before, after = set(g['holding_before'].dropna()), set(g['holding_after'].dropna())
         if before & after:
             continue   # tranches: one row starts where another ended
-        out.extend(g.index[1:])
+        # two rows of ONE filing are two trades, never a filing and its repeat (SRD, 16 Dec 2026: 3,600 shares bought twice that day at one
+        # price, the second left out; audit, 1 Jan 2027): only an earlier filing's rows go
+        app = g['app_id'].astype('string').fillna('') if 'app_id' in g else pd.Series('', index=g.index)
+        out.extend(i for i in g.index[1:] if not app[i] or app[i] != app.iloc[0])
     return pd.Index(out)
 
 
@@ -729,7 +732,12 @@ def _superseded_by_marker(d: pd.DataFrame) -> tuple[pd.Index, dict]:
         if len(apps) != 1:
             out['ambiguous'] += len(g)
             continue
-        hit = pool.index[pool['app_id'].fillna('') == apps[0]]
+        hit = pool[pool['app_id'].fillna('') == apps[0]]
+        # a row that ends where the new filing's begins came before it: a trade of its own, not the one corrected (Super Spinning, 30 and 31 Dec
+        # 2026: 1,19,931 shares bought to 5,79,715, then 5,424 from 5,79,735; audit, 1 Jan 2027)
+        starts, sizes = list(pd.to_numeric(g['holding_before'], errors='coerce').dropna()), set(g['quantity'].dropna())
+        led_up = [any(abs(a - b) <= max(1, .001 * q) for b in starts) and q not in sizes for a, q in zip(pd.to_numeric(hit['holding_after'], errors='coerce'), pd.to_numeric(hit['quantity'], errors='coerce'))]
+        hit = hit.index[~pd.array(led_up, dtype=bool)] if len(hit) else hit.index
         removed.update(hit)
         out['replaced_rows'] += len(hit)
     return pd.Index(sorted(removed)), out
