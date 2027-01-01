@@ -20,7 +20,7 @@ import unicodedata
 import pandas as pd
 
 FEWEST = 1000        # a smaller count is a face value ("2 each fully paid-up equity shares": DCW, Oct 2026)
-VERSION = 2          # raise it when the reading changes: every filing in the window is then read again
+VERSION = 3          # raise it when the reading changes: every filing in the window is then read again
 HAND_IN_DAYS = 9    # trading days: a tender opens within 4 of its record date and stays open 5 (SEBI buyback rules, 2018 as amended); none is called open after this
 WINDOW_DAYS = 200    # an approval can wait two months for a postal ballot, and buying from the market then runs up to 66 trading days
 QIP_DAYS = 14        # a QIP closes within days; one with no closing filed after this is no longer called open
@@ -45,7 +45,7 @@ QIP_SKIP = re.compile(r'newspaper|press release|in-principle|allotment', re.I)
 CHANGED = re.compile(r'addendum|corrigendum', re.I)   # a change to the offer: always read
 RECORD = re.compile(r'record date for the purpose of buy[\s-]*back\s+is\s+(\d{1,2}-[A-Za-z]{3}-\d{4})', re.I)
 
-CUR = r'(?:₹|Rs\.?|INR|Rupees|[z~`?])'
+CUR = r'(?:₹|Rs\.?|INR|Rupees|[z~`?]|\b[xX](?= ?\d))'   # a scan gives the rupee sign as z, ~ or X ('X 1,547.18': Manorama, 29 Jun 2026)
 NUM = r'(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|,\w|, \d)'   # a scan's '40,00,G0,000' is no number
 MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
 DAY = rf'((?:{MONTHS})\s+\d{{1,2}},?\s*\d{{4}}|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{MONTHS}),?\s*\d{{4}}|\d{{1,2}}[/-]\d{{1,2}}[/-]\d{{4}})'
@@ -88,13 +88,19 @@ def read_buyback(text) -> dict:
     m = re.search(rf'(?:fixed|record date (?:is|shall be|as|for)|purpose of buy[\s-]*back is)[^.]{{0,40}}?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?,?\s*{DAY}[^.]{{0,60}}', t, re.I)
     if m and re.search('record date', t[max(0, m.start() - 60):m.end() + 60], re.I):
         out['record_date'] = _day(m[1])
+    if out['record_date'] is None:   # 'the Record Date for determining the entitlement and names of the equity shareholders ... shall be October 9, 2026' (TCI)
+        m = re.search(rf'record date for (?:determining|the purpose|ascertaining)[^.]{{0,220}}?\b(?:shall be|is|will be|as)\s+(?:\w+day,?\s*)?{DAY}', t, re.I)
+        out['record_date'] = _day(m[1]) if m else None
     # "shall not withdraw the buyback" is in every filing: only a decision counts
     if re.search(r'no further actions? (?:shall |will )?be taken|terms of the buy[\s-]*back be revisited|(?:decided|resolved|approved)[^.]{0,60}(?:withdraw|cancel|not to proceed)[^.]{0,40}buy[\s-]*back', t, re.I):
         return {**out, 'says': 'dropped', 'record_date': None}
     # the board may raise the price until the day before the record date (Jyothy Labs, 9 Nov 2026: 215 to 240)
     m = re.search(rf'(?:increase[sd]?|revis(?:ed|ion))[^.₹]{{0,80}}?(?:from\s*)?{CUR}\s*{NUM}\s*(?:/-)?\s*(?:\([^)]*\)\s*)?(?:per (?:equity )?share\s*)?to\s*{CUR}\s*{NUM}', t, re.I)
     if m and 'price' in t[max(0, m.start() - 60):m.end()].lower() and _n(m[2]) > _n(m[1]):
-        return {**out, 'says': 'raised', 'price': _n(m[2])}
+        # the letter may restate the offer at its new price: 'BUYBACK UP TO 61,25,000 ... AT A PRICE OF ₹ 240' (Jyothy Labs)
+        n = re.search(rf'up ?to\s+{NUM}\s*(?:\([^)]*\))?[^.₹]{{0,160}}?shares.{{0,200}}?price of\s*{CUR}\s*{NUM}', t, re.I)
+        count = _n(n[1]) if n and _n(n[2]) == _n(m[2]) and _n(n[1]) >= FEWEST else None
+        return {**out, 'says': 'raised', 'price': _n(m[2]), 'shares': count}
     route = 'market' if re.search(r'open market', t, re.I) else 'tender' if re.search(r'tender offer|proportionate basis', t, re.I) else None
     ceil = _money(t, r'price\s*(?:\([^)]*\)\s*)?not exceeding')
     price = _money(t, r'price\s*(?:\([^)]*\)\s*)?(?:of|being|shall be|at|is)') if ceil is None else None
@@ -116,6 +122,8 @@ def read_buyback(text) -> dict:
         return {**out, 'says': 'approved' if said else 'nothing', 'route': route, 'amount': amount, 'reason': 'its price was not found in the text' if said else None}
     if amount is None and (shares is None or route is None) and route != 'market':   # a letter that names the price only, or a subsidiary buying from its parent (Digicontent, 28 Sep 2026)
         return {**out, 'price': price, 'max_price': ceil}
+    if route == 'market' and price:   # bought at the market's price: a price named there is the most it may pay (SIS, 29 Jun 2026)
+        price, ceil = None, price
     bad = None
     if not (amount and shares):
         pct = None   # a percentage that nothing confirms may be the law's 25% limit (DCW, Oct 2026)
@@ -216,11 +224,32 @@ def _has(v) -> bool:
     return v is not None and not (isinstance(v, float) and v != v) and v is not pd.NaT
 
 
-def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFrame:
+def record_dates(table: pd.DataFrame, lists) -> tuple[pd.DataFrame, dict]:
+    """The exchanges' own lists of record dates ('Buy Back' in `actions` and `coming_actions`) beside the letters': a date no letter gave is filled
+    in, and where the two differ the exchange's stands (a tender's record date was blank for 4 of 25, blind sample, 1 Jan 2027)."""
+    n = {'filled': [], 'changed': []}
+    lists = [x for x in lists if x is not None and len(x)]
+    if not len(table) or not lists:
+        return table, n
+    a = pd.concat([x.reindex(columns=['symbol', 'isin', 'subject', 'record_date', 'ex_date']) for x in lists], ignore_index=True)
+    a = a[a['subject'].fillna('').astype(str).str.contains(BUYBACK)]
+    a['day'] = pd.to_datetime(a['record_date'], errors='coerce').fillna(pd.to_datetime(a['ex_date'], errors='coerce')).dt.normalize()
+    table = table.copy()
+    for i, r in table[table['kind'].eq('buyback') & ~table['route'].eq('market')].iterrows():
+        last = r['ended_on'] if pd.notna(r['ended_on']) else pd.Timestamp.max
+        d = a.loc[(a['symbol'].eq(r['symbol']) | a['isin'].eq(r['isin'])) & a['day'].gt(r['announced_on']) & a['day'].le(last), 'day']
+        if len(d) and d.min() != r['record_date']:
+            n['filled' if pd.isna(r['record_date']) else 'changed'].append(f"{r['symbol']} {d.min():%Y-%m-%d}")
+            table.at[i, 'record_date'] = d.min()
+    return table, n
+
+
+def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=(), lists=()) -> pd.DataFrame:
     """One row an offer. state: 'coming' (approved, and no record date yet or one that has not passed), 'buying'
     (from the market, its public announcement is out), 'hand_in' (the record date has passed and holders can give in their shares, now or
     within days), 'open' (a QIP),
-    'over' or 'dropped'. A filing that could not be read still makes a row, `read` False with the reason."""
+    'over' or 'dropped'. A filing that could not be read still makes a row, `read` False with the reason. `lists`: the exchanges' lists of
+    record dates (`record_dates`), whose counts are in the table's `attrs`."""
     a = recent(ann, today)
     got = {r['event_id']: r for r in reads.to_dict('records')} if reads is not None and len(reads) else {}
     today = pd.Timestamp(today).normalize()
@@ -250,7 +279,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                     cur = None
                     continue
                 if cur and rd is not None and rd['status'] == 'ok' and rd['says'] == 'raised':   # fewer shares at a higher price: the old count is wrong now
-                    cur.update({'max_price' if cur.get('route') == 'market' else 'price': rd['price']}, shares=None, pct_of_company=None, file_url=r['file_url'])
+                    cur.update({'max_price' if cur.get('route') == 'market' else 'price': rd['price']}, shares=rd.get('shares') if _has(rd.get('shares')) else None, pct_of_company=None, file_url=r['file_url'])
                 fresh = rd is not None and rd['status'] == 'ok' and rd['says'] == 'approved'
                 unread = rd is not None and rd['status'] != 'ok' and re.search(TOLD, r['said'])
                 if fresh or unread or rec is not None:
@@ -307,6 +336,8 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
     for k in ('price', 'max_price', 'shares', 'amount', 'pct_of_company', 'floor_price', 'max_discount', 'issue_price'):
         x[k] = pd.to_numeric(x[k], errors='coerce')
     x['shares'] = x['shares'].where(x['shares'] >= FEWEST)   # readings saved before the rule
+    x, given = record_dates(x, lists)
+    x.attrs['record_dates'] = given
     x['last_day_to_buy'] = pd.to_datetime([last_buying_day(d, closed) for d in x['record_date']])
     x['last_day_to_buy'] = x['last_day_to_buy'].where(x['kind'].eq('buyback') & ~x['route'].eq('market'))
     open_ = x['state'].isna()

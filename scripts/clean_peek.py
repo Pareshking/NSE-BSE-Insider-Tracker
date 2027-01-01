@@ -1543,6 +1543,9 @@ def main() -> int:
     if syms and syms[0].startswith('CROSS_CHECK'):   # the site's own tables set side by side (1 Jan 2027)
         import cross_check_run
         return cross_check_run.peek(r2, [x.lower() for x in syms[0].split(':')[1:]])
+    if syms and syms[0].startswith(('BLIND_DEALS', 'BLIND_FUNDS', 'BLIND_OFFERS', 'BLIND_PARTLY')):   # whole days and whole files drawn at random (1 Jan 2027)
+        import blind_wide
+        return getattr(blind_wide, syms[0].split(':')[0][6:].lower())(r2, int((syms[0].split(':') + ['1'])[1]))
     if syms and syms[0].startswith('BLIND'):   # random rows against the filing itself (1 Jan 2027)
         import blind_sample
         return blind_sample.run(r2, int((syms[0].split(':') + ['1'])[1]))

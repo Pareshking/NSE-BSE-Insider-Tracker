@@ -2108,6 +2108,81 @@ def one_basis(h: pd.DataFrame, sc: pd.DataFrame | None, houses: set) -> tuple[pd
     return out[0], out[1]
 
 
+PARTLY_PAID = re.compile(r'^IN9[A-Z0-9]{4}01')
+
+
+def partly_paid_rows(lines: pd.DataFrame, names: dict | None = None) -> pd.DataFrame:
+    """Scheme rows (`SCHEME_COLS`) of the partly paid shares (IN9..., Airtel's and Adani Enterprises' rights issues) in every stored line of the
+    fund files (archive/mf_lines). `is_equity` leaves them out, so the houses' scheme and house archives never had them. Two versions of one
+    file give a scheme's line twice: one file's figure is kept. `names`: {house key: its name}, as `scheme_key` takes it."""
+    cols = [*SCHEME_COLS, 'issuer']
+    if lines is None or not len(lines):
+        return pd.DataFrame(columns=cols)
+    q = pd.to_numeric(lines['quantity'], errors='coerce')
+    x = lines[lines['isin'].fillna('').astype(str).str.match(PARTLY_PAID) & lines['row_type'].eq('holding') & q.gt(0)]
+    if not len(x):
+        return pd.DataFrame(columns=cols)
+    x = x.assign(scheme_key=[scheme_key(s, (names or {}).get(a)) for s, a in zip(x['scheme'], x['amc'])], passive=is_passive(x['scheme']))
+    k = ['amc', 'month', 'scheme_key', 'isin']
+    x = x.groupby([*k, 'blob_sha256'], sort=True).agg(scheme=('scheme', 'first'), name=('name', 'first'), shares=('quantity', 'sum'), value_lakh=('value_lakh', 'sum'), passive=('passive', 'max')).reset_index()
+    x = x.drop_duplicates(k, keep='last')
+    return x.assign(issuer=x['isin'].str[3:7])[cols].reset_index(drop=True)
+
+
+def add_partly_paid(h: pd.DataFrame, sc: pd.DataFrame | None, rows: pd.DataFrame, lines_read: set) -> tuple[pd.DataFrame, pd.DataFrame | None, dict]:
+    """House and scheme rows with each house's partly paid shares added to the same company's ordinary ones: one share is one share, and the
+    day it is paid up it becomes an ordinary one, which read as a purchase (Airtel, March 2026: 5.3 crore shares, Rs 8,000 Cr). Each is valued at
+    the ordinary share's month-end price, not the lower filed one (the money still owed is the difference), or the price worked out from value over
+    shares would be too low for every house (Fusion Finance: by a fifth). Done before the hedges are taken off, so an arbitrage scheme's are hedged with the rest. A house is left as it was when a month of its is not in the line
+    archive (`lines_read`: {(house, month)}), so no month is set beside one counted another way."""
+    rep = {'added': {}, 'left_out': [], 'no_ordinary_share': []}
+    if rows is None or not len(rows):
+        return h, sc, rep
+    lack = {a for a, m in set(zip(h['amc'], h['month'])) if (a, m) not in lines_read}
+    rep['left_out'] = sorted(lack & set(rows['amc']))
+    rows = rows[~rows['amc'].isin(lack) & pd.MultiIndex.from_frame(rows[['amc', 'month']]).isin(pd.MultiIndex.from_frame(h[['amc', 'month']].drop_duplicates()))]
+    eq = h[is_equity(h['isin'])].assign(issuer=lambda d: d['isin'].str[3:7])
+    now = eq.groupby(['month', 'issuer', 'isin'])['amc'].nunique().reset_index().sort_values('amc').drop_duplicates(['month', 'issuer'], keep='last')   # the ISIN most houses used that month-end
+    to = dict(zip(zip(now['month'], now['issuer']), now['isin']))
+    rows = rows.assign(isin=[to.get(k) for k in zip(rows['month'], rows['issuer'])])
+    rep['no_ordinary_share'] = sorted({f'{m} {i}' for m, i, x in zip(rows['month'], rows['issuer'], rows['isin']) if x is None})
+    rows = rows[rows['isin'].notna()]
+    if not len(rows):
+        return h, sc, rep
+    h = h.copy()
+    if 'value_lakh' in h:
+        v = h[h['value_lakh'].gt(0) & h['shares'].gt(0)].groupby(['month', 'isin'])[['value_lakh', 'shares']].sum()
+        px = (v['value_lakh'] / v['shares']).reindex(pd.MultiIndex.from_frame(rows[['month', 'isin']])).to_numpy()
+        rows = rows.assign(value_lakh=(rows['shares'] * px).fillna(rows['value_lakh']))
+    rep['added'] = {f'{i} {m}': float(round(v)) for (i, m), v in rows.groupby(['isin', 'month'])['shares'].sum().items()}
+    passive = rows['passive'].astype(bool)
+    g = rows.assign(active_shares=rows['shares'].where(~passive, 0.0), _act=rows['scheme_key'].where(~passive)).groupby(['amc', 'month', 'isin'], sort=False).agg(
+        name=('name', 'first'), shares=('shares', 'sum'), active_shares=('active_shares', 'sum'), value_lakh=('value_lakh', 'sum'), schemes=('scheme_key', 'nunique'), active_schemes=('_act', 'nunique')).reset_index()
+    kind = h.drop_duplicates('amc').set_index('amc')['kind'] if 'kind' in h else None
+    both = h.merge(g, on=['amc', 'month', 'isin'], how='left', suffixes=('', '_pp'))
+    have = both['shares_pp'].notna().to_numpy()
+    for c in ('shares', 'active_shares', 'value_lakh'):
+        if c in h:
+            h[c] = (pd.to_numeric(both[c], errors='coerce') + both[c + '_pp'].fillna(0.0)).to_numpy()
+    if sc is not None and len(sc):   # the schemes that hold it in either form, counted once
+        k = ['amc', 'month', 'scheme_key', 'isin']
+        t = rows.groupby(k, sort=False).agg(scheme=('scheme', 'first'), name=('name', 'first'), shares=('shares', 'sum'), value_lakh=('value_lakh', 'sum'), passive=('passive', 'max')).reset_index()
+        m = sc.merge(t[[*k, 'shares', 'value_lakh']], on=k, how='left', suffixes=('', '_pp'))
+        sc = sc.assign(shares=(m['shares'] + m['shares_pp'].fillna(0.0)).to_numpy(), value_lakh=(m['value_lakh'] + m['value_lakh_pp'].fillna(0.0)).to_numpy())
+        fresh = t[~pd.MultiIndex.from_frame(t[k]).isin(pd.MultiIndex.from_frame(sc[k]))]
+        sc = pd.concat([sc, fresh.reindex(columns=sc.columns)], ignore_index=True) if len(fresh) else sc
+        n = fresh.assign(_a=fresh['scheme_key'].where(~fresh['passive'].astype(bool))).groupby(['amc', 'month', 'isin']).agg(s=('scheme_key', 'nunique'), a=('_a', 'nunique'))
+        at = n.reindex(pd.MultiIndex.from_frame(h[['amc', 'month', 'isin']])).fillna(0)
+        for c, v in (('schemes', at['s']), ('active_schemes', at['a'])):
+            if c in h:
+                h[c] = h[c] + v.to_numpy().astype(int) * have
+    new = g[~pd.MultiIndex.from_frame(g[['amc', 'month', 'isin']]).isin(pd.MultiIndex.from_frame(h[['amc', 'month', 'isin']]))]
+    if len(new):
+        new = new.assign(kind=new['amc'].map(kind)) if kind is not None else new
+        h = pd.concat([h, new.reindex(columns=h.columns)], ignore_index=True)
+    return h, sc, rep
+
+
 def net_hedges(h: pd.DataFrame, sc: pd.DataFrame | None, hg: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     """Holdings and scheme rows with each scheme's short futures taken off (`hedge_rows`): `shares` and `active_shares`
     (active schemes' hedges only) net, the filed figures kept as `shares_gross` and `active_gross`, and `hedged`

@@ -385,7 +385,7 @@ def offers():
                 body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
             if e['soon'] or e['hand'] or e['buying'] or e['sale']:
                 body += p.note('From each company’s own filing on NSE, or on BSE where it files only there.')
-            body += p.note('Takeovers and delistings come from NSE’s list of last night: one that opened this morning, or that is on BSE only, is not here yet.')
+            body += p.note('Not here: most takeover offers. We have only NSE’s list, and an offer joins it on the day it opens. One that is announced and not yet open, or on BSE only, is missing: 64 of the 70 companies with takeover filings in the last quarter of 2026. Delistings and most BSE-only rights issues are missing the same way.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)

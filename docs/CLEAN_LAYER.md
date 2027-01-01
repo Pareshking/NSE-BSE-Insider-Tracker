@@ -744,7 +744,7 @@ own reasons: the value field holding one share's price (`value_filed_as_price_pe
 face value, Rs 1-10 (`valued_at_face_value`). The 2% and 20% tolerances stay.
 
 ## One share code and one time form (28 Dec 2026)
-- A split gives a company a new ISIN with the same first nine characters. A row on the old one goes to the new one when the old one has no market cap and exactly one other of the line has (`SecurityMaster.now`). Partly paid lines (IN9...) in the depository trades go to the company's ordinary share. A fund's holding keeps the ISIN of its month-end; the month-on-month change bridges the split.
+- A split gives a company a new ISIN with the same first nine characters. A row on the old one goes to the new one when the old one has no market cap and exactly one other of the line has (`SecurityMaster.now`). Partly paid lines (IN9...) in the depository trades go to the company's ordinary share. A fund's holding keeps the ISIN of its month-end; the month-on-month change bridges the split. Partly paid shares in the fund files are added to the ordinary ones, valued at the ordinary share's price (`mf_holdings.add_partly_paid`, 1 Jan 2027).
 - `broadcast_ts` and `intimation_ts` of BSE's tables, `broadcast_at` and `revised_at` of results are written in one form each, so no reader has to guess.
 
 ## What the page readers found (28 Dec 2026, second round)
