@@ -1543,6 +1543,9 @@ def main() -> int:
     if syms and syms[0].startswith('CROSS_CHECK'):   # the site's own tables set side by side (1 Jan 2027)
         import cross_check_run
         return cross_check_run.peek(r2, [x.lower() for x in syms[0].split(':')[1:]])
+    if syms == ['AUDIT_OWNERS']:
+        import audit_count
+        return audit_count.owners(r2)
     if syms == ['AUDIT_COUNT']:   # how many stored rows each finding of the code audit hits (1 Jan 2027)
         import audit_count
         return audit_count.run(r2)

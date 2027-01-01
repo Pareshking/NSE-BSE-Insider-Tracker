@@ -153,3 +153,32 @@ def run(r2) -> int:
     age = pd.Series(age, index=cv.index, dtype=float)
     print(f'== 7 listings {len(cv)}: latest approval within 180 days {int(age.le(180).sum())}, 181 to 600 {int(age.between(181, 600).sum())}, none held {int(age.isna().sum())}')
     return 0
+
+def owners(r2) -> int:
+    """Owners' net market sales in the depositories' record beside the fall in their holding in the quarterly filings."""
+    import clean_writer as cw
+    pd.set_option('display.width', 220)
+    get = lambda t: pd.read_parquet(io.BytesIO(r2.get_object(Bucket=cw.BUCKET, Key=f'clean/current/{t}.parquet')['Body'].read()))  # noqa: E731
+    dep, trades, deals, hold = (get(t) for t in ('depository_trades', 'insider_trades', 'deals', 'shareholding'))
+    ref = D(trades['broadcast_date']).max(); a = ref - pd.Timedelta(days=365)
+    x = dep[B(dep['is_promoter']) & dep['side'].isin(['BUY', 'SELL'])].assign(d=lambda t: D(t['trade_date']), s=lambda t: N(t['pct_of_company']) * t['side'].map({'SELL': 1, 'BUY': -1}))
+    x = x[x['d'] > a]
+    m = x[x['route'].eq('market')]
+    o = pd.DataFrame({'net': m.groupby('isin')['s'].sum(), 'sold': m[m['s'] > 0].groupby('isin')['s'].sum(), 'other': x[x['route'].ne('market') & x['route'].ne('pledge')].groupby('isin')['s'].sum(), 'last': m[m['s'] > 0].groupby('isin')['d'].max()})
+    ins = trades[B(trades['is_primary']) & trades['side'].isin(['BUY', 'SELL']) & ~trades['kind'].astype(str).str.startswith('pledge') & trades['person_role'].isin(['promoter', 'promoter_group'])]
+    ins = ins[D(ins['broadcast_date']) > a]
+    o['filed'] = (N(ins['pct_of_mcap']) * ins['side'].map({'SELL': 1, 'BUY': -1})).groupby(ins['isin']).sum()
+    any_ = trades[trades['side'].eq('SELL') & trades['person_role'].isin(['promoter', 'promoter_group', 'director', 'kmp']) & (D(trades['broadcast_date']) > a)]
+    o['anyfiled'] = o.index.isin(any_['isin'])
+    dl = owners_now.deal_rows(deals, trades); dl = dl[dl['_day'] > a]
+    o['deals'] = dl.groupby('isin')['_s'].sum()
+    h = hold.assign(q=D(hold['quarter_end']), p=N(hold['promoter_holding_pct'])).dropna(subset=['p']).sort_values('q').drop_duplicates(['isin', 'q'], keep='last')
+    o['was'] = h[h['q'] <= a + pd.Timedelta(days=5)].groupby('isin')['p'].last()
+    o['now'] = h.groupby('isin')['p'].last(); o['nowq'] = h.groupby('isin')['q'].last()
+    o = o.fillna({'filed': 0, 'deals': 0, 'other': 0}); o['fall'] = o['was'] - o['now']
+    o.insert(0, 'name', [str(c)[:18] for c in hold.drop_duplicates('isin').set_index('isin')['company'].reindex(o.index)])
+    o = o[o['net'].ge(.1)]; print('companies whose owners sold 0.1% or more net on the market in the record', len(o))
+    o['gap'] = o['net'] - o['filed'].clip(lower=0) - o['deals'].clip(lower=0)
+    print('gap of 0.1 or more', int(o['gap'].ge(.1).sum()), '1 or more', int(o['gap'].ge(1).sum()), 'of 0.1+, page silent because someone filed any sale', int((o['gap'].ge(.1) & o['anyfiled']).sum()))
+    print(o[o['gap'].ge(.5)].sort_values('gap', ascending=False).round(2).to_string(index=False))
+    return 0
