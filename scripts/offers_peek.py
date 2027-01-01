@@ -80,7 +80,7 @@ def texts(r2, about: str, codes: str, words: str, width: str = '300', since: str
     return 0
 
 
-def trial(r2, part: str = '0', parts: str = '1', minutes: str = '20', kind: str = '') -> int:
+def trial(r2, part: str = '0', parts: str = '1', minutes: str = '20', kind: str = '', only: str = '') -> int:
     """A share of the offers read as the nightly run would, nothing written."""
     from datetime import datetime
 
@@ -92,6 +92,8 @@ def trial(r2, part: str = '0', parts: str = '1', minutes: str = '20', kind: str 
     print(st.groupby(['kind', 'stage']).size().to_string())
     if kind:
         ann = ann[ann['event_id'].isin(st.loc[st['kind'].eq(kind.lower()), 'event_id'])]
+    if only:
+        ann = ann[ann['symbol'].astype(str).isin(only.split('+'))]
     nse = set(ann.loc[ann['exchange'].eq('nse'), 'symbol'])      # NSE is never asked by two at once: its files all go to the first share
     mine = sorted(set(ann['symbol'].astype(str)) - nse)[int(part)::int(parts)] + (sorted(nse) if part == '0' else [])
     reads, table, n = h.run(ann[ann['symbol'].isin(mine)], None, today, download, text_of, totals, buy_by, gone, listed, minutes=float(minutes))

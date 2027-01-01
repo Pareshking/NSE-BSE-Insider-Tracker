@@ -177,3 +177,12 @@ def test_a_plan_whose_record_date_has_gone_by_is_no_plan():
     a = ann(('GOLF', 'Board approves rights issue', '2026-10-14T10:00:00'))
     reads = go(a, '2026-10-20', {'0': 'The board approved a rights issue.'})[0]
     assert len(h.build(a, reads, '2026-10-20', None, {'INEGOLF': [D('2026-10-28')]})) == 1 and not len(h.build(a, reads, '2026-11-20', None, {'INEGOLF': [D('2026-10-28')]}))
+
+
+def test_the_corrected_ratio_and_the_paper_only_nse_has():     # ASMS, December 2026
+    t = 'Rights issue. Revised ratio: 22 (Twenty-two) Rights Equity Shares for every 63 (Sixty-three) fully paid-up equity shares held on the Record Date, in place of 7 (Seven) Rights Equity Shares for every 20 (Twenty). The ratio of 7:20 would have been too large.'
+    r = h.read(t, 'rights', 'board', 304576740)
+    assert (r['new'], r['held']) == (22, 63)
+    from takeover_offers import one_a_day
+    x = pd.DataFrame([('GOLF', '2026-12-22T10', 'bse'), ('GOLF', '2026-12-22T11', 'nse'), ('GOLF', '2026-12-23T01', 'nse')], columns=['symbol', 'broadcast_at', 'exchange'])
+    assert list(one_a_day(x)['broadcast_at']) == ['2026-12-22T10', '2026-12-23T01']

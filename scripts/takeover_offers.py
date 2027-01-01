@@ -140,14 +140,15 @@ def _reads(have: dict) -> pd.DataFrame:
     return reads
 
 
-def announcements(r2, today, securities: pd.DataFrame, about=tk.OFFER, months: int = MONTHS_BACK) -> pd.DataFrame:
-    """BSE's announcements that speak of an offer, and NSE's for a company BSE does not list, with today's ISIN and the site's symbol."""
+def announcements(r2, today, securities: pd.DataFrame, about=tk.OFFER, months: int = MONTHS_BACK, both: bool = False) -> pd.DataFrame:
+    """BSE's announcements that speak of an offer, and NSE's for a company BSE does not list, with today's ISIN and the site's symbol. `both`: also NSE's of a day on which
+    BSE has none for the company (the two are often headed differently: ASMS's rights terms of 23 Dec 2026 say "rights" only on NSE)."""
     from clean_writer import read_parquet
     from coming_offers import _more
     s = securities.dropna(subset=['isin'])
     code = s['bse_code'].astype('string').str.replace(r'\.0$', '', regex=True)
     ids = {c: (i, sym if isinstance(sym, str) else c) for c, i, sym in zip(code, s['isin'], s['nse_symbol']) if isinstance(c, str)}
-    only_nse = {sym: i for c, i, sym in zip(code, s['isin'], s['nse_symbol']) if not isinstance(c, str) and isinstance(sym, str)}
+    only_nse = {sym: i for c, i, sym in zip(code, s['isin'], s['nse_symbol']) if (both or not isinstance(c, str)) and isinstance(sym, str)}
     out = []
     for m in pd.period_range(pd.Timestamp(today) - pd.DateOffset(months=months), today, freq='M'):
         b = read_parquet(r2, f'archive/announcements/bse/year={m.year}/month={m.month:02d}.parquet')
@@ -164,7 +165,14 @@ def announcements(r2, today, securities: pd.DataFrame, about=tk.OFFER, months: i
             out.append(a.assign(isin=a['symbol'].map(only_nse), broadcast_at=a['broadcast_at'].astype(str).str[:19], exchange='nse')[tk.ANN])
     if not out:
         raise SystemExit('no announcements in the archive for the window: nothing written')
-    return pd.concat(out, ignore_index=True).drop_duplicates('event_id')
+    x = pd.concat(out, ignore_index=True).drop_duplicates('event_id')
+    return one_a_day(x) if both else x
+
+
+def one_a_day(x: pd.DataFrame) -> pd.DataFrame:
+    """Without NSE's copy on a day BSE has a filing of the same company."""
+    day = x['symbol'].astype(str) + x['broadcast_at'].astype(str).str[:10]
+    return x[x['exchange'].ne('nse') | ~day.isin(set(day[x['exchange'].eq('bse')]))].reset_index(drop=True)
 
 
 def sebi_offers(get, securities: pd.DataFrame, today) -> tuple[pd.DataFrame, list[str]]:

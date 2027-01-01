@@ -123,6 +123,7 @@ def _has(v) -> bool:
 SAID = r'(?:\s*\([^)]{0,80}\))?'    # "8 (Eight)"
 RATIO = re.compile(rf'(?<![\d,.:])(\d{{1,4}}){SAID}\s*(?:new\s+)?(?:fully|partly)?[\s-]*(?:paid[\s-]*up\s*)?(?:new\s+)?(?:rights?\s+)?(?:equity\s+)?(?:ratio\s+)?(?:shares?|entitlements?)\b[^.;]{{0,90}}?\bfor\s+(?:every|each)\s+(\d{{1,5}})(?![\d,.])', re.I)
 RATIO2 = re.compile(r'(?:ratio|entitlement)[^.\d]{0,40}?(\d{1,4})\s*:\s*(\d{1,5})(?![\d:])', re.I)
+REVISED = re.compile(r'revised (?:\w+ ){0,3}ratio\W{0,4}(?:(?:of|is|as|to|at)\W{0,3})?$', re.I)
 PRICE = re.compile(rf'(?:issue price|at (?:a|the) price|price of the (?:rights )?issue)\s*(?:\([^)]{{0,60}}\)\s*)?(?:per (?:rights )?(?:equity )?share\s*)?(?:of|is|as|at|being|fixed|:|-|=|\s){{0,5}}\s*(?:only\s*)?{CUR}\s*{NUM}', re.I)
 SIZE = re.compile(rf'(?:up\s?-?to|issue of|offer of|issuance of|not exceeding)\s*(?:up\s?-?to\s*)?{NUM}{SAID}\s*(?:fully|partly|equity|rights)', re.I)
 SUM = re.compile(rf'(?:aggregat\w*|amount|size|not exceeding|up\s?-?to)[^.\d]{{0,60}}?{CUR}\s*{NUM}(?:\s*/?-)?{SAID}\s*(crores?|cr\b|lakhs?|lacs?|million)?', re.I)
@@ -196,7 +197,9 @@ def _rights(t: str, stage: str, total=None) -> dict:
         out['price'], shares = max(fits, key=lambda f: prices[f[0]])
     elif prices and (top := _top(prices)) and (prices[top] > 1 or len(prices) == 1):
         out['price'] = top
-    ratios = Counter((int(m[1]), int(m[2])) for rx in (RATIO, RATIO2) for m in rx.finditer(t) if int(m[1]) and int(m[2]))
+    said = [(m.start(1), (int(m[1]), int(m[2]))) for rx in (RATIO, RATIO2) for m in rx.finditer(t) if int(m[1]) and int(m[2])]
+    now = [x for a, x in said if REVISED.search(t[max(0, a - 50):a])]      # "Revised ratio: 22 for every 63, in place of 7 for every 20" (ASMS, 28 Dec 2026)
+    ratios = Counter(now or [x for _, x in said])
     near = [r for r in ratios if total and shares and abs(shares / (total * r[0] / r[1]) - 1) < .12]
     pick = max(near, key=ratios.get) if near else _top(ratios)
     if pick and not (total and shares and not near and ratios[pick] < 3):    # one ratio that the company's own share count denies is a slip of the pen

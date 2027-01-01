@@ -92,7 +92,7 @@ def inputs(r2, today) -> tuple:
     from clean_writer import CALENDAR_KEY, get, read_parquet
     from takeover_offers import announcements
     sec = read_parquet(r2, 'clean/current/securities.parquet')
-    ann = announcements(r2, today, sec, ho.ABOUT, MONTHS)
+    ann = announcements(r2, today, sec, ho.ABOUT, MONTHS, both=True)
     cal = json.loads(get(r2, CALENDAR_KEY) or b'{}')
     closed = sorted(listed_holidays(cal))
     totals = {}
