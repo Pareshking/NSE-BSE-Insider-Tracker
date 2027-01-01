@@ -74,6 +74,7 @@ TABLES += ('market_flows',)   # FPI, DII and mutual fund flows a day (scripts/ma
 TABLES += ('industry',)   # four-level industry per ISIN, NSE else BSE else VR export (scripts/industry.py): industry_of, with_industry
 TABLES += ('depository_trades',)   # owners' trades as the depositories reported them: a sale no filing and no large deal shows (insiders_clean/owners_now.py)
 TABLES += ('coming_offers',)   # buybacks announced and not yet run, and QIPs open now, read from the filings (scripts/coming_offers.py): Offers, Warnings
+TABLES += ('takeover_offers',)   # takeover offers from the day they are announced, NSE and BSE, read from the filings (scripts/takeover_offers.py): Offers, Dates, the company page
 TABLES += ('coming_actions', 'bse_coming_actions')   # dividends, splits and record dates announced and still ahead
 TABLES += ('cross_check',)   # places where two of our own tables disagree, found every evening (insiders_clean/cross_check.py): one line on the About page
 TABLES += ('filed_check',)   # those readings beside the exchanges' own data (insiders_clean/filed_check.py): the About page

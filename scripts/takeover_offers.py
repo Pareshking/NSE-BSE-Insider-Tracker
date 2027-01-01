@@ -208,7 +208,7 @@ def joined(ann: pd.DataFrame, more: pd.DataFrame, table: pd.DataFrame) -> pd.Dat
     offer that is there (the moment after its last filing), else it makes its own."""
     if more.empty:
         return ann
-    last = ann.assign(_t=pd.to_datetime(ann['broadcast_at'], errors='coerce')).groupby('symbol')['_t'].max()
+    last = ann.assign(_t=pd.to_datetime(ann['broadcast_at'], errors='coerce', format='mixed')).groupby('symbol')['_t'].max()
     have = set(table['symbol']) if len(table) else set()
     at = [str(last[s] + pd.Timedelta(seconds=1)) if s in have and s in last.index else t for s, t in zip(more['symbol'], more['broadcast_at'])]
     return pd.concat([ann, more.assign(broadcast_at=at)], ignore_index=True)

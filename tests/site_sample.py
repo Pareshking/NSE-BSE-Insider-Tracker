@@ -139,7 +139,7 @@ def write(root: Path) -> Path:
                         'broadcast_at': pd.Timestamp(q) + pd.Timedelta(days=40), 'broadcast_date': pd.Timestamp(q) + pd.Timedelta(days=40), 'kind': 'INDAS', 'xbrl_status': 'ok', 'quarter_revenue': r * 1e7, 'quarter_total_income': r * 1e7, 'quarter_profit': p * 1e7,
                         'quarter_profit_owners': p * 1e7, 'revenue_basis': 'ind_as_revenue', 'ytd_disagrees': False, 'superseded': False, 'quarter_derived': False, 'revision': None, 'period_type': 'Quarter'})
     out('results', pd.DataFrame(res))
-    from insiders_clean import coming, same_day
+    from insiders_clean import coming, takeovers, same_day
     from insiders_clean import mf_holdings as m
     houses = ['sbi', 'nippon', 'hdfc', 'icici', 'axis', 'uti', 'dsp', 'tata']
     rng = np.random.default_rng(7)
@@ -173,6 +173,11 @@ def write(root: Path) -> Path:
         off('Lima Power', 'qip', 'open', '2026-12-23', floor_price=13.41, max_discount=5.0),
         off('Foxtrot Capital', 'buyback', 'coming', '2026-12-24', route='market', max_price=1250.0, needs_holders_vote=False),
         off('Echo Solar', 'buyback', 'dropped', '2026-12-16', route='market', max_price=400.0)]).reindex(columns=coming.COLUMNS).assign(last_day_to_buy=lambda d: pd.to_datetime(d['last_day_to_buy'])))
+    take = lambda n, state, day, **x: {'offer_id': f'{SYM[n]}:{day}', 'symbol': SYM[n], 'isin': ISIN[n], 'company': n + ' Limited', 'state': state, 'announced_on': pd.Timestamp(day), 'last_filed_on': pd.Timestamp(day), 'read': True, 'file_url': 'https://www.bseindia.com/xml-data/corpfiling/AttachLive/x.pdf', 'filed_on': pd.Timestamp(day), **x}  # noqa: E731
+    out('takeover_offers', pd.DataFrame([
+        take('Golf Projects', 'announced', '2026-12-15', stage='draft', price=18.0, shares=2e7, pct=26.0, buyer='Travel Holdings Limited', opens=pd.Timestamp('2027-02-05'), closes=pd.Timestamp('2027-02-18'), dates_firm=False, conditional=False, approvals=True),
+        take('Hotel Labs', 'dates_set', '2026-11-03', stage='letter', price=150.0, shares=1e6, pct=26.0, buyers=3, opens=pd.Timestamp('2027-01-05'), closes=pd.Timestamp('2027-01-18'), dates_firm=True, conditional=False, approvals=False),
+        take('Delta Stores', 'announced', '2026-12-24', stage='announced', read=False, reason='the filing is a scan with no text we could read')]).reindex(columns=takeovers.COLUMNS))
     en = [('Hotel Labs', 'Creation', 64.3, '2026-12-07', 'Lender Finance Ltd'), ('Kilo Steel', 'Release', 2.0, '2026-12-10', 'Lender Finance Ltd')]
     out('encumbrances', pd.DataFrame([{'event_id': f'en{n}', 'symbol': SYM[n], 'company': n, 'isin': ISIN[n], 'event_type': k, 'encumbrance_type': 'Pledge', 'pct_of_company': p, 'shares': SHARES[n] * p / 100, 'broadcast_date': pd.Timestamp(x), 'broadcast_ts': pd.Timestamp(x),
                                        'event_date': pd.Timestamp(x), 'lender': l, 'holder_name': 'Owner Person', 'promoter_name': 'Owner Person', 'reason': 'Loan', 'post_pct_of_company': p} for n, k, p, x, l in en]))

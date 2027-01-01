@@ -146,6 +146,32 @@ def test_an_offer_past_its_record_date_is_for_holders_and_not_over(site, monkeyp
     assert 'hand in your shares' not in dates('2026-12-26', '2026-12-28')
 
 
+def test_takeover_offers_on_the_offers_page_the_dates_and_the_company(site, monkeypatch, tmp_path):
+    # Yes Bank, 30 Dec 2026: an offer at 22.10 was announced and on no page; NSE's own list starts the day an offer opens
+    _, t = draw(site, monkeypatch, 'evidence_more', 'offers')
+    assert 'Three are on. One pays more than today’s price.' in t and 'only part of your shares may be taken' in t and 'Approvals can take months' in t, t[:1500]
+    assert 'planned 5 Feb to 18 Feb, can move' in t and 'opens 5 Jan, closes 18 Jan' in t and 'Travel Holdings Limited' in t and '3 buyers, named in the filing' in t
+    assert 'price not read' in t and 'The filing is a scan with no text we could read' in t and 'most takeover offers' not in t
+    assert t.index('Hotel Labs') < t.index('Golf Projects', t.index('Takeover offers'))   # dates set before only announced
+    at, _ = draw(site, monkeypatch, 'evidence_more', 'dates')
+    at.pills[0].set_value('Offers').run()
+    t = text(at)
+    assert 'Takeover offer opens' in t and 'Last day of the takeover offer' in t and '5 Feb' not in t   # planned dates are on no calendar
+    _, t = draw(site, monkeypatch, 'company', 'render', symbol='GOLFP')
+    assert 'Takeover offer at ₹18' in t and 'If everyone sells to it' in t, t[:900]
+    assert 'Takeover offer' not in draw(site, monkeypatch, 'company', 'render', symbol='ALPHAP')[1]
+    root = tmp_path / 'open'
+    shutil.copytree(site, root)
+    f = root / 'clean' / 'current' / 'takeover_offers.parquet'
+    x = pd.read_parquet(f)
+    x.loc[x['symbol'].eq('HOTELL'), ['opens', 'closes']] = [pd.Timestamp('2026-12-22'), pd.Timestamp('2026-12-31')]
+    x.to_parquet(f)
+    _, t = draw(root, monkeypatch, 'evidence_more', 'offers')
+    assert 'open now, hand in by 31 Dec' in t and 'open today' in t.split('Buybacks, takeovers')[0], t[:900]
+    f.unlink()
+    assert 'None on now' in draw(root, monkeypatch, 'evidence_more', 'offers')[1]
+
+
 def test_every_drawing_goes_through_markdown_and_every_old_page_stays():
     # Streamlit's html block removes <svg>: the charts were blank until 27 Dec 2026
     from ui import plain

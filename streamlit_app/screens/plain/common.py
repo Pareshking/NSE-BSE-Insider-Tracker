@@ -106,6 +106,14 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
             if (r['isin'], r['_c']) not in shown and not (r['offer_type'] == 'buyback' and any(i == r['isin'] for i, _ in shown)):
                 rows.append({'kind': 'offer', 'date': r['_c'], 'isin': r['isin'], 'sym': r.get('symbol'), 'more': '', 'alt': r.get('company'), 'what': {
                     'buyback': 'Last day of the buyback offer', 'delisting': 'Last day of the offer to leave the exchange'}.get(r['offer_type'], 'Last day of the takeover offer')})
+    t = store.table('takeover_offers')   # the fixed dates only: planned ones move
+    if len(t) and {'isin', 'opens', 'closes', 'dates_firm', 'state'} <= set(t):
+        t = t[t['dates_firm'].astype('boolean').fillna(False) & t['state'].isin(('open', 'dates_set'))]
+        for r in t.to_dict('records'):
+            for k, said in (('opens', 'Takeover offer opens'), ('closes', 'Last day of the takeover offer')):
+                day = pd.to_datetime(r[k], errors='coerce')
+                if pd.notna(day) and ref <= day <= end and not any(x['isin'] == r['isin'] and x['what'] == said for x in rows):
+                    rows.append({'kind': 'offer', 'date': day, 'isin': r['isin'], 'sym': r.get('symbol'), 'more': '', 'alt': r.get('company'), 'what': said})
     m = ctx.meetings
     if m is not None and not m.empty and {'meeting_date', 'results'} <= set(m):
         when = pd.to_datetime(m['meeting_date'], errors='coerce')

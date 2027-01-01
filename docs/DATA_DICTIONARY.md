@@ -35,6 +35,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/filed_check.parquet` | One trade or pledge read from a filing, beside the exchanges' own data | `filed_stakes`, `filed_pledges` against `insider_trades`, `sast`, `bse_sast`, `depository_trades`, `encumbrances`, `bse_encumbrances` (`insiders_clean/filed_check.py`) | Daily, twice |
 | `clean/current/coming_actions.parquet`, `bse_coming_actions.parquet` | One dividend, split, bonus, rights or buyback whose ex-date is still ahead (60 days), columns as `actions`; tonight's list replaces last night's, nothing archived until the day | NSE and BSE corporate-action lists | Daily |
 | `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
+| `clean/current/takeover_offers.parquet` | One takeover (open) offer, from its announcement to 90 days after it ends | the offer's documents on BSE (NSE for a company BSE does not list; SEBI's copy as the second) (`insiders_clean/takeovers.py`) | Daily, twice |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
 | `clean/current/buybacks.parquet` | One buyback, with price and route | tenders + daily buyback reports + corporate actions (`insiders_clean/buybacks.py`) | Daily |
 
@@ -207,6 +208,16 @@ every buyback, takeover and delisting tender since Aug 2015 (225 on 12 Oct
 | `shares_sought`, `shares_tendered`, `times_tendered` | `issueSize`, `totQty`, `numberOfTimes` |
 | `accepted_price` | `allocatedPrice`, where NSE has it |
 | `offer_open`, `offer_close`, `status` | Tender window; `past` or `active` |
+
+### takeover_offers — takeover offers from the day they are announced
+
+`insiders_clean/takeovers.py`, `scripts/takeover_offers.py` (1 Jan 2027), after each announcement collection. `state`: announced (no fixed dates), dates_set, open,
+closed, withdrawn. `price`, `shares`, `pct`, `amount`: the newest document that gives them, kept only where shares x price is the amount it names (or both are said twice),
+and only for the offer's own 26% (less where the public holds less, from the offer's heading): the documents also multiply the seller's shares by the seller's price.
+`opens`, `closes`: two dates ten working days apart whose own words say opening and closing; `dates_firm` False is the plan in a draft, which moves. `buyer` is a
+company's name; a person is never named (`buyers`: how many, where they are numbered). `conditional`: too few shares handed in would end it. `approvals`: needed or
+not, as the document says. `read` False with `reason`: no document of the offer could be read. Readings: `archive/takeover_offers/reads.parquet`, never the text.
+NSE's own list (`tenders`) has an offer only from the day it opens; `cross_check` sets the two side by side.
 
 ### coming_offers — offers announced and not yet run
 

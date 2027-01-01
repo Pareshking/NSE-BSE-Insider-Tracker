@@ -54,7 +54,7 @@ def stage_of(head: str, body: str = '') -> str | None:
 def staged(ann: pd.DataFrame, today) -> pd.DataFrame:
     """The announcements about a takeover offer, each with its `stage` and the offer it belongs to (`offer_id`), oldest first."""
     a = ann[ann['subject'].astype(str).str.contains(OFFER) | ann['text'].astype(str).str.contains(OFFER)].copy()
-    a['broadcast_at'] = pd.to_datetime(a['broadcast_at'], errors='coerce').dt.tz_localize(None)
+    a['broadcast_at'] = pd.to_datetime(a['broadcast_at'], errors='coerce', format='mixed').dt.tz_localize(None)
     a['stage'] = [stage_of(str(h or ''), str(b or '')) for h, b in zip(a['subject'], a['text'])]
     a = a[a['stage'].notna() & a['broadcast_at'].notna() & (a['broadcast_at'] < pd.Timestamp(today) + pd.Timedelta(days=1))].sort_values('broadcast_at', kind='stable')
     a['offer_id'], a['ended'] = None, pd.NaT
@@ -161,7 +161,7 @@ def _amounts(t: str) -> list[float]:
 
 
 SHARES = re.compile(rf'(?:up\s?-?to|upto|acquir\w*|means|aggregat\w* of|offer shares?|offer size)[^.]{{0,60}}?{NUM}(?=\s*(?:\*|\([^)]{{0,160}}\)|\[[^\]]{{0,160}}\])?\s*(?:fully|partly|equity|shares|offer shares|\())', re.I)
-PRICES = re.compile(rf'(?:price|@|at)\s*(?:\([^)]{{0,40}}\)\s*)?(?:of|is|at|as|being|:|-|=|\s){{0,4}}\s*(?:of\s*)?(?:only\s*)?{CUR}\s*{NUM}', re.I)
+PRICES = re.compile(rf'(?:price|@|at|(?:revis|increas|rais|enhanc)ed[^.]{{0,60}}?\bto)\s*(?:\([^)]{{0,40}}\)\s*)?(?:of|is|at|as|being|:|-|=|\s){{0,4}}\s*(?:of\s*)?(?:only\s*)?{CUR}\s*{NUM}', re.I)
 PCT = re.compile(r'(\d{1,2}(?:\.\d+)?)\s*%')
 
 

@@ -208,3 +208,13 @@ A scan printed 23/12/2026 as 3/12/2026. The law gives two working days, so a day
 digit, is read as the form's own signing day, only where that is the single day in the form ending in the same digit and in time.
 `insiders_clean/same_day.py::_lost_digit`. A filing read by a rule since corrected is opened once more by naming its time in `AGAIN`,
 so one correction does not re-read every filing.
+
+## Takeover offers before they open (1 Jan 2027)
+
+NSE's list starts on the day an offer opens, and BSE has no list of it at all. The documents are in the announcement archive from the first day (BSE: "Public
+Announcement - Open Offer", "Detailed Public Statement", "Draft Letter of Offer", "Letter of Offer"; the offer's manager files them under plain headings). SEBI keeps the
+same documents on one page an offer, often with a text layer where BSE's copy is a scan: https://www.sebi.gov.in/sebiweb/home/HomeAction.do?doListing=yes&sid=3&ssid=20&smid=0
+(the newest 25; its next pages answer 404 to everyone on 1 Jan 2027, its own button included). What makes a reading safe is the document's own sums:
+shares x price = the amount, to the rupee, and ten working days between the first and last day. Traps met: the seller's shares are multiplied by a price too (take the
+26%); the payment day is also ten working days after the close; a newspaper page in columns reads rightly only in the file's own order (APL Apollo), other files only row
+by row, so both are tried; the buyer files the offer under its own name as well (Tata Steel).
