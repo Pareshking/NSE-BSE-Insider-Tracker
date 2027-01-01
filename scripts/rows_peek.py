@@ -52,7 +52,7 @@ def rows(r2, spec: str) -> None:
     if cols.startswith('list='):       # list=amc;scheme;passive : the different values together, a line for each first one
         r, *rest = re.split('[;,]', cols[5:])
         for k, g in df[[r, *rest]].drop_duplicates().astype(str).groupby(r):
-            print(f'{k} ({len(g)}): ' + ' | '.join(g[rest].agg('/'.join, axis=1).str[:60])[:6000])
+            print(f'{k} ({len(g)}): ' + ' | '.join(g[rest].agg('/'.join, axis=1).str[:420])[:6000])
         return None
     if cols.startswith('xtab='):       # xtab=amc;month;scheme_key : for each amc and month, how many different scheme_key
         r, c, v = re.split('[;,]', cols[5:])
