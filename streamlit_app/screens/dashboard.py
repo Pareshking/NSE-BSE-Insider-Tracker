@@ -14,7 +14,7 @@ from ui.dates import PRODUCT_START
 from ui.kit import esc
 from ui.theme import C
 
-from insiders_clean import evidence, ideas, signals
+from insiders_clean import evidence, ideas, same_day, signals
 
 INSIDER_DAYS = 30
 DEAL_DAYS = 30
@@ -394,7 +394,7 @@ def convergence(elig: pd.DataFrame | None, ref, stock: pd.DataFrame | None, sa: 
     else:
         out['mf_cr'], out['mf_houses'] = float('nan'), None
     out['mf'] = pd.to_numeric(out['mf_cr'], errors='coerce').ge(MF_MIN_NET_CR)
-    sm = sast_moves(sa, ref, (ref - start).days + 1)
+    sm = sast_moves(same_day.no_scans(sa), ref, (ref - start).days + 1)
     if not sm.empty:
         prom = sm['is_promoter'].astype('boolean').fillna(False) if 'is_promoter' in sm else pd.Series(False, index=sm.index)
         big = sm[~prom & sm['up'].astype(bool)]

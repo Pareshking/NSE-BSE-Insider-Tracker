@@ -30,7 +30,7 @@ on:
         default: false
         type: boolean
       layouts:
-        description: 'With offers_only: only show why these filed documents were not read, names masked (parts of file names, with commas)'
+        description: 'With offers_only: only show why these filed documents were not read, names masked (parts of file names, with commas); or the word trial: read, print every stored reading that changes, write nothing'
         required: false
         default: ''
   schedule:

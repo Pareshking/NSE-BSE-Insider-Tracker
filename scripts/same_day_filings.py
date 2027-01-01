@@ -145,6 +145,22 @@ def _figures(stakes: list, pledges: list) -> tuple:
             tuple(sorted((r['event_type'], n(r['shares']), n(r['post_event_holding']), d(r['event_from'])) for r in pledges)))
 
 
+def rewritten(old: pd.DataFrame | None, new: pd.DataFrame) -> list[str]:
+    """One line for every filing read before whose figures are now others, or which is no longer read: company, day and figures, no name."""
+    if old is None or old.empty:
+        return []
+    was, out = {r['event_id']: r for r in old.to_dict('records') if r['status'] == 'ok'}, []
+    both = lambda r: [x or [] for x in (json.loads(r.get('rows') or '{}').get(k) for k in ('stakes', 'pledges'))] if r['status'] == 'ok' else [[], []]  # noqa: E731
+    say = lambda f: '; '.join(' '.join(str(v) for v in x) for part in f for x in part) or 'not read'  # noqa: E731
+    for r in new.to_dict('records'):
+        before = was.get(r['event_id'])
+        if before is not None:
+            a, b = _figures(*both(before)), _figures(*both(r))
+            if a != b:
+                out.append(f'{r["symbol"]} {str(r["broadcast_at"])[:16]}: {say(a)} -> {say(b)}')
+    return out
+
+
 def run(want: pd.DataFrame, old: pd.DataFrame | None, download, text_of, minutes: dict, sleep=time.sleep, clock=time.monotonic, scans=None) -> tuple[pd.DataFrame, dict]:
     """(every reading so far, the counts). BSE's copy of a filing NSE's list has as well is read last: the same trade, mostly."""
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
@@ -308,7 +324,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--nse-minutes', type=float, default=25)
     ap.add_argument('--bse-minutes', type=float, default=40)
-    ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names or SYMBOL@time, separated by commas')
+    ap.add_argument('--layouts', default='', help='show these filings, masked, and read nothing else: parts of their file names or SYMBOL@time, separated by commas; "trial": read as the nightly run does, print every stored reading that changes, write nothing')
     a = ap.parse_args()
     import announcement_sample
     from clean_writer import put, put_parquet, read_parquet
@@ -317,12 +333,20 @@ def main() -> int:
     scans = scan_readers.Readers()
     announcement_sample.log = lambda *_: None   # it prints each file's name, which can hold a person's, and this log is public
     r2, today = r2_client(), datetime.now(IST).date()
-    if a.layouts.strip():
+    trial = a.layouts.strip() == 'trial'
+    if a.layouts.strip() and not trial:
         layouts(read_parquet(r2, READS_KEY), [x.strip() for x in a.layouts.split(',') if x.strip()], announcement_sample.download, announcement_sample.text_of, scans=scans)
         return 0
     sec, uni = read_parquet(r2, 'clean/current/securities.parquet'), read_parquet(r2, 'clean/current/universe.parquet')
     want = same_day.wanted(filings(r2, today, sec, set(uni.loc[uni['in_universe'].astype(bool), 'isin'])), today)
-    reads, n = run(want, read_parquet(r2, READS_KEY), announcement_sample.download, announcement_sample.text_of, {'nse': a.nse_minutes, 'bse': a.bse_minutes}, scans=scans)
+    old = read_parquet(r2, READS_KEY)
+    reads, n = run(want, old, announcement_sample.download, announcement_sample.text_of, {'nse': a.nse_minutes, 'bse': a.bse_minutes}, scans=scans)
+    lines = rewritten(old, reads)
+    print(f'{len(lines)} stored readings changed', *lines, sep='\n  ')
+    if trial:
+        print(json.dumps(n, indent=2, default=str), 'a trial: nothing written', sep='\n')
+        scans.close()
+        return 0
     trades = read_parquet(r2, 'clean/current/insider_trades.parquet')
     owners = trades[trades['person_role'].isin(['promoter', 'promoter_group'])]
     stakes, pledges, n['held_back'] = tables(reads, _known((owners, 'person_name'), (read_parquet(r2, 'clean/current/promoter_group.parquet'), 'member_name'), (read_parquet(r2, 'clean/current/bse_promoter_group.parquet'), 'member_name')))

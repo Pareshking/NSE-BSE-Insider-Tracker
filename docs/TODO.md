@@ -43,7 +43,7 @@ Drawn at random and read from the exchange's or fund house's own file first, the
 - [x] **Rights issues while they run, and offers to leave the exchange** (owner, 2 Jan 2027, "Don't ask and fix everything you find"). NSE's rights list fills in only after the shares are listed, so no page showed a rights issue, of either exchange, while
       a holder could act. Read from the filings after each announcement collection: `insiders_clean/holder_offers.py`, `scripts/holder_offers.py`, table `holder_offers`. On Offers, Dates and company pages, with what a right is worth and what
       doing nothing costs. Finished issues that NSE's list leaves out (BSE only, and its small-company market) join the "To shareholders" list. Takeover rows say what ₹1 lakh put in today gains if everyone hands in.
-- [ ] 506981 (Blue Chip Tex) has no buyback price: the scan is unreadable there. Issue price of 8 closed QIPs not read (CGCL, AEGISLOG, INOXGREEN, ADANIENSOL, DIACABS, KIMS, CRAFTSMAN, MANORAMA); `qip` has it from NSE where listed.
+- [ ] 506981 (Blue Chip Tex) has no buyback price: the scan is unreadable there. Closed QIPs without an issue price in `coming_offers`: 6 on 2 Jan 2027, five of them (CGCL, AEGISLOG, INOXGREEN, ADANIENSOL, KIMS) in `qip` from NSE's listing filing, which is what the pages show; DIACABS (closed 28 Jul) has no listing filing at NSE.
 
 ## The slow audit (owner, 1 Jan 2027: "one slow audit of our codes to find out issues")
 
@@ -60,11 +60,11 @@ Left, with the reason:
 
 - [ ] Lock-in of a promoter's shares above 20% of the company is 6 months, not 18 (SEBI ICDR Reg 167): the filing does not say which shares are which, so 18 months is shown for all.
 - [ ] 89 dividends and splits stand on one exchange's list only; 14 rights issues on the action list have no terms of their own (Mahapexltd's year is typed wrong).
-- [ ] Board met, no result found: RNBDENIMS 5 Dec, BRNL 14 and 28 Nov, MUTHOOTMF 19 Nov, SANDHAR 16 Nov.
+- [x] Board met, no result found: RNBDENIMS, MUTHOOTMF and SANDHAR had filed their September quarter on 5 Nov; the later meetings were not for a quarter's figures. BRNL (14 and 28 Nov): none of its results is in the exchanges' data.
 - [ ] `announcement_reads` stops on 21 Oct: the model reader is parked; no main page reads it.
 - [ ] First evening of the nightly comparison (1 Jan 2027), 1,371 rows: 64 only an older symbol, 1,277 in one table and not the other (1,054 owners' trades of the insider
-      list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (DELPHIFX, KRISHIVAL), one dividend (ANDHRSUGAR 1.4 / 1.2), one pledge (KMCSHIL).
-- [ ] The blind sample once a month, with the other tables (deals, offers, funds).
+      list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (KRISHIVAL: 105 was the first payment of 300, mended 2 Jan; DELPHIFX: 191 by both lists now), one dividend (ANDHRSUGAR 1.4 / 1.2: NSE's line gives the whole and its special part, added twice; 1.2 from 2 Jan), one pledge (KMCSHIL: pledged 4 Aug and 4 Sep by BSE's pledge page, filed 14 Oct; its September shareholding says none pledged. The company's own two filings disagree, and the pledge is shown).
+- [x] The blind sample once a month (`blind-sample.yml`, the 3rd, from 2 Jan 2027): trades, results, shareholdings, share issues and deals. Offers and funds stay by hand: a person has to read those filings.
 
 ## Same-day filings: data first, documents second (owner, 31 Dec 2026)
 
@@ -74,14 +74,14 @@ within four days. Of 56 pledge readings, 35 stand on BSE's pledge page. The depo
 ten. NSE's and BSE's own takeover lists are weeks behind (one match in 313). 535667's 18 unread pledge scans are on BSE's pledge page as data.
 
 - [ ] 1. No new rule for reading documents until 2 to 7 are done.
-- [ ] 2. Data first: a trade or pledge is taken from the insider list, the depositories' reports or BSE's pledge page wherever it is there; the document is opened only for what none of them has. BSE's pledge page is asked for every company with a new pledge filing. Done when no document is opened for a filing the data already holds.
-- [ ] 3. A row read from a scan says so and links to the filing.
-- [ ] 4. A row read from a scan does not touch a company's verdict or Ideas until a data source has it.
+- [ ] 2. Data first: a trade or pledge is taken from the insider list, the depositories' reports or BSE's pledge page wherever it is there; the document is opened only for what none of them has. BSE's pledge page is asked for every company with a new pledge filing. Done when no document is opened for a filing the data already holds. State on 2 Jan 2027: the data already wins in every table (a reading leaves as soon as a list has the trade, or has it with other figures), and BSE's pledge page is asked every night for each company whose filing no list holds. What is left is time only: some documents are opened though the data has them.
+- [x] 3. A row read from a scan says so and links to the filing (Insiders, Stakes, Pledges, the company page and its first sentences; 2 Jan 2027).
+- [x] 4. A row read from a scan does not touch a company's verdict or Ideas until a data source has it. Ideas and verdicts read the insider list, which holds no filing read by us; the one place a scan counted, a holder's stake in "Owners and others bought", leaves it out (2 Jan 2027). A pledge read from a scan is still shown as a caution.
 - [x] 5. Every night each document reading is set beside the data that has come since: shares, day, side. Every difference is listed; the data wins. Built 1 Jan 2027 (`insiders_clean/filed_check.py`, `filed_check` table, the About page; `FILED_CHECK` in Clean peek).
 - [ ] 6. About 100 filings drawn at random, read from the originals by a checker who has not seen our answers: a measured error rate, clean text and scans apart.
 - [ ] 7. Pass mark: at most 1 wrong in 100 for clean text. If scans fail it, they stay alerts.
-- [ ] 8. A changed reading rule prints every stored row it changes before it goes live; every mistake found becomes a test.
-- [ ] 9. The same blind sample for funds, pledges, offers and shareholding.
+- [x] 8. A changed reading rule prints every stored row it changes before it goes live (Announcement collection on the branch with offers_only and `layouts` = `trial`; the nightly run prints the same list; 2 Jan 2027); every mistake found becomes a test.
+- [ ] 9. The same blind sample for pledges. Shareholding runs monthly; funds and offers were done by hand on 1 Jan 2027.
 
 ### Page readers tested on real scans (owner asked, 31 Dec 2026). Nothing switched yet
 

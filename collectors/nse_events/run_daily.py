@@ -1159,6 +1159,9 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             had = pd.to_numeric(clean.loc[dv, 'dividend_per_share'], errors='coerce')
             read = pd.to_numeric(clean.loc[dv, 'subject'].map(parsers.dividend_amount), errors='coerce').fillna(had)
             clean.loc[dv, 'dividend_per_share'] = read
+            whole = parsers.special_counted_twice(clean, read_parquet(r2, 'clean/current/bse_actions.parquet'))
+            clean.loc[whole.index, 'dividend_per_share'] = whole
+            entry['special_dividend_counted_once'] = len(whole)
             entry['dividend_amount_read_from_line'] = int((read.notna() & (had.isna() | (read - had).abs().gt(1e-6))).sum())
         if stream == 'sast':
             clean, entry['refiled_removed'] = parsers.drop_sast_refilings(clean)

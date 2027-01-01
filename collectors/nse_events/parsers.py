@@ -279,6 +279,24 @@ def dividend_amount(subject) -> float | None:
     return amounts[0] if re.match(r'\s*distribution', str(subject), re.IGNORECASE) else sum(amounts)
 
 
+def special_counted_twice(nse: pd.DataFrame, bse: pd.DataFrame | None) -> pd.Series:
+    """{row: the dividend} where NSE's line names the whole dividend first and its special part after it, so the sum counts the part twice:
+    BSE lists the parts on a line each, and they come to NSE's first figure (Andhra Sugars, 18 Sep 2026: "1.20 / Special 0.20", BSE 1.00 and
+    0.20; the company's own letter of 30 May says 1.20 with the special in it)."""
+    out: dict = {}
+    if bse is not None and len(bse) and {'isin', 'ex_date', 'dividend_per_share', 'subject'} <= set(bse.columns):
+        b = bse[bse['purpose'].eq('dividend')].assign(_d=lambda x: pd.to_datetime(x['ex_date']).dt.normalize(), _v=lambda x: pd.to_numeric(x['dividend_per_share'], errors='coerce')).drop_duplicates(['isin', '_d', '_v', 'subject'])
+        parts = b.dropna(subset=['_v']).groupby(['isin', '_d'])['_v'].apply(list).to_dict()
+        for i, r in nse[nse['purpose'].eq('dividend')].iterrows():
+            said = re.findall(r'dividend\W*(?:r[se]\.?)?\s*(\d+(?:\.\d+)?)', str(r['subject']), re.IGNORECASE)
+            on_bse = parts.get((r['isin'], pd.Timestamp(r['ex_date']).normalize())) if pd.notna(r['ex_date']) else None
+            if len(said) == 2 and on_bse and len(on_bse) == 2:
+                whole, part = map(float, said)
+                if abs(sum(on_bse) - whole) < 1e-6 and min(abs(part - x) for x in on_bse) < 1e-6:
+                    out[i] = whole
+    return pd.Series(out, dtype=float)
+
+
 def parse_corporate_actions(rows: list[dict], keep_all: bool = False) -> tuple[pd.DataFrame, int]:
     """(kept actions, number dropped). Kept: buyback, bonus, split, demerger,
     capital reduction, scheme of arrangement or amalgamation, rights, dividend.

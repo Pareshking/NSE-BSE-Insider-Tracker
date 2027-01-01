@@ -15,7 +15,7 @@ from screens.ctx import issue_rows, lock_in_calendar, looking_from, with_flags
 from insiders_clean import cards, ideas, signals, week
 from insiders_clean import plain_words as w
 from insiders_clean.bse_events import unread_pledges
-from insiders_clean import owners_now
+from insiders_clean import owners_now, same_day
 from insiders_clean.results import owners_profit, shares_apart, shares_by_eps
 
 YEAR = 365
@@ -86,7 +86,7 @@ def just_filed(stakes: pd.DataFrame | None, ref) -> dict:
     x = stakes[yes('is_promoter') & yes('is_market') & (stakes['held_back_reason'].isna() if 'held_back_reason' in stakes else True)]
     x = x.assign(_d=pd.to_datetime(x['broadcast_date'], errors='coerce').dt.normalize(), _p=pd.to_numeric(x['percent_equity_traded'], errors='coerce'))
     x = x[(x['_d'] > ref - pd.Timedelta(days=30)) & x['isin'].notna() & x['_p'].abs().gt(0)].sort_values('_p', key=abs)
-    return {r['isin']: {'side': 'BUY' if r['_p'] > 0 else 'SELL', 'pct': abs(r['_p']), 'day': r['_d']} for r in x.to_dict('records')}
+    return {r['isin']: {'side': 'BUY' if r['_p'] > 0 else 'SELL', 'pct': abs(r['_p']), 'day': r['_d'], 'scan': same_day.scanned(r)} for r in x.to_dict('records')}
 
 
 SPLIT_FALL = 15   # % of sales: a smaller part leaving does not spoil the comparison (Hindustan Unilever's ice cream)

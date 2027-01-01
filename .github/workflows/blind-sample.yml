@@ -1,0 +1,33 @@
+name: Blind sample (monthly)
+
+# Random rows of the site's tables against the original filing, downloaded afresh and read by code that shares nothing with the collectors
+# (scripts/blind_sample.py, blind_wide.py). Reads only. Offers and fund files are not here: a person has to read those (BLIND_OFFERS, BLIND_FUNDS). Red when more than one row in five of a table differs, or an exchange refused.
+on:
+  schedule:
+    - cron: '23 5 3 * *'   # the 3rd, 10:53 IST: between the nightly collections
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Trades, results, shareholdings and share issues
+        run: SYMBOLS="BLIND:$(date -u +%Y%m)" python -u scripts/clean_peek.py
+      - name: Large deals, whole days
+        if: always()
+        run: SYMBOLS="BLIND_DEALS:$(date -u +%Y%m)" python -u scripts/clean_peek.py

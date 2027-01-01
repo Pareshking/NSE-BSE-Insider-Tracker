@@ -204,7 +204,7 @@ def just_filed_said(f: dict) -> str:
     x = f.get('just_filed')
     if not x:
         return ''
-    return f'A filing of {day(x["day"])} says an owner {"bought" if x["side"] == "BUY" else "sold"}' + (f' {pct(x["pct"])} of the company' if num(x.get('pct')) else ' shares') + '. The exchanges’ own insider list does not show it yet.'
+    return f'A filing of {day(x["day"])} says an owner {"bought" if x["side"] == "BUY" else "sold"}' + (f' {pct(x["pct"])} of the company' if num(x.get('pct')) else ' shares') + '. The exchanges’ own insider list does not show it yet.' + (' It is a scanned letter: check the figure against the filing.' if x.get('scan') else '')
 
 
 def sold_lately(f: dict) -> str:
