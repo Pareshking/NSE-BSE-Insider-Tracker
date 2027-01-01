@@ -123,6 +123,29 @@ def test_new_and_exits_lists_by_kind_and_waits_for_its_table(site, monkeypatch, 
     assert 'Fills after the next monthly fund run' in t
 
 
+def test_an_offer_past_its_record_date_is_for_holders_and_not_over(site, monkeypatch, tmp_path):
+    # Vedanta Aluminium, 1 Jan 2027: open 1 to 7 January, on no list of the page because NSE's own list had not reached it
+    root = tmp_path / 'hand'
+    shutil.copytree(site, root)
+    cur = root / 'clean' / 'current'
+    o = pd.read_parquet(cur / 'coming_offers.parquet')
+    who = o['symbol'].eq('JULIETA')
+    o.loc[who, 'state'], o.loc[who, 'record_date'], o.loc[who, 'last_day_to_buy'] = 'hand_in', pd.Timestamp('2026-12-24'), pd.Timestamp('2026-12-23')
+    o.to_parquet(cur / 'coming_offers.parquet')
+    bb = pd.read_parquet(cur / 'buybacks.parquet')
+    def dates(first, last):
+        row = {'buyback_id': 'x', 'symbol': 'JULIETA', 'isin': o.loc[who, 'isin'].iloc[0], 'company': 'Juliet Autos', 'route': 'tender offer', 'record_date': pd.Timestamp('2026-12-24'), 'offer_open': pd.Timestamp(first), 'offer_close': pd.Timestamp(last)}
+        pd.concat([bb, pd.DataFrame([row])], ignore_index=True).to_parquet(cur / 'buybacks.parquet')
+        return draw(root, monkeypatch, 'evidence_more', 'offers')[1]
+    t = draw(root, monkeypatch, 'evidence_more', 'offers')[1]
+    assert 'For holders: hand in your shares' in t and 'dates not in yet, only if you held it on 24 Dec' in t, t[:900]
+    t = dates('2026-12-29', '2027-01-04')
+    assert 'only for people who already held' in t and 'open 29 Dec to 4 Jan, only if you held it on 24 Dec' in t, t[:900]
+    t = dates('2026-12-30', '2027-01-05')
+    assert 'only for people who already held' not in t and 'open 30 Dec to 5 Jan' in t, t[:900]
+    assert 'hand in your shares' not in dates('2026-12-26', '2026-12-28')
+
+
 def test_every_drawing_goes_through_markdown_and_every_old_page_stays():
     # Streamlit's html block removes <svg>: the charts were blank until 27 Dec 2026
     from ui import plain
