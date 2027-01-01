@@ -54,73 +54,85 @@ def who(name: str) -> str:
     return re.sub(r'[^A-Z0-9]', '', name.upper())
 
 
-def day_lines(bulk: list[dict], block: list[dict]) -> dict:
-    """{(code, client, side): (quantity, mean price, round trip)}: a client's day. Bulk holds the whole day, block trades included, so the
-    larger of the two lists stands."""
+def day_lines(rows: dict) -> dict:
+    """{(company, client, side, exchange): (quantity, mean price)} by our written rule, worked out here on its own: bulk holds a client's whole
+    day, block trades included, so the larger list stands; who bought and sold the same company on one day is netted over both exchanges, and
+    left out when the two sides are within 1%. `rows`: {exchange: (bulk, block)}, each with `isin`."""
+    day = {}
+    for ex, lists in rows.items():
+        for some in lists:
+            d = defaultdict(lambda: [0.0, 0.0])
+            for r in some:
+                k = (r['isin'], who(r['who']), r['side'], ex)
+                d[k][0] += r['q'] or 0
+                d[k][1] += (r['q'] or 0) * (r['p'] or 0)
+            for k, v in d.items():
+                if k not in day or v[0] > day[k][0]:
+                    day[k] = v
+    side = defaultdict(float)
+    for (i, c, s, _), (q, _) in day.items():
+        side[i, c, s] += q
     out = {}
-    for rows in (bulk, block):
-        d = defaultdict(lambda: [0.0, 0.0])
-        for r in rows:
-            k = (r['code'], who(r['who']), r['side'])
-            d[k][0] += r['q'] or 0
-            d[k][1] += (r['q'] or 0) * (r['p'] or 0)
-        for k, v in d.items():
-            if k not in out or v[0] > out[k][0]:
-                out[k] = v
-    return {k: (q, v / q if q else 0, abs(out.get((k[0], k[1], 'S' if k[2] == 'B' else 'B'), (-1,))[0] - q) < .5) for k, (q, v) in out.items()}
+    for (i, c, s, ex), (q, v) in day.items():
+        mine, other = side[i, c, s], side.get((i, c, 'S' if s == 'B' else 'B'), 0.0)
+        kind = 'plain' if not other else 'day trade' if abs(mine - other) / max(mine, other) <= .01 else 'net' if mine > other else 'smaller side'
+        out[i, c, s, ex] = (q * ((mine - other) / mine if kind == 'net' else 1), v / q if q else 0, kind, q)
+    return out
 
 
-def compare_day(ours: pd.DataFrame, code: str, theirs: dict, say) -> Counter:
+def compare_day(ours: pd.DataFrame, theirs: dict, say) -> Counter:
     n, left = Counter(), ours.copy()
-    for (sym, client, side), (q, p, trip) in sorted(theirs.items()):
-        x = left[left['side'].str[:1].eq(side) & (left['quantity'] - q).abs().lt(.5) & ((left['price'] - p).abs() <= max(.02, p * .002))]
-        y = x[x[code].astype(str).eq(sym)]
-        x = y if len(y) else x
-        z = x[[who(str(c))[:6] == client[:6] for c in x['client_name']]]
-        if len(x):
+    for (i, client, side, ex), (q, p, kind, gross) in sorted(theirs.items()):
+        x = left[left['exchange'].eq(ex) & left['side'].str[:1].eq(side) & left['key'].eq(i) & ((left['price'] - p).abs() <= max(.02, p * .002))]
+        hit = x[(x['quantity'] - q).abs().lt(1)]
+        if not len(hit) and kind != 'plain':
+            hit = x[(x['quantity'] - gross).abs().lt(1)]     # a market maker keeps both sides, marked as one
+            hit = hit[hit['client_is_market_maker'].astype(bool)]
+        z = hit[[who(str(c))[:6] == client[:6] for c in hit['client_name']]]
+        if len(hit):
             n['right'] += 1
-            if not len(z):
-                n['right, client written another way'] += 1
-            if not len(y):
-                n['right, under another symbol'] += 1
-            left = left.drop((z if len(z) else x).index[0])
-        elif trip:
-            n['bought and sold the same day, left out by rule'] += 1
+            n['right: ' + kind] += 1
+            n['client written another way'] += not len(z)
+            left = left.drop((z if len(z) else hit).index[0])
+        elif kind in ('day trade', 'smaller side'):
+            n['bought and sold that day, left out by rule'] += 1
         else:
-            near = left[left[code].astype(str).eq(sym) & left['side'].str[:1].eq(side)]
+            near = ours[ours['key'].eq(i) & ours['side'].str[:1].eq(side)]
             n['NOT WITH US'] += 1
-            say(f'not with us: {sym} {side} {q:,.0f} at {p:,.2f}; ours that day: ' + ('; '.join(f'{a:,.0f} at {b:,.2f} ({f})' for a, b, f in zip(near['quantity'], near['price'], near['feeds'])) or 'none'))
+            say(f'not with us: {ex} {i} {side} {q:,.0f} at {p:,.2f} ({kind}); ours that day: ' + ('; '.join(f'{e} {a:,.0f} at {b:,.2f}' for a, b, e in zip(near['quantity'], near['price'], near['exchange'])) or 'none'))
     for r in left.to_dict('records'):
         n['ONLY WITH US'] += 1
-        say(f"only with us: {r[code]} {r['side'][:1]} {r['quantity']:,.0f} at {r['price']:,.2f} ({r['feeds']}, {r['trades']} lines)")
+        say(f"only with us: {r['exchange']} {r['key']} {r['side'][:1]} {r['quantity']:,.0f} at {r['price']:,.2f} ({r['feeds']}, {r['trades']} lines)")
     return n
 
 
 def deals(r2, seed: int) -> int:
     from collectors.bse.client import BSEClient
-    from nse_history_backfill import NseHistory as NSEClient
-    d = _read(r2, 'clean/current/deals.parquet')
+    from nse_history_backfill import NseHistory
+    d, sec = _read(r2, 'clean/current/deals.parquet'), _read(r2, 'clean/current/securities.parquet')
     d['day'] = pd.to_datetime(d['date']).dt.date
+    plain = lambda s: re.sub(r'\.0$', '', str(s))    # noqa: E731
+    isin = {**{s: i for s, i in zip(sec['nse_symbol'], sec['isin']) if isinstance(s, str)}, **{plain(b): i for b, i in zip(sec['bse_code'], sec['isin']) if b == b and b is not None}}
+    was = {}                                         # a symbol of that day: what our own table calls the company it filed under it
+    for s, i in zip(d['symbol'], d['isin']):
+        if isinstance(i, str):
+            was.setdefault(plain(s), i)
+    key = lambda code: isin.get(code) or was.get(code) or code      # noqa: E731
+    d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
-    print('days', [str(x) for x in days])
-    nse, bse, total = NSEClient(), BSEClient(), defaultdict(Counter)
-    for ex, code in (('nse', 'nse_symbol'), ('bse', 'bse_code')):
-        for day in days:
-            try:
-                if ex == 'nse':
-                    bulk, block = nse_rows(nse.deals('bulk_deals', day, day)), nse_rows(nse.deals('block_deals', day, day))
-                else:
-                    bulk, block = bse_rows(bse.deals('bulk', day, day)), bse_rows(bse.deals('block', day, day))
-            except Exception as exc:  # noqa: BLE001
-                print(ex, day, 'NOT READ', type(exc).__name__, str(exc)[:120])
-                if any(c in str(exc) for c in ('401', '403', '429')):
-                    break
-                continue
-            n = compare_day(d[d['day'].eq(day) & d['exchange'].eq(ex)], code, day_lines(bulk, block), lambda s: print('   ', ex, day, s))
-            total[ex] += n
-            print(ex, day, f'{len(bulk)} bulk and {len(block)} block lines:', dict(n))
-    for ex, n in total.items():
-        print('\n==', ex, dict(n))
+    nse, bse, total, got = NseHistory(), BSEClient(), Counter(), 0
+    for day in days:
+        rows = {'nse': (nse_rows(nse.deals('bulk_deals', day, day)), nse_rows(nse.deals('block_deals', day, day))),
+                'bse': (bse_rows(bse.deals('bulk', day, day)), bse_rows(bse.deals('block', day, day)))}
+        for lists in rows.values():
+            for some in lists:
+                got += len(some)
+                for r in some:
+                    r['isin'] = key(r['code'])
+        n = compare_day(d[d['day'].eq(day)], day_lines(rows), lambda s: print('   ', day, s))
+        total += n
+        print(day, {ex: (len(a), len(b)) for ex, (a, b) in rows.items()}, dict(n))
+    print('\n==', got, 'lines of the exchanges on', len(days), 'days:', dict(total))
     return 0
 
 
@@ -229,7 +241,7 @@ def funds(r2, seed: int) -> int:
                 n['scheme lines'] += len(qs[i])
             else:
                 n['DIFFERS'] += 1
-                say.append(f"{h} {m} {i} {t.at[i, 'name'][:28]}: ours {a:,.0f} worth {t.at[i, 'value']:,.1f} lakh in {int(ours['isin'].eq(i).sum())} schemes, the file {b:,.0f} worth {v:,.1f} in {len(qs[i])} lines; lines only there {sorted(Counter(q for q, _ in qs[i]) - Counter(ours.loc[ours['isin'].eq(i), 'shares']))[:4]}; only ours {sorted(Counter(ours.loc[ours['isin'].eq(i), 'shares']) - Counter(q for q, _ in qs[i]))[:4]}")
+                say.append(f"{h} {m} {i} {str(t.at[i, 'name'])[:28]}: ours {a:,.0f} worth {t.at[i, 'value']:,.1f} lakh in {int(ours['isin'].eq(i).sum())} schemes, the file {b:,.0f} worth {v:,.1f} in {len(qs[i])} lines; lines only there {sorted(Counter(q for q, _ in qs[i]) - Counter(ours.loc[ours['isin'].eq(i), 'shares']))[:4]}; only ours {sorted(Counter(ours.loc[ours['isin'].eq(i), 'shares']) - Counter(q for q, _ in qs[i]))[:4]}")
         return pick, n, say
 
     with ThreadPoolExecutor(6) as pool:
@@ -253,11 +265,15 @@ HIDE = [(re.compile(r'\b[A-Z]{5}\d{4}[A-Z]\b'), '<pan>'), (re.compile(r'\S+@\S+'
         (re.compile(r'\b(?:mr|mrs|ms|dr|shri|smt)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*){0,3}', re.I), '<name>'), (re.compile(r'\bDIN\b[\s:.-]*\d+', re.I), '<din>')]
 
 
+PLAIN = re.compile(r'\b(?!(?:The|Buyback|Buy|Equity|Shares?|Board|Record|Date|Maximum|Minimum|Price|Size|Offer|Floor|Issue|Rs|INR|Rupees|Regulations?|Company|January|February|March|April|May|June|July|August|September|October|November|December|Crores?|Lakhs?)\b)[A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*)+')
+
+
 def tells(text: str, n: int = 9) -> list[str]:
     """The sentences of a filing that hold its terms, without people, phone or tax numbers."""
     t, out = re.sub(r'\s+', ' ', text), []
     for rx, w in HIDE:   # before the text is cut at full stops: "Mr." ends with one
         t = rx.sub(w, t)
+    t = PLAIN.sub('~', t)     # a run of capitalised words can be a person's name (signatures): never printed
     for s in re.split(r'(?<=[a-z\)])\.\s+(?=[A-Z])|;\s', t):
         if len(TELLS.findall(s)) >= 2 and re.search(r'\d', s):
             out.append((len(set(x.lower()[:6] for x in TELLS.findall(s))), s.strip()[:330]))
@@ -270,7 +286,7 @@ def offers(r2, seed: int) -> int:
     90 days speak of an offer no table of ours has."""
     import time
 
-    import fitz
+    import pymupdf
     from announcement_sample import download
     co = _read(r2, 'clean/current/coming_offers.parquet')
     co['d'] = pd.to_datetime(co['announced_on'])
@@ -279,7 +295,7 @@ def offers(r2, seed: int) -> int:
         for r in part.to_dict('records'):
             print(f"\n## {r['symbol']} {r['kind']} filed {str(r['filed_on'])[:10]}")
             try:
-                pdf = fitz.open(stream=download(r['file_url']), filetype='pdf')
+                pdf = pymupdf.open(stream=download(r['file_url']), filetype='pdf')
                 text = ' '.join(pg.get_text() for pg in pdf)
                 print(f'{len(pdf)} pages, {len(text)} letters')
                 for s in tells(text):
@@ -299,7 +315,7 @@ def offers(r2, seed: int) -> int:
         n = Counter()
         for r in rows:
             vals = [str(v) for v in r.values()]
-            x = t[t['symbol'].astype(str).eq(str(r.get('symbol')).strip())]
+            x = t[t['symbol'].astype(str).str.upper().eq(str(r.get('symbol')).strip().upper())]
             want = {'price': _num(re.sub(r'(?i)rs\.?', '', str(r.get('band') or r.get('floorPrice') or ''))), 'size': _num(r.get('issueSize')), 'tendered': _num(r.get('totQty'))}
             days = {pd.to_datetime(v, errors='coerce', dayfirst=True) for v in vals if re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{4}', v)}
             hit = [q for q in x.to_dict('records') if pd.Timestamp(q['offer_close']).normalize() in {d.normalize() for d in days if d == d}] if len(x) and len(days) else []
