@@ -154,6 +154,8 @@ would have been dropped, preference bonuses read as splits, equal lots merged). 
 ## Are two identical lines one trade or two? (29 Dec 2026)
 In the block window every purchase has its sale, so bought and sold must be equal for a company and day. BSE's saved files hold 87 lines alike to the last digit, on 20 company-days: with
 them bought equals sold on all 20, without them on none. They are trades, and were put back (`scripts/raw_reparse.py`). A repeat across two files is still a copy.
+The re-read can only mend a day whose file was saved. BSE's lists of 11 September to 1 October 2026 came from the web page before every answer was kept, so those days stayed short (found by the
+monthly check, 2 January 2027). `BLIND_REPEATS` in Clean peek names such days; BSE History Backfill with `redo` asks for them again, and a repeat added later takes the seen dates of its first line.
 
 ## After a rebuild, look for what went missing (29 Dec 2026)
 Fixes are checked by what they mend; what they lose shows only when every company is set beside the picture taken before (`panel` question kept outside the repo: sums, sizes and ranked names per
