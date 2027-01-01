@@ -183,6 +183,8 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
 
 SCAN = 'A scanned letter. Two readings gave the same figures; check it against the filing'
 
+NO_NAME = ('acquirer', 'acquirers', 'the acquirer', 'promoter', 'promoters', 'promoter group', 'seller', 'sellers')   # the form's word, read where the name should be (Transindia, 29 Dec 2026)
+
 
 def _just_filed(ctx) -> list[dict]:
     """Owners' trades on the market read from the document filed the same day, that the exchanges' insider list does not have yet."""
@@ -191,6 +193,7 @@ def _just_filed(ctx) -> list[dict]:
     px = x['isin'].map(lambda i: num(c.close(ctx, i)))
     x = x.assign(_v=pd.to_numeric(px, errors='coerce') * x['shares']).sort_values('_v', ascending=False, na_position='last')
     for r in x.to_dict('records'):
+        r['people'] = [n for n in r['people'] if str(n).strip().lower() not in NO_NAME]
         sold, h, nm = r['side'] == 'SELL', c.href(ctx, r['isin'], r['symbol']), c.name(ctx, r['isin'], r['company'])
         when = w.day(r['last']) if r['first'] == r['last'] else f'{w.day(r["first"])} to {w.day(r["last"])}'
         det = [('Who', c.who_line(r['people'], True)), ('Traded', when), ('Shares', w.inr(r['shares'])), ('They hold after it', f'{r["after_pct"]:.2f}% of the company'), ('Filings', plural(int(r['filings']), 'filing')), ('Company size', w.rupees(c.mcap(ctx, r['isin'])))] + ([('Read from', SCAN)] if r['scan'] else [])

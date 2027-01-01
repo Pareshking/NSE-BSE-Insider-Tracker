@@ -333,6 +333,23 @@ def test_the_latest_day_of_deals_comes_first(site, monkeypatch):
     assert 'Good Mutual Fund' in text(at)
 
 
+def test_a_longer_list_is_not_held_to_the_first_lists_dates():
+    """Insiders, 1 Jan 2027: the date box kept the week of the list it was first drawn for, so "30 days, sales" showed 4 names and hid the rest."""
+    from streamlit.testing.v1 import AppTest
+
+    def page():
+        import pandas as pd
+        from ui import plain as p
+        days = [('week', d) for d in range(25, 32)] + [('month', d) for d in (None, *range(1, 32))]
+        p.listing('zz', [('Week', 'week', 'w'), ('Month', 'month', 'm')], pd.DataFrame([{'tag': k, 'name': f'{k}{d}', 'right': '', 'date': pd.Timestamp(2026, 12, d) if d else pd.NaT} for k, d in days]), 'find', first=10)
+    at = AppTest.from_function(page, default_timeout=30)
+    at.run()
+    assert not at.exception
+    at.pills[0].set_value('Month').run()
+    at.button[0].click().run()
+    assert 'month1 ' in text(at) and 'monthNone' in text(at)
+
+
 def test_a_share_sale_is_a_warning(site, monkeypatch):
     at, _ = draw(site, monkeypatch, 'evidence', 'warnings')
     at.pills[0].set_value('New shares on sale').run()
