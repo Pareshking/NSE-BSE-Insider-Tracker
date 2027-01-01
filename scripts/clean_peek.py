@@ -1543,6 +1543,9 @@ def main() -> int:
     if syms and syms[0].startswith('CROSS_CHECK'):   # the site's own tables set side by side (1 Jan 2027)
         import cross_check_run
         return cross_check_run.peek(r2, [x.lower() for x in syms[0].split(':')[1:]])
+    if syms and syms[0].startswith('OFFERS_'):   # rights issues and delistings as announced (2 Jan 2027)
+        import offers_peek
+        return {'HEADS': offers_peek.heads, 'TEXT': offers_peek.texts, 'TRIAL': offers_peek.trial}[syms[0].split(':')[0][7:]](r2, *syms[0].split(':')[1:])
     if syms and syms[0].startswith('TAKEOVER'):   # open offers as filed (1 Jan 2027)
         import takeover_peek
         return takeover_peek.listed(r2) if syms[0] == 'TAKEOVER_LIST' else {'TRIAL': takeover_peek.trial, 'FIND': takeover_peek.find}.get(syms[0].split(':')[0][9:], takeover_peek.texts)(r2, *syms[0].split(':')[1:])

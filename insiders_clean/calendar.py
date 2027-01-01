@@ -36,6 +36,7 @@ from pathlib import Path
 import pandas as pd
 
 SEED_PATH = Path(__file__).resolve().parent.parent / 'reference_data' / 'nse_sessions.csv'
+HOLIDAYS_PATH = SEED_PATH.with_name('nse_holidays.csv')   # weekday closures of 2027 from NSE's circular NSE/CMTR/78111 of 22 Dec 2026: the list NSE serves did not answer our job
 DISCLOSURE_LIMIT_SESSIONS = 2
 # Special sessions inside the seed range, before holiday lists were kept:
 # the one-hour Diwali Muhurat sessions on otherwise-closed weekdays.
@@ -104,6 +105,11 @@ def holidays_from_nse(payload) -> list[dict]:
     return out
 
 
+def listed_holidays(state: dict | None) -> set[str]:
+    """Every listed closure we know: the nightly calendar's, and the circular's for a year it does not have yet."""
+    return {d for year in ((state or {}).get('holidays') or {}).values() for d in year} | set(pd.read_csv(HOLIDAYS_PATH)['date'])
+
+
 def extend(state: dict, today: date, probe, holidays: list[dict] | None = None) -> dict:
     """Confirm days after state['confirmed_through'] up to `today`.
 
@@ -117,7 +123,7 @@ def extend(state: dict, today: date, probe, holidays: list[dict] | None = None) 
           'unexplained_closures': list(state.get('unexplained_closures', []))}
     for h in holidays or []:
         st['holidays'].setdefault(h['date'][:4], {})[h['date']] = h['description']
-    listed = {d for year in st['holidays'].values() for d in year}
+    listed = listed_holidays(st)
 
     day = _d(st['confirmed_through']) + timedelta(days=1)
     while day <= today:

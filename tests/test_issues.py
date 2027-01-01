@@ -136,6 +136,12 @@ def test_rights_records_keep_ratio_dates_and_price():
     assert 'lock_in_promoter_until' not in df.columns  # rights carry no lock-in
 
 
+def test_the_first_payment_of_a_partly_paid_rights_share_is_not_its_price():
+    # Krishival Foods, December 2025: 105 on application of 300, 100 crore approved, 33,33,160 shares; a full-price issue that raised less stays as filed
+    df = pd.DataFrame({'stage': ['listing'] * 2, 'offer_price': [105., 191.], 'shares_allotted': [3333160., 5223295.], 'amount_total': [1e9, 999.9e6], 'offer_price_basis': [None, None]})
+    assert issues.price_of_partly_paid(df) == 1 and df['offer_price'].tolist() == [300, 191] and df['offer_price_basis'].tolist() == ['approved_amount_over_shares', None]
+
+
 def test_empty_input_gives_an_empty_table_and_a_report():
     df, report = issues.clean_issues(pd.DataFrame(), 'preferential')
     assert df.empty and report == {'input_rows': 0, 'records': 0}

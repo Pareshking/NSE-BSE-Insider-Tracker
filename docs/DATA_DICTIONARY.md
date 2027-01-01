@@ -36,6 +36,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/coming_actions.parquet`, `bse_coming_actions.parquet` | One dividend, split, bonus, rights or buyback whose ex-date is still ahead (60 days), columns as `actions`; tonight's list replaces last night's, nothing archived until the day | NSE and BSE corporate-action lists | Daily |
 | `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
 | `clean/current/takeover_offers.parquet` | One takeover (open) offer, from its announcement to 90 days after it ends | the offer's documents on BSE (NSE for a company BSE does not list; SEBI's copy as the second) (`insiders_clean/takeovers.py`) | Daily, twice |
+| `clean/current/holder_offers.parquet` | One rights issue while it runs, or one offer to leave the exchange (until the exit window ends); finished rights issues NSE's list does not have | the company's filings on BSE (NSE for a company BSE does not list); finished ones from BSE's listing papers (`insiders_clean/holder_offers.py`) | Daily, twice |
 | `clean/current/daily_buybacks.parquet` | One daily buyback report | NSE `/api/corporates-daily-buyback` | Daily |
 | `clean/current/buybacks.parquet` | One buyback, with price and route | tenders + daily buyback reports + corporate actions (`insiders_clean/buybacks.py`) | Daily |
 
@@ -218,6 +219,15 @@ and only for the offer's own 26% (less where the public holds less, from the off
 company's name; a person is never named (`buyers`: how many, where they are numbered). `conditional`: too few shares handed in would end it. `approvals`: needed or
 not, as the document says. `read` False with `reason`: no document of the offer could be read. Readings: `archive/takeover_offers/reads.parquet`, never the text.
 NSE's own list (`tenders`) has an offer only from the day it opens; `cross_check` sets the two side by side.
+
+### holder_offers — rights issues and offers to leave the exchange
+
+`insiders_clean/holder_offers.py`, `scripts/holder_offers.py` (2 Jan 2027), after each announcement collection. `kind`: rights or delisting. `state` of a rights issue: planned (no price or date yet), terms,
+open, closed (until the new shares are in, 90 days at most), finished (`source` list: from BSE's listing papers, only where `rights` has none). Of a delisting: planned, dates_set, open, closed, failed,
+exit (the buyer pays the exit price for a year). `price` with `price_is`: issue; or floor, indicative, fixed, counter, exit. `pay_now`: partly paid, due on application. `new` for every `held`; `sell_by`: last day
+the right trades; `last_day_to_buy`: from `record_date` and the exchange's holidays. `read` False with `reason`: no terms found. A ratio the company's own share count denies is left out (one filing of
+November 2026 wrote 1 for 131 for 10 for 131). Left out: delisting from the Calcutta or Metropolitan exchange, by order, or from one exchange while the other stays (regulation 6): no one is offered a price.
+Readings: `archive/holder_offers/reads.parquet`, never the text.
 
 ### coming_offers — offers announced and not yet run
 

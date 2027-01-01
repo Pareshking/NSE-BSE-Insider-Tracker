@@ -114,6 +114,8 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
                 day = pd.to_datetime(r[k], errors='coerce')
                 if pd.notna(day) and ref <= day <= end and not any(x['isin'] == r['isin'] and x['what'] == said for x in rows):
                     rows.append({'kind': 'offer', 'date': day, 'isin': r['isin'], 'sym': r.get('symbol'), 'more': '', 'alt': r.get('company'), 'what': said})
+    from screens.plain import holder_offers
+    rows += holder_offers.days(ref, end)
     m = ctx.meetings
     if m is not None and not m.empty and {'meeting_date', 'results'} <= set(m):
         when = pd.to_datetime(m['meeting_date'], errors='coerce')

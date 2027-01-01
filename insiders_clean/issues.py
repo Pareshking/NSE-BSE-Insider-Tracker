@@ -259,6 +259,19 @@ def price_from_amount(df: pd.DataFrame) -> int:
     return int(zero.sum())
 
 
+def price_of_partly_paid(df: pd.DataFrame) -> int:
+    """A rights issue paid in parts files what is due on application as its price (Krishival Foods, Dec 2025: 105 of 300). The approved amount over the shares allotted is the whole price where it
+    comes to a round rupee and the price filed is well under it: 100 crore / 33,33,160 = 300. Marked `offer_price_basis` = 'approved_amount_over_shares'."""
+    if not {'offer_price', 'shares_allotted', 'amount_total'} <= set(df.columns):
+        return 0
+    whole = (df['amount_total'] / df['shares_allotted'].where(df['shares_allotted'] > 0)).astype(float)
+    near = whole.round()
+    part = (df['stage'].eq('listing') & near.gt(0) & ((whole / near.where(near > 0) - 1).abs() < .0005) & (df['offer_price'].astype(float) < near * .75) & df['offer_price'].gt(0)).fillna(False).astype(bool)
+    df['offer_price'] = df['offer_price'].mask(part, near)
+    df['offer_price_basis'] = df['offer_price_basis'].mask(part, 'approved_amount_over_shares')
+    return int(part.sum())
+
+
 def clean_issues(raw: pd.DataFrame, kind: str, filings: pd.DataFrame | None = None,
                  daily: pd.DataFrame | None = None, split_dates: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """(clean table, report) for kind 'preferential' or 'rights'. `raw` is the
@@ -278,6 +291,8 @@ def clean_issues(raw: pd.DataFrame, kind: str, filings: pd.DataFrame | None = No
     report['same_allotment_twice'] = int(twice.sum())
     df = df[~twice].reset_index(drop=True)
     report['price_filed_as_zero'] = price_from_amount(df)
+    if kind == 'rights':
+        report['price_was_the_first_payment'] = price_of_partly_paid(df)
     if kind == 'preferential':
         df = add_xbrl(df, xbrl_facts(filings), filings)
         df, report['amount_power_of_ten'] = check_approved_amount(df)

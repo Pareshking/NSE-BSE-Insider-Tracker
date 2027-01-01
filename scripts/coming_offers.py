@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
+from insiders_clean.calendar import listed_holidays  # noqa: E402
 from insiders_clean import coming  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -196,14 +197,14 @@ def main() -> int:
     from r2_writer import r2_client
     r2, today = r2_client(), datetime.now(IST).date()
     cal = json.loads(get(r2, CALENDAR_KEY) or b'{}')
-    closed = [d for year in (cal.get('holidays') or {}).values() for d in year]
+    closed = sorted(listed_holidays(cal))
     sec = read_parquet(r2, 'clean/current/securities.parquet')
     nse = announcements(r2, today)
     lists = [read_parquet(r2, f'clean/current/{t}.parquet') for t in ('actions', 'coming_actions', 'bse_actions', 'bse_coming_actions')]
     reads, table, n = run(todays_isin(nse, sec), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed, lists=lists)
     reads, more, n['bse_only'] = run(bse_announcements(r2, today, sec, set(nse['symbol'].dropna())), reads, today, download, text_of, sleep=lambda _: time.sleep(BSE_PAUSE), closed=closed, minutes=BSE_MINUTES, lists=lists)
     table = both(table, more)
-    n['holiday_years'] = sorted(cal.get('holidays') or {})
+    n['holiday_years'] = sorted({d[:4] for d in closed})
     put_parquet(r2, READS_KEY, reads)
     put_parquet(r2, CLEAN_KEY, table)
     put(r2, f'clean/reports/coming_offers/{today}.json', json.dumps(n, indent=2, default=str).encode(), 'application/json')

@@ -218,3 +218,10 @@ same documents on one page an offer, often with a text layer where BSE's copy is
 shares x price = the amount, to the rupee, and ten working days between the first and last day. Traps met: the seller's shares are multiplied by a price too (take the
 26%); the payment day is also ten working days after the close; a newspaper page in columns reads rightly only in the file's own order (APL Apollo), other files only row
 by row, so both are tried; the buyer files the offer under its own name as well (Tata Steel).
+
+## Rights issues while they run, and offers to leave the exchange (2 Jan 2027)
+NSE's rights list fills in when the new shares are listed, weeks after the last day to apply; BSE's corporate-action list has a date and no terms. The terms are in the letter of offer, the committee's
+paper, the newspaper box and any extension, all in the announcements we already collect (`insiders_clean/holder_offers.py`). Traps met: an older rights issue quoted in the same letter; "two working days
+prior to the Issue Closing Date, i.e. ..." is not the closing day; the newspaper box prints three headings in a row and then three dates; a draft's signing day stands beside "Issue Closing Date"; a call
+for the rest of the money months later reads like a new issue; one ratio mistyped (1 for 131, letter says 10 for 131), caught by new shares against the company's own share count. For a delisting the board's paper
+has the floor and the buyer's first price weeks before the letter of offer. SEBI's delisting rules as amended are openly served on sebi.gov.in (regulations 21 and 26: 90 of every 100 shares; a year at the same price).

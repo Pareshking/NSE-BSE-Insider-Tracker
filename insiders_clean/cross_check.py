@@ -373,7 +373,7 @@ def one_company_one_name_and_symbol(t, today):
     """A symbol that stands for two companies, or an ISIN under two symbols, across every table."""
     sec = t('securities').dropna(subset=['isin', 'nse_symbol']).drop_duplicates('isin').set_index('isin')['nse_symbol']
     out = []
-    for name in ('insider_trades', 'deals', 'sast', 'actions', 'coming_actions', 'meetings', 'preferential', 'rights', 'qip', 'shareholding', 'results', 'encumbrances', 'tenders', 'buybacks', 'coming_offers', 'takeover_offers', 'filed_stakes', 'filed_pledges', 'depository_trades'):
+    for name in ('insider_trades', 'deals', 'sast', 'actions', 'coming_actions', 'meetings', 'preferential', 'rights', 'qip', 'shareholding', 'results', 'encumbrances', 'tenders', 'buybacks', 'coming_offers', 'takeover_offers', 'holder_offers', 'filed_stakes', 'filed_pledges', 'depository_trades'):
         x = t(name)
         col = 'nse_symbol' if 'nse_symbol' in x else 'symbol'
         x = x[x['isin'].notna() & x[col].notna()][['isin', col]].drop_duplicates()

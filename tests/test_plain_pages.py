@@ -172,6 +172,33 @@ def test_takeover_offers_on_the_offers_page_the_dates_and_the_company(site, monk
     assert 'None on now' in draw(root, monkeypatch, 'evidence_more', 'offers')[1]
 
 
+def test_rights_issues_and_delistings_say_what_doing_nothing_costs(site, monkeypatch):
+    # a holder loses by doing nothing in both: 700 a share, 1 new at 350 for every 4, is 630 after, and the right for each old share is worth 70
+    from screens.plain import holder_offers as ho
+    assert ho.worth(700, 350, 1, 4, True) == {'after': 630, 'right': 280, 'lose': 70} and ho.worth(630, 350, 1, 4, False)['lose'] == 70 and ho.worth(45, 54, 2, 7, False)['lose'] == 0
+    _, t = draw(site, monkeypatch, 'evidence_more', 'offers')
+    r = t[t.index('Rights issues'):t.index('Leaving the exchange', t.index('Rights issues'))]
+    assert 'buy by 4 Jan to get it' in r and 'You give up about ₹70.00 on each share you hold' in r and 'About ₹630' in r, r
+    assert 'apply by 31 Dec' in r and 'No: the new shares cost more than the market price' in r and 'One more is planned, no price yet' in r, r
+    d = t[t.index('Leaving the exchange', t.index('Rights issues')):]
+    assert 'lowest allowed, not final' in d and 'opens 7 Jan, closes 13 Jan' in d and 'sell to the buyer by 4 Dec 2027' in d, d[:1500]
+    at, _ = draw(site, monkeypatch, 'evidence_more', 'offers')
+    next(q for q in at.pills if 'To shareholders' in q.options).set_value('To shareholders').run()
+    assert '3:10 new for old' in text(at)     # an issue on BSE alone, once its shares are in
+    at, _ = draw(site, monkeypatch, 'evidence_more', 'dates')
+    at.pills[0].set_value('Offers').run()
+    t = text(at)
+    assert 'Last day to buy for the rights issue' in t and 'Last day to sell the right' in t and 'Last day to bid in the offer to leave the exchange' in t, t[:900]
+    _, t = draw(site, monkeypatch, 'company', 'render', symbol='KILOS')
+    assert 'Rights issue at ₹350' in t and 'If you do nothing' in t, t[:900]
+
+
+def test_one_lakh_in_a_takeover():
+    from screens.plain import takeovers as tk
+    gain, fall = tk.lakh(37, 47)
+    assert round(gain) == 17390 and round(fall, 1) == 27.6 and tk.lakh(37, -3) is None and tk.lakh(100, 10)[1] is None
+
+
 def test_every_drawing_goes_through_markdown_and_every_old_page_stays():
     # Streamlit's html block removes <svg>: the charts were blank until 27 Dec 2026
     from ui import plain
