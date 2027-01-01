@@ -3,6 +3,8 @@
 each stay whole at the same address with "-full"."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import streamlit as st
 from data import store
@@ -84,6 +86,44 @@ def insiders_head(ctx) -> str:
     return f'{n} of {len(m)} share{"s" * (len(m) != 1)} now cost{"s" * (len(m) == 1)} less than insiders paid'
 
 
+ROLE = {'promoter': 'Owner', 'promoter_group': 'Owner', 'director': 'Director', 'kmp': 'Senior officer'}
+DAYS = {'main': 7, 'sell': 7, 'month': 30, 'month_sell': 30}
+
+
+def _insider_legs(ctx, r: dict, tag: str) -> str:
+    """A line for each person who traded, as on the deals page. What the same people did the other way is on its own line: the row's own
+    figures are net of it."""
+    sold, ref = r['side'] == 'SELL', pd.Timestamp(ctx.ref)
+    me, them = ('Sell', 'Buy') if sold else ('Buy', 'Sell')
+    e = facts.rows(ctx.eligible, 'eligible', r['isin'], c.key(ctx))
+    e = e[e['side'].eq(r['side']) & e['person_role'].isin(signals.DECISION_ROLES) & (e['seen'] <= ref) & (e['seen'] > ref - pd.Timedelta(days=DAYS[tag])) & e['person_name'].isin(list(r['people']))] if len(e) else e
+    if len(e) and 'is_token' in e and not sold:
+        e = e[~e['is_token'].astype('boolean').fillna(False)]
+    other = num(r.get('other_value')) or 0
+    num_ = lambda k, d: pd.to_numeric(e[k], errors='coerce') if k in e else pd.Series(d, index=e.index)  # noqa: E731
+    f = num_('split_factor', 1.0)
+    g = e.assign(_v=num_('value', None), _q=num_('quantity', None) / f, _paid=num_('value', None) * num_('price_factor', 1.0).fillna(f) / f).groupby('person_name').agg(
+        v=('_v', 'sum'), q=('_q', lambda s: s.sum(skipna=False)), paid=('_paid', lambda s: s.sum(skipna=False)), role=('person_role', 'last')).sort_values('v', ascending=False) if len(e) else pd.DataFrame()
+    if not len(g) or abs(g['v'].sum() - other - r['value']) > .01 * max(r['value'], 1):   # the lines must add up to the row, or the row is said whole
+        at = f'{w.shares(r["shares"])} at {w.rs(r["avg_price"])}' if num(r.get('shares')) and num(r['avg_price']) else ''
+        return p.legs([p.leg(me, _names(r['people'], bool(r['promoter_group'])), at, w.rupees(r['value']))])
+    out = []
+    for k, x in g.head(LEGS).iterrows():
+        at = f'{w.shares(x["q"])} at {w.rs(x["paid"] / x["q"])}' if num(x['q']) and num(x['paid']) else ''
+        out.append(p.leg(me, w.person(k, 110), ' · '.join(z for z in (ROLE.get(x['role'], ''), at) if z), w.rupees(x['v'])))
+    if len(g) > LEGS:
+        out.append(p.rest(len(g) - LEGS, w.rupees(g['v'].iloc[LEGS:].sum())))
+    if other > 0:
+        out.append(p.leg(them, 'The same owners' if r['promoter_group'] else 'The same person', 'taken off the figures of this row', w.rupees(other)))
+    return p.legs(out)
+
+
+def _names(people, group: bool = False) -> str:
+    """'Vinod Holdings and 2 others', not yet made safe for the page (`p.leg` does that)."""
+    x = [w.person(n, 60) for n in people if str(n).strip()]
+    return 'Owners’ family and companies' if not x and group else 'Not named' if not x else x[0] + ('' if len(x) == 1 else f' and {x[1]}' if len(x) == 2 else f' and {len(x) - 1} others')
+
+
 def _insider_row(ctx, r: dict, tag: str, warn: str = '') -> dict:
     sold = r['side'] == 'SELL'
     who = c.who_line(r['people'], bool(r['promoter_group']))
@@ -100,8 +140,8 @@ def _insider_row(ctx, r: dict, tag: str, warn: str = '') -> dict:
         det.append(('Before that', f'The same people {"bought" if sold else "sold"} {w.rupees(r["before_other_value"])} in 90 days'))
     h = c.href(ctx, r['isin'], r.get('nse_symbol'))
     nm = c.name(ctx, r['isin'], r['company'])
-    return {'tag': tag, 'isin': r['isin'], 'sym': r.get('nse_symbol'), 'name': nm, 'right': w.pct(r['pct_of_company']) + (' sold' if sold else ''), 'mid': p.ladder(r['move']),
-            'a': f'{w.rupees(r["value"])}' + (f' at {w.rs(r["avg_price"])}' if num(r['avg_price']) else '') + f', {days}', 'b': esc(warn), 'warn': warn != 'First buy in a year', 'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else ''),
+    return {'tag': tag, 'isin': r['isin'], 'sym': r.get('nse_symbol'), 'name': nm, 'right': w.pct(r['pct_of_company']) + (' sold' if sold else ' bought'), 'mid': _insider_legs(ctx, r, tag),
+            'a': (f'Price {w.chg(r["move"])} now, ' if num(r['move']) is not None else '') + ('sold' if sold else 'bought') + (' over ' if r['days'] != 1 else ' in ') + days, 'b': esc(warn), 'warn': warn != 'First buy in a year', 'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else ''),
             'date': r['last'], 'Company': r['company'], 'Symbol': r.get('nse_symbol'), 'Who': ', '.join(str(x) for x in r['people'][:6]), 'Side': 'Sold' if sold else 'Bought', 'Value (Rs)': r['value'], 'Average price': r['avg_price'],
             '% of company': r['pct_of_company'], 'Price now against theirs, %': r['move'], 'Made public': w.day(r['last'], True)}
 
@@ -127,7 +167,7 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
     for tag, n in (('sell', 7), ('month_sell', 30)):
         for i, r in owners_now.sales(ctx.deals, ctx.trades, ref, n).items():
             h, nm = c.href(ctx, i), c.name(ctx, i)
-            rows.append({'tag': tag, 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': nm, 'right': w.pct(r['pct']) + ' sold', 'a': f'{w.rupees(r["value"])} in large deals', 'b': 'No insider filing', 'warn': False,
+            rows.append({'tag': tag, 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': nm, 'right': w.pct(r['pct']) + ' sold', 'mid': p.legs([p.leg('Sell', _names(r['names'], True), 'Owner · in large deals', w.rupees(r['value']))]), 'a': w.day(r['day']), 'b': 'No insider filing', 'warn': False,
                          'det': p.grid([('Who', c.who_line(r['names'], True)), ('Last sold', w.day(r['day'])), ('Company size', w.rupees(c.mcap(ctx, i)))]) + (p.btn(h, 'Open ' + nm) if h else ''), 'date': r['day'],
                          'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Who': ', '.join(r['names'][:6]), 'Side': 'Sold', 'Value (Rs)': r['value'], '% of company': r['pct'], 'Made public': w.day(r['day'], True)})
     rows += _just_filed(ctx)
@@ -135,7 +175,8 @@ def _insider_rows(_ctx, ref_key: str) -> list[dict]:
     for r in agree.to_dict('records') if len(agree) else []:
         with_ = [x for x in (f'funds {w.cr(r["mf_cr"])}' if r['mf'] else '', f'{w.person(r["holder_name"], 28)} raised its stake' if r['holder'] and isinstance(r['holder_name'], str) else '',
                              f'{w.person(r["deal_name"], 28)} in a large deal' if r['deal'] and isinstance(r['deal_name'], str) else '') if x]
-        rows.append({'tag': 'agree', 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': w.cr(r['insider_cr']), 'a': esc('Also bought: ' + ', '.join(with_)), 'href': c.href(ctx, r['isin'], r['symbol']),
+        rows.append({'tag': 'agree', 'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': '', 'mid': p.legs([p.leg('Buy', 'Owners and officers', 'net of what they sold', w.cr(r['insider_cr']))] + ([p.leg('Buy', 'Mutual funds', '', w.cr(r['mf_cr']))] if r['mf'] else [])
+                     + ([p.leg('Buy', w.person(r['holder_name'], 60), 'raised its stake')] if r['holder'] and isinstance(r['holder_name'], str) else []) + ([p.leg('Buy', w.person(r['deal_name'], 60), 'in a large deal')] if r['deal'] and isinstance(r['deal_name'], str) else [])), 'href': c.href(ctx, r['isin'], r['symbol']),
                      'Company': r['company'], 'Symbol': r['symbol'], 'Side': 'Bought', 'Value (Rs)': r['insider_cr'] * CR, 'Who': 'Owners and ' + ', '.join(with_)})
     return rows
 
@@ -154,7 +195,7 @@ def _just_filed(ctx) -> list[dict]:
         when = w.day(r['last']) if r['first'] == r['last'] else f'{w.day(r["first"])} to {w.day(r["last"])}'
         det = [('Who', c.who_line(r['people'], True)), ('Traded', when), ('Shares', w.inr(r['shares'])), ('They hold after it', f'{r["after_pct"]:.2f}% of the company'), ('Filings', plural(int(r['filings']), 'filing')), ('Company size', w.rupees(c.mcap(ctx, r['isin'])))] + ([('Read from', SCAN)] if r['scan'] else [])
         link = str(r['link'] or '')
-        rows.append({'tag': 'filed', 'isin': r['isin'], 'sym': r['symbol'], 'name': nm, 'right': w.pct(r['pct']) + (' sold' if sold else ' bought'), 'a': f'About {w.rupees(r["_v"])} at today’s price' if num(r['_v']) else 'No price', 'b': f'Filed {w.day(r["seen"])}', 'warn': sold,
+        rows.append({'tag': 'filed', 'isin': r['isin'], 'sym': r['symbol'], 'name': nm, 'right': w.pct(r['pct']) + (' sold' if sold else ' bought'), 'mid': p.legs([p.leg('Sell' if sold else 'Buy', _names(r['people'], True), f'Owner · {w.shares(r["shares"])}', f'about {w.rupees(r["_v"])}' if num(r['_v']) else '')]), 'a': 'Valued at today’s price' if num(r['_v']) else 'No price', 'b': f'Filed {w.day(r["seen"])}', 'warn': sold,
                      'det': p.grid(det) + (p.btn(h, 'Open ' + nm) if h else '') + (f'<a class="btn alt" href="{esc(link)}" target="_blank" rel="noopener">Open the filing</a>' if link.startswith('https://') else ''), 'date': r['seen'],
                      'Company': r['company'], 'Symbol': r['symbol'], 'Who': ', '.join(r['people'][:6]), 'Side': 'Sold' if sold else 'Bought', 'Value (Rs)': r['_v'], '% of company': r['pct'], 'Made public': w.day(r['seen'], True)})
     return rows
@@ -172,22 +213,21 @@ def insiders():
     with p.page():
         left, right = p.two()
         with left:
+            p.show(p.h1(insiders_head(ctx), f'Filings made public {w.span(ref - pd.Timedelta(days=6), ref)}, largest first. On the right, how much of the company.'))
+            p.listing('ins', [('Main', 'main', 'This week’s buys in companies of ₹450 Cr or more'), ('Just filed', 'filed', 'Owners’ trades read from the company’s own letter, before the exchanges list them. The letters give no price'), ('Cheaper now', 'below', 'The price is now under what they paid'), ('Tiny or risky', 'held', 'Very small, or with a serious warning'),
+                              ('Sales', 'sell', 'This week’s sales'), ('Funds bought too', 'agree', 'Insiders’ net buying since the funds’ last month began'), ('30 days', 'month', 'Every sizeable buy of 30 days'), ('30 days, sales', 'month_sell', 'Every sizeable sale of 30 days')],
+                      frame(_insider_rows(ctx, k), CSV_INSIDER), 'Company, symbol or person', c.meta(ctx), csv='insider-trades')
+            n = d.get('buy_small', 0) + d.get('sell_small', 0)
+            big = sum(x['value'] for x in owners_now.sales(ctx.deals, ctx.trades, ref, 30).values())
+            p.show((p.note(f'Owners also sold {w.rupees(big)} in large deals in 30 days without an insider filing. Those sales are in the two lists of sales, not in the bars.') if big else '') + (p.note(f'{plural(n, "small trade")} this week {"is" if n == 1 else "are"} in the bars, not in the list. The full page has them.') if n else '') + p.full('insiders-full'))
+        with right:
             t5 = d.get('top5')
-            body = p.h1(insiders_head(ctx), f'Filings made public {w.span(ref - pd.Timedelta(days=6), ref)}. Share of the company on the right.')
-            body += p.h2('Bought or sold overall?', 'On the market, ₹ Cr.') + p.divbars([('Bought this week', d.get('buy_total', 0) / CR), ('Sold this week', -d.get('sell_total', 0) / CR), ('Bought in 30 days', d.get('month_total', 0) / CR), ('Sold in 30 days', -d.get('month_sell_total', 0) / CR)])
+            body = p.h2('Bought or sold overall?', 'On the market, ₹ Cr.') + p.divbars([('Bought this week', d.get('buy_total', 0) / CR), ('Sold this week', -d.get('sell_total', 0) / CR), ('Bought in 30 days', d.get('month_total', 0) / CR), ('Sold in 30 days', -d.get('month_sell_total', 0) / CR)])
             body += p.note(f'Five companies make up {t5 * 100:.0f}% of the 30 days’ selling.') if t5 and t5 > .5 else ''
             if d.get('days'):
                 body += p.h2('Net, day by day', '₹ Cr, the last 22 days with filings.') + p.columns(d['days'], 'Insiders net by day, crore', short)
                 body += p.h2('Net, month by month', '₹ Cr. This month is not over.') + p.columns(d['months'], 'Insiders net by month, crore', short)
             p.show(body)
-        with right:
-            p.show(p.h2('Trade by trade', 'Largest first. Tap one for who and when.'))
-            p.listing('ins', [('Main', 'main', 'This week’s buys in companies of ₹450 Cr or more'), ('Just filed', 'filed', 'Owners’ trades read from the company’s own letter, before the exchanges list them. The letters give no price'), ('Cheaper now', 'below', 'The price is now under what they paid'), ('Tiny or risky', 'held', 'Very small, or with a serious warning'),
-                              ('Sales', 'sell', 'This week’s sales'), ('Funds bought too', 'agree', 'Insiders’ net buying since the funds’ last month began'), ('30 days', 'month', 'Every sizeable buy of 30 days'), ('30 days, sales', 'month_sell', 'Every sizeable sale of 30 days')],
-                      frame(_insider_rows(ctx, k), CSV_INSIDER), 'Company or symbol', c.meta(ctx), csv='insider-trades', head=p.ladhead('Cheaper now', 'They paid or got', 'Dearer now'))
-            n = d.get('buy_small', 0) + d.get('sell_small', 0)
-            big = sum(x['value'] for x in owners_now.sales(ctx.deals, ctx.trades, ref, 30).values())
-            p.show((p.note(f'Owners also sold {w.rupees(big)} in large deals in 30 days without an insider filing. Those sales are in the two lists of sales, not in the bars.') if big else '') + (p.note(f'{n} small trades this week are counted here, not listed. They are on the full page.') if n else '') + p.full('insiders-full'))
 
 
 # ---- Funds ---------------------------------------------------------------------------------------------------------------------
@@ -591,6 +631,7 @@ def _deals(_ctx, ref_key: str) -> dict:
 
 
 WHO = {'mutual_fund': 'Mutual fund', 'insurer': 'Insurer', 'pension': 'Pension fund', 'fpi': 'Foreign fund', 'pms_aif': 'PMS or AIF', 'fund_other': 'Fund', 'bank': 'Bank', 'broker': 'Broker or trader', 'trust': 'Trust', 'corporate': 'Company'}
+MANAGER = re.compile(r'(?i)\b(asset|portfolio|wealth|investment) (management|managers?|advisors?|advisers?)\b')   # a company whose business is others' money (Carnelian, 31 Dec 2026)
 LEGS = 3   # lines shown a side; the rest open with the row
 
 
@@ -606,7 +647,7 @@ def _legs(b: pd.DataFrame, s: pd.DataFrame) -> str:
         g = x.assign(_q=pd.to_numeric(x['quantity'], errors='coerce'), _t=kind).groupby('client_name').agg(v=('_v', 'sum'), q=('_q', 'sum'), t=('_t', 'last'), own=('_own', 'any')).sort_values('v', ascending=False)
         for k, r in g.head(LEGS).iterrows():
             at = f'{w.shares(r["q"])} at {w.rs(r["v"] * CR / r["q"])}' if r['q'] and r['q'] > 0 else ''
-            out.append(p.leg(side, w.person(k, 60), ' · '.join(z for z in ('Owner' if r['own'] else WHO.get(r['t'], ''), at) if z), w.cr(r['v'])))
+            out.append(p.leg(side, w.person(k, 110), ' · '.join(z for z in ('Owner' if r['own'] else 'Money manager' if r['t'] == 'corporate' and MANAGER.search(str(k)) else WHO.get(r['t'], ''), at) if z), w.cr(r['v'])))
         if len(g) > LEGS:
             out.append(p.rest(len(g) - LEGS, w.cr(g['v'].iloc[LEGS:].sum())))
     return p.legs(out)
@@ -653,7 +694,7 @@ def deals():
         with left:
             p.show(p.h1(f'Large deals, {w.day(d["to"])}', f'{w.count(day, "company", "companies")}, largest first. Traders who bought and sold the same shares in a day are left out.') if d['who'] else p.h1('Large deals'))
             p.listing('dea', [('Latest day', 'day', ''), ('This week', 'all', 'This week, largest first'), ('Funds bought', 'fund', 'Mutual funds or insurers took half or more'), ('Owners sold', 'own', 'An owner is among the sellers'), ('Owners bought', 'ownb', 'An owner is among the buyers'), ('Foreign sold', 'fii', 'Foreign funds were half the sellers or more'),
-                              ('They disagree', 'split', 'Owners bought, and others sold more, in 90 days'), ('90 days', 'q', '2% of the company or more changed hands')], frame(d['rows'], ['Company', 'Day', 'Value (Rs Cr)', 'Bought by', 'Sold by', 'Price', 'Price now against it, %']), 'Company', c.meta(ctx), csv='large-deals')
+                              ('They disagree', 'split', 'Owners bought, and others sold more, in 90 days'), ('90 days', 'q', '2% of the company or more changed hands')], frame(d['rows'], ['Company', 'Day', 'Value (Rs Cr)', 'Bought by', 'Sold by', 'Price', 'Price now against it, %']), 'Company or investor', c.meta(ctx), csv='large-deals')
             p.show(p.full('deals-full'))
         with right:
             m = d.get('main')

@@ -125,7 +125,8 @@ def leg(side: str, name: str, small: str = '', right: str = '') -> str:
     """One side of a deal on its own line: Buy or Sell, who, what kind and how many shares, the amount. With no `name`, that side is not named."""
     if not name:
         return f'<div class="dl no">{tag(side)}<span>{"Buyer" if side == "Buy" else "Seller"} not named</span></div>'
-    return f'<div class="dl">{tag(side)}<span>{esc(name)}<small>{esc(small)}</small></span><b>{right}</b></div>'
+    small = f'<small>{esc(small)}</small>' if small else ''
+    return f'<div class="dl">{tag(side)}<span>{esc(name)}{small}</span><b>{right}</b></div>'
 
 
 def legs(lines: list[str]) -> str:
@@ -326,6 +327,8 @@ def listing(key: str, chips: list[tuple], df: pd.DataFrame, ph: str, meta: dict 
         x = df if q else df[df['tag'] == labels[pick][1]]
         if q:
             hay = (x['name'].astype(str) + ' ' + (x['a'].astype(str) if 'a' in x else '') + ' ' + (x['b'].astype(str) if 'b' in x else '') + ' ' + (x['sym'].astype(str) if 'sym' in x else '')).str.lower()
+            for k in ('Who', 'Bought by', 'Sold by'):   # the people in a row, all of them
+                hay = hay + (' ' + x[k].fillna('').astype(str).str.lower() if k in x else '')
             x = x[hay.str.contains(q, regex=False)]
         if len(df) > 2 * first and (('isin' in df and meta) or 'date' in df):
             x = _narrow(key, x, meta)

@@ -23,6 +23,7 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
 
 - [x] Big deals page: the day's deals first, a line for each buyer and seller (Buy or Sell, full name, kind, shares, price, amount); who bought and sold over the week is below. A kind we only guessed is left out.
       The same lines for large deals on a company's page.
+- [x] Insiders page (owner, same evening): the same list, first on the page; each person's own amount, and what the same people did the other way on its own line.
 
 ## The blind sample (owner, 1 Jan 2027, 3 pm): large deals, fund files, offers
 
