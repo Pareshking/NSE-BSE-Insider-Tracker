@@ -49,7 +49,7 @@ def draw(site, monkeypatch, module: str, fn: str, **q) -> tuple[AppTest, str]:
 PAGES = [('home', 'render', ['One case stands out this week', 'Charlie Homes', 'Be careful with these', 'Echo Solar', 'Golf Projects']),
          ('hub', 'render', ['The evidence, one finding a page', '40% of Golf Projects can be sold from 6 Jan', 'Who is buying and selling']),
          ('mine', 'render', ['Add the stocks you own']),
-         ('evidence', 'insiders', ['shares now cost less than insiders paid', 'Net, day by day', 'Trade by trade']),
+         ('evidence', 'insiders', ['shares now cost less than insiders paid', 'Net, day by day', 'largest first', 'C Builder Owner · 8.4 lakh at ₹82.00']),
          ('evidence', 'funds', ['Mutual funds bought', 'Month by month', 'One fund house']),
          ('fund_moves', 'render', ['Three fund houses new to Kilo Steel in November', 'the first time since April 2026', 'How we count', 'Bought by index funds only', 'Not compared: UTI']),
          ('evidence', 'foreign', ['Foreign money went into', 'Month by month', 'Which sectors they hold more of', 'Their large deals, day by day']),
@@ -240,6 +240,23 @@ def test_the_governments_sale_is_said():
     assert w.person('Jovial Investment And Trading Company PrivateLtd', 60) == 'Jovial Investment And Trading Company Pvt Ltd'
 
 
+def test_an_insiders_row_names_each_person_and_what_was_taken_off(monkeypatch):
+    from types import SimpleNamespace
+
+    from screens.plain import evidence as e
+    day = pd.Timestamp('2026-12-30')
+    row = lambda n, side, v, q: {'isin': 'I', 'side': side, 'person_role': 'promoter', 'person_name': n, 'seen': day, 'value': v, 'quantity': q}  # noqa: E731
+    t = pd.DataFrame([row('A B', 'BUY', 6e7, 6e5), row('C D', 'BUY', 4e7, 4e5), row('A B', 'SELL', 2e7, 2e5), {**row('A B', 'BUY', 9e7, 9e5), 'seen': pd.Timestamp('2026-11-01')}])
+    monkeypatch.setattr(e.facts, 'rows', lambda *a: t)
+    monkeypatch.setattr(e.c, 'key', lambda ctx: 'k')
+    r = {'isin': 'I', 'side': 'BUY', 'people': ['A B', 'C D'], 'promoter_group': True, 'value': 8e7, 'other_value': 2e7, 'shares': 8e5, 'avg_price': 100.0}
+    h = e._insider_legs(SimpleNamespace(eligible=t, ref=pd.Timestamp('2026-12-31')), r, 'main')
+    assert h.count('tg buy') == 2 and '<b>₹6 Cr</b>' in h and '<b>₹4 Cr</b>' in h and 'Owner · 6 lakh at ₹100' in h
+    assert 'The same owners' in h and '<b>₹2 Cr</b>' in h and h.count('tg sell') == 1
+    whole = e._insider_legs(SimpleNamespace(eligible=t, ref=pd.Timestamp('2026-12-31')), {**r, 'value': 5e7}, 'main')   # the lines would not add up to the row
+    assert whole.count('tg buy') == 1 and 'A B and C D' in whole and '<b>₹5 Cr</b>' in whole
+
+
 def test_a_deal_is_a_line_for_each_name():
     """Kilburn and Shadowfax, 31 Dec 2026: "Carnelian… and 2 others bought" hid the others (owner, 1 Jan 2027: a list, not a sentence)."""
     from screens.plain import company, evidence as e
@@ -335,6 +352,6 @@ def test_owners_trades_read_from_the_letter_are_listed_apart(site, monkeypatch):
     from screens.plain import evidence
     got = {r['Company']: r for r in evidence._just_filed(load())}
     a, g = got['Alpha Pipes'], got['Golf Projects']
-    assert a['right'].endswith('bought') and a['a'].startswith('About ₹') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
+    assert a['right'].endswith('bought') and a['a'].startswith('Valued at today') and 'Open the filing' in a['det'] and 'Owner Person' in a['Who']
     assert g['right'].endswith('sold') and g['warn']
-    assert not any(r.get('mid') for r in got.values())   # no price in the letter, so no picture and no 'Cheaper now' heading
+    assert 'Owner Person' in a['mid'] and 'about ₹' in a['mid'] and ' at ₹' not in a['mid'] and 'tg sell' in g['mid']   # no price in the letter, so none is shown

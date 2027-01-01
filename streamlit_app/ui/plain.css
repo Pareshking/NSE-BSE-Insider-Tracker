@@ -162,5 +162,5 @@ header[data-testid="stHeader"] { display:none !important }
 .stApp [data-testid="stMarkdownContainer"] .pl [data-testid="stHeaderActionElements"] { display:none }
 @media (max-width: 899px) { .st-key-pl_right { margin-top:20px } }
 
-/* the deals page on a phone: its eight choices on one line that slides, so the first deal is on the first screen */
-@media (max-width: 899px) { .st-key-dea_chip [data-testid="stButtonGroup"] > div { flex-wrap:nowrap !important;overflow-x:auto !important } .st-key-dea_chip button { flex:none } }
+/* the deals and insiders pages on a phone: its eight choices on one line that slides, so the first deal is on the first screen */
+@media (max-width: 899px) { :is(.st-key-dea_chip,.st-key-ins_chip) [data-testid="stButtonGroup"] > div { flex-wrap:nowrap !important;overflow-x:auto !important } :is(.st-key-dea_chip,.st-key-ins_chip) button { flex:none } }
