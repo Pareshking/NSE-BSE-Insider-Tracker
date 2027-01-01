@@ -51,6 +51,19 @@ def test_the_dates_are_the_ten_days_and_not_the_payment_day():
     assert t.read(REVISED.replace('Monday, November 16', 'Tuesday, November 16'), 'letter')['opens'] == pd.Timestamp('2026-06-24')   # a day that is not that weekday is a misreading
 
 
+def test_a_date_broken_over_two_lines():
+    # Castrol India and IIFL Capital, 2026: the cells' halves stood apart, and the close and the payment day were taken for the offer's days
+    head = 'Open Offer. Target Company. '
+    r = t.read(head + 'Date of commencement of the Tendering Period Thursday, December (“Offer Opening Date”) 24, 2026 12. Date of closure of the Tendering Period Thursday, January (“Offer Closing Date”) 7, 2027 '
+               '13. Last date of communicating the rejection/acceptance and completion of payment Thursday, January 21, 2027', 'draft')
+    assert (r['opens'], r['closes']) == (pd.Timestamp('2026-12-24'), pd.Timestamp('2027-01-07'))
+    r = t.read(head + 'Date of commencement of the Tendering Period ("Offer Wednesday, June 24, 2026 Monday, November 2, Opening Date") 2026(5) 12. Date of closure of the Tendering Period Wednesday, July 8, 2026 Monday, November 16, '
+               '("Offer Closing Date") 2026 13. Last date of communicating the rejection/acceptance Wednesday, July 22, 2026 Wednesday, November and completion of payment of consideration or refund of 25, 2026', 'letter')
+    assert (r['opens'], r['closes']) == (pd.Timestamp('2026-11-02'), pd.Timestamp('2026-11-16'))
+    r = t.read(head + 'Date of closure of the Tendering Period Monday, 13 July, 2026 (“Offer Closing Date”) 13. Last date of communicating the rejection and completion of payment Monday, 27 July, 2026', 'statement')
+    assert r['opens'] is None
+
+
 def test_a_person_is_never_named():
     x = ANNOUNCED.replace('Travel Holdings Limited (“Acquirer”)', 'Mr. Ravi Example (“Acquirer 1”), Mrs. Sita Example (“Acquirer 2”) and Example Family HUF (“Acquirer 3”)')
     r = t.read(x, 'announced', 'Golf Online Ltd')

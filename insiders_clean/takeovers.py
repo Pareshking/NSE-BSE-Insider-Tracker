@@ -134,6 +134,12 @@ OPEN_CUE = re.compile(r'(?:commenc\w+|open(?:s|ing)?\b|start\w*)', re.I)
 CLOSE_CUE = re.compile(r'(?:clos(?:e|es|ure|ing)\b|expir\w+|\bend(?:s|ing)?\b)', re.I)
 
 
+# a table's cell that breaks a date over two lines, with the next cell's words between: 'Thursday, January (“Offer Closing Date”) 7, 2027', 'Monday, November 2, Opening Date") 2026'
+BROKEN = [(re.compile(rf'({WEEK},?\s+(?:{MONTHS}))\s+([^\d]{{1,70}}?)\s*(\d{{1,2}},\s*20\d\d)', re.I), r'\1 \3 \2'), (re.compile(rf'({WEEK},?\s+(?:{MONTHS})\s+\d{{1,2}},)\s+([^\d]{{1,70}}?)\s*(20\d\d)', re.I), r'\1 \3 \2'),
+          (re.compile(rf'({WEEK},)\s+([^\d]{{1,70}}?)\s*((?:{MONTHS})\s+\d{{1,2}},\s*20\d\d)', re.I), r'\1 \3 \2'), (re.compile(rf'({WEEK},?\s+\d{{1,2}}\s+(?:{MONTHS}),?)\s+([^\d]{{1,70}}?)\s*(20\d\d)', re.I), r'\1 \3 \2')]
+PAID = re.compile(r'payment|communicat|reject|refund|settle', re.I)   # the line after the close: the money is due ten working days later
+
+
 def _last_cue(t: str) -> str | None:
     """The last word of opening or closing in a piece of text: what the date after it is."""
     o = max((m.start() for m in OPEN_CUE.finditer(t)), default=-1)
@@ -145,6 +151,8 @@ def tendering(t: str) -> tuple | None:
     """(first day, last day) to hand in shares: two dates ten working days apart, the word before the first one of opening and before the
     second one of closing (payment is due ten working days after the close: that pair is not it). The latest pair wins, as a letter's
     table gives the first plan beside the revised dates."""
+    for rx, to in BROKEN:
+        t = rx.sub(to, t)
     d, got = _dates(t), {}
     for i, (pa, a) in enumerate(d):
         before = t[max(0, pa - 170):pa]
@@ -153,7 +161,7 @@ def tendering(t: str) -> tuple | None:
         for pb, b in d[i + 1:i + 9]:
             if pb - pa > 420:
                 break
-            if window(a, b) and re.search(r'tender|offer', t[max(0, pa - 250):pb + 60], re.I) and (_last_cue(t[pa:pb]) == 'close' or re.fullmatch(DATE + r'[^.]{0,30}?\b(?:to|till|until)\s*', t[pa:pb], re.I)):
+            if window(a, b) and not PAID.search(t[pa:pb]) and re.search(r'tender|offer', t[max(0, pa - 250):pb + 60], re.I) and (_last_cue(t[pa:pb]) == 'close' or re.fullmatch(DATE + r'[^.]{0,30}?\b(?:to|till|until)\s*', t[pa:pb], re.I)):
                 got[(a, b)] = got.get((a, b), 0) + 1
     got = {k: n for k, n in got.items() if not any(o[1] == k[0] for o in got)}   # the days after the close, to the payment
     return max(got, key=lambda k: (k[0], got[k])) if got else None

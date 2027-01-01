@@ -44,7 +44,7 @@ def _dates(r, ref) -> str:
         return 'dates not set yet'
     if firm:
         return f'open now, hand in by {w.day(b)}' if a <= ref <= b else f'opens {w.day(a)}, closes {w.day(b)}' if a > ref else f'closed {w.day(b)}'
-    return f'planned {w.day(a)} to {w.day(b)}, can move' if b >= ref else 'its planned dates have passed, new ones not filed'
+    return f'planned {w.day(a)} to {w.day(b)}, can move' if a >= ref else 'its planned dates have passed, new ones not filed'
 
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
