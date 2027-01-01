@@ -122,7 +122,7 @@ def deals(r2, seed: int) -> int:
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
     nse, bse, total, got = NseHistory(), BSEClient(), Counter(), 0
     for day in days:
-        rows = {'nse': (nse_rows(nse.deals('bulk_deals', day, day)), nse_rows(nse.deals('block_deals', day, day))),
+        rows = {'nse': tuple(nse_rows(again(lambda o=o: nse.deals(o, day, day))) for o in ('bulk_deals', 'block_deals')),
                 'bse': (bse_rows(bse.deals('bulk', day, day)), bse_rows(bse.deals('block', day, day)))}
         for lists in rows.values():
             for some in lists:
