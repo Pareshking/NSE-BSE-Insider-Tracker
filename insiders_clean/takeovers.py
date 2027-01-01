@@ -147,11 +147,16 @@ def _last_cue(t: str) -> str | None:
     return None if o < 0 and c < 0 else 'open' if o > c else 'close'
 
 
+def old_plan(stage, opens, filed) -> bool:
+    """The letter and the opening notice come out before the offer opens (a day or so late at most): an opening day well before the filing is
+    the first plan, printed beside the new dates."""
+    return stage in ('letter', 'opening') and filed is not None and pd.notna(filed) and pd.Timestamp(opens) < pd.Timestamp(filed).normalize() - pd.Timedelta(days=3)
+
+
 def tendering(t: str, stage: str = '', filed=None) -> tuple | None:
     """(first day, last day) to hand in shares: two dates ten working days apart, the word before the first one of opening and before the
     second one of closing (payment is due ten working days after the close: that pair is not it). The latest pair wins, as a letter's
-    table gives the first plan beside the revised dates. The opening notice comes out a day before the offer opens: days already over when
-    it was filed are the first plan, its new ones not read (two offers by one buyer, Dec 2026: open to 12 Jan, and shown as closed in November)."""
+    table gives the first plan beside the revised dates. Days that `old_plan` names are the first plan, the new ones not read (two offers by one buyer, Dec 2026: open to 12 Jan, and shown as closed in November)."""
     for rx, to in BROKEN:
         t = rx.sub(to, t)
     d, got = _dates(t), {}
@@ -165,8 +170,7 @@ def tendering(t: str, stage: str = '', filed=None) -> tuple | None:
             if window(a, b) and not PAID.search(t[pa:pb]) and re.search(r'tender|offer', t[max(0, pa - 250):pb + 60], re.I) and (_last_cue(t[pa:pb]) == 'close' or re.fullmatch(DATE + r'[^.]{0,30}?\b(?:to|till|until)\s*', t[pa:pb], re.I)):
                 got[(a, b)] = got.get((a, b), 0) + 1
     got = {k: n for k, n in got.items() if not any(o[1] == k[0] for o in got)}   # the days after the close, to the payment
-    if stage == 'opening' and filed is not None and pd.notna(filed):
-        got = {k: n for k, n in got.items() if k[1] >= pd.Timestamp(filed).normalize()}
+    got = {k: n for k, n in got.items() if not old_plan(stage, k[0], filed)}
     return max(got, key=lambda k: (k[0], got[k])) if got else None
 
 
@@ -318,7 +322,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
             its = its or rd['target'] == 'target'
             if _has(rd['price']):
                 cur.update({k: rd[k] for k in ('price', 'shares', 'pct', 'amount')}, read=True, file_url=r['file_url'], filed_on=day)
-            if _has(rd['opens']) and (bool(rd['firm']) or not cur.get('dates_firm')):
+            if _has(rd['opens']) and not old_plan(r['stage'], rd['opens'], day) and (bool(rd['firm']) or not cur.get('dates_firm')):
                 cur.update(opens=pd.Timestamp(rd['opens']), closes=pd.Timestamp(rd['closes']), dates_firm=bool(rd['firm']))
             for k in ('buyer', 'buyers', 'conditional', 'approvals'):
                 if _has(rd[k]):

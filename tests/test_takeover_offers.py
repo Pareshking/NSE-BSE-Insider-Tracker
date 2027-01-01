@@ -165,3 +165,20 @@ def test_sebis_copy_fills_what_the_exchange_left_out():
     _, x, _, _ = go(job.joined(a, more, x), '2026-12-31', {'Golf-PA_p': ANNOUNCED}, old=reads)
     assert len(x) == 1 and x['price'].iloc[0] == 110 and x['announced_on'].iloc[0] == pd.Timestamp('2026-12-15')
     assert job.second_copies(x, s, '2026-12-31').empty
+
+
+def test_an_old_plan_still_running_when_the_notice_came_does_not_replace_the_letters_days():
+    # 531301: the letter gave 2 to 15 Dec; the notice of 1 Dec printed the first plan (20 Nov to 4 Dec) too, and the offer was shown to close eleven days early
+    text = 'Open Offer. Target Company. The Tendering Period opens on Friday, November 20, 2026 and closes on Friday, December 4, 2026.'
+    assert t.read(text, 'opening', filed='2026-12-01 12:34:34')['opens'] is None
+    assert t.read(text, 'letter', filed='2026-12-01 12:34:34')['opens'] is None
+    assert t.read(text, 'opening', filed='2026-11-20 13:00:00')['opens'] == pd.Timestamp('2026-11-20')
+    # readings kept from before this rule are put right when the table is made
+    a = ann(*GOLF[:1], ('GOLF', 'Golf Online Ltd', 'Letter of Offer', '2026-12-30T10:00:00'), ('GOLF', 'Golf Online Ltd', 'Offer Opening Public Announcement', '2027-02-04T10:00:00'))
+    reads = go(a, '2027-02-05', {**TEXT, '1': TABLE.replace('Draft Letter', 'Letter'), '2': TABLE})[0]
+    i = reads.index[reads['stage'].eq('opening')]
+    assert len(i) == 1
+    reads.loc[i, ['opens', 'closes']] = [pd.Timestamp('2027-01-20'), pd.Timestamp('2027-02-04')]
+    reads.loc[i, 'firm'] = True
+    r = t.build(a, reads, '2027-02-05').iloc[0]
+    assert (r['state'], r['opens'], r['closes']) == ('open', pd.Timestamp('2027-02-05'), pd.Timestamp('2027-02-18'))
