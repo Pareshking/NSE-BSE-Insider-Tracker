@@ -285,7 +285,7 @@ def partly(r2, _seed: int) -> int:
     """Partly paid shares (IN9...) the houses filed, by company and month, beside the same company's ordinary shares in the house archive."""
     import mf_portfolios as mp
     from insiders_clean import mf_holdings as mh
-    x, read = mp.partly_paid(r2)
+    x, read = mp.partly_paid(r2, keep=False)
     hs = mp._concat(r2, mp.ARCHIVE)
     x['in_arbitrage'] = x['shares'].where(mh.is_arbitrage(x['scheme']), 0)
     g = x.groupby(['issuer', 'month']).agg(houses=('amc', 'nunique'), schemes=('scheme_key', 'size'), shares=('shares', 'sum'), in_arbitrage=('in_arbitrage', 'sum'), crore=('value_lakh', lambda v: v.sum() / 100)).reset_index()

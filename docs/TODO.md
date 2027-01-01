@@ -19,6 +19,20 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## The blind sample (owner, 1 Jan 2027, 3 pm): large deals, fund files, offers
+
+Drawn at random and read from the exchange's or fund house's own file first, then set beside ours, both ways (`scripts/blind_wide.py`;
+`BLIND_DEALS:SEED`, `BLIND_FUNDS:SEED`, `BLIND_OFFERS:1|2|3|9`, `BLIND_PARTLY` in Clean peek). Another seed draws another sample.
+
+- [x] Large deals: 15 days, 3,137 lines of NSE and BSE. None wrong, none missing, none extra (9 left over are the check's own: a company with two ISINs, a client spelled two ways).
+- [x] Fund files: 109 house-months of 56 houses, about 35,000 holdings, 168,443 scheme lines. None misread. One kind missing: partly paid shares, now added (`mf_holdings.add_partly_paid`).
+      Not checked: 13 house-months of small houses whose file of that month is not stored, and the months we never had (Union, Angel One, most of Baroda).
+- [x] Offers we hold: 73 of 200 days read beside their filing. No wrong price, size or date seen in what the filing's text shows. Missing terms mended: 4 of 25 tender record dates (now also from NSE's list), a floor
+      price in a scan, the new size after a raised price, a market buyback's price shown as a fixed one (SIS).
+- [ ] **Offers we do not hold.** Of 70 companies with takeover filings in Oct-Dec 2026, 64 are in no table: we have NSE's list only, which starts on the day an offer opens. About 35 rights issues on BSE and a few delistings
+      likewise. Said on the Offers page; collecting them from the announcements is new work, for the owner to decide.
+- [ ] 506981 (Blue Chip Tex) has no buyback price: the scan is unreadable there. Issue price of 8 closed QIPs not read (CGCL, AEGISLOG, INOXGREEN, ADANIENSOL, DIACABS, KIMS, CRAFTSMAN, MANORAMA); `qip` has it from NSE where listed.
+
 ## The slow audit (owner, 1 Jan 2027: "one slow audit of our codes to find out issues")
 
 Five steps, all faults collected first and mended together. New features waited until it was done.
