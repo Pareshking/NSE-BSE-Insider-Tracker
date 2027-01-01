@@ -199,7 +199,11 @@ def rights_and_their_record_dates(t, today):
     near = m[m['_x'].notna() & ((m['_r'] - m['_x']).abs() <= pd.Timedelta(days=45))]
     lone = r[(r['_r'] >= pd.Timestamp('2025-10-08')) & (r['_r'] <= today) & ~r['event_id'].isin(near['event_id'])]
     near = near.assign(price_r=_n(near['offer_price']), price_a=_n(near['rights_issue_price']))
-    return _join([_differ(near, '_r', '_x', 'record date', '_r'), _differ(near, 'price_r', 'price_a', 'price', '_r', .005), _rows(lone, 'missing', lambda r: f'record date {_day(r["_r"])}', lambda r: 'not in actions', '_r')])
+    a = a[(a['_x'] >= pd.Timestamp('2025-10-08')) & (a['_x'] <= today - pd.Timedelta(days=45))]   # an issue is allotted within weeks of its record date
+    k = a.reset_index(drop=True).reset_index().merge(r[['isin', '_r']], on='isin')
+    a = a.reset_index(drop=True)
+    gone = a[~a.index.isin(k.loc[(k['_r'] - k['_x']).abs() <= pd.Timedelta(days=45), 'index'])]
+    return _join([_rows(gone, 'missing', lambda r: 'not in rights', lambda r: f'record date {_day(r["_x"])}', '_x'), _differ(near, '_r', '_x', 'record date', '_r'), _differ(near, 'price_r', 'price_a', 'price', '_r', .005), _rows(lone, 'missing', lambda r: f'record date {_day(r["_r"])}', lambda r: 'not in actions', '_r')])
 
 
 @check
@@ -249,6 +253,11 @@ def owners_trades_and_the_depositories(t, today):
         x['got'] = x.index.map(near).fillna(0.0)
         out.append(_rows(x[x['got'] < .5 * x['q']], 'missing', lambda r, s=side: f'{s} {r["q"]:,.0f} ({r["p"]:.2f}%)', lambda r: f'depositories within 7 days: {r["got"]:,.0f}', '_t'))
         mk = y[route.reindex(y.index).str.contains('market') & ~route.reindex(y.index).str.contains('off')]
+        # an owner buying what another owner sells is no trade with the market (Sudarshan Colorants, 17 Dec 2026)
+        other = b[~b['side'].astype(str).str.upper().str.startswith(side[0])].groupby(['isin', '_t'])['_q'].sum()
+        mine_ = mk.groupby(['isin', '_t'])['_q'].sum()
+        inside = {k for k, v in mine_.items() if other.get(k, 0) >= .5 * v}
+        mk = mk[[k not in inside for k in zip(mk['isin'], mk['_t'])]]
         z = mk.groupby(['isin', '_t'], as_index=False).agg(q=('_q', 'sum'), symbol=('symbol', 'first'), p=('pct_of_company', lambda v: _n(v).sum()))
         z = z[z['p'].ge(big)].reset_index(drop=True)
         ours = pd.concat([a.loc[a['side'].eq(side), ['isin', '_t', '_q']], _deals(t, side), _sast(t, side)], ignore_index=True).rename(columns={'_t': '_t2', '_q': '_o'})
@@ -256,7 +265,8 @@ def owners_trades_and_the_depositories(t, today):
         near = m[(m['_t'] - m['_t2']).abs() <= pd.Timedelta(days=7)].groupby('index')['_o'].sum()
         z['got'] = z.index.map(near).fillna(0.0)
         out.append(_rows(z[z['got'] < .5 * z['q']], 'missing', lambda r: f'insider list, large deals, takeover lists within 7 days: {r["got"]:,.0f}', lambda r, s=side: f'depositories: {s} {r["q"]:,.0f} ({r["p"]:.2f}%)', '_t'))
-    return _join(out)
+    got = _join(out)
+    return got
 
 
 def _deals(t, side) -> pd.DataFrame:

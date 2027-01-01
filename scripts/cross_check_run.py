@@ -21,5 +21,7 @@ def peek(r2, only=(), show=SHOW) -> int:
         g = x[x['check'].eq(name)].sort_values('day', ascending=False)
         print(f'\n## {name}: {k if isinstance(k, str) else len(g)}' + ('' if isinstance(k, str) else f' ({g["kind"].value_counts().to_dict()})'))
         if len(g):
+            if len(g) > show:
+                print('by month:', g.assign(m=g['day'].astype(str).str[:7], w=g['first'].str.startswith(('insider', 'not', 'large'))).groupby(['m', 'w']).size().unstack(fill_value=0).to_dict())
             print(g.drop(columns=['check', 'isin']).assign(day=g['day'].astype(str).str[:10]).head(show).to_string(index=False, max_colwidth=90))
     return 1 if any(isinstance(k, str) for k in n.values()) else 0
