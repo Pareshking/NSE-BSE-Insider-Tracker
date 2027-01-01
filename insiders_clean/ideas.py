@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from . import evidence, signals
-from .sast import ENCUMBRANCE_MODE, SECURITY_HOLDER  # noqa: F401 (re-exported)
+from .sast import ENCUMBRANCE_MODE, SECURITY_HOLDER, is_lender, lender_name  # noqa: F401 (re-exported)
 
 WINDOW = 90
 MIN_VALUE = 25e5        # Rs 25 lakh
@@ -589,7 +589,7 @@ def stake_events(sast: pd.DataFrame | None, ref: pd.Timestamp, days: int = WINDO
         return _ev([])
     mode = sast['mode'].fillna('').astype(str) if 'mode' in sast else pd.Series('', index=sast.index)
     s = sast[~sast['is_promoter'].astype('boolean').fillna(False)
-             & ~sast['acquirer_name'].fillna('').astype(str).str.contains(SECURITY_HOLDER)
+             & ~lender_name(sast['acquirer_name'])
              & ~mode.str.contains(ENCUMBRANCE_MODE)
              & (sast['held_back_reason'].isna() if 'held_back_reason' in sast else True)].copy()
     when = pd.to_datetime(s['broadcast_date'], errors='coerce') if 'broadcast_date' in s else pd.Series(pd.NaT, index=s.index)

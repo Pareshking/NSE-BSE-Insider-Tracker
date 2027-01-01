@@ -89,8 +89,14 @@ def _latest(ctx):
     if x.empty:
         return x, '', {}
     per = r.default_period({k: g['isin'].nunique() for k, g in x.groupby(['fy', 'q'])})
+    later = x[(x['fy'] > per[0]) | ((x['fy'] == per[0]) & (x['q'] > per[1]))]
     x = x[(x['fy'] == per[0]) & (x['q'] == per[1])]
-    return x, r.quarter_months(*per).replace('–', ' to '), r.kpis(x)
+    k = r.kpis(x)
+    if len(later):      # the first to file for the next quarter, before the page moves on to it
+        new = later.sort_values(['fy', 'q']).iloc[-1]
+        new = later[(later['fy'] == new['fy']) & (later['q'] == new['q'])]
+        k = {**k, 'newer': (r.quarter_months(new['fy'].iloc[0], new['q'].iloc[0]).replace('–', ' to '), new)}
+    return x, r.quarter_months(*per).replace('–', ' to '), k
 
 
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
@@ -107,6 +113,7 @@ def _sectors(_ctx, ref_key: str) -> dict:
             out['net'] = [(esc(a), v / CR) for a, v in zip(x['sector'], x['net']) if v]
             known = x[x['sector'].ne(more_pages.NO_SECTOR)]
             out['top'] = known['sector'].iloc[0] if len(known) and known['net'].iloc[0] > 0 else None
+            out['any'] = bool(((known['bought'] > 0) | (known['sold'] > 0)).any())
         for q in x.to_dict('records'):
             if q['bought'] or q['sold']:
                 rows.append({'tag': tag, 'name': esc(q['sector']), 'right': ('+' if q['net'] > 0 else '–' if q['net'] < 0 else '') + w.rupees(abs(q['net'])), 'a': f'Bought {w.rupees(q["bought"]) if q["bought"] else "none"}, sold {w.rupees(q["sold"]) if q["sold"] else "none"}',
@@ -126,8 +133,8 @@ def _sectors(_ctx, ref_key: str) -> dict:
 
 
 def sectors_head(ctx) -> str:
-    t = _sectors(ctx, c.key(ctx))['top']
-    return f'Insiders bought most in {esc(w.sector(t))}' if t else 'Insiders sold more than they bought in every sector'
+    d = _sectors(ctx, c.key(ctx))
+    return f'Insiders bought most in {esc(w.sector(d["top"]))}' if d['top'] else 'Insiders sold more than they bought in every sector they traded' if d.get('any') else 'No insider put in a real sum in any sector this week'
 
 
 def sectors():
@@ -194,7 +201,9 @@ def _offers(_ctx, ref_key: str) -> dict:
     rows, back, live = [], [], []
     rec = {}
     for b in bb.dropna(subset=['record_date']).to_dict('records') if len(bb) and 'record_date' in bb else []:
-        rec.setdefault(str(b['symbol']).upper(), []).append(pd.Timestamp(b['record_date']))
+        for k in {b.get('isin'), str(b['symbol']).upper()}:   # by the company first: a symbol can have changed since (audit, 1 Jan 2027)
+            if isinstance(k, str):
+                rec.setdefault(k, []).append(pd.Timestamp(b['record_date']))
     if len(t):
         t = t.assign(_c=pd.to_datetime(t['offer_close'], errors='coerce'), _o=pd.to_datetime(t['offer_open'], errors='coerce')).sort_values('_c', ascending=False)
         for r in t.to_dict('records'):
@@ -209,7 +218,7 @@ def _offers(_ctx, ref_key: str) -> dict:
             prem = (on_today / now - 1) * 100 if on_today and now and on_today == on_today else None
             took = min(1.0, 1 / times) if times and times > 0 and r.get('offer_type') != 'delisting' else None
             nm = c.name(ctx, r.get('isin'), r.get('company'))
-            days = [d for d in rec.get(str(r.get('symbol')).upper(), []) if pd.notna(r['_o']) and d <= r['_o'] and (r['_o'] - d).days <= 60]
+            days = [d for d in rec.get(r.get('isin')) or rec.get(str(r.get('symbol')).upper(), []) if pd.notna(r['_o']) and d <= r['_o'] and (r['_o'] - d).days <= 60]
             late = bool(days) and r.get('offer_type') == 'buyback'
             x = {'isin': r.get('isin'), 'sym': r.get('symbol'), 'name': nm, 'right': w.rs(offer) if offer else 'no price', 'a': kind + (', lowest price' if floor else '') + (f', now {w.rs(now)}' if now else ''), 'b': f'{"closes" if on else "closed"} {w.day(r["_c"])}', 'href': c.href(ctx, r.get('isin'), r.get('symbol')), 'date': r['_c'],
                  'Company': r.get('company'), 'Kind': kind, 'Offer price': offer, 'Price now': now, 'Offer above price now, %': prem, 'Share of tenders accepted, %': took * 100 if took else None, 'Closes': w.day(r['_c'], True), 'open': on, 'late': late, 'prem': prem}
@@ -234,6 +243,9 @@ def _offers(_ctx, ref_key: str) -> dict:
                          'b': w.day(r['_a']), 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_a'], 'mv': mv, 'Company': r['company'], 'Kind': {'q': 'Sold to institutions', 'p': 'Sold to chosen buyers', 'r': 'Rights issue'}[tag], 'Issue price': paid, 'Price now': now, 'Price now against it, %': mv, 'Raised (Rs)': amt, 'To': who, 'Allotted': w.day(r['_a'], True)})
     q = [r['mv'] for r in rows if r['tag'] == 'q' and r['mv'] is not None]
     return {'rows': rows, 'back': back, 'live': live, 'qn': len(q), 'qb': sum(v < 0 for v in q)}
+
+
+CLEARED_DAYS = 8     # a sale to institutions closes within a week of opening
 
 
 def _hand_in_dates(ref) -> tuple[dict, set]:
@@ -262,6 +274,7 @@ def _coming(_ctx, ref_key: str) -> dict:
     q = q[q['stage'].eq('listing')].assign(_a=pd.to_datetime(q['allotment_date'], errors='coerce')).sort_values('_a') if len(q) else q
     x = x.assign(_r=pd.to_datetime(x['record_date'], errors='coerce'), _l=pd.to_datetime(x['last_day_to_buy'], errors='coerce'), _o=pd.to_datetime(x['announced_on'], errors='coerce'))
     dates, listed = _hand_in_dates(ref)
+    said_open = set()
     for r in x.sort_values(['_r', '_o'], na_position='last').to_dict('records'):
         now, i = c.close(ctx, r['isin']), r['isin']
         base = {'isin': i, 'sym': r['symbol'], 'name': c.name(ctx, i, r['company']), 'href': c.href(ctx, i, r['symbol'])}
@@ -271,6 +284,7 @@ def _coming(_ctx, ref_key: str) -> dict:
         if r['kind'] == 'qip':
             if r['state'] != 'open' or (ref - r['_o']).days > 14:
                 continue
+            said_open.add(i)
             floor, old = num(r['floor_price']), q[q['isin'].eq(i)] if len(q) else q
             paid, when = (num(old['issue_price'].iloc[-1]), old['_a'].iloc[-1]) if len(old) else (None, None)
             last = f'The last buyers paid {w.rs(paid)} on {w.day(when)}' if paid else ''
@@ -285,7 +299,7 @@ def _coming(_ctx, ref_key: str) -> dict:
         first, last_ = dates.get(i, (None, None)) if hand else (None, None)
         if first is not None and pd.notna(r['_r']) and first < r['_r']:   # the dates of an earlier buyback of the same company
             first, last_ = None, None
-        if hand and (i in listed or (last_ is not None and last_ < ref) or (first is None and pd.notna(r['_r']) and (ref - r['_r']).days > HAND_IN_DAYS)):
+        if hand and (i in listed or (last_ is not None and last_ < ref) or (first is None and r['state'] != 'hand_in' and pd.notna(r['_r']) and (ref - r['_r']).days > HAND_IN_DAYS)):
             continue   # NSE's own list has it, under "Open now" or "Closed offers", or its last day has passed
         off = (now / price - 1) * 100 if price and now else None   # today's price against the offer
         late = pd.notna(r['_l']) and r['_l'] < ref
@@ -304,6 +318,33 @@ def _coming(_ctx, ref_key: str) -> dict:
             out['wait'] += pd.isna(r['_r'])
         elif r['state'] == 'coming':
             out['wait'] += 1
+    row = lambda i, sym, co: {'isin': i, 'sym': sym, 'name': c.name(ctx, i, co), 'href': c.href(ctx, i, sym), 'Company': co, 'Symbol': sym}  # noqa: E731
+    # an offer whose own dates include today is open, whether or not the filing that announced it was read (audit, 1 Jan 2027)
+    bb, have = store.table('buybacks'), {x['isin'] for x in out['hand']} | listed
+    for i, (first, last_) in dates.items():
+        if i in have or not first <= ref <= last_:
+            continue
+        r = bb[bb['isin'].eq(i) & bb['route'].eq('tender offer')].sort_values('offer_open').iloc[-1]
+        price, now, rd = num(r.get('offer_price')), c.close(ctx, i), pd.to_datetime(r.get('record_date'), errors='coerce')
+        out['hand'].append({**row(i, r.get('symbol'), r.get('company')), 'right': w.rs(price) if price else 'price not read', 'a': f'Now {w.rs(now)}' if now else '', 'warn': False,
+                            'b': f'open {w.day(first)} to {w.day(last_)}, only if you held it on ' + (w.day(rd) if pd.notna(rd) else 'the record date'),
+                            'det': p.grid([('Record date', w.day(rd) if pd.notna(rd) else 'Not in our files')]) + (p.btn(c.href(ctx, i, r.get('symbol')), 'Open ' + c.name(ctx, i, r.get('company'))) or '')})
+        out['now'] += 1
+    # NSE clears a sale to institutions the day it opens, in most cases (19 of the 20 of Oct to Dec 2026; one was cleared 17 days before). Eight of
+    # those 20 were never shown while open, as the company's own letter could not be read: the clearance says it without the letter.
+    z = store.table('qip')
+    if len(z) and {'stage', 'posted_on', 'isin'} <= set(z):
+        z = z.assign(_p=pd.to_datetime(z['posted_on'], errors='coerce').dt.normalize())
+        sold = z[z['stage'].eq('listing')].groupby('isin')['_p'].max()
+        over = x[x['kind'].eq('qip') & x['state'].eq('over')].groupby('isin')['_o'].max()
+        k = z[z['stage'].eq('in_principle') & (z['_p'] > ref - pd.Timedelta(days=CLEARED_DAYS)) & (z['_p'] <= ref) & ~z['isin'].isin(said_open)].sort_values('_p').drop_duplicates('isin', keep='last')
+        for r in k.to_dict('records'):
+            i, day = r['isin'], r['_p']
+            if (i in sold.index and sold[i] >= day) or (i in over.index and over[i] >= day - pd.Timedelta(days=3)):
+                continue
+            now = c.close(ctx, i)
+            out['sale'].append({**row(i, r.get('symbol'), r.get('company')), 'right': 'price not read', 'a': f'Price now {w.rs(now)}' if now else '', 'b': f'NSE cleared it on {w.day(day)}', 'last': '', 'floor': None, 'now': now, 'paid': None, 'warn': True,
+                                'det': p.grid([('Cleared by NSE', w.day(day)), ('Opens', 'Most open that day and close within a week')])})
     return out
 
 
@@ -344,6 +385,7 @@ def offers():
                 body += p.h2('Buying from the market now', 'The company buys its own shares like anyone else, up to this price. There is no form to fill.') + p.more([line(x) for x in e['buying']], 4)
             if e['soon'] or e['hand'] or e['buying'] or e['sale']:
                 body += p.note('From each company’s own filing on NSE, or on BSE where it files only there.')
+            body += p.note('Takeovers and delistings come from NSE’s list of last night: one that opened this morning, or that is on BSE only, is not here yet.')
             if d['back']:
                 body += p.h2('What a buyback really paid', 'The offer looks large. Only part of your shares is taken.')
                 body += p.more([p.row(n, '', _prem(a, g), href=h) for n, a, g, h in d['back']], 6)
@@ -481,7 +523,9 @@ def _results(_ctx, ref_key: str) -> dict:
     nm = lambda d: ', '.join(c.name(ctx, i, a) for i, a in zip(d['isin'], d.get('company', d['symbol'])))  # noqa: E731
     facts_ = [('Sales grew', f'{k["rev_up"]:,} of {k["rev_n"]:,} with a year-ago quarter.' + (f' The middle company {w.signed(k["rev_median"])}.' if k['rev_median'] is not None else '')), ('Profit grew', f'{k["profit_up"]:,} of {k["profit_n"]:,} that made a profit a year ago.'),
               ('Back to profit', plural(k['to_profit'], 'company', 'companies') + '.'), ('Into loss', plural(k['to_loss'], 'company', 'companies') + '.')] + ([('Fastest growth', nm(g) + '.')] if len(g) else []) + ([('Fell most', nm(s) + '.')] if len(s) else []) + ([('Held back', f'{plural(k["held"], "company", "companies")} whose figures cannot be right as filed.')] if k['held'] else [])
-    return {'months': months, 'marks': list(zip(big['rev_yoy_'].astype(float), big['profit_yoy'].astype(float))), 'rows': rows, 'facts': facts_, 'n': k['reported']}
+    nx = k.get('newer')
+    first_ = [(c.name(ctx, q['isin'], q.get('company')), c.href(ctx, q['isin'], q['symbol']), num(q.get('rev_yoy_')), num(q.get('profit_yoy'))) for q in rec(nx[1].sort_values('market_cap', ascending=False, na_position='last'))] if nx else []
+    return {'newer': (nx[0], first_) if first_ else None, 'months': months, 'marks': list(zip(big['rev_yoy_'].astype(float), big['profit_yoy'].astype(float))), 'rows': rows, 'facts': facts_, 'n': k['reported']}
 
 
 def results_head(ctx) -> str:
@@ -514,7 +558,9 @@ def results():
             return
         left, right = p.two()
         with left:
-            p.show(p.h1(results_head(ctx), f'{d["months"]} against a year ago, for the biggest companies we could compare. One mark is one company.') + _scatter(d['marks']) + p.h2('Across every company that filed', f'{plural(d["n"], "company", "companies")}.') + p.grid(d['facts']))
+            nx = d.get('newer')
+            p.show(p.h1(results_head(ctx), f'{d["months"]} against a year ago, for the biggest companies we could compare. One mark is one company.') + _scatter(d['marks']) + (p.h2(f'Already out for {nx[0]}', f'{w.count(len(nx[1]), "company has", "companies have")} filed. The pages move to these months once about a third of companies have.')
+                   + p.more([p.row(n, 'Profit ' + w.signed(b) if b is not None else '', '', 'Sales ' + w.signed(a) + ' on a year ago' if a is not None else 'No year-ago quarter to compare', href=h) for n, h, a, b in nx[1]], 4) if nx else '') + p.h2('Across every company that filed', f'{plural(d["n"], "company", "companies")}.') + p.grid(d['facts']))
         with right:
             p.listing('res', [('Earned less', 'down', 'Sold more, earned less, largest first'), ('Someone is buying', 'act', 'Fastest profit first'), ('Growing, not dear', 'up', 'Profit grew faster than sales, under 25 years of profit'), ('Back to profit', 'turn', 'A loss a year ago'), ('Into loss', 'loss', 'A profit a year ago'), ('All', 'all', 'Largest first')],
                       frame(d['rows'], ['Company', 'Symbol', 'Months', 'Sales (Rs)', 'Sales against a year ago, %', 'Profit (Rs)', 'Profit against a year ago, %', 'Kept of every 100 sold', 'Price in years of profit', 'Years not shown because']), 'Find a company', c.meta(ctx), csv='results', head='<div class="lh" style="grid-template-columns: 1fr auto"><span></span><span>Price in years of profit</span></div>')
@@ -537,13 +583,14 @@ def _filings(_ctx, ref_key: str) -> dict:
     rest = int((~past['group'].isin(done)).sum())
     kinds = sorted([k for k in kinds if k[1]], key=lambda k: -k[1]) + ([('Other filings', rest, 'filings-all-full')] if rest else []) + [('Dates ahead', int((x['group'] == 'Upcoming').sum()), 'dates')]
     rows = []
-    for r in past[past['group'] != 'Upcoming'].to_dict('records'):
+    held = past['held'].astype('boolean').fillna(False).astype(bool) if 'held' in past else pd.Series(False, index=past.index)
+    for r in past[past['group'] != 'Upcoming'].assign(_held=held).to_dict('records'):
         s, own = r['side'] if isinstance(r['side'], str) else '', r['group'].startswith('Insider')
         v = num(r['value'])
         what = {'BUY': 'Bought by ', 'SELL': 'Sold by '}.get(s, '') + (w.person(r['who'], 34) if r['who'] else '')
         kind = str(r['what'] or '')
         tag = ('b' if s == 'BUY' else 's') if r['group'] == 'Insider market' and s else 'd' if r['group'] == 'Deals' else 'st' if r['group'] in ('SAST', 'Pledges') else 'o'
-        rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['nse_symbol'], 'name': c.name(_ctx, r['isin'], r['company']), 'right': w.rupees(v) if v and v > 0 else '', 'a': esc(what or kind), 'b': w.day(r['made_public']) + (f', {esc(w.low(kind))}' if tag in ('o', 'st') and what and kind else ''), 'href': c.href(_ctx, r['isin'], r['nse_symbol']), 'date': r['made_public'],
+        rows.append({'tag': tag, 'isin': r['isin'], 'sym': r['nse_symbol'], 'name': c.name(_ctx, r['isin'], r['company']), 'right': w.rupees(v) if v and v > 0 else '', 'a': esc(what or kind), 'b': w.day(r['made_public']) + (f', {esc(w.low(kind))}' if tag in ('o', 'st') and what and kind else '') + (', held back: a figure in it looks wrong' if r['_held'] else ''), 'href': c.href(_ctx, r['isin'], r['nse_symbol']), 'date': r['made_public'], 'Held back': 'yes' if r['_held'] else '',
                      'Made public': w.day(r['made_public'], True), 'Company': r['company'], 'Symbol': r['nse_symbol'], 'Who': r['who'], 'What': kind, 'Side': s, 'Value (Rs)': v})
         _ = own
     return {'rows': rows, 'kinds': kinds, 'n': len(rows)}

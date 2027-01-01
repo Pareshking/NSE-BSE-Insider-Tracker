@@ -182,6 +182,9 @@ def gov_said(f: dict) -> str:
 def owner_said(f: dict) -> str:
     """An owner's sale that only the large deals, or the depositories, show: no insider filing repeats it."""
     o = f['owner_sold']
+    if o.get('sure') is False:
+        return (f'The depositories’ record shows an owner selling {pct(o["pct"])} of the company on the market, last on {day(o["day"])}. '
+                'Whether it left the owners is not known until the next quarter’s filing.')
     much = f'{rupees(o["value"])} of shares, {pct(o["pct"])} of the company,' if num(o.get('value')) else f'{pct(o["pct"])} of the company'
     return f'{"An owner" if len(o.get("names") or []) < 2 else "Owners"} sold {much} {"in large deals" if num(o.get("value")) else "on the market"} in 12 months, last on {day(o["day"])}.'
 
@@ -190,6 +193,24 @@ def owner_sold_more(f: dict) -> bool:
     """Whether that sale is larger than what the insider filings add up to, either way."""
     o = f.get('owner_sold')
     return bool(o) and (not num(o.get('value')) or o['value'] > max(abs(num(f.get('year_net')) or 0), num(f.get('money_sold')) or 0))
+
+
+def just_filed_said(f: dict) -> str:
+    """A filing read the same day that the exchanges' own lists do not hold yet, so no sentence says nobody traded while the Insiders page shows it."""
+    x = f.get('just_filed')
+    if not x:
+        return ''
+    return f'A filing of {day(x["day"])} says an owner {"bought" if x["side"] == "BUY" else "sold"}' + (f' {pct(x["pct"])} of the company' if num(x.get('pct')) else ' shares') + '. The exchanges’ own insider list does not show it yet.'
+
+
+def sold_lately(f: dict) -> str:
+    """What owners sold in the last WINDOW days that the insider filings do not show: in large deals, at the depositories, or the Government."""
+    ref = pd.Timestamp(f['ref']) if f.get('ref') is not None else None
+    fresh = lambda d: ref is not None and d is not None and not pd.isna(d) and (ref - pd.Timestamp(d)).days < WINDOW  # noqa: E731
+    o, g = f.get('owner_sold'), f.get('gov_sold')
+    if o and fresh(o.get('day')) and owner_sold_more(f):
+        return owner_said(f)
+    return gov_said(f) if g and fresh(g.get('day')) else ''
 
 
 def say(f: dict) -> str:
@@ -209,7 +230,7 @@ def say(f: dict) -> str:
     elif f.get('gov_sold'):
         out.append(gov_said(f) + ' No other owner, director or senior officer has traded on the market in 12 months.')
     else:
-        out.append('No owner, director or senior officer has bought or sold on the market in 12 months.')
+        out.append(just_filed_said(f) or 'No owner, director or senior officer has bought or sold on the market in 12 months.')
     if bought(f) and owner_sold_more(f):
         out.append('But ' + low(owner_said(f)))
     elif f.get('round_trip'):
@@ -413,6 +434,8 @@ def mine(f: dict) -> tuple[str, str, str]:
         return 'w', b['Pledged'], ''
     if num(f.get('money_sold')) and (num(f.get('pct_sold')) or 0) >= 0.1:
         return 'w', f'{f.get("who_sold") or "Owners"} sold {rupees(f["money_sold"])}, {pct(f["pct_sold"])} of the company, in {WINDOW} days.', funds_said(f) and 'Funds: ' + low(funds_said(f))
+    if sold_lately(f):
+        return 'w', sold_lately(f), funds_said(f) and 'Funds: ' + low(funds_said(f))
     if (num(f.get('profit_yoy')) or 0) <= -15:
         return 'w', f'Profit fell {abs(f["profit_yoy"]):.0f}% on a year ago.', funds_said(f) and 'Funds: ' + low(funds_said(f))
     if f.get('money') and not f.get('net_seller'):
@@ -423,7 +446,8 @@ def mine(f: dict) -> tuple[str, str, str]:
         return 'g', 'Funds: ' + low(funds_said(f)), head(f)
     if n <= -10 * FUND_MIN_CR and (x.get('cutting') or 0) > (x.get('adding') or 0):
         return 'w', 'Funds: ' + low(funds_said(f)), business(f)
-    return 'n', 'No owner bought or sold in 30 days.' if not f.get('money') else bought(f) + '.', business(f) or head(f)
+    small = f'{f.get("who_sold") or "Owners"} sold {rupees(f["money_sold"])}, a small part of the company, in {WINDOW} days.' if num(f.get('money_sold')) else ''
+    return 'n', bought(f) + '.' if f.get('money') else small or just_filed_said(f) or 'No owner bought or sold in 30 days.', business(f) or head(f)
 
 
 def words(checks: dict) -> list[tuple[str, int | None]]:

@@ -10,7 +10,7 @@ import streamlit as st
 from data import store
 from screens import company_glance as cg
 from screens import moves
-from screens.ctx import issue_rows, lock_in_calendar, with_flags
+from screens.ctx import issue_rows, lock_in_calendar, looking_from, with_flags
 
 from insiders_clean import cards, ideas, signals, week
 from insiders_clean import plain_words as w
@@ -48,7 +48,8 @@ def _day(_ctx, ref_key: str) -> dict:
     lock = lock_in_calendar(ctx.preferential, ctx.prices, ref, store.table('preferential_lockins'))
     if not lock.empty:
         when = pd.to_datetime(lock['expires'], errors='coerce')
-        lock = lock[(when >= ref.normalize()) & (when <= ref.normalize() + pd.Timedelta(days=week.LOCK_DAYS))]
+        on = max(ref.normalize(), looking_from(ctx))   # the last filing day is behind after a weekend (audit, 1 Jan 2027)
+        lock = lock[(when >= ref.normalize()) & (when <= on + pd.Timedelta(days=week.LOCK_DAYS))]
     b = d['BUY']
     rounds = cards.back_and_forth(ctx.eligible, ctx.deals, ref, b['isin'].dropna().unique()) if not b.empty else {}
     iss = issue_rows(ctx.preferential, ctx.prices)
@@ -64,10 +65,28 @@ def _day(_ctx, ref_key: str) -> dict:
         syms = {i: (s if isinstance(s, str) and s else str(c).split('.')[0] if pd.notna(c) else None) for i, s, c in zip(sec['isin'], sec['nse_symbol'], code)}
     return {'px': px, 'hold': hold, 'names': names, 'syms': syms, 'isin_of': {str(v).upper(): k for k, v in syms.items() if v},
             'BUY': d['BUY'], 'SELL': d['SELL'], 'lock': lock, 'rounds': rounds, 'issues': iss,
-            'owner_sales': owners_now.sales(ctx.deals, ctx.trades, ref), 'depository_sales': owners_now.depository_sales(store.table('depository_trades'), ctx.trades, ctx.deals, ref),
+            'owner_sales': owners_now.sales(ctx.deals, ctx.trades, ref), 'depository_sales': owners_now.depository_sales(store.table('depository_trades'), ctx.trades, ctx.deals, ref, shareholding=ctx.shareholding),
+            'fund_month': fund_upto(), 'just_filed': just_filed(store.table('filed_stakes'), ref),
             'pledged_buys': owners_now.pledged_buys(ctx.encumbrances, ctx.eligible[ctx.eligible['side'].eq('BUY') & (pd.to_datetime(ctx.eligible['seen'], errors='coerce') > ref - pd.Timedelta(days=week.WINDOW))]) if not ctx.eligible.empty else {},
             'unread': unread_pledges(store.table('bse_reg31'), ctx.encumbrances, ctx.trades, ref),
             'has_flags': not store.table('tradability').empty, 'funds_known': not store.table('mf_stock_month').empty}
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=1)
+def fund_upto() -> str | None:
+    """The newest full month of the houses' portfolios, for every company alike."""
+    return cg.full_month(store.table('mf_changes'))
+
+
+def just_filed(stakes: pd.DataFrame | None, ref) -> dict:
+    """{isin: {'side', 'pct', 'day'}}: the owners' largest market trade of the last 30 days in the filings read the same day."""
+    if stakes is None or stakes.empty or not {'isin', 'is_promoter', 'is_market', 'percent_equity_traded', 'broadcast_date'} <= set(stakes.columns):
+        return {}
+    yes = lambda c: stakes[c].astype('boolean').fillna(False).astype(bool)  # noqa: E731
+    x = stakes[yes('is_promoter') & yes('is_market') & (stakes['held_back_reason'].isna() if 'held_back_reason' in stakes else True)]
+    x = x.assign(_d=pd.to_datetime(x['broadcast_date'], errors='coerce').dt.normalize(), _p=pd.to_numeric(x['percent_equity_traded'], errors='coerce'))
+    x = x[(x['_d'] > ref - pd.Timedelta(days=30)) & x['isin'].notna() & x['_p'].abs().gt(0)].sort_values('_p', key=abs)
+    return {r['isin']: {'side': 'BUY' if r['_p'] > 0 else 'SELL', 'pct': abs(r['_p']), 'day': r['_d']} for r in x.to_dict('records')}
 
 
 SPLIT_FALL = 15   # % of sales: a smaller part leaving does not spoil the comparison (Hindustan Unilever's ice cream)
@@ -177,7 +196,8 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     en = week.num(h.get('promoter_encumbered_pct'))
     f['tied'] = en if en is not None and en >= 5 and en - (week.num(h.get('pledge_filed_pct') if 'pledge_filed_pct' in h else pl) or 0) >= 5 else None
     f['tied_day'] = h.get('tied_day')
-    f['owner_sold'] = d['owner_sales'].get(isin) or d['depository_sales'].get(isin)
+    f['ref'], f['just_filed'] = ref, d['just_filed'].get(isin)
+    f['owner_sold'] = d['depository_sales'].get(isin) or d['owner_sales'].get(isin)     # the first is given only where it is clearly the larger
     f['unread'] = d['unread'].get(isin)
     # insiders: the last 30 days both ways, 12 months net
     b, s = _side(d['BUY'], isin), _side(d['SELL'], isin)
@@ -200,7 +220,7 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
             f['net_seller'] = float(q.sum()) + float(b['before_same_shares'].sum()) < had
         if isin in d['rounds']:
             f['round_trip'], f['since'] = d['rounds'][isin], ref - pd.Timedelta(days=cards.ROUND_DAYS)
-        f['trustee'] = any(cards.TRUSTEE.search(str(x)) for v in b['cross_with'] for x in v)
+        f['trustee'] = any(cards._lender(x) for x in b.to_dict('records'))
         f['family'] = any(cards._family(x) for x in b.to_dict('records'))
     if len(s) and float(s['value'].sum()) > 0:
         f.update(money_sold=float(s['value'].sum()), pct_sold=week.num(s['pct_of_company'].sum(min_count=1)), who_sold=who(s), last_sold=s['last'].max())
@@ -211,6 +231,8 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     if len(gv):
         q, n = pd.to_numeric(gv['quantity'], errors='coerce').sum(), week.num(h.get('total_shares'))
         f['gov_sold'] = {'value': float(pd.to_numeric(gv['value'], errors='coerce').sum()), 'pct': q / n * 100 if n and q else None, 'day': pd.to_datetime(gv['seen']).max(), 'left': None}
+        if f['owner_sold'] and not f['owner_sold']['value'] and (f['gov_sold']['pct'] or 0) >= .75 * f['owner_sold']['pct']:
+            f['owner_sold'] = None      # the same sale, in the depositories' record
         f['gov_sold']['after_mix'] = pd.to_datetime(gv['trade_date_to'], errors='coerce').max()
     y = cg.insider_flow(e, ref, YEAR)
     f['year_net'], f['year_buy'], f['year_sell'] = y['net'], y['buy'], y['sell']
@@ -219,7 +241,7 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
         f['late'] = int(((tp['insider_filed_late'] == True) | (tp['company_filed_late'] == True)).sum())  # noqa: E712
     # everyone else
     f['funds_known'] = d['funds_known']
-    fm = cg.fund_month(get(store.table('mf_stock_month'), 'mf_stock_month'), isin)
+    fm = cg.fund_month(get(store.table('mf_stock_month'), 'mf_stock_month'), isin, d['fund_month'])
     if fm and fm['latest']:   # a stock last held in an older month is not held now
         f['funds'], f['funds_month'] = fm, pd.Period(fm['month'], 'M').strftime('%B')
     sh = get(ctx.shareholding, 'shareholding')
@@ -276,17 +298,24 @@ def _one(_ctx, ref_key: str, isin: str) -> dict:
     tot = week.num(h.get('total_shares'))
     lk = d['lock'][d['lock']['isin'] == isin] if not d['lock'].empty and 'isin' in d['lock'] else pd.DataFrame()
     if len(lk):
-        lk = lk.assign(_s=pd.to_numeric(lk['shares'], errors='coerce'), _d=pd.to_datetime(lk['expires']).dt.normalize())
+        lk = lk.assign(_s=pd.to_numeric(lk['shares_now'] if 'shares_now' in lk else lk['shares'], errors='coerce'), _d=pd.to_datetime(lk['expires']).dt.normalize())
         mine = owners_locks(ctx)
         own = {k: owners_lock(g, mine) for k, g in lk.groupby('_d')}
         x = lk.groupby('_d').agg(s=('_s', lambda v: v.sum(min_count=1)), v=('at_market', 'sum'))
-        f['locks'] = [{'day': k, 'pct': r.s / tot * 100 if tot and week.num(r.s) else None, 'value': r.v, 'owners': own[k]} for k, r in x.iterrows()]
+        f['locks'] = [{'day': k, 'pct': lock_pct(r.s, r.v, tot, f['mcap']), 'value': r.v, 'owners': own[k]} for k, r in x.iterrows()]
     ch = d['issues'][d['issues']['isin'] == isin] if not d['issues'].empty else pd.DataFrame()
     if len(ch):
         r = ch.iloc[0]
         n = pd.to_numeric(ch.get('shares_allotted'), errors='coerce').sum() if 'shares_allotted' in ch else None
         f['cheap'] = (f'{w.pct(n / tot * 100)} of the company was' if tot and n else 'New shares were') + f' issued to chosen buyers at {abs(r["vs_market"]):.0f}% below today’s price, last on {w.day(ch["allotment_date"].max())}.'
     return f
+
+
+def lock_pct(shares, value, total, mcap) -> float | None:
+    """% of the company in a lock-in: its value at today's price over the company's. The share count filed for the last quarter is not today's
+    after a split or a bonus (audit, 1 Jan 2027: 40% of a company read as 4%), so it is used only where there is no value."""
+    v, m, s, t = (week.num(x) for x in (value, mcap, shares, total))
+    return v / m * 100 if v and m and s else s / t * 100 if s and t else None
 
 
 def one(ctx, isin: str) -> dict:
@@ -323,10 +352,10 @@ def _week(_ctx, ref_key: str) -> dict:
     if en is not None and not en.empty and {'symbol', 'event_type', 'pct_of_company', 'broadcast_date'} <= set(en):
         when = pd.to_datetime(en['broadcast_date'], errors='coerce')
         x = en[(when > ref - pd.Timedelta(days=week.NEW_PLEDGE_DAYS)) & (when <= ref + pd.Timedelta(days=1))].assign(_w=when)
-        x = x.assign(_n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map({'Creation': 1, 'Release': -1, 'Invocation': -1}).fillna(0))
-        for s, g in x.groupby('symbol'):
-            i = d['isin_of'].get(str(s).upper())
-            if i and big(i) and g['_n'].sum() >= week.NEW_PLEDGE_PCT:
+        x = owners_now.pledge_events(x)    # each event once (one pledge is filed again for a second lender), and no other undertaking
+        x = x.assign(_n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map(owners_now.SIGN).fillna(0)) if len(x) else x
+        for i, g in x.groupby('isin') if len(x) else []:
+            if big(i) and g['_n'].sum() >= week.NEW_PLEDGE_PCT:
                 made = g[g['event_type'] == 'Creation'].sort_values('_n', ascending=False)
                 pledges.append({**base(i), 'pct': float(g['_n'].sum()), 'when': w.day(g['_w'].max()), 'lender': w.lender(made['lender'].iloc[0]) if len(made) and isinstance(made['lender'].iloc[0], str) else ''})
     # price now against a large deal of the last weeks

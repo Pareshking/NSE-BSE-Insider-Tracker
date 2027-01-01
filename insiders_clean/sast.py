@@ -70,6 +70,13 @@ FILING_AGENT = re.compile(
 FUND_TRUSTEE = re.compile(r'\ba/?c\b|\bfund\b|\bscheme\b|mutual|\bmf\b|portfolio', re.I)
 LENDER_WORDS = re.compile(r'debenture|\blenders?\b|security (?:agent|trustee)|facility agreement|for the holders', re.I)
 
+# An owner's own trust files through its trustees ("X as trustee of the Y Family Trust"): an owner, not a lender (audit, 1 Jan 2027: 33 filings were
+# held back as a lender's, among them JSW Infrastructure's owner trust selling 9.69% and two of Ashima's selling 29.99%). A trust company that
+# acts for lenders is one by its name.
+OWN_TRUST = re.compile(r'\bfamily\b|\btrusts?\b|\bhuf\b|settlement', re.I)
+LENDER_HOUSE = re.compile(r'trusteeship|trustee (?:services|company|co\b)|catalyst|vistra|\bitcl\b|beacon|idbi trust|axis trust|sbicap|\bglas\b|kroll|madison pacific|citicorp international'
+                          r'|international trust|security agent|\bbank\b.*\bbranch\b', re.I)
+
 # Government lenders that take shares as security for a loan; none of them buys control of a listed company
 STATE_LENDER = re.compile(r'^(?:power finance corp|rec (?:ltd|limited)|rural electrification corp|indian renewable energy dev'
                           r'|housing (?:and|&) urban dev|india infrastructure finance)', re.I)
@@ -79,6 +86,18 @@ ZERO_AFTER_PCT = 0.005         # ... to a stake after of 0% (to 2 decimals) ...
 OTHER_MODES = {'others', 'other'}   # ... filed with mode "Others"
 
 REASONS = ('lender_or_trustee', 'encumbrance_mode', 'filed_by_law_firm', 'promoter_whole_stake_out_mode_others', 'figures_disagree', 'no_shares_moved')
+
+
+def lender_name(name: pd.Series) -> pd.Series:
+    """Names that hold shares as security for a loan: a lender's trustee or agent. Not a mutual fund's trustee, not a family's own trust."""
+    n = name.fillna('').astype(str)
+    plain = n.str.contains(LENDER_WORDS) | n.str.contains(LENDER_HOUSE)
+    return n.str.contains(SECURITY_HOLDER) & ~(n.str.contains(FUND_TRUSTEE) & ~n.str.contains(LENDER_WORDS)) & (plain | ~n.str.contains(OWN_TRUST))
+
+
+def is_lender(name) -> bool:
+    """`lender_name` for one name: the pages ask this, so a page and the clean table cannot disagree."""
+    return bool(lender_name(pd.Series([name], dtype=object)).iloc[0])
 
 
 def _text(df: pd.DataFrame, col: str) -> pd.Series:
@@ -112,7 +131,7 @@ def mark_promoters(df: pd.DataFrame, known: set, who: str = 'acquirer_id', name:
         return 0
     said = df['is_promoter'].astype('boolean').fillna(False).astype(bool)
     named = pd.Series([k in known for k in zip(df['isin'].astype(str).str[:7], df[who].astype(str))], index=df.index)
-    hit = named & ~said & ~_text(df, name).str.contains(MUTUAL_FUND) & ~_text(df, name).str.contains(SECURITY_HOLDER)
+    hit = named & ~said & ~_text(df, name).str.contains(MUTUAL_FUND) & ~lender_name(_text(df, name))
     if 'promoter_as_filed' not in df:
         df['promoter_as_filed'] = said
     df['is_promoter'] = said | hit
@@ -181,7 +200,7 @@ def hold_back(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         df['held_back_reason'] = pd.Series(dtype=object)
         return df, {}
     name, mode = _text(df, 'acquirer_name'), _text(df, 'mode').str.strip()
-    lender = name.str.contains(SECURITY_HOLDER) & (~name.str.contains(FUND_TRUSTEE) | name.str.contains(LENDER_WORDS))
+    lender = lender_name(name)
     agent = name.str.contains(FILING_AGENT) & ~lender
     enc_mode = mode.str.contains(ENCUMBRANCE_MODE)
     by_other = mode.str.lower().isin(OTHER_MODES)

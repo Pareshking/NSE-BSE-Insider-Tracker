@@ -70,7 +70,7 @@ def render():
             if not x['first'] and not x['look']:
                 body += f'<p class="t">{w.count(x["counted"], "company", "companies")} had owners, directors or officers buying. None was strong on enough of our six questions, so we name none.</p>'
             n = len(x['weak'])
-            body += fold(f'{w.count(n, "weaker case")}', [(link(f), p.esc(f'{w.bought(f)}. But {"; ".join(f["weak"])}.')) for f in x['weak']]) if n else ''
+            body += fold(f'{w.count(n, "weaker case")}' + (f' of {x["weak_all"]}, the strongest first' if x.get('weak_all', n) > n else ''), [(link(f), p.esc(f'{w.bought(f)}. But {"; ".join(f["weak"])}.')) for f in x['weak']]) if n else ''
             body += '<details class="row mo"><summary>How we choose</summary><p class="sm" style="margin: 0 0 12px">Every company whose owners, directors or officers put in a real sum this week gets six questions, 12 points in all. '\
                     f'8 points and no serious warning puts it here. This way of choosing is not a tested forecast.</p><p class="sm" style="margin: 0 0 12px">{p.week.RULE}</p></details>'
             p.show(body)

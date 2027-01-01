@@ -926,7 +926,8 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     t['pledge_quantity_from_bse'] = _pledge_quantity_from_bse(df)
     keep = pd.Series(True, index=df.index)
     known_app = set(df['app_id'].dropna()) - {''}
-    superseded = df['app_id'].isin(set(df['prev_app_id'].dropna()) & known_app)
+    replaced_by = set(zip(df['isin'], df['prev_app_id'].where(df['prev_app_id'].isin(known_app))))   # a number of another company's filing replaces nothing
+    superseded = pd.Series([pd.notna(a) and a != '' and (i, a) in replaced_by for i, a in zip(df['isin'], df['app_id'])], index=df.index, dtype=bool)
     report.removed('insider_trades', 'superseded_by_revision', df.loc[superseded, 'source_id'])
     keep &= ~superseded
     # Most NSE re-filings carry no prevAppId but are listed as 'Revision'
@@ -1058,8 +1059,10 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     flag(pd.Series(st.ne('') & ~_is_equity_type(st) & st.ne('any other instrument'), index=df.index), 'not_equity_shares')
     flag(df['kind'].eq('unrecognised'), 'unrecognised_mode')
     flag(df['kind'].eq('missing'), 'mode_not_filed')   # the filing left the mode blank: said so, not "unrecognised" (28 Nov 2026)
-    # a gift or a family transfer of a quarter of the company is what it says (TBZ, 30 Oct 2026: 50.06%), once the holdings confirm the shares
-    flag((df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100) & ~(_passed(df) & df['kind'].isin(MOVED)), 'value_over_25pct_of_mcap')
+    # a move of a quarter of the company is what it says once the holdings before and after differ by exactly those shares, whatever its kind: a gift
+    # (TBZ, 30 Oct 2026: 50.06%), or a purchase on the market (audit, 1 Jan 2027: the buyer of 39.9% of 509675 and of 26% of Shankara was dropped
+    # for its size while the nine who sold to it stayed, so the pages said only that owners sold)
+    flag((df['pct_of_mcap'] > VALUE_SHARE_OF_MCAP_REVIEW * 100) & ~_passed(df), 'value_over_25pct_of_mcap')
     multiple = df['holding_after'] / df['holding_before'].where(df['holding_before'] > 0)
     jump = _true(df['is_market'] & (multiple > HOLDING_MULTIPLE_REVIEW))
     # A family member's first large purchase is just what the site looks for, and 44 of them (Rs 656 Cr) were held back for their size (data
@@ -1078,8 +1081,12 @@ def clean_insider(raw: pd.DataFrame, master: SecurityMaster, cal: Calendar, repo
     # shares, no value and an unchanged holding was made holding_only above.)
     flag(df['is_market'] & ~_true(df['quantity'] > 0), 'missing_quantity')
     mode_side = df['mode_raw'].map(_side_word)
-    flag(df['is_market'] & mode_side.notna() & df['side'].notna() & (mode_side != df['side']),
-         'mode_contradicts_side')
+    # Where the holdings went the way the side says, by exactly the shares traded, the mode is the word mistyped (audit, 1 Jan 2027: all 33 rows
+    # held back for this, Rs 275 Cr, among them 15 purchases by the owners of HCL Tech and JSW Steel).
+    contradicts = _true(df['is_market'] & mode_side.notna() & df['side'].notna() & (mode_side != df['side']))
+    sure = df['holding_check'].eq('match')
+    flag(contradicts & ~sure, 'mode_contradicts_side')
+    t['mode_word_overruled_by_holdings'] = int((contradicts & sure).sum())
     to, frm = pd.to_datetime(df['trade_date_to']), pd.to_datetime(df['trade_date_from'])
     intim, bcast = pd.to_datetime(df['intimation_date']), pd.to_datetime(df['broadcast_date'])
     today = pd.Timestamp(run_date)

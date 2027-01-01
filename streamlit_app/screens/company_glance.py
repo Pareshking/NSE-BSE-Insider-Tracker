@@ -107,7 +107,15 @@ def _mf(df: pd.DataFrame | None) -> pd.DataFrame:
     return df[k == 'mf']
 
 
-def fund_month(stock_month: pd.DataFrame | None, isin) -> dict | None:
+def full_month(changes: pd.DataFrame | None) -> str | None:
+    """The newest month nearly every house has filed for, as the Funds page opens on (funds_logic.default_month). Of the whole table, never one
+    company's rows."""
+    from screens.funds_logic import default_month
+    ch = _mf(changes)
+    return None if ch.empty or not {'month', 'amc'} <= set(ch.columns) else default_month(ch)
+
+
+def fund_month(stock_month: pd.DataFrame | None, isin, upto: str | None = None) -> dict | None:
     """The stock's latest month-end change across mutual fund houses (every scheme, index funds and ETFs too: owner,
     13 Dec 2026), or None when the fund portfolios hold no row for it. 'latest' says whether that month is the newest
     collected."""
@@ -118,8 +126,13 @@ def fund_month(stock_month: pd.DataFrame | None, isin) -> dict | None:
     mine = sm[sm['isin'] == isin]
     if mine.empty:
         return None
+    # a month still coming in from the houses (the 11th to the 16th) is not the month: one house's holding read as everybody's (audit, 1 Jan 2027)
+    full = upto or str(sm['month'].max())
+    mine = mine[mine['month'].astype(str) <= full]
+    if mine.empty:
+        return None
     r = mine.sort_values('month').iloc[-1]
-    return {'month': str(r['month']), 'latest': str(r['month']) == str(sm['month'].max()),
+    return {'month': str(r['month']), 'latest': str(r['month']) == full,
             'net_cr': _num(r.get('active_net_cr')) or 0.0, 'adding': int(_num(r.get('houses_adding')) or 0),
             'cutting': int(_num(r.get('houses_cutting')) or 0), 'new': int(_num(r.get('houses_new')) or 0),
             'exit': int(_num(r.get('houses_exit')) or 0), 'holding': int(_num(r.get('houses_holding')) or 0)}
@@ -137,7 +150,7 @@ def house_label(key, names: dict | None = None) -> str:
 
 
 def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: dict | None = None,
-                limit: int = 8) -> tuple[pd.DataFrame, pd.DataFrame]:
+                limit: int = 8, upto: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(houses, trend) for one stock from the houses' month-end portfolios (mf_changes: houses present in both months).
 
     houses: one row per house at the stock's latest month: house, shares, pct (of the company's total shares, when
@@ -154,6 +167,9 @@ def fund_houses(changes: pd.DataFrame | None, isin, total_shares=None, names: di
         return empty
     x['house'] = x['amc'].map(lambda k: house_label(k, names))
     x['shares'] = pd.to_numeric(x['shares'], errors='coerce').fillna(0.0)
+    x = x[x['month'].astype(str) <= upto] if upto else x
+    if x.empty:
+        return empty
     last = x['month'].max()
     now = x[x['month'] == last]
     tot = _num(total_shares)

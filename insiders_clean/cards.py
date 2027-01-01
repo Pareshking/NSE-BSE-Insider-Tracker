@@ -45,6 +45,7 @@ import re
 import pandas as pd
 
 from . import bse_events, context, evidence, ideas, signals, slim, track
+from .sast import is_lender
 
 # .2: evidence on the average against peers, and the ten-year test where it covers the kind. .3: BUY_KINDS; near the high on the day of the filing
 # .4: 'buy' only from BUY_MIN_MCAP. 27.1: net seller with the 90 days before, back and forth with one client, a sharp fall
@@ -78,7 +79,6 @@ FALL_PCT, FALL_DAYS, FALL_WITHIN = -15.0, 5, 10   # a fall this large within 5 s
 MAX = {'buy': 10, 'research': 15, 'avoid': 10, 'not_a_signal': 10, 'also_bought': 0}   # also bought: a collapsed table
 AVOID_FLAGS = ('GSM', 'ESM', 'IBC')
 RESEARCH_FLAGS = ('ASM',)
-TRUSTEE = re.compile(r'\btrustee', re.IGNORECASE)
 GOVERNMENT = signals.GOVERNMENT
 _CORPORATE = re.compile(r'\b(limited|ltd|llp|private|pvt|trust|holdings?|investments?|ventures?|capital|enterprises?|'
                         r'industries|finance|fund|bank)\b', re.IGNORECASE)
@@ -287,6 +287,11 @@ def _family(r: dict) -> bool:
     return any('huf' in n.lower() and any(s in n.lower() for s in surnames) for n in names)
 
 
+def _lender(r: dict) -> bool:
+    """The other side of the buy holds shares for a loan: no bet placed in the market. A mutual fund buys through its trustee and is not one."""
+    return any(is_lender(x) for x in (r.get('cross_with') or []))
+
+
 def _names(v) -> list:
     """The names on the other side of a deal row: the clean table holds them as one text joined by '; ', or a list."""
     if isinstance(v, str):
@@ -485,7 +490,7 @@ def build(t: pd.DataFrame, ref: pd.Timestamp, sh: pd.DataFrame | None = None, pr
             elif pledge:
                 c['check'].append(f'{pledge:.1f}% of promoter shares pledged' + (f' ({pledged_company:.1f}% of the company): who lent, '
                                   'and is this buy funded by it?' if pledged_company is not None else '.'))
-            if any(TRUSTEE.search(str(x)) for x in (r.get('cross_with') or [])):
+            if _lender(r):
                 reasons_avoid.append(f'the other side was {r["cross_with"][0]}, a lender\'s trustee: shares back from a lender, '
                                      'not a bet placed in the market')
             if _family(r):

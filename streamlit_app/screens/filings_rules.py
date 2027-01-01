@@ -37,7 +37,7 @@ def real_money(rows: pd.DataFrame) -> pd.Series:
         side.eq('BUY') & (floors | big)
         | side.eq('SELL') & ((role.eq('Promoter') & (floors | big)) | (role.isin(SELL_ROLES_AT_BIG_ONLY) & big)))
     deal = grp.eq('Deals') & ~rows['is_mm'] & ~rows['also_filed'] & (big | (p >= ideas.FUND_NET_PCT))
-    lender = rows['who'].astype(str).str.contains(ideas.SECURITY_HOLDER)
+    lender = ideas.lender_name(rows['who'])
     sast = src.eq('sast') & ~lender
     issue = src.isin(['pref', 'rights', 'qip']) & (v >= ideas.RAISE_MIN_AMOUNT)
     return (insider | deal | sast | issue | src.eq('buyback')).fillna(False).astype(bool)

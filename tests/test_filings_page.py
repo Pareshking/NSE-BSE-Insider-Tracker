@@ -23,6 +23,9 @@ def site(data_dir, tmp_path_factory):  # noqa: F811
     shutil.copytree(data_dir, root)
     cur = root / 'clean' / 'current'
     t = pd.read_parquet(cur / 'insider_trades.parquet')
+    odd = t['is_market'].astype(bool) & t['side'].eq('SELL') & t['mode_raw'].astype(str).str.contains('Purchase')
+    assert odd.any()
+    t.loc[odd, ['flags', 'needs_review']] = ['mode_contradicts_side', True]     # held back where the holdings do not settle it
     base = t[t['kind'].eq('off_market')].iloc[0]
     t.loc[t['trade_id'] == base['trade_id'], 'listed_on'] = 'bse,nse'
     copy = base.copy()

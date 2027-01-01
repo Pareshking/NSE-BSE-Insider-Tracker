@@ -75,12 +75,12 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
     mine = facts.owners_locks(ctx)
     lk = d['lock']
     if not lk.empty:
-        x = lk.assign(_d=pd.to_datetime(lk['expires']).dt.normalize(), _s=pd.to_numeric(lk['shares'], errors='coerce'))
-        x = x[x['_d'].ge(ref)]   # from today: after a weekend the last filing day is behind
+        x = lk.assign(_d=pd.to_datetime(lk['expires']).dt.normalize(), _s=pd.to_numeric(lk['shares_now'] if 'shares_now' in lk else lk['shares'], errors='coerce'))
+        x = x[x['_d'].ge(ref) & x['_d'].le(end)]   # from today: after a weekend the last filing day is behind
         for (i, day), g in x.groupby(['isin', '_d']):
             tot, s = num((d['hold'].get(i) or {}).get('total_shares')), g['_s'].sum(min_count=1)
             v = pd.to_numeric(g['at_market'], errors='coerce').sum(min_count=1) if 'at_market' in g else None
-            pct = s / tot * 100 if tot and num(s) else None
+            pct = facts.lock_pct(s, v, tot, mcap(ctx, i))
             whom = ' and '.join(dict.fromkeys(str(q) for q in g['what'].dropna())) if 'what' in g else ''
             rows.append({'kind': 'lock', 'owners': facts.owners_lock(g, mine), 'date': day, 'isin': i, 'sym': d['syms'].get(i) or g['symbol'].iloc[0], 'pct': pct, 'value': v,
                          'what': 'Locked shares can be sold' + ('' if pct else f': {w.rupees(v)}, share of the company not known' if num(v) else ', how many is not filed'), 'more': whom})
@@ -90,6 +90,13 @@ def ahead(_ctx, ref_key: str) -> pd.DataFrame:
             i = r.get('isin') if isinstance(r.get('isin'), str) else d['isin_of'].get(str(r.get('symbol')).upper())
             said = str(r['what']).replace('Board meets: ', 'Board considers ').replace('fund raising', 'raising money').replace('Buyback tender closes', 'Last day of the buyback offer')
             rows.append({'kind': 'meet' if r['kind'] == 'meeting' else 'offer', 'date': r['date'], 'isin': i, 'sym': r.get('symbol'), 'what': said, 'more': str(r.get('detail') or ''), 'alt': r.get('company')})
+    t, shown = store.table('tenders'), {(r['isin'], r['date']) for r in rows if r['kind'] == 'offer'}   # takeovers and delistings are open offers too (audit, 1 Jan 2027)
+    if len(t) and {'isin', 'offer_type', 'offer_close', 'status'} <= set(t):
+        shut = pd.to_datetime(t['offer_close'], errors='coerce').dt.normalize()
+        for r in t[t['status'].eq('active') & (shut >= ref) & (shut <= end)].assign(_c=shut).to_dict('records'):
+            if (r['isin'], r['_c']) not in shown and not (r['offer_type'] == 'buyback' and any(i == r['isin'] for i, _ in shown)):
+                rows.append({'kind': 'offer', 'date': r['_c'], 'isin': r['isin'], 'sym': r.get('symbol'), 'more': '', 'alt': r.get('company'), 'what': {
+                    'buyback': 'Last day of the buyback offer', 'delisting': 'Last day of the offer to leave the exchange'}.get(r['offer_type'], 'Last day of the takeover offer')})
     m = ctx.meetings
     if m is not None and not m.empty and {'meeting_date', 'results'} <= set(m):
         when = pd.to_datetime(m['meeting_date'], errors='coerce')

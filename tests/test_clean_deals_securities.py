@@ -109,6 +109,9 @@ def test_value_over_quarter_of_market_cap_is_flagged(real_nse_rows, master, cale
     out = clean_insider(canonical('nse', 'insider_trading', [row]), master, calendar, report, RUN_DATE)
     k = out.iloc[0]
     assert round(k['pct_of_mcap'], 1) == 31.9
+    assert not k['needs_review']      # the holdings fell by exactly these shares: a sale of 31.9%, not a slip (audit, 1 Jan 2027)
+    row['afterSharesNo'] = '299000000'
+    k = clean_insider(canonical('nse', 'insider_trading', [row]), master, calendar, report, RUN_DATE).iloc[0]
     assert 'value_over_25pct_of_mcap' in k['flags'] and k['needs_review']
 
 

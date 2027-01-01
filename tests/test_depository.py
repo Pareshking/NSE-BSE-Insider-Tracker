@@ -54,7 +54,9 @@ def filing(**kw):
 def test_a_move_already_filed_is_not_counted_again():
     t, _ = trades(row(1, day='2026-12-08', reg='29(2)', qty=300000))
     left = lambda f: len(D.as_sast(t, [], f)[0])   # noqa: E731
-    assert left(filing()) == 0                                                                  # the same holder, "& PACs"
+    assert left(filing(shares_sold=420000)) == 0                                                # the same holder, "& PACs", for them all
+    assert left(filing(shares_sold=None)) == 0                                                  # the filing gives no number
+    assert left(filing()) == 1                                                                  # 999 shares are not these 300,000 (Vishal Mega Mart, 2 Mar 2026)
     assert left(filing(acquirer_id='beta-holdings', shares_sold=300000)) == 0                   # the same shares, another name
     assert left(filing(acquirer_id='beta-holdings', post_stake_pct=7.0)) == 0                   # the same stake after
     assert left(filing(acquirer_id='beta-holdings')) == 1
