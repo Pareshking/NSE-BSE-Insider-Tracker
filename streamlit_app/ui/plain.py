@@ -116,6 +116,26 @@ def row(name: str, right: str = '', mid: str = '', a: str = '', b: str = '', war
     return f'<div class="row"><div class="s">{head}</div></div>'
 
 
+def tag(side: str) -> str:
+    """The Buy or Sell label."""
+    return f'<i class="tg {side.lower()}">{side}</i>'
+
+
+def leg(side: str, name: str, small: str = '', right: str = '') -> str:
+    """One side of a deal on its own line: Buy or Sell, who, what kind and how many shares, the amount. With no `name`, that side is not named."""
+    if not name:
+        return f'<div class="dl no">{tag(side)}<span>{"Buyer" if side == "Buy" else "Seller"} not named</span></div>'
+    return f'<div class="dl">{tag(side)}<span>{esc(name)}<small>{esc(small)}</small></span><b>{right}</b></div>'
+
+
+def legs(lines: list[str]) -> str:
+    return f'<div class="dls">{"".join(lines)}</div>'
+
+
+def rest(n: int, right: str = '') -> str:
+    return f'<div class="dl no"><i></i><span>and {n} more{", " + right if right else ""}</span></div>'
+
+
 def more(rows: list[str], n: int, what: str = 'more') -> str:
     """The first `n` rows, the rest behind 'Show N more'."""
     rest = rows[n:]

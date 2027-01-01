@@ -156,6 +156,16 @@ def _years(ctx, isin, e) -> str:
     return p.h2('Owners’ buying and selling by year', 'On the market, net.') + p.divbars(y)
 
 
+def _deal_legs(facts_) -> str:
+    """A block's buyers and sellers, a line each, as on the deals page: from its own facts ('Bought: NAME', '₹27 Cr · 8.3 lakh shares')."""
+    out = []
+    for side, word in (('Buy', 'Bought: '), ('Sell', 'Sold: ')):
+        x = [(a[len(word):], *str(b).partition(' · ')[::2]) for a, b in facts_ if str(a).startswith(word)]
+        out += [p.leg(side, w.person(n, 60), q, v.replace('.00 ', ' ')) for n, v, q in x[:3]] or [p.leg(side, '')]
+        out += [p.rest(len(x) - 3)] if len(x) > 3 else []
+    return p.legs(out)
+
+
 def _filings(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
     """Every filing as rows of the plain list, newest first."""
     tl = old._timeline(ctx, sym, t, d, raises, isin)
@@ -166,8 +176,9 @@ def _filings(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
         buy = 'buy' in k or str(r['text']).startswith('bought')   # a block's text is "sold … · bought by …"
         title = f'{who} {"bought" if buy else "sold"}' if k in ('Insider buy', 'Insider sell', 'Staff trade', 'Bulk deal', 'Block deal') and who else 'Results, ' + str(r['who']).replace('Quarter to', 'quarter to') if k == 'Results' else \
             f'{who}: stake change' if k == 'SAST' else who if k == 'Corporate action' else f'{k}: {who}' if who else k
+        sold_to = False
         if k in ('Bulk deal', 'Block deal') and ' to ' in who and who.endswith(('buyer', 'buyers')):
-            title = f'{who.rpartition(" to ")[0]} sold to {who.rpartition(" to ")[2]}'
+            title, sold_to = f'{w.person(who.rpartition(" to ")[0], 60)} sold to {who.rpartition(" to ")[2]}', True
         if k == 'SAST' and 'security' in str(r.get('sub') or ''):   # a lender's trustee: a pledge, not a purchase
             title = f'{who}: shares held as loan security'
         if k == 'Staff trade':
@@ -175,9 +186,11 @@ def _filings(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
         if k == 'Results' and r.get('sub'):   # two filings of one quarter, told apart
             title += ', whole group' if r['sub'] == 'consolidated' else ', the company alone'
         note = ' '.join(x for x in (f'at {w.rs(px)}' if px else '', {'Bulk deal': 'in a large deal', 'Block deal': 'in a large deal'}.get(k, ''), str(r['text']).replace('quarter: ', '').replace(' · ', ', ') if k not in ('Bulk deal', 'Block deal') else '') if x)
+        deal = k in ('Bulk deal', 'Block deal')
+        block = deal and any(str(a).startswith(('Bought: ', 'Sold: ')) for a, _ in r['_facts'])
         det = [(a, p.esc(b)) for a, b in r['_facts'] if str(b).strip() and str(b) != '—'] + ([('Shares', w.shares(r['qty']))] if c.num(r['qty']) and not any(a == 'Shares' for a, _ in r['_facts']) else [])
         det += [('Filing', f'<a href="{p.esc(u)}" target="_blank" rel="noopener">Open it</a>') for _, u in r['_links']]
-        rows.append({'tag': KIND.get(k, 'co'), 'name': p.esc(title), 'right': w.rupees(v) if v else w.pct(r['pct']) if k == 'SAST' and c.num(r['pct']) else '', 'a': p.esc(note), 'b': w.day(r['date'], pd.Timestamp(r['date']).year != pd.Timestamp(ctx.ref).year),
+        rows.append({'tag': KIND.get(k, 'co'), 'name': p.tag('Buy' if buy else 'Sell') + p.esc(who) if deal and who and not block and not sold_to else p.esc(title), 'mid': _deal_legs(r['_facts']) if block else '', 'right': w.rupees(v) if v else w.pct(r['pct']) if k == 'SAST' and c.num(r['pct']) else '', 'a': p.esc(note), 'b': w.day(r['date'], pd.Timestamp(r['date']).year != pd.Timestamp(ctx.ref).year),
                      'det': p.grid(det) if det else '', 'date': r['date'], 'Filing': k, 'Who': r['who'], 'Value': r['value'], 'Shares': r['qty'], 'Price': r['price'], 'Detail': r['text'], 'Day': pd.Timestamp(r['date']).date()})
     x = pd.DataFrame(rows)
     if len(x):

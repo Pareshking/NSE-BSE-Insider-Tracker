@@ -39,6 +39,16 @@
 .pl .l3 b { color:var(--p-ink);font-weight:600 }
 .pl .w { color:var(--p-warn) }
 .pl .row svg { margin:3px 0 }
+.pl .dls { margin:6px 0 4px;display:grid;gap:7px }
+.pl .dl { display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:start;font-size:15px;line-height:20px }
+.pl .tg { display:inline-block;width:42px;font-style:normal;font-size:12px;font-weight:600;line-height:20px;text-align:center;border-radius:4px;color:var(--on-accent) }
+.pl .tg.buy { background:var(--p-blue) }
+.pl .tg.sell { background:var(--p-warn) }
+.pl .l1 .tg { margin-right:8px;vertical-align:top }
+.pl .dl.no { color:var(--p-mute);font-size:13px }
+.pl .dl.no .tg { background:none;color:var(--p-mute);border:1px solid var(--p-line);line-height:18px }
+.pl .dl small { display:block;font-size:13px;line-height:18px;color:var(--p-mute) }
+.pl .dl b { font-weight:500;white-space:nowrap }
 .pl .t { margin:2px 0 0;font-size:15px;line-height:20px }
 .pl .g { display:grid;grid-template-columns:92px 1fr;gap:8px 12px;margin:2px 0 14px;font-size:15px;line-height:20px }
 .pl .g dt { color:var(--p-mute);font-size:13px }
@@ -151,3 +161,6 @@ header[data-testid="stHeader"] { display:none !important }
 .stApp [data-testid="stMarkdownContainer"] .pl :is(h1,h2,h3) { padding:0 !important;margin-top:0 !important;margin-bottom:0 !important }
 .stApp [data-testid="stMarkdownContainer"] .pl [data-testid="stHeaderActionElements"] { display:none }
 @media (max-width: 899px) { .st-key-pl_right { margin-top:20px } }
+
+/* the deals page on a phone: its eight choices on one line that slides, so the first deal is on the first screen */
+@media (max-width: 899px) { .st-key-dea_chip [data-testid="stButtonGroup"] > div { flex-wrap:nowrap !important;overflow-x:auto !important } .st-key-dea_chip button { flex:none } }
