@@ -39,3 +39,55 @@ def listed(r2) -> int:
         for r in g.to_dict('records'):
             print(who, str(r['broadcast_at'])[:16], r['sub'], '|', re.sub(r'^.*? - \d{6} - ', '', r['said'])[:230])
     return 0
+
+
+KINDS = [('ID', r'recommendation|independent directors|\bIDC\b|committee of ID'), ('CORR', r'corrigend|addendum'), ('POST', r'post[ -]?offer'), ('WITHDRAWN', r'withdraw'), ('PRE', r'pre[ -]?offer|offer opening'),
+         ('DLOF', r'draft letter of offer'), ('LOF', r'letter of offer'), ('DPS', r'detailed public statement'), ('PA', r'public announ?cement')]
+COMPANY = r'(?:Limited|Ltd\.?|LLP|Private|Pvt\.?|Inc\.?|Corporation|Plc|PLC|GmbH|B\.V\.|N\.V\.|S\.A\.|Pte\.?|LLC|L\.P\.|Bank|Company|Fund|Holdings?|AG|AB)'
+TERMS = re.compile(r'offer price|price of|tendering period|identified date|voting share capital|share purchase agreement|subscription agreement|preferential|approval|conditional|minimum level|tendered|accepted|acquirers?\b', re.I)
+
+
+def kind(head: str) -> str | None:
+    return next((k for k, rx in KINDS if re.search(rx, head, re.I)), None)
+
+
+def masked(text: str) -> str:
+    import blind_wide as b
+    t = re.sub(r'\s+', ' ', text)
+    for rx, w in b.HIDE:
+        t = rx.sub(w, t)
+    return re.sub(r'\b[A-Z][A-Za-z.&]*(?:\s+(?:[A-Z][A-Za-z.&]*|of|and|&))*\s+[A-Z][A-Za-z.]*', lambda m: m[0] if re.search(COMPANY + r'$', m[0]) or re.fullmatch(
+        r'(?:(?:The|Open|Offer|Price|Size|Period|Date|Equity|Shares?|Voting|Share|Capital|Public|Shareholders?|Tendering|Identified|Target|Company|Acquirers?|Letter|Of|Detailed|Statement|Draft|SEBI|SAST|Regulations?|Rs|INR|Purchase|Agreement|Emerging|Expanded|Total|Statutory|Approvals?|Working|Days?|January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|of|and|Number|Nature|Activity|Last|Closing|Opening|Commencement|Cash|Crores?|Lakhs?|Rupees|Only|PAC|PACs|No|Sr|S|BSE|NSE)\s*)+', m[0]) else '~', t)
+
+
+def texts(r2, codes: str, kinds: str = 'PA+DPS', n: str = '14') -> int:
+    import time
+    from announcement_sample import download, text_of
+    x = rows(r2)
+    x = x[x['ex'].eq('bse') & x['code'].isin(codes.split('+'))]
+    x = x.assign(head=x['said'].str.split(' | ', regex=False).str[0])
+    x['kind'] = [kind(h) or kind(s) for h, s in zip(x['head'], x['said'])]
+    for c in codes.split('+'):
+        for k in kinds.split('+'):
+            g = x[x['code'].eq(c) & x['kind'].eq(k) & x['file_url'].notna()].sort_values('broadcast_at')
+            if not len(g):
+                print(f'## {c} {k}: none')
+                continue
+            r = g.iloc[-1]
+            time.sleep(5)
+            try:
+                t, notes = text_of(download(r['file_url']), limit=None)
+            except Exception as exc:  # noqa: BLE001
+                print(f'## {c} {k}: {type(exc).__name__} {str(exc)[:80]}')
+                continue
+            t = masked(t)
+            print(f'\n## {c} {k} {str(r["broadcast_at"])[:10]} {len(t)} letters {notes[:2]}')
+            last, shown = -1, 0
+            for m in TERMS.finditer(t):
+                if m.start() < last or shown >= int(n):
+                    continue
+                w = t[max(0, m.start() - 60):m.start() + 300]
+                if re.search(r'\d', w):
+                    print('   ·', w)
+                    last, shown = m.start() + 300, shown + 1
+    return 0
