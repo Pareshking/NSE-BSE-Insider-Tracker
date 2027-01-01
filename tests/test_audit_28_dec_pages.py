@@ -79,7 +79,7 @@ def test_a_block_sale_is_not_a_purchase(monkeypatch):
                        base | {'what': 'SAST', 'who': 'Axis Trustee', 'sub': "lender's trustee or agent: shares held as security", 'text': 'buy', 'pct': 52.0}])
     monkeypatch.setattr(pc.old, '_timeline', lambda *a: tl)
     names = pc._filings(SimpleNamespace(ref=pd.Timestamp('2026-12-28')), 'X', None, None, None).query('tag != "all"')['name'].tolist()
-    assert names[0].endswith('sold to 40 buyers') and 'bought' not in names[0] and names[1].endswith(' bought') and names[2].endswith(' sold')
+    assert names[0].endswith('sold to 40 buyers') and 'bought' not in names[0] and names[1].endswith('Buy</i>Some Fund') and names[2].endswith(' sold')
     assert 'loan security' in names[3]
 
 
