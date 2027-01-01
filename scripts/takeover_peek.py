@@ -91,3 +91,27 @@ def texts(r2, codes: str, kinds: str = 'PA+DPS', n: str = '14') -> int:
                     print('   ·', w)
                     last, shown = m.start() + 300, shown + 1
     return 0
+
+
+def trial(r2, part: str, parts: str, minutes: str = '25') -> int:
+    """A share of the offers read as the nightly run would, nothing written: the table, and for each reading what it gave."""
+    from datetime import datetime
+    import requests
+    import takeover_offers as to
+    from announcement_sample import UA, download, text_of
+    from clean_writer import read_parquet
+    today, sec = datetime.now(to.IST).date(), read_parquet(r2, 'clean/current/securities.parquet')
+    ann = to.announcements(r2, today, sec)
+    w = to.tk.wanted(ann, today)
+    print(len(ann), 'announcements,', w['offer_id'].nunique(), 'offers to read;', w['stage'].value_counts().to_dict())
+    mine = sorted(w['symbol'].unique())[int(part)::int(parts)]
+    ann = ann[ann['symbol'].isin(mine)]
+    reads, table, n = to.run(ann, None, today, download, text_of, minutes=float(minutes))
+    print(n)
+    if part == '0':
+        sebi, lost = to.sebi_offers(lambda u: requests.get(u, headers={'User-Agent': UA}, timeout=60).text, sec, today)
+        print('SEBI', sebi['symbol'].nunique(), 'placed; not placed', lost, '; not among ours', sorted(set(sebi['symbol']) - set(w['symbol'])))
+    with pd.option_context('display.width', 300, 'display.max_rows', 300):
+        print(table[['symbol', 'state', 'stage', 'announced_on', 'price', 'shares', 'pct', 'buyers', 'opens', 'closes', 'dates_firm', 'conditional', 'approvals', 'last_filed_on', 'reason']].assign(buyer=table['buyer'].notna()).to_string(index=False))
+        print(reads[['symbol', 'stage', 'exchange', 'status', 'price', 'shares', 'pct', 'checked', 'target', 'opens', 'closes', 'firm', 'broadcast_at']].sort_values(['symbol', 'broadcast_at']).to_string(index=False))
+    return 0
