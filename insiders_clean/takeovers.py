@@ -37,6 +37,7 @@ STAGES = [('opinion', r'recommendation|independent director|\bIDC\b|committee of
 READ_STAGES = ('announced', 'statement', 'change', 'draft', 'letter', 'opening', 'update')
 ANN = ['event_id', 'symbol', 'isin', 'company', 'subject', 'text', 'file_url', 'broadcast_at', 'exchange']
 ENDED_DAYS = 120    # after this an ended offer's filings are not read, and a new document without an announcement is a new offer
+QUIET_DAYS, QUIET_MORE = 120, 260   # planned dates passed this long ago and nothing filed since; with no planned dates, a year and more (Castrol India waited eleven months)
 GONE_DAYS = 90      # an offer that closed longer ago is left out of the table
 
 
@@ -45,7 +46,13 @@ def stage_of(head: str, body: str = '') -> str | None:
     said = f'{head} {body}'
     if not OFFER.search(said) or NOT_BODY.search(said) or NOT_HEAD.search(head):
         return None
-    st = next((k for where in (head, said) for k, rx in STAGES if k != 'update' and re.search(rx, where, re.I)), None) or 'update'
+    # the manager's summary: '... has submitted to BSE a copy of Pre-offer Advertisement in accordance with ...': the document is what follows "copy of"
+    copy = re.search(r'cop(?:y|ies) of (.{0,110})', body, re.I)
+    if re.search(r'please note that in relation to|shares (?:have been )?tendered', body, re.I) and not copy:
+        return 'count'   # the day's number of shares handed in
+    st = next((k for where in ((head, copy[1]) if copy else (head, body)) for k, rx in STAGES if k != 'update' and re.search(rx, where, re.I)), None) or 'update'
+    if copy and st == 'announced' and re.match(r'(?:the )?letter of offer', copy[1], re.I):   # a wrong heading over the right summary (530173, 4 Dec 2026)
+        st = 'letter'
     if st in ('announced', 'update') and not re.search(r'open offer|\bSAST\b|takeover|substantial acqui', said, re.I):   # a newspaper's "public announcement" of anything else
         return None
     return None if st == 'opinion' else st
@@ -148,6 +155,7 @@ def tendering(t: str) -> tuple | None:
                 break
             if window(a, b) and re.search(r'tender|offer', t[max(0, pa - 250):pb + 60], re.I) and (_last_cue(t[pa:pb]) == 'close' or re.fullmatch(DATE + r'[^.]{0,30}?\b(?:to|till|until)\s*', t[pa:pb], re.I)):
                 got[(a, b)] = got.get((a, b), 0) + 1
+    got = {k: n for k, n in got.items() if not any(o[1] == k[0] for o in got)}   # the days after the close, to the payment
     return max(got, key=lambda k: (k[0], got[k])) if got else None
 
 
@@ -214,7 +222,7 @@ def _buyer(t: str) -> tuple[str | None, int | None]:
             named.append(part)
         else:
             people += 1
-        if len(named) + people >= 1 and not m[1]:
+        if named and not m[1]:   # a cover page can lose the name: the next mention has it
             break
     named = [re.sub(r'^(?:Information about |M/s\.? ?)+', '', x) for x in named]
     k = {int(x) if x.isdigit() else {'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5}[x] for x in re.findall(r'Acquirer\s?-?\s?(?:No\.?\s*)?(\d|IV|I{1,3}|V)\b', t[:60000])}
@@ -223,16 +231,19 @@ def _buyer(t: str) -> tuple[str | None, int | None]:
 
 
 def whose(t: str, company: str) -> str | None:
-    """'target' where the filing calls this company the target, 'buyer' where it is the one that buys (Tata Steel files APL Apollo's offer
-    under its own name too), None where it says neither."""
+    """'target' where the filing calls this company the target, 'buyer' where it only ever calls it the buyer, None where it says neither.
+    No other company may stand between the name and the word ("Tata Steel Limited to the holders of APL Apollo Tubes Limited (Target Company)")."""
     name = re.sub(r'\W+', r'\\W+', re.sub(r'\W*\b(?:limited|ltd|the)\b\W*', ' ', str(company or ''), flags=re.I).strip())
     if len(name) < 3:
         return None
-    hit = lambda who: re.search(rf'{name}\W[^.]{{0,40}}?(?:\([^)]*\))?.{{0,260}}?["“\'(]\s*(?:the\s+)?(?:{who})\b', t, re.I)  # noqa: E731
-    a, b = hit('target'), hit('acquirer')
-    if a and b:
-        return 'target' if len(a[0]) <= len(b[0]) else 'buyer'
-    return 'target' if a else 'buyer' if b else None
+
+    def called(word: str) -> bool:
+        for m in re.finditer(rf'{name}\W(?P<gap>.{{0,300}}?)["“\'(]\s*(?:the\s+)?(?:{word})\b', t, re.I):
+            gap = re.sub(r'^\W*(?:limited|ltd)\b', '', re.sub(r'\([^()]*\)', ' ', m['gap']), flags=re.I)
+            if not re.search(r'\b(?:limited|ltd|acquirers?|target)\b', gap, re.I):
+                return True
+        return False
+    return 'target' if called('target company|target|TC') else 'buyer' if called('acquirers?') else None
 
 
 def same_company(a, b) -> bool:
@@ -246,7 +257,7 @@ def read(texts, stage: str, company: str = '') -> dict:
     ts = [flat(x) for x in ([texts] if isinstance(texts, str) else texts) if x and x.strip()]
     got = [_terms(t) for t in ts]
     out = next((g for g in got if g['price'] and g['pct'] == LEAST), None) or next((g for g in got if g['price']), None) or _terms('')
-    if not any(re.search(r'takeover|\bSAST\b|open offer', t, re.I) for t in ts):
+    if not any(re.search(r'open\s*offer', t, re.I) and re.search(r'target\s*company', t, re.I) for t in ts):   # a rights issue's or buyback's letter of offer names the takeover rules too
         return {**_terms(''), **{k: None for k in ('buyer', 'buyers', 'opens', 'closes', 'firm', 'conditional', 'approvals')}, 'target': 'other'}
     first = lambda f: next((v for v in map(f, ts) if v is not None), None)  # noqa: E731
     buyer, n = first(lambda t: _buyer(t)[0]), first(lambda t: _buyer(t)[1])
@@ -269,7 +280,7 @@ def _has(v) -> bool:
 
 def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
     """One row an offer. state: 'announced' (no fixed dates yet; a planned pair may be there with `dates_firm` False), 'dates_set', 'open',
-    'closed', 'withdrawn'. The newest filing that gives a figure wins. An offer none of whose filings could be read still makes a row, with the reason."""
+    'closed', 'withdrawn', 'quiet' (its planned dates passed four months ago and nothing was filed since). The newest filing that gives a figure wins. An offer none of whose filings could be read still makes a row, with the reason."""
     a, today = staged(ann, today), pd.Timestamp(today).normalize()
     got = {r['event_id']: r for r in reads.to_dict('records')} if reads is not None and len(reads) else {}
     out = []
@@ -278,7 +289,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
         opened = next((r for r in g if r['stage'] == 'announced'), None)
         cur = {'offer_id': oid, 'symbol': g[0]['symbol'], 'isin': g[-1]['isin'], 'company': g[-1]['company'], 'exchange': g[-1]['exchange'], 'announced_on': opened['broadcast_at'].normalize() if opened else None,
                'last_filed_on': g[-1]['broadcast_at'].normalize(), 'read': False, 'reason': None, 'file_url': g[0]['file_url'], 'filed_on': g[0]['broadcast_at'].normalize()}
-        ended, others, seen = None, 0, 0
+        ended, others, seen, its = None, 0, 0, False
         for r in g:
             day, rd = r['broadcast_at'].normalize(), got.get(r['event_id'])
             if r['stage'] in ('post', 'withdrawn'):
@@ -293,6 +304,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
             if rd['target'] in ('buyer', 'other'):
                 others += 1
                 continue
+            its = its or rd['target'] == 'target'
             if _has(rd['price']):
                 cur.update({k: rd[k] for k in ('price', 'shares', 'pct', 'amount')}, read=True, file_url=r['file_url'], filed_on=day)
             if _has(rd['opens']) and (bool(rd['firm']) or not cur.get('dates_firm')):
@@ -303,6 +315,8 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
             if r['stage'] != 'update':
                 cur['stage'] = r['stage']
         if others and not cur['read']:   # the buyer's own filing, or a rights issue's letter of offer
+            continue
+        if seen and not cur['read'] and not cur['reason'] and not its and not opened:   # read, and it never says this company is the one being bought
             continue
         if not seen and not opened and not any(r['stage'] in ('statement', 'draft') for r in g):   # nothing but "updates", none read
             continue
@@ -328,5 +342,9 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today) -> pd.DataFrame:
         x[k] = pd.to_numeric(x[k], errors='coerce')
     for k in ('dates_firm', 'conditional', 'approvals', 'read'):
         x[k] = x[k].astype('boolean')
+    bought = {(r['price'], r['shares']): r['buyer'] for r in x[x['buyer'].notna()].to_dict('records')}   # the buyer files the same offer under its own name (Tata Steel, APL Apollo's)
+    x = x[[not (r['read'] and same_company(bought.get((r['price'], r['shares'])), r['company'])) for r in x.to_dict('records')]]
+    still = x['state'].eq('announced')
+    x.loc[still & (x['closes'].fillna(x['last_filed_on'] + pd.Timedelta(days=QUIET_MORE)) < today - pd.Timedelta(days=QUIET_DAYS)), 'state'] = 'quiet'
     x = x[~(x['ended_on'] < today - pd.Timedelta(days=GONE_DAYS))]
     return x.sort_values(['last_filed_on', 'symbol'], ascending=[False, True], kind='stable').reset_index(drop=True)

@@ -95,10 +95,11 @@ def section(ctx, key: str) -> str:
     x = rows(ctx, key)
     if not x:
         return p.h2('Takeover offers') + '<p class="t">None on now among companies of ₹100 Cr and more.</p>'
+    quiet = int(table()['state'].eq('quiet').sum())
     up = sum(r['gap'] is not None and r['gap'] > 0 for r in x)
     line = lambda r: p.row(r['name'], r['right'], '', r['a'], r['b'], False, det=r['det'])  # noqa: E731
     return p.h2('Takeover offers', f'{w.count(len(x), "is", "are")} on. {w.count(up, "pays", "pay")} more than today’s price. '.replace('No pay', 'None pays') + CAUTION) + p.more([line(r) for r in x], 8) \
-        + p.note('From the documents filed with NSE, BSE and SEBI, from the day each offer is announced. Planned dates often move. Companies below ₹100 Cr are left out.')
+        + p.note('From the documents filed with NSE, BSE and SEBI, from the day each offer is announced. Planned dates often move. Companies below ₹100 Cr are left out.' + (f' {w.count(quiet, "offer has", "offers have")} gone quiet: the planned dates passed over four months ago and nothing was filed since.' if quiet else ''))
 
 
 def block(ctx, isin, key: str) -> str:

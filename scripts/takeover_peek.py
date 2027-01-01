@@ -128,7 +128,7 @@ def find(r2, codes: str, kinds: str, words: str, width: str = '160') -> int:
     for c, g in x.groupby('code'):
         for r in g.to_dict('records'):
             print('#', c, r['ex'], str(r['broadcast_at'])[:10], r['kind'], '|', masked(re.sub(r'^.*? - \d{6} - ', '', r['said']))[:150])
-        for k in kinds.split('+'):
+        for k in kinds.lower().split('+'):
             h = g[g['kind'].eq(k) & g['file_url'].notna()]
             if not len(h):
                 continue

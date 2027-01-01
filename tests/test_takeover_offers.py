@@ -14,9 +14,9 @@ ANNOUNCED = ('PUBLIC ANNOUNCEMENT UNDER REGULATIONS 3(1) AND 4 OF THE SEBI (SUBS
              'Offer Price: The Open Offer is made at a price of ₹ 110.00/- per Offer Share, aggregating to a total consideration of ₹ 448,78,03,210/-. The Open Offer is not conditional upon any minimum level of acceptance. '
              'Underlying transaction: the Acquirer has agreed to buy up to 9,83,16,858 Equity Shares representing 62.66% of the Expanded Voting Share Capital at a price of ₹ 110.00 per share for ₹ 1081,48,54,380/- under the '
              'Share Purchase Agreement. The transaction is subject to the receipt of approval of the Competition Commission of India.')
-TABLE = ('Draft Letter of Offer under the Takeovers Regulations. Golf Online Limited (“Target Company”). Date of commencement of the Tendering Period (“Offer Opening Date”) Friday, February 05, 2027 '
+TABLE = ('Open Offer. Draft Letter of Offer under the Takeovers Regulations. Golf Online Limited (“Target Company”). Date of commencement of the Tendering Period (“Offer Opening Date”) Friday, February 05, 2027 '
          'Date of closure of the Tendering Period (“Offer Closing Date”) Thursday, February 18, 2027 Last date of communicating the rejection/ acceptance and completion of payment of consideration Friday, March 05, 2027')
-REVISED = ('Letter of Offer under the Takeovers Regulations. Golf Online Limited (“Target Company”). Activity Original Revised. Date of commencement of the Tendering Period (Offer Opening Date) Wednesday, June 24, 2026 '
+REVISED = ('Open Offer. Letter of Offer under the Takeovers Regulations. Golf Online Limited (“Target Company”). Activity Original Revised. Date of commencement of the Tendering Period (Offer Opening Date) Wednesday, June 24, 2026 '
            'Monday, November 2, 2026 Date of closure of the Tendering Period (Offer Closing Date) Wednesday, July 8, 2026 Monday, November 16, 2026')
 
 
@@ -68,6 +68,13 @@ def test_the_buyers_own_filing_and_a_rights_issue_are_not_an_offer():
     ('Recommendations of the Committee of ID under Reg 26(7) of SEBI (SAST)', None), ('Corporate Insolvency Resolution Process (CIRP)-Public Announcement', None), ('Letter Of Offer For Right Issue Of Equity Shares', None), ('Public Announcement', None)])
 def test_the_kind_of_filing(head, want):
     assert t.stage_of(head) == want
+
+
+def test_the_managers_summary_tells_the_document():
+    by = 'X Ltd ("Manager to the Offer") has submitted to BSE a copy of '
+    assert t.stage_of('Updates on Open Offer', by + 'Pre-offer Advertisement in accordance with Regulation 18(7), after the Letter of Offer') == 'opening'
+    assert t.stage_of('Public Announcement - Open Offer', by + 'Letter of Offer for the attention of the Public Shareholders') == 'letter'
+    assert t.stage_of('Updates on Open Offer', 'has submitted to BSE as under: "Please note that in relation to the Open Offer constituting 26%, the Letter of Offer dated ..., Nil shares') == 'count'
 
 
 def ann(*rows):
