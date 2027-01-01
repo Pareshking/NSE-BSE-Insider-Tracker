@@ -48,7 +48,7 @@ def _day(s) -> pd.Series:
     return pd.to_datetime(s, errors='coerce', format='mixed').dt.tz_localize(None).dt.normalize()
 
 
-def _rows(t, source: str, shares: str, to: str, side: str, name: str, frm: str | None = None, market: str | None = None, owner=None) -> pd.DataFrame:
+def _rows(t, source: str, shares: str, to: str, side: str, name: str, frm: str | None = None, market: str | None = None, owner=None, after: str = 'shares_after') -> pd.DataFrame:
     if t is None or t.empty or not {shares, to, side, 'isin'} <= set(t.columns):
         return pd.DataFrame()
     last = _day(t[to])
@@ -56,6 +56,7 @@ def _rows(t, source: str, shares: str, to: str, side: str, name: str, frm: str |
     kind = t[side].astype(str).str.upper().str[:3].map({'ACQ': 'BUY', 'BUY': 'BUY', 'SAL': 'SELL', 'SEL': 'SELL', 'DIS': 'SELL', 'CRE': 'CRE', 'REL': 'REL', 'INV': 'INV'})
     return pd.DataFrame({'i': t['isin'].astype(str).str[:9], 'q': pd.to_numeric(t[shares], errors='coerce').abs(),   # a takeover list writes a sale with a minus
                           'a': first, 'b': last, 'side': kind, 'who': t[name].map(_name) if name in t else '',
+                         'after': pd.to_numeric(t[after], errors='coerce') if after in t else float('nan'),
                          'market': t[market].astype('boolean') if market and market in t else pd.array([pd.NA] * len(t), 'boolean'), 'owner': owner(t) if owner else pd.array([pd.NA] * len(t), 'boolean'),
                          'source': source}).dropna(subset=['q', 'b', 'side'])
 
@@ -66,13 +67,13 @@ def data(insider=None, sast=None, bse_sast=None, depository=None, pledges=(), si
         insider = insider[insider['is_primary'].astype('boolean').fillna(True)]
     if bse_sast is not None and 'source' in bse_sast:
         bse_sast = bse_sast[bse_sast['source'].ne('depository')]
-    parts = [_rows(insider, 'insider list', 'quantity', 'trade_date_to', 'side', 'person_name', 'trade_date_from', 'is_market', lambda t: t['person_role'].isin(OWNER).astype('boolean') if 'person_role' in t else pd.array([pd.NA] * len(t), 'boolean')),
+    parts = [_rows(insider, 'insider list', 'quantity', 'trade_date_to', 'side', 'person_name', 'trade_date_from', 'is_market', lambda t: t['person_role'].isin(OWNER).astype('boolean') if 'person_role' in t else pd.array([pd.NA] * len(t), 'boolean'), 'holding_after'),
              *(_rows(t, 'takeover list', 'shares_traded', 'trade_date_to', 'action_type', 'acquirer_name', 'trade_date_from') for t in (sast, bse_sast)),
              _rows(depository, DEPOSITORY, 'shares', 'trade_date', 'side', 'holder_name')]
     out = []
-    for p in (parts, [_rows(t, 'pledge list', 'shares', 'event_from', 'event_type', 'promoter_name', 'event_from') for t in pledges]):
+    for p in (parts, [_rows(t, 'pledge list', 'shares', 'event_from', 'event_type', 'promoter_name', 'event_from', after='post_event_holding') for t in pledges]):
         p = [x for x in p if len(x)]
-        x = pd.concat(p, ignore_index=True) if p else pd.DataFrame(columns=['i', 'q', 'a', 'b', 'side', 'who', 'market', 'owner', 'source'])
+        x = pd.concat(p, ignore_index=True) if p else pd.DataFrame(columns=['i', 'q', 'a', 'b', 'side', 'who', 'after', 'market', 'owner', 'source'])
         out.append(x[x['b'].ge(pd.Timestamp(since) - NEAR)] if since is not None and len(x) else x)
     return out[0], out[1]
 
@@ -94,7 +95,8 @@ def _one(r: dict, near: pd.DataFrame, ours: list, read: int = 0) -> dict:
     same = hit[hit['side'].eq(r['side'])]
     # the depositories date the day the shares moved, after the trade; another day's round number is another trade
     late = lambda m: m['_off'] > pd.Timedelta(0) and not (m['source'] == DEPOSITORY and 0 <= np.busday_count(r['day'].date(), m['b'].date()) <= 2)  # noqa: E731
-    same = same[[not late(m) or not m['_who'] or (not r['who'] and not str(int(r['shares'])).endswith('00')) for _, m in same.iterrows()]]
+    left = lambda m: pd.notna(m['after']) and r.get('after') is not None and abs(m['after'] - r['after']) < 1  # noqa: E731
+    same = same[[not late(m) or left(m) or ((not m['_who'] or not r['who']) and not str(int(r['shares'])).endswith('00')) for _, m in same.iterrows()]]
     if len(same):
         m = same.iloc[0]
         what = [w for w, bad in (('day', late(m)), ('market', pd.notna(m['market']) and pd.notna(r['market']) and bool(m['market']) != bool(r['market'])),
@@ -105,7 +107,7 @@ def _one(r: dict, near: pd.DataFrame, ours: list, read: int = 0) -> dict:
             what.append('lost')
         return say('differs' if what else 'same', ', '.join(what) or None, m)
     on = near[near['_off'].eq(pd.Timedelta(0)) & near['side'].eq(r['side'])]
-    for _, g in on.groupby('source', sort=False):
+    for _, g in near[near['side'].eq(r['side'])].groupby('source', sort=False):   # over some days as well (Imagicaa, 28 and 29 Dec 2026: 4,000 and 62,461)
         if _makes_up(g['q'].tolist(), r['shares']):
             return say('same', None, {**g.iloc[0].to_dict(), 'q': r['shares']})
     for _, m in on.iterrows():   # listed as a total, filed in lots
@@ -129,15 +131,15 @@ def _one(r: dict, near: pd.DataFrame, ours: list, read: int = 0) -> dict:
 def compare(stakes: pd.DataFrame | None, pledges: pd.DataFrame | None, trades: pd.DataFrame, events: pd.DataFrame, read: dict | None = None) -> pd.DataFrame:
     """One row for each trade or pledge read from a filing. `read`: `in_filings` of the readings. Rows held back as a lender's or a pledge's entry are no trades and are left out."""
     out = []
-    for kind, t, have, n, d, side, who, filed in (('trade', stakes, trades, 'shares_traded', 'trade_date_to', 'action_type', 'acquirer_name', 'broadcast_ts'),
-                                                 ('pledge', pledges, events, 'shares', 'event_from', 'event_type', 'promoter_name', 'broadcast_date')):
+    for kind, t, have, n, d, side, who, filed, left in (('trade', stakes, trades, 'shares_traded', 'trade_date_to', 'action_type', 'acquirer_name', 'broadcast_ts', 'shares_after'),
+                                                 ('pledge', pledges, events, 'shares', 'event_from', 'event_type', 'promoter_name', 'broadcast_date', 'post_event_holding')):
         if t is None or t.empty:
             continue
         if 'held_back_reason' in t:
             t = t[t['held_back_reason'].isna() | t['held_back_reason'].eq('exchange_differs')]
         s = t[side].astype(str).str.upper().str[:3].replace({'ACQ': 'BUY', 'SAL': 'SELL'})
-        rows = [{'event_id': e, 'isin': i, 'symbol': y, 'company': c, 'kind': kind, 'side': z, 'shares': float(q), 'day': w, 'filed': f, 'who': _name(p), 'market': k, 'owner': o, 'from_scan': b}
-                for e, i, y, c, z, q, w, f, p, k, o, b in zip(t['event_id'], t['isin'], t['symbol'], t['company'], s, pd.to_numeric(t[n], errors='coerce'), _day(t[d]), _day(t[filed]), t[who],
+        rows = [{'event_id': e, 'isin': i, 'symbol': y, 'company': c, 'kind': kind, 'side': z, 'shares': float(q), 'day': w, 'filed': f, 'who': _name(p), 'after': float(h) if pd.notna(h) else None, 'market': k, 'owner': o, 'from_scan': b}
+                for e, i, y, c, z, q, w, f, p, h, k, o, b in zip(t['event_id'], t['isin'], t['symbol'], t['company'], s, pd.to_numeric(t[n], errors='coerce'), _day(t[d]), _day(t[filed]), t[who], pd.to_numeric(t[left], errors='coerce') if left in t else [None] * len(t),
                                                                t['is_market'] if 'is_market' in t else [pd.NA] * len(t), t['is_promoter'] if 'is_promoter' in t else [pd.NA] * len(t), t['from_scan'] if 'from_scan' in t else [None] * len(t))
                 if pd.notna(q) and pd.notna(w)]
         by = dict(tuple(have.groupby('i'))) if len(have) else {}

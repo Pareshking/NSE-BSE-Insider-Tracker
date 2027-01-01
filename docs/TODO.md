@@ -30,7 +30,7 @@ ten. NSE's and BSE's own takeover lists are weeks behind (one match in 313). 535
 - [ ] 2. Data first: a trade or pledge is taken from the insider list, the depositories' reports or BSE's pledge page wherever it is there; the document is opened only for what none of them has. BSE's pledge page is asked for every company with a new pledge filing. Done when no document is opened for a filing the data already holds.
 - [ ] 3. A row read from a scan says so and links to the filing.
 - [ ] 4. A row read from a scan does not touch a company's verdict or Ideas until a data source has it.
-- [ ] 5. Every night each document reading is set beside the data that has come since: shares, day, side. Every difference is listed; the data wins.
+- [x] 5. Every night each document reading is set beside the data that has come since: shares, day, side. Every difference is listed; the data wins. Built 1 Jan 2027 (`insiders_clean/filed_check.py`, `filed_check` table, the About page; `FILED_CHECK` in Clean peek).
 - [ ] 6. About 100 filings drawn at random, read from the originals by a checker who has not seen our answers: a measured error rate, clean text and scans apart.
 - [ ] 7. Pass mark: at most 1 wrong in 100 for clean text. If scans fail it, they stay alerts.
 - [ ] 8. A changed reading rule prints every stored row it changes before it goes live; every mistake found becomes a test.

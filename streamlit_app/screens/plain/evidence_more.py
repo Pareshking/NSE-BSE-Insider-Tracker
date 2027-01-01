@@ -586,6 +586,22 @@ def _month_gaps(cov: pd.DataFrame) -> list[str]:
     return sorted(out)
 
 
+DIFFERS = {'shares': 'a different number of shares', 'side': 'a sale where we read a purchase, or the other way', 'day': 'another day', 'market': 'a different answer on whether it was in the market', 'owner': 'an owner, where we read an outsider', 'lost': 'more such trades than we kept'}
+
+
+def checked(t: pd.DataFrame, since=None) -> str:
+    """What we read from documents beside the exchanges' own lists, and every difference (insiders_clean/filed_check.py)."""
+    if t is None or t.empty:
+        return ''
+    n = t['result'].value_counts()
+    same, other = int(n.get('same', 0)), t[t['result'].eq('differs')].sort_values('filed', ascending=False)
+    rows = [p.row(esc(r['company'] if isinstance(r['company'], str) else r['symbol']), w.day(r['day']), '', f'We read {r["shares"]:,.0f} shares' + (', from a scan' if str(r['from_scan']) == 'True' else ''),
+                  f'The {r["source"]} has ' + esc(' and '.join(DIFFERS.get(x, x) for x in r['what'].split(', '))) + (f': {r["data_shares"]:,.0f}' if 'shares' in r['what'] else f': {w.day(r["data_day"])}' if r['what'] == 'day' else '')) for r in other.to_dict('records')]
+    return (p.h2('Read from documents, then checked', 'Every night, against the exchanges’ own lists.')
+            + p.row('The same on the lists', f'{same:,}') + p.row('Different', f'{len(other):,}', '', 'The list wins where the shares differ' if len(other) else '') + p.row('Not listed yet', f'{int(n.get("waiting", 0)):,}', '', 'Nothing to check them against so far')
+            + p.more(rows, 5))
+
+
 def about():
     from screens import funds_logic as fl
     from screens import glossary, proto
@@ -618,6 +634,6 @@ def about():
     with p.page():
         left, right = p.two()
         with left:
-            p.show(p.h1('What we have, and what is still missing', f'Filings to {w.day(ref, True)}. Public filings, not advice.') + p.h2('Missing') + ''.join(f'<div class="row"><div class="s"><b style="font-weight: 600">{a}</b><span class="sm" style="display: block">{b}</span></div></div>' for a, b in gaps) + p.h2('How it is made') + p.grid(MADE, one=True))
+            p.show(p.h1('What we have, and what is still missing', f'Filings to {w.day(ref, True)}. Public filings, not advice.') + p.h2('Missing') + ''.join(f'<div class="row"><div class="s"><b style="font-weight: 600">{a}</b><span class="sm" style="display: block">{b}</span></div></div>' for a, b in gaps) + checked(store.table('filed_check')) + p.h2('How it is made') + p.grid(MADE, one=True))
         with right:
             p.show(p.h2('What we hold', 'Records, and the latest date in each.') + held + p.h2('What the words mean', 'Tap a word.') + p.more(words, 8) + p.lnk('/data-health', 'Data health', 'Every table, and the last nightly run') + p.lnk('/method', 'Method', 'How filings are cleaned') + p.lnk('/glossary', 'The full glossary', 'With the labels used on the older pages'))
