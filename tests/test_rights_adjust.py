@@ -79,3 +79,15 @@ def test_the_audit_sets_a_filed_ratio_against_the_shares_added():
     h = pd.DataFrame({'isin': 'INE075B01020', 'quarter_end': ['2025-12-31', '2026-03-31'], 'total_shares': [900, 1100]})
     r = rights_against_shares(a, h)
     assert r['off'].tolist() == [True, False, False] and r['added'].round(4).tolist()[:2] == [.2222, .2222] and pd.isna(r['added'].iloc[2])
+
+
+def test_a_special_dividend_named_inside_the_whole_is_not_added_again():
+    import pandas as pd
+
+    from collectors.nse_events.parsers import special_counted_twice
+    day = pd.Timestamp('2026-09-18')
+    line = lambda i, s: {'isin': i, 'purpose': 'dividend', 'ex_date': day, 'subject': s}  # noqa: E731
+    nse = pd.DataFrame([line('A', 'Dividend - Rs 1.20 Per Share/Special Dividend - Rs 0.20 Per Share'), line('B', 'Dividend - Rs 4 Per Share/Special Dividend - Rs 8 Per Share'), line('C', 'Dividend - Rs 2 Per Share')])
+    bse = pd.DataFrame([{**line(i, s), 'dividend_per_share': v} for i, s, v in (('A', 'Special', .2), ('A', 'Final', 1.0), ('B', 'Final', 4.0), ('B', 'Special', 8.0), ('C', 'Final', 2.0))])
+    assert special_counted_twice(nse, bse).to_dict() == {0: 1.2}
+    assert special_counted_twice(nse, None).empty and special_counted_twice(nse, bse.iloc[:0]).empty
