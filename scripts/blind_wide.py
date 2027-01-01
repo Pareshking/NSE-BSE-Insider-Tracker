@@ -133,7 +133,13 @@ def deals(r2, seed: int) -> int:
         total += n
         print(day, {ex: (len(a), len(b)) for ex, (a, b) in rows.items()}, dict(n))
     print('\n==', got, 'lines of the exchanges on', len(days), 'days:', dict(total))
-    return 0
+    return 1 if off(total) else 0
+
+
+def off(n: dict) -> bool:
+    """More than one large deal in fifty missing or extra (1 Jan 2027: none), or nothing compared at all."""
+    wrong = n.get('NOT WITH US', 0) + n.get('ONLY WITH US', 0)
+    return not n.get('right') or wrong / (n['right'] + wrong) > .02
 
 
 # --- funds ------------------------------------------------------------------------------------------------------------

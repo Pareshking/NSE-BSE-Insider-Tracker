@@ -761,6 +761,11 @@ def not_on_market(s: pd.DataFrame) -> pd.DataFrame:
     return s
 
 
+def no_scans(t: pd.DataFrame | None) -> pd.DataFrame | None:
+    """A table without the rows read off a scan: what counts for or against a company waits for an exchange's list (docs/TODO.md, step 4)."""
+    return t if t is None or 'from_scan' not in t else t[t['from_scan'].astype(str).ne('True')]
+
+
 def scanned(r) -> bool:
     """Whether a row was read off a scan (`from_scan`); a row of an exchange's list has no such mark."""
     return str(r.get('from_scan')) == 'True'

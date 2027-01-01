@@ -627,3 +627,27 @@ def test_a_stocks_code_is_no_name():
 def test_a_reading_with_an_old_fault_is_opened_again():
     r = lambda **k: json.dumps({'stakes': [{'acquirer_name': 'Asha Rao', 'is_market': True, 'percent_equity_traded': .4, **k}], 'pledges': []})  # noqa: E731
     assert not job._in_doubt(r()) and job._in_doubt(r(acquirer_name='NSE Company Symbol: RPEL')) and job._in_doubt(r(percent_equity_traded=-2.02)) and not job._in_doubt(None)
+
+
+def test_a_scan_does_not_count_for_a_company_and_says_so():
+    from insiders_clean import plain_words as w
+    t = pd.DataFrame({'isin': ['A', 'B', 'C'], 'from_scan': [True, False, None]})
+    assert same_day.no_scans(t)['isin'].tolist() == ['B', 'C']
+    assert same_day.no_scans(t[['isin']]) is not None and len(same_day.no_scans(t[['isin']])) == 3 and same_day.no_scans(None) is None
+    f = {'just_filed': {'side': 'BUY', 'pct': 1.2, 'day': pd.Timestamp('2026-12-30'), 'scan': True}}
+    assert 'scanned letter' in w.just_filed_said(f)
+    f['just_filed']['scan'] = False
+    assert 'scanned letter' not in w.just_filed_said(f)
+
+
+def test_every_stored_reading_a_new_rule_changes_is_listed_without_names():
+    import json
+
+    import same_day_filings as sf
+    row = lambda q: json.dumps({'stakes': [{'action_type': 'Sale', 'shares_traded': q, 'shares_after': 5, 'transaction_date': '2026-12-01', 'is_promoter': True, 'acquirer_name': 'Some Person'}], 'pledges': []})  # noqa: E731
+    at = {'symbol': 'ABC', 'broadcast_at': '2026-12-02T10:00:00'}
+    old = pd.DataFrame([{**at, 'event_id': i, 'status': 'ok', 'rows': row(10)} for i in 'xyz'])
+    new = pd.DataFrame([{**at, 'event_id': 'x', 'status': 'ok', 'rows': row(10)}, {**at, 'event_id': 'y', 'status': 'ok', 'rows': row(12)}, {**at, 'event_id': 'z', 'status': 'unread', 'rows': None}])
+    got = sf.rewritten(old, new)
+    assert len(got) == 2 and '10.0' in got[0] and '12.0' in got[0] and got[1].endswith('not read') and 'Person' not in ''.join(got)
+    assert sf.rewritten(None, new) == []

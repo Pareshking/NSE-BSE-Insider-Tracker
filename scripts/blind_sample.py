@@ -12,6 +12,7 @@ from collections import defaultdict
 
 import pandas as pd
 
+WRONG_SHARE = .2     # more than one in five of a table's rows off turns the run red (1 Jan 2027: 1 of 29 results, 0 of 15 shareholdings, 2 of 12 share issues)
 TAKE = {'insider_trades': 40, 'results': 30, 'shareholding': 15, 'preferential': 15}
 
 
@@ -76,7 +77,7 @@ def judge(table: str, r: dict, f: dict) -> tuple[str, str]:
 def run(r2, seed: int = 1) -> int:
     import clean_writer as cw
     from collectors.nse_events.client import NSEClient
-    nse = NSEClient()
+    nse, red = NSEClient(), []
     for t, n in TAKE.items():
         d = pd.read_parquet(io.BytesIO(r2.get_object(Bucket=cw.BUCKET, Key=f'clean/current/{t}.parquet')['Body'].read()))
         u = next((c for c in ('source_url', 'xbrl_url') if c in d), None)
@@ -95,9 +96,17 @@ def run(r2, seed: int = 1) -> int:
             except Exception as exc:  # noqa: BLE001
                 ans, why = 'not read', f'{type(exc).__name__} {str(exc)[:80]}'
                 if any(c in str(exc) for c in ('401', '403', '429')):
-                    print('stopped:', exc); return 0
+                    print('stopped:', exc); return 1
             res[ans] += 1
             print(ans, '|', r.get('symbol'), '|', r.get('kind') or r.get('stage') or '', '|', str(r.get('trade_date_to') or r.get('period_end') or r.get('quarter_end') or r.get('posted_on'))[:10], '|', why)
             time.sleep(.6)
         print(t, dict(res))
-    return 0
+        red += [t] if too_many(res) else []
+    print('over one in five differ: ' + ', '.join(red) if red else 'no table is over one in five')
+    return 1 if red else 0
+
+
+def too_many(res: dict) -> bool:
+    """Judged rows only; a table none of whose filings could be read says nothing and is red too."""
+    n = res.get('right', 0) + res.get('differs', 0)
+    return not n or res.get('differs', 0) / n > WRONG_SHARE
