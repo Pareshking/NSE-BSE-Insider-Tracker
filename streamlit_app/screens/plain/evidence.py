@@ -562,7 +562,7 @@ def _deals(_ctx, ref_key: str) -> dict:
             pc = max(b['_p'].sum(), s['_p'].sum())
             det = [('Bought by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in bb.head(5).items()) or 'not named')), ('Sold by', esc(', '.join(f'{w.person(k, 34)} {w.cr(q)}' for k, q in ss.head(5).items()) or 'not named'))]
             det += [('Price', f'{w.rs(paid)}, now {w.rs(now)}')] if paid else []
-            base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': f'<p class="t">{esc(_between(nm(bb), nm(ss), b["_v"].sum(), s["_v"].sum(), [o for o, q in (("buyer", b), ("seller", s)) if q["_own"].any()]))}</p>', 'a': (f'{w.pct(pc)} of the company' + ('' if _same(b['_v'].sum(), s['_v'].sum()) else ' bought' if b['_v'].sum() > s['_v'].sum() else ' sold') if num(pc) else '') + (', between its own owners' if v and inside.get(i, 0) >= .8 * v else ''), 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
+            base = {'isin': i, 'sym': x['nse_symbol'].iloc[-1], 'name': c.name(ctx, i, t), 'right': w.cr(v), 'mid': _legs(b, s), 'a': (f'{w.pct(pc)} of the company' + ('' if _same(b['_v'].sum(), s['_v'].sum()) else ' bought' if b['_v'].sum() > s['_v'].sum() else ' sold') if num(pc) else '') + (', between its own owners' if v and inside.get(i, 0) >= .8 * v else ''), 'b': f'Price {w.chg(mv)} now' if mv is not None else '', 'warn': (mv or 0) > 3,
                     'det': p.grid(det) + (p.btn(h, 'Open ' + c.name(ctx, i, t)) if h else ''), 'date': x['date'].max(), 'Company': t, 'Day': w.day(x['date'].max(), True), 'Value (Rs Cr)': v, 'Bought by': '; '.join(bb.head(5).index), 'Sold by': '; '.join(ss.head(5).index), 'Price': paid, 'Price now against it, %': mv}
             tags = ['all'] + (['fund'] if fund and len(b) else []) + (['own'] if s['_own'].any() else []) + (['ownb'] if b['_own'].any() else []) + (['fii'] if s['_k'].eq('Foreign funds').any() and s.loc[s['_k'].eq('Foreign funds'), '_v'].sum() >= .5 * s['_v'].sum() else [])
             out.append((base, tags))
@@ -588,6 +588,28 @@ def _deals(_ctx, ref_key: str) -> dict:
             rows.append({'tag': 'q', 'isin': i, 'sym': n['syms'].get(i), 'name': c.name(ctx, i, g90['company'].iloc[-1]), 'right': w.pct(s90['_p'].sum()), 'a': f'{w.cr(s90["_v"].sum())} changed hands', 'b': f'last {w.day(g90["date"].max())}', 'href': c.href(ctx, i), 'Company': g90['company'].iloc[-1], 'Value (Rs Cr)': s90['_v'].sum(), '_o': s90['_p'].sum()})
     rows = [r for r in rows if r['tag'] != 'q'] + sorted((r for r in rows if r['tag'] == 'q'), key=lambda r: -r['_o'])
     return {'rows': rows, 'who': who, 'big': big, 'main': main, 'inside': [(c.name(ctx, i, None), float(v)) for i, v in inside.sort_values(ascending=False).items()], 'from': wk['date'].min(), 'to': end}
+
+
+WHO = {'mutual_fund': 'Mutual fund', 'insurer': 'Insurer', 'pension': 'Pension fund', 'fpi': 'Foreign fund', 'pms_aif': 'PMS or AIF', 'fund_other': 'Fund', 'bank': 'Bank', 'broker': 'Broker or trader', 'trust': 'Trust', 'corporate': 'Company'}
+LEGS = 3   # lines shown a side; the rest open with the row
+
+
+def _legs(b: pd.DataFrame, s: pd.DataFrame) -> str:
+    """A line for each name: Buy or Sell, who, what kind, how many shares at what price, and the amount (owner, 1 Jan 2027: a table like the
+    day's deal lists, not a sentence). A side the exchanges do not name says so, and a kind we only guessed is left out."""
+    out = ''
+    for side, x in (('Buy', b), ('Sell', s)):
+        if not len(x):
+            out += f'<div class="dl no"><i>{side}</i><span>{"Buyer" if side == "Buy" else "Seller"} not named</span></div>'
+            continue
+        g = x.assign(_q=pd.to_numeric(x['quantity'], errors='coerce'), _t=x['client_type'].where(~x['client_type_confidence'].eq('low') | x['client_type'].eq('fund_other')) if 'client_type_confidence' in x else x['client_type']).groupby('client_name').agg(v=('_v', 'sum'), q=('_q', 'sum'), t=('_t', 'last'), own=('_own', 'any')).sort_values('v', ascending=False)
+        for k, r in g.head(LEGS).iterrows():
+            kind = 'Owner' if r['own'] else WHO.get(r['t'], '')
+            at = f'{w.shares(r["q"])} at {w.rs(r["v"] * CR / r["q"])}' if r['q'] and r['q'] > 0 else ''
+            out += f'<div class="dl {side.lower()}"><i>{side}</i><span>{esc(w.person(k, 60))}<small>{" · ".join(z for z in (kind, at) if z)}</small></span><b>{w.cr(r["v"])}</b></div>'
+        if len(g) > LEGS:
+            out += f'<div class="dl no"><i></i><span>and {len(g) - LEGS} more, {w.cr(g["v"].iloc[LEGS:].sum())}</span></div>'
+    return f'<div class="dls">{out}</div>'
 
 
 def _same(bought: float, sold: float) -> bool:
@@ -630,22 +652,24 @@ def _sides(who) -> str:
 
 
 def deals():
+    """The day's deals first, a line for each name; who bought and sold over the week beside them (under them on a phone)."""
     ctx = c.ready()
     if ctx is None:
         return
     d = _deals(ctx, c.key(ctx))
+    day = sum(r['tag'] == 'day' for r in d['rows'])
     with p.page():
         left, right = p.two()
         with left:
-            m = d.get('main')
-            p.show(p.h1(deals_head(ctx), f'{w.span(d["from"], d["to"])}, ₹ Cr. The number on the right is bought less sold.' if d['who'] else '') + (_sides(d['who']) if d['who'] else '')
-                   + (p.note(f'{m[0]} alone is {w.cr(m[1])}, {m[2] * 100:.0f}% of that side.') if m and m[2] >= .3 else '')
-                   + (p.note(f'Left out of the owners’ line: {w.cr(sum(v for _, v in d["inside"]))} that owners sold to owners of the same company' + (f', mostly {d["inside"][0][0]}.' if len(d['inside']) > 1 else f' ({d["inside"][0][0]}).')) if d.get('inside') else ''))
-        with right:
-            p.show(p.h2('Who bought and who sold', 'Named large deals. Anyone who bought and sold the same shares in a day is left out: a trader, or a fund house moving shares between its own schemes.'))
-            p.listing('dea', [('Latest day', 'day', f'{w.day(d["to"])}, largest first' if d['who'] else ''), ('Largest', 'all', 'This week, largest first'), ('Funds bought', 'fund', 'Mutual funds or insurers took half or more'), ('Owners sold', 'own', 'An owner is among the sellers'), ('Owners bought', 'ownb', 'An owner is among the buyers'), ('Foreign sold', 'fii', 'Foreign funds were half the sellers or more'),
+            p.show(p.h1(f'Large deals, {w.day(d["to"])}', f'{w.count(day, "company", "companies")}, largest first. Traders who bought and sold the same shares in a day are left out.') if d['who'] else p.h1('Large deals'))
+            p.listing('dea', [('Latest day', 'day', ''), ('This week', 'all', 'This week, largest first'), ('Funds bought', 'fund', 'Mutual funds or insurers took half or more'), ('Owners sold', 'own', 'An owner is among the sellers'), ('Owners bought', 'ownb', 'An owner is among the buyers'), ('Foreign sold', 'fii', 'Foreign funds were half the sellers or more'),
                               ('They disagree', 'split', 'Owners bought, and others sold more, in 90 days'), ('90 days', 'q', '2% of the company or more changed hands')], frame(d['rows'], ['Company', 'Day', 'Value (Rs Cr)', 'Bought by', 'Sold by', 'Price', 'Price now against it, %']), 'Company', c.meta(ctx), csv='large-deals')
             p.show(p.full('deals-full'))
+        with right:
+            m = d.get('main')
+            p.show(p.h2(deals_head(ctx), f'{w.span(d["from"], d["to"])}, ₹ Cr. The number on the right is bought less sold.' if d['who'] else '') + (_sides(d['who']) if d['who'] else '')
+                   + (p.note(f'{m[0]} alone is {w.cr(m[1])}, {m[2] * 100:.0f}% of that side.') if m and m[2] >= .3 else '')
+                   + (p.note(f'Left out of the owners’ line: {w.cr(sum(v for _, v in d["inside"]))} that owners sold to owners of the same company' + (f', mostly {d["inside"][0][0]}.' if len(d['inside']) > 1 else f' ({d["inside"][0][0]}).')) if d.get('inside') else ''))
 
 
 # ---- Warnings ------------------------------------------------------------------------------------------------------------------
