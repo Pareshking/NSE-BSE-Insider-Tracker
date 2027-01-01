@@ -2,7 +2,7 @@
 
 - `sales`: an owner's sale in a named large deal that no insider filing repeats. A holder who is an owner but no "designated person"
   files no insider form, so APL Apollo's page said nobody had sold while its owner sold 9.99% (Rs 5,825 Cr) on 23 Nov 2026.
-- `depository_sales`: the same from the depositories' record, for a company with neither (Bajaj Housing Finance).
+- `depository_sales`: the same from the depositories' record, as far as the owners' quarterly holding bears it out.
 - `pledges`: the pledge as filed for the last quarter end, plus the pledge filings of events after it. 500399's owners pledged all they
   hold on 18 Nov 2026 and the page said "no pledge found"; RACE's were released on 8 Dec and the page still said 100%.
 
@@ -56,29 +56,65 @@ def sales(deals, trades, ref, days: int = YEAR) -> dict:
     return out
 
 
-def depository_sales(depository, trades, deals, ref, days: int = YEAR) -> dict:
-    """The same shape from the depositories' record of owners' market sales, only for companies whose owners show no sale in either
-    the insider filings or the large deals of the time: the three name one trade on different days, so they are never added up."""
+def _fell(holding: dict | None, first, last) -> tuple[float | None, pd.Timestamp | None]:
+    """(points the owners' holding fell from the quarter end before `first` to the last one filed, that last quarter end). `holding`:
+    {quarter end: owners' %}. None where there is no quarter end on both sides."""
+    q = sorted((holding or {}).items())
+    before = [v for d, v in q if d < first]
+    after = [(d, v) for d, v in q if d >= first]
+    if not before or not after:
+        return None, (q[-1][0] if q else None)
+    seen = [v for d, v in after if d >= last] or [after[-1][1]]
+    return before[-1] - seen[0], after[-1][0]
+
+
+def depository_sales(depository, trades, deals, ref, days: int = YEAR, shareholding: pd.DataFrame | None = None) -> dict:
+    """The same shape, with `sure`, from the depositories' record of owners' market sales, where it shows clearly more than the insider filings and
+    the large deals do. The three name one trade on different days, so they are never added up.
+
+    The record alone is not enough (audit, 1 Jan 2027). It lists one side of a move between two owners: 15.2% of Sanofi India "sold", and the
+    owners held 60.40% before and after; Bajaj Housing's page said an owner had sold 2% when nothing had left. So a sale before the last
+    quarter end counts only as far as the owners' holding in the quarterly filings fell. One after it, or of a company with no quarters to
+    compare, is given with `sure` False: the next filing will tell. And one officer's small filed sale no longer silences it: SEPC's owners
+    went from 26.5% to 5.3% and its page said 1.1%."""
     need = {'isin', 'is_promoter', 'side', 'route', 'trade_date', 'pct_of_company'}
     if depository is None or depository.empty or not need <= set(depository.columns):
         return {}
     ref = pd.Timestamp(ref).normalize()
     a = ref - pd.Timedelta(days=days)
+    sign = {'SELL': 1, 'BUY': -1}
     x = depository[_flag(depository, 'is_promoter') & depository['route'].eq('market') & depository['side'].isin(['BUY', 'SELL'])]
-    x = x.assign(_day=pd.to_datetime(x['trade_date'], errors='coerce').dt.normalize())
+    x = x.assign(_day=pd.to_datetime(x['trade_date'], errors='coerce').dt.normalize(), _s=_num(x['pct_of_company']) * x['side'].map(sign))
     x = x[(x['_day'] > a) & (x['_day'] <= ref)]
-    told = set()
+    told: dict = {}
     if trades is not None and len(trades):
-        t = trades[trades['side'].eq('SELL') & trades['person_role'].isin(['promoter', 'promoter_group', 'director', 'kmp'])]
-        told |= set(t.loc[pd.to_datetime(t['broadcast_date'], errors='coerce') > a, 'isin'])
-    if deals is not None and len(deals) and 'client_is_promoter' in deals:
-        d = deals[_flag(deals, 'client_is_promoter') & deals['side'].eq('SELL')]
-        told |= set(d.loc[pd.to_datetime(d['date'], errors='coerce') > a, 'isin'])
+        t = trades[_flag(trades, 'is_primary') & trades['person_role'].isin(['promoter', 'promoter_group']) & trades['side'].isin(['BUY', 'SELL']) & ~trades['kind'].astype(str).str.startswith('pledge')] \
+            if {'kind', 'is_primary', 'pct_of_mcap'} <= set(trades.columns) else trades.iloc[0:0]
+        t = t[pd.to_datetime(t['broadcast_date'], errors='coerce') > a]
+        told = (_num(t['pct_of_mcap']) * t['side'].map(sign)).groupby(t['isin']).sum().clip(lower=0).to_dict()
+    d = deal_rows(deals, trades)
+    if len(d):
+        for i, v in d[(d['_day'] > a) & (d['_day'] <= ref)].groupby('isin')['_s'].sum().items():
+            told[i] = told.get(i, 0) + max(0.0, float(v))
+    quarters: dict = {}
+    if shareholding is not None and {'isin', 'quarter_end', 'promoter_holding_pct'} <= set(shareholding.columns):
+        h = shareholding[shareholding['isin'].isin(x['isin'])]
+        for i, q, v in zip(h['isin'], pd.to_datetime(h['quarter_end'], errors='coerce'), _num(h['promoter_holding_pct'])):
+            if pd.notna(q) and pd.notna(v):
+                quarters.setdefault(i, {})[q.normalize()] = float(v)
     out = {}
-    for i, g in x[~x['isin'].isin(told)].groupby('isin'):
-        pct = float((_num(g['pct_of_company']) * g['side'].map({'SELL': 1, 'BUY': -1})).sum())
-        if pct >= MIN_PCT:
-            out[i] = {'value': None, 'pct': pct, 'day': g.loc[g['side'].eq('SELL'), '_day'].max(), 'names': []}
+    for i, g in x.groupby('isin'):
+        sold = g[g['side'].eq('SELL')]
+        if sold.empty or g['_s'].sum() < MIN_PCT:
+            continue
+        fell, upto = _fell(quarters.get(i), sold['_day'].min(), sold['_day'].max())
+        late = g[g['_day'] > upto] if upto is not None else g
+        late = max(0.0, float(late['_s'].sum()))
+        early = max(0.0, float(g['_s'].sum()) - late)
+        early = min(early, max(0.0, fell)) if fell is not None else early if upto is None else 0.0
+        pct, known = early + late, told.get(i, 0.0)
+        if pct >= MIN_PCT and pct - known >= (max(0.5, pct / 4) if known else MIN_PCT):
+            out[i] = {'value': None, 'pct': pct, 'day': sold['_day'].max(), 'names': [], 'sure': fell is not None and early >= late}
     return out
 
 
@@ -124,7 +160,9 @@ def pledges(hold: dict, events: pd.DataFrame | None, ref, sold: dict | None = No
         sure = bool(was) or not g['_bse'].all() or any((i, d + pd.Timedelta(days=k)) in named for d in g['_on'] for k in range(-3, 4))
         if not sure and (_one(h.get('promoter_encumbered_pct')) or 0) > 0:
             continue      # already told as tied up in that filing
-        now_own = own - sum(p for d, p in (sold or {}).get(i, []) if d > q)
+        gone = sum(p for d, p in (sold or {}).get(i, []) if d > q)
+        taken = float(g.loc[g['event_type'].eq('Invocation'), '_n'].sum() / tot * 100)   # shares a lender took are the owners' no more
+        now_own = own - max(gone, taken)     # a lender who sells them at once is in both: never both
         now_own = now_own if now_own > 0 else own
         company = (was or 0) * own / 100 + float((g['_n'] * g['event_type'].map(SIGN)).sum() / tot * 100)
         if company > now_own + 0.01:      # shares freed first in a filing we lack: the filings' own total after the event, no less than the quarter's

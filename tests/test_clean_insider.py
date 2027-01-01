@@ -85,7 +85,9 @@ def test_mode_contradicting_type_keeps_type_and_is_flagged(real_nse_rows, master
     row = next(r for r in real_nse_rows if r['appId'] == '2894' and r['modeOfAcquisition'] == 'Market Purchase')
     k = run([row], master, calendar, report).iloc[0]
     assert k['side'] == 'SELL'  # holding 37,894 -> 37,104
-    assert 'mode_contradicts_side' in k['flags']
+    assert 'mode_contradicts_side' not in k['flags']   # the holdings confirm the sale: one wrong word does not hide it (Rs 275 Cr of trades were, 1 Jan 2027)
+    row = {**row, 'afterSharesNo': ''}   # nothing says which word is right
+    assert 'mode_contradicts_side' in run([row], master, calendar, report).iloc[0]['flags']
 
 
 # --- Truncated names: one promoter, two spellings -----------------------------

@@ -142,7 +142,8 @@ def pick(facts: list[dict]) -> dict:
     first = next((x for x in look if x['checks']['biz'] is not None and not x.get('unread')), None)
     rest = [x for x in look if x is not first][:MAX_LOOK - 1]
     over = [dict(x, weak=[f'{x["points"]} of 12 points, below the ones above']) for x in look if x is not first and not any(x is r for r in rest)]
-    return {'first': first, 'look': rest, 'weak': (over + [x for x in j if x['place'] == 'weak'])[:MAX_WEAK], 'stopped': [x for x in j if x['place'] == 'careful'],
+    weak = over + [x for x in j if x['place'] == 'weak']
+    return {'first': first, 'look': rest, 'weak': weak[:MAX_WEAK], 'weak_all': len(weak), 'stopped': [x for x in j if x['place'] == 'careful'],
             'counted': len(j)}
 
 

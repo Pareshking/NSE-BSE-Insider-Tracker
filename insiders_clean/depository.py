@@ -229,7 +229,8 @@ def _filings(*tables) -> pd.DataFrame:
 def covered(d: pd.DataFrame, *filings) -> pd.Series:
     """True where a filing we hold is about the same move: same company and side, and (a) the same holder within NEAR, or
     (b) the same shares (within 1%), or the same stake after (0.02 points), within SAME_SIZE. Names differ between a filing
-    and an account ("X & PACs"), so two shared words of a name are enough."""
+    and an account ("X & PACs"), so two shared words of a name are enough, unless the filing names clearly fewer shares than the move (audit, 1 Jan 2027: an owner's
+    sale of 9.3% of Vishal Mega Mart, and of 4% of IRFC, was taken as filed because of another filing by a like name two weeks away)."""
     f = _filings(*filings)
     out = pd.Series(False, index=d.index)
     if f.empty or d.empty:
@@ -249,7 +250,9 @@ def covered(d: pd.DataFrame, *filings) -> pd.Series:
         close = (g['day'] - r['trade_date']).abs() <= SAME_SIZE
         near = lambda a: (g['shares'] - a).abs() <= max(1, abs(a) * .01)   # noqa: B023, E731
         size = near(r['shares']) | near(abs(r['moved'])) | (g['after'] - r['pct_after']).abs().le(.02)
-        out[i] = bool((pd.Series(name, index=g.index) | (close & size)).any())
+        least = .75 * min(x for x in (abs(r['shares']), abs(r['moved'])) if x == x) if r['shares'] == r['shares'] or r['moved'] == r['moved'] else 0
+        enough = ~(g['shares'] < least) | (g['after'] - r['pct_after']).abs().le(.3)
+        out[i] = bool(((pd.Series(name, index=g.index) & enough) | (close & size)).any())
     return out
 
 

@@ -257,7 +257,7 @@ def _funds(_ctx, ref_key: str) -> dict:
     for k, r in enumerate(buys.to_dict('records')):
         rows.append(row(r, 'buy', k < 25))
     rows += [row(r, 'sell', False) for r in sells.to_dict('records')]
-    rows += [row(r, 'new') for r in ls['new'].head(200).to_dict('records')] + [row(r, 'exit') for r in ls['exits'].head(200).to_dict('records')]
+    rows += [row(r, 'new') for r in ls['new'].to_dict('records')] + [row(r, 'exit') for r in ls['exits'].to_dict('records')]
     said = sum(bool(x['b']) for x in rows[:10] if x['tag'] == 'buy')
     ms = sorted(ch['month'].unique())
     val = fl.house_rows(ch, stock, [m], None, True)
@@ -331,6 +331,14 @@ def buyback_note(price) -> str:
     return 'The company bought back its own shares that month' + (f' at {w.rs(at)}' if at else '') + '. Shares funds gave to it count here as sold.'
 
 
+def gone_said(gone: list) -> str:
+    """Which houses' buying is missing from the month."""
+    if not gone:
+        return 'Every house’s file is read.'
+    some = ' and '.join(gone[:2])
+    return f'{w.count(len(gone), "house’s file", "houses’ files")} we cannot read, {some}{" among them" if len(gone) > 2 else ""}, so their buying is missing.'
+
+
 def thin_days(sebi: pd.DataFrame, month: str) -> list:
     """Weekdays SEBI's page gives almost nothing for: under a quarter of the usual day's buying and selling (31 July 2026: 84 Cr bought, where a
     day is 13,000)."""
@@ -378,7 +386,7 @@ def funds():
         with left:
             gone = fl.unread_now(store.table('mf_scheme_coverage'), d['month'])
             body = p.h1(funds_head(ctx), f'{mon(m, "%B %Y")}. One bar is one of {d["total"]} fund houses.')
-            body += f'<p class="t">Overall, mutual funds {"bought" if d["net"] >= 0 else "sold"} {w.cr(d["net"])} more than they {"sold" if d["net"] >= 0 else "bought"} in the portfolios we read. {len(gone)} houses’ files we cannot read, {" and ".join(gone[:2])} among them, so their buying is missing.</p>'
+            body += f'<p class="t">Overall, mutual funds {"bought" if d["net"] >= 0 else "sold"} {w.cr(d["net"])} more than they {"sold" if d["net"] >= 0 else "bought"} in the portfolios we read. {gone_said(gone)}</p>'
             sebi = dash.flow_days(store.table('market_flows'), 'sebi', 'mf', ('equity',))   # the regulator's own total beside ours, so a fault in ours shows
             thin = thin_days(sebi, d['month'])
             sebi = sebi[sebi['date'].dt.strftime('%Y-%m').eq(d['month'])] if len(sebi) else sebi
@@ -416,10 +424,11 @@ def _foreign(_ctx, ref_key: str) -> dict:
         out['end'] = end
         out['periods'] = [(t, tot(fd, end - pd.DateOffset(months=k))) for t, k in (('Last month', 1), ('3 months', 3), ('6 months', 6), ('1 year', 12)) if first <= end - pd.DateOffset(months=k) + pd.Timedelta(days=10)]
         out['months'] = [(mon(r['month']), r['net_cr']) for r in dash.flow_months(fd).tail(12).to_dict('records')]
-        mtd = [('Foreign funds', tot(fd, end.replace(day=1) - pd.Timedelta(days=1)))]
-        if len(md):
-            mtd.append(('Mutual funds', tot(md, pd.Timestamp(md['date'].max()).replace(day=1) - pd.Timedelta(days=1))))
-        out['mtd'] = mtd
+        # one month for both, up to the last day both have: a day of January stood beside all of December (audit, 1 Jan 2027)
+        both = min(end, pd.Timestamp(md['date'].max())) if len(md) else end
+        part = lambda x: float(x.loc[(x['date'] >= both.replace(day=1)) & (x['date'] <= both), 'net_cr'].sum())  # noqa: E731
+        out['mtd'] = [('Foreign funds', part(fd))] + ([('Mutual funds', part(md))] if len(md) else [])
+        out['mtd_to'] = both
     snap = store.snapshot()
     q = fpi_logic.reference_quarter(snap)
     rows = []
@@ -485,7 +494,7 @@ def foreign():
             if d.get('months'):
                 body += p.h2('Month by month', f'Net foreign buying of Indian shares, ₹ Cr, to {w.day(d["end"])}.') + p.columns(d['months'], 'Foreign net by month, crore', short)
                 body += p.h2('Has it turned?', 'Each period includes the shorter ones.') + p.divbars(d['periods'])
-                body += p.h2('This month so far', 'Net, ₹ Cr.') + p.divbars(d['mtd'])
+                body += p.h2(f'{mon(d["mtd_to"], "%B")} to {w.day(d["mtd_to"])}', 'Net, ₹ Cr. The last day both have figures for.') + p.divbars(d['mtd'])
             if d.get('size'):
                 body += p.h2('Who they favour', f'Change in holding by company size in the quarter to {w.day(d["quarter"])}, at today’s prices.') + p.divbars(d['size'])
                 body += p.note(f'Foreign funds raised their share in {d["added"]:,} companies and cut it in {d["trimmed"]:,}.')
@@ -665,21 +674,34 @@ def _warnings(_ctx, ref_key: str) -> dict:
             pl = num(own.get(i, (None, None))[0]) or 0
             rows.append({'tag': 'sold', 'isin': i, 'sym': r['sym'], 'name': c.name(ctx, i, r['co']), 'right': w.pct(r['q']), 'mid': p.bar(r['q'], top), 'a': f'Sold {w.rupees(r["v"])}, last {w.day(r["last"])}', 'b': f'{pl:.0f}% pledged' if pl >= 10 else '', 'warn': True, 'href': c.href(ctx, i, r['sym']),
                          'Company': r['co'], 'Symbol': r['sym'], 'Owners sold, % of company in 90 days': r['q'], 'Warnings': 'Owners sold'})
+    # the depositories' record, where it shows clearly more than the filings and the deals, as far as the owners' quarterly holding bears it out
+    dep = owners_now.depository_sales(store.table('depository_trades'), ctx.trades, ctx.deals, ref, 90, ctx.shareholding)
+    for i, r in sorted(dep.items(), key=lambda z: -z[1]['pct']):
+        rows = [q for q in rows if not (q['tag'] == 'sold' and q['isin'] == i)]
+        rows.append({'tag': 'sold', 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': c.name(ctx, i), 'right': w.pct(r['pct']), 'mid': p.bar(r['pct'], 12.0), 'a': f'In the depositories’ record, last {w.day(r["day"])}',
+                     'b': '' if r['sure'] else 'May have gone to another owner', 'warn': False, 'href': c.href(ctx, i), 'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Owners sold, % of company in 90 days': r['pct'],
+                     'Warnings': 'Owners sold, depositories’ record'})
     # owners who sold in a large deal and filed no insider form (APL Apollo, 23 Nov 2026: 9.99% of the company)
     for i, r in sorted(owners_now.sales(ctx.deals, ctx.trades, ref, 90).items(), key=lambda z: -z[1]['pct']):
+        if i in dep:
+            continue
         rows.append({'tag': 'sold', 'isin': i, 'sym': facts.shared(ctx)['syms'].get(i), 'name': c.name(ctx, i), 'right': w.pct(r['pct']), 'mid': p.bar(r['pct'], 12.0), 'a': f'Sold {w.rupees(r["value"])} in large deals, last {w.day(r["day"])}',
                      'b': '', 'warn': False, 'href': c.href(ctx, i), 'Company': facts.shared(ctx)['names'].get(i), 'Symbol': facts.shared(ctx)['syms'].get(i), 'Owners sold, % of company in 90 days': r['pct'], 'Warnings': 'Owners sold in large deals'})
     en, by = ctx.encumbrances, facts.shared(ctx)['isin_of']
     if en is not None and not en.empty and {'symbol', 'event_type', 'pct_of_company', 'broadcast_date'} <= set(en):
         when = pd.to_datetime(en['broadcast_date'], errors='coerce')
         x = en[(when > ref - pd.Timedelta(days=30)) & (when <= ref + pd.Timedelta(days=1))].assign(_w=when)
-        x = x.assign(_scan=x['from_scan'].astype(str).eq('True') if 'from_scan' in x else False, _n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map({'Creation': 1, 'Release': -1, 'Invocation': -1}).fillna(0))
-        g = x.groupby('symbol').agg(n=('_n', 'sum'), day=('_w', 'max'), co=('company', 'last') if 'company' in x else ('symbol', 'last'), inv=('event_type', lambda v: (v == 'Invocation').any()), scan=('_scan', 'any'))
-        for sy, r in g.reindex(g['n'].abs().sort_values(ascending=False).index).iterrows():
-            i = by.get(str(sy).upper())
+        # each pledge once, as the company's page counts it (audit, 1 Jan 2027: one filed again for a second lender was added twice), and by company,
+        # as a symbol can have changed
+        x = owners_now.pledge_events(x)
+        x = x if len(x) else en.iloc[0:0].assign(_w=pd.NaT, isin=None)
+        x = x.assign(_scan=x['from_scan'].astype(str).eq('True') if 'from_scan' in x else False, _n=pd.to_numeric(x['pct_of_company'], errors='coerce') * x['event_type'].map(owners_now.SIGN).fillna(0))
+        g = x.groupby('isin').agg(sym=('symbol', 'last'), n=('_n', 'sum'), day=('_w', 'max'), co=('company', 'last') if 'company' in x else ('symbol', 'last'), inv=('event_type', lambda v: (v == 'Invocation').any()), scan=('_scan', 'any'))
+        for i, r in g.reindex(g['n'].abs().sort_values(ascending=False).index).iterrows():
+            sy = facts.shared(ctx)['syms'].get(i) or r['sym']
             if abs(r['n']) < .1 and not r['inv']:
                 continue
-            lend = x[(x['symbol'] == sy) & x['event_type'].eq('Creation')]
+            lend = x[(x['isin'] == i) & x['event_type'].eq('Creation')]
             to = w.lender(lend['lender'].iloc[0]) if len(lend) and 'lender' in lend and isinstance(lend['lender'].iloc[0], str) and r['n'] > 0 else ''
             rows.append({'tag': 'new', 'isin': i, 'sym': sy, 'name': c.name(ctx, i, r['co']), 'right': f'{w.pct(r["n"])} {"pledged" if r["n"] > 0 else "released"}', 'mid': p.bar(abs(r['n']), 100, p.W if r['n'] > 0 else p.B),
                          'a': ('To ' + esc(to)) if to else 'Of the company', 'b': ('The lender took shares' if r['inv'] else w.day(r['day'])) + (', from a scan' if r['scan'] else ''), 'warn': bool(r['inv']), 'href': c.href(ctx, i, sy), 'Company': r['co'], 'Symbol': sy, 'Pledge change, % of company in 30 days': r['n'], 'Warnings': 'Pledge changed'})
@@ -699,6 +721,8 @@ def _warnings(_ctx, ref_key: str) -> dict:
 
 def warnings_head(ctx) -> str:
     n = _warnings(ctx, c.key(ctx))['n90']
+    if not n and not _warnings(ctx, c.key(ctx))['snap']:
+        return 'The list of pledged companies did not load'      # a missing file is no all-clear (audit, 1 Jan 2027)
     return f'{w.count(n, "company has", "companies have")} owners who pledged over 90% of their shares' if n else 'No owner we can see has pledged over 90%'
 
 
@@ -741,7 +765,7 @@ def _stakes(_ctx, ref_key: str) -> dict:
     passed = lambda r: r.get('passed_to_owner') is True or str(r.get('passed_to_owner')) == 'True'  # noqa: E731
     own = lambda r: passed(r) or r.get('is_promoter') is True and r.get('is_market') is False and bool(str(r.get('mode') or '').strip())  # noqa: E731
     for r in x.to_dict('records'):
-        lender = bool(ideas.SECURITY_HOLDER.search(str(r['acquirer_name'])))
+        lender = ideas.is_lender(r['acquirer_name'])
         why = 'May be loan security, not a purchase' if lender else 'Off the exchange' if 'is_market' in r and not r['is_market'] and str(r.get('mode') or '').strip() else ''
         base = {'isin': r['isin'], 'sym': r['symbol'], 'name': c.name(ctx, r['isin'], r['company']), 'right': f'{r["before"]:.1f}% to {r["after"]:.1f}%', 'mid': p.move(r['before'], r['after']), 'a': esc(w.person(r['acquirer_name'], 36)), 'b': why, 'warn': lender, 'href': c.href(ctx, r['isin'], r['symbol']), 'date': r['_f'],
                 'Company': r['company'], 'Holder': r['acquirer_name'], 'Before, %': r['before'], 'After, %': r['after'], 'How': r.get('mode'), 'Made public': w.day(r['_f'], True), 'scan': same_day.scanned(r)}

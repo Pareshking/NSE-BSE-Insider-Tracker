@@ -267,6 +267,7 @@ def lock_in_calendar(records: pd.DataFrame, prices: pd.DataFrame, today: pd.Time
     rows = with_prices(rows, prices)
     # Shares restated for any split or bonus since trading approval, so the value is at today's price (audit W10).
     shares_now = pd.to_numeric(rows['shares'], errors='coerce') / split_since(rows, prices, ['trading_approval_date', 'allotment_date'], of='shares')
+    rows['shares_now'] = shares_now      # the share of the company is of today's count, so of these
     rows['at_market'] = shares_now * pd.to_numeric(rows['latest_close'], errors='coerce')
     return rows.sort_values('expires').reset_index(drop=True)
 

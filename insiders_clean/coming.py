@@ -21,8 +21,8 @@ import pandas as pd
 
 FEWEST = 1000        # a smaller count is a face value ("2 each fully paid-up equity shares": DCW, Oct 2026)
 VERSION = 2          # raise it when the reading changes: every filing in the window is then read again
-HAND_IN_DAYS = 14   # a tender closes 9 to 13 days after its record date (all 12 of Oct to Dec 2026); none is called open after this
-WINDOW_DAYS = 120    # an approval can wait two months for a postal ballot, and buying from the market runs up to 66 trading days
+HAND_IN_DAYS = 9    # trading days: a tender opens within 4 of its record date and stays open 5 (SEBI buyback rules, 2018 as amended); none is called open after this
+WINDOW_DAYS = 200    # an approval can wait two months for a postal ballot, and buying from the market then runs up to 66 trading days
 QIP_DAYS = 14        # a QIP closes within days; one with no closing filed after this is no longer called open
 
 READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'broadcast_at', 'file_url', 'about', 'version', 'status', 'reason', 'says', 'route', 'price',
@@ -38,6 +38,7 @@ QIP = re.compile(r'\bQIP\b|qualified institution', re.I)
 ENDED = re.compile(r'clos(?:ure|ing) of (?:the )?buy|post[\s-]*buy|completion of (?:the )?buy', re.I)
 PAST_RECORD = re.compile(r'letter of offer|tender(?:ing)? period|tender form|extinguish', re.I)
 TAKEN = re.compile(r'extinguish', re.I)   # the shares are bought and cancelled: nothing is left to hand in
+TOLD = re.compile(r'outcome|\bapproved\b|approval of (?:the )?buy|record date', re.I)   # a decision; a notice that a board "will consider and approve" one is not an offer
 ANNOUNCED = re.compile(r'public announcement', re.I)   # the newspaper page itself: used only for what no letter said
 SKIP = re.compile(r'newspaper|email communication|committee constitution|press release', re.I)
 QIP_SKIP = re.compile(r'newspaper|press release|in-principle|allotment', re.I)
@@ -181,6 +182,18 @@ def wanted(ann: pd.DataFrame, today) -> pd.DataFrame:
     return a[~drop & a['file_url'].notna()].drop_duplicates('file_url')
 
 
+def hand_in_end(record, closed=()) -> pd.Timestamp | None:
+    """The last day a tender offer can still be open, counted in trading days from its record date (Christmas and a long weekend moved the
+    end past a fixed 14 days, or kept a closed one open). The filed closing day, where known, is used before this."""
+    if record is None or pd.isna(record):
+        return None
+    off, d, n = {pd.Timestamp(x).normalize() for x in closed}, pd.Timestamp(record).normalize(), 0
+    while n < HAND_IN_DAYS:
+        d += pd.Timedelta(days=1)
+        n += d.weekday() < 5 and d not in off
+    return d
+
+
 def last_buying_day(record, closed=()) -> pd.Timestamp | None:
     """The last trading day whose shares reach the buyer by the record date: a trade settles one trading day later, so the
     trading day before it. `closed`: the exchange's listed holidays."""
@@ -239,7 +252,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
                 if cur and rd is not None and rd['status'] == 'ok' and rd['says'] == 'raised':   # fewer shares at a higher price: the old count is wrong now
                     cur.update({'max_price' if cur.get('route') == 'market' else 'price': rd['price']}, shares=None, pct_of_company=None, file_url=r['file_url'])
                 fresh = rd is not None and rd['status'] == 'ok' and rd['says'] == 'approved'
-                unread = rd is not None and rd['status'] != 'ok' and re.search(r'outcome|approv|record date', r['said'], re.I)
+                unread = rd is not None and rd['status'] != 'ok' and re.search(TOLD, r['said'])
                 if fresh or unread or rec is not None:
                     if cur is None:
                         cur = new()
@@ -301,7 +314,7 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, closed=()) -> pd.DataFr
     since = x['record_date'].fillna(pd.to_datetime(letter))
     ahead = open_ & x['state'].isna() & (since < today)
     x.loc[ahead, 'state'] = 'hand_in'
-    x.loc[ahead & (x['route'].eq('market') | (since < today - pd.Timedelta(days=HAND_IN_DAYS))), 'state'] = 'over'
+    x.loc[ahead & (x['route'].eq('market') | (pd.to_datetime([hand_in_end(d, closed) for d in since]) < today)), 'state'] = 'over'
     x['state'] = x['state'].fillna('coming')
     x.loc[x['state'].eq('open') & (x['announced_on'] < today - pd.Timedelta(days=QIP_DAYS)), 'state'] = 'over'
     return x.sort_values(['announced_on', 'symbol'], ascending=[False, True], kind='stable').reset_index(drop=True)

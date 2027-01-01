@@ -1540,6 +1540,30 @@ def main() -> int:
     if syms == ['FILED_CHECK']:   # the nightly check of readings against the exchanges' data, printed (1 Jan 2027)
         import filed_check_run
         return filed_check_run.peek(r2)
+    if syms and syms[0].startswith('CROSS_CHECK'):   # the site's own tables set side by side (1 Jan 2027)
+        import cross_check_run
+        return cross_check_run.peek(r2, [x.lower() for x in syms[0].split(':')[1:]])
+    if syms and syms[0].startswith('BLIND'):   # random rows against the filing itself (1 Jan 2027)
+        import blind_sample
+        return blind_sample.run(r2, int((syms[0].split(':') + ['1'])[1]))
+    if syms == ['AUDIT_MORE']:
+        import audit_count
+        return audit_count.more(r2)
+    if syms == ['AUDIT_LOST']:
+        import audit_count
+        return audit_count.lost(r2)
+    if syms == ['AUDIT_FILINGS']:
+        import audit_count
+        return audit_count.filings(r2)
+    if syms == ['AUDIT_OWNERS']:
+        import audit_count
+        return audit_count.owners(r2)
+    if syms == ['AUDIT_COUNT']:   # how many stored rows each finding of the code audit hits (1 Jan 2027)
+        import audit_count
+        return audit_count.run(r2)
+    if syms == ['REPLAY']:   # offers and events as each of the last 90 days would have shown them (1 Jan 2027)
+        import replay_check
+        return replay_check.run(r2)
     if syms == ['MF_SEBI']:   # SEBI's thin days, placements and index funds apart (28 Dec 2026)
         import mf_sebi_peek
         return mf_sebi_peek.run(r2)

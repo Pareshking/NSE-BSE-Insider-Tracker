@@ -77,6 +77,7 @@ A panel of five experts and a sceptic went over the same tables later that day a
 | `coming_offers` | Buybacks and share sales announced | NSE, BSE | 46 | 44 | 2026-08-31 | 2026-12-28 | Fault mended and checked | BSE-only companies added 30 Dec: 8 files read, 1 offer (Bluechip Tex, price withheld) |
 | `coming_actions`, `bse_coming_actions` | Dividends, splits and record dates ahead | NSE, BSE | - | - | next 60 days | | New 31 Dec 2026 | Until then both lists were asked only up to today, so nothing showed before its day (IRCTC) |
 | `filed_stakes`, `filed_pledges` | Owners' trades and pledges read from the filing itself, until the exchanges list them | NSE, BSE | - | - | last 14 days | | New 30 Dec 2026 | A filing is read in full or marked not read with the reason (`clean/reports/same_day/`) |
+| `cross_check` | Two of our own tables that disagree | our tables | - | - | every evening | | New 1 Jan 2027 | The count is on the About page |
 | `filed_check` | Those readings beside the exchanges' own data | as above | - | - | every reading | | New 1 Jan 2027 | Differences are on the About page |
 | `daily_buybacks` | Daily buyback reports | NSE | 516 | 13 | 2026-08-13 | 2026-12-28 | Checked | Begins Aug 2026: SEBI reopened buybacks on the exchange on 1 August 2026 |
 | `tenders` | Buyback, takeover and delisting offers | NSE | 241 | 149 |  |  | Checked |  |

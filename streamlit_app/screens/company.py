@@ -196,11 +196,22 @@ def _since_split(r) -> str:
     return f' ({kit.price(now)} after the split or bonus since)' if filed and now and abs(now / filed - 1) > .001 else ''
 
 
-def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
+def of_company(f, sym, isin=None) -> pd.DataFrame:
+    """The rows of `f` that are this company's: by ISIN, or by symbol where a row has none. A symbol can have changed since the filing: 130
+    share issues, 80 results and 62 board meetings stand under an old one (audit, 1 Jan 2027)."""
+    if f is None or f.empty or 'symbol' not in f:
+        return pd.DataFrame()
+    hit = f['symbol'].astype(str).str.upper() == str(sym).upper()
+    return f[hit & f['isin'].isna() | f['isin'].eq(isin)] if isin and 'isin' in f else f[hit]
+
+
+def _timeline(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
     """Every filing of the company, one row each, newest first: insider filings (one per trade, not per
     exchange copy), bulk and block deals, SAST disclosures, issues, buybacks, corporate actions, board
     meetings and results."""
-    own = lambda f: f[f['symbol'].astype(str).str.upper() == sym] if f is not None and not f.empty and 'symbol' in f else pd.DataFrame()  # noqa: E731
+    isin = isin or (t['isin'].dropna().iloc[0] if not t.empty and t['isin'].notna().any() else None)
+
+    own = lambda f: of_company(f, sym, isin)    # noqa: E731
     rows = []
     tp = t[t['is_primary'].astype('boolean').fillna(False)] if not t.empty else t
     for r in tp.to_dict('records'):
@@ -228,7 +239,7 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
     for r in own(ctx.sast).to_dict('records'):
         name = str(r.get('acquirer_name') or '')
         lender = r.get('holder_kind') == 'lender' or r.get('held_back_reason') in ('lender_or_trustee', 'encumbrance_mode') or \
-            ('holder_kind' not in r and bool(ideas.SECURITY_HOLDER.search(name)))
+            ('holder_kind' not in r and ideas.is_lender(name))
         net = r.get('percent_equity_traded')
         rows.append(_row(r.get('broadcast_date') if pd.notna(pd.to_datetime(r.get('broadcast_date'), errors='coerce')) else r.get('transaction_date'),
                          'SAST', name, "lender's trustee or agent: shares held as security" if lender else ('promoter' if r.get('is_promoter') else ''),
@@ -264,7 +275,6 @@ def _timeline(ctx, sym, t, d, raises) -> pd.DataFrame:
     for r in own(ctx.meetings).to_dict('records'):
         rows.append(_row(r.get('meeting_date'), 'Board meeting', str(r.get('purposes') or '').replace('_', ' ').replace(',', ', ')))
     res = ctx.results
-    isin = t['isin'].dropna().iloc[0] if not t.empty and t['isin'].notna().any() else None
     if res is not None and not res.empty and isin:
         mine = res[res['isin'] == isin]
         if 'superseded' in mine:   # a revised filing shows once, as revised (insiders_clean/results.py)
@@ -438,7 +448,7 @@ def _year_move(hist) -> str:
     return f'{"Up" if ch > 0 else "Down" if ch < 0 else "Flat"} {abs(ch):.1f}% in {span}'
 
 
-def _chart_events(ctx, sym: str, d: pd.DataFrame) -> pd.DataFrame:
+def _chart_events(ctx, sym: str, d: pd.DataFrame, isin=None) -> pd.DataFrame:
     """Deals of ₹5 Cr and over (one marker per day and side, naming the largest clients) and SAST disclosures, for
     the price chart."""
     rows = []
@@ -452,9 +462,9 @@ def _chart_events(ctx, sym: str, d: pd.DataFrame) -> pd.DataFrame:
                          'text': f'Deal {"bought" if side == "BUY" else "sold"} {kit.rupees(g["value"].sum())}: {who}{more}'})
     sa = ctx.sast
     if sa is not None and not sa.empty and 'symbol' in sa:
-        for r in sa[sa['symbol'].astype(str).str.upper() == sym].to_dict('records'):
+        for r in of_company(sa, sym, isin).to_dict('records'):
             name = str(r.get('acquirer_name') or '')
-            if ideas.SECURITY_HOLDER.search(name):
+            if ideas.is_lender(name):
                 continue   # a lender's trustee: shares held as security, not a holder's move
             when = pd.to_datetime(r.get('broadcast_date'), errors='coerce')
             when = when if pd.notna(when) else pd.to_datetime(r.get('transaction_date'), errors='coerce')
@@ -576,11 +586,16 @@ def _unread_qa(u: dict | None) -> None:
         proto._qa('Which funds can\'t we see?', esc(ut[0]), ut[1], 'co-funds-unread')
 
 
+def _fund_upto():
+    from screens import facts
+    return facts.fund_upto()
+
+
 def _funds(fm: dict | None, ch: pd.DataFrame, stock_month: pd.DataFrame, isin, tot_sh, srow_mf=None) -> None:
     """Which fund houses hold it, their month-end trend, and who added or cut last month."""
     from screens import proto
     names = _house_names()
-    houses, trend = cg.fund_houses(ch, isin, tot_sh, {k: v.replace(' Mutual Fund', '') for k, v in names.items()}, limit=10)
+    houses, trend = cg.fund_houses(ch, isin, tot_sh, {k: v.replace(' Mutual Fund', '') for k, v in names.items()}, limit=10, upto=_fund_upto())
     collected = int(cg._mf(ch)['amc'].nunique()) if ch is not None and not ch.empty and 'amc' in ch else 0
     filed = f'Mutual funds hold {srow_mf:.2f}% by the company\'s own filing.' if kit._finite(srow_mf) is not None else ''
     if houses.empty or fm is None:
@@ -761,12 +776,12 @@ def render():
     raises = {}
     for label, recs, build in (('Preferential issue', ctx.preferential, issue_rows), ('Rights issue', ctx.rights, rights_rows)):
         if recs is not None and not recs.empty and 'symbol' in recs:
-            mine = recs[recs['symbol'].astype(str).str.upper() == sym]
+            mine = of_company(recs, sym, isin)
             if not mine.empty:
                 raises[label] = build(mine, ctx.prices)
     qips = store.table('qip')
     if not qips.empty and 'symbol' in qips:
-        mine = qips[qips['symbol'].astype(str).str.upper() == sym]
+        mine = of_company(qips, sym, isin)
         if not mine.empty:
             raises['QIP'] = qip_rows(mine, ctx.prices).assign(offer_price=lambda r: r.get('issue_price'))
 
@@ -809,7 +824,7 @@ def render():
     tot_sh = float(tot_sh.iloc[-1]) if len(tot_sh) else None
 
     ins = cg.insider_flow(e, ctx.ref)
-    fm = cg.fund_month(stock_month, isin)
+    fm = cg.fund_month(stock_month, isin, _fund_upto())
     mix = cg.ownership_mix(mine_sh)
     delta = cg.mix_delta(mix)
     dflow = cg.deal_flow(d_real, ctx.ref)
@@ -862,7 +877,7 @@ def render():
         # sales: none"); their trades stay counted under "money by who"
         dm = e[e['person_role'].isin(signals.DECISION_ROLES)] if 'person_role' in e else e
         marks = dm.assign(role=dm['person_role'].map(kit.role))
-        chart = lwchart.price_chart(*hist, marks, key=sym, events=_chart_events(ctx, sym, d_real),
+        chart = lwchart.price_chart(*hist, marks, key=sym, events=_chart_events(ctx, sym, d_real, isin),
                                     bands=_results_days(ctx.results, isin)) if hist else None
         if chart is None:
             st.html('<p class="dt-empty">No price history for this stock in our NSE/BSE price files yet.</p>')
@@ -937,7 +952,7 @@ def render():
     # ---- The holders by name ----
     pg = store.table('promoter_group')
     if not pg.empty and 'symbol' in pg:
-        pg = pg[pg['symbol'].astype(str).str.upper() == sym]
+        pg = of_company(pg, sym, isin)
         if not pg.empty:
             ds.section('Who are the promoters?', 'The promoter group named in the latest shareholding pattern')
             last = pg['quarter_end'].max()
@@ -953,7 +968,7 @@ def render():
     _public_holders(store.table('public_holders'), sym, isin, mine_sh, ctx.prices)
 
     # ---- Every filing, the noise one tap away ----
-    tl = _timeline(ctx, sym, t, d_all, raises)
+    tl = _timeline(ctx, sym, t, d_all, raises, isin)
     if not tl.empty:   # inside the range; dates ahead of the data's date (meetings, ex-dates) with a range that runs to it
         ahead = pd.to_datetime(tl['date'], errors='coerce').gt(pd.Timestamp(ctx.ref)) & (rng.end_ts >= pd.Timestamp(ctx.ref))
         tl = tl[rng.mask(tl['date']) | ahead]

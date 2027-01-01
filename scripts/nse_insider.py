@@ -70,7 +70,9 @@ CACHE_KEY = 'cache/nse_insider/parsed_filings.json'
 # immediately re-fetched when the window edge moves past it day to day.
 CACHE_RETENTION_DAYS = LOOKBACK + 30
 
-TAG_RE = re.compile(r'<in-bse-co:([A-Za-z0-9]+)[^>]*>([^<]*)</in-bse-co:\1>')
+TAG_RE = re.compile(r'<in-bse-co:([A-Za-z0-9]+)([^>]*)>([^<]*)</in-bse-co:\1>')
+CONTEXT = re.compile(r'contextRef="([^"]+)"')
+SHARES_TAG = 'SecuritiesAcquiredOrDisposedNumberOfSecurity'
 
 session = requests.Session()
 session.headers.update({'User-Agent': UA, 'Accept': 'application/json, text/plain, */*'})
@@ -107,28 +109,43 @@ def parse_broadcast_date(v):
 
 
 def parse_disclosures(xml_text):
-    """Split a filing's flat XBRL tag stream into per-person disclosure records."""
-    tags = TAG_RE.findall(xml_text)
+    """Split a filing's flat XBRL tag stream into per-person disclosure records. A record starts at its type of security. A file can leave that
+    out of its second trade: until 1 Jan 2027 the second then wrote over the first (Paradeep Phosphates, 19 Aug 2026: a release of 4 crore pledged
+    shares lost), so a second number of shares in another context starts a record too."""
+    tags = [(name, (CONTEXT.search(attrs) or [None, None])[1], val.strip()) for name, attrs, val in TAG_RE.findall(xml_text)]
+    own: dict = {}      # the fields of each context
+    for name, ctx, val in tags:
+        own.setdefault(ctx, {})[name] = val
     company = filing_date = None
-    records, current = [], None
-    for name, val in tags:
-        val = val.strip()
+    records, current, trades = [], None, []
+    for name, ctx, val in tags:
         if name == 'NameOfTheCompany' and company is None:
             company = val
         elif name == 'DateOfFiling' and filing_date is None:
             filing_date = val
         elif name == 'TypeOfInstrument':
             if current:
-                records.append(current)
-            current = {'securityType': val, 'company': company, 'filingDate': filing_date}
+                records += _trades_of(current, trades, own)
+            current, trades = {'securityType': val, 'company': company, 'filingDate': filing_date}, []
         elif current is not None:
             current[name] = val
+            if name == SHARES_TAG and ctx not in trades:
+                trades.append(ctx)
     if current:
-        records.append(current)
+        records += _trades_of(current, trades, own)
     return records
 
 
-REVISION_KEYS = ('prevAppId', 'typeOfSubmission', 'revisionRemark')
+def _trades_of(record: dict, contexts: list, own: dict) -> list[dict]:
+    """The record as it is, or one a context where several contexts each gave their own number of shares to it."""
+    if len(contexts) < 2:
+        return [record]
+    theirs = {k for c in contexts for k in own[c]}
+    common = {k: v for k, v in record.items() if k not in theirs}
+    return [{**common, **{k: v for k, v in own[c].items() if k != 'TypeOfInstrument'}, 'securityType': own[c].get('TypeOfInstrument') or record['securityType']} for c in contexts]
+
+
+REVISION_KEYS = ('prevAppId', 'typeOfSubmission', 'revisionRemark', 'xmlFileName')   # and the filing's own file, for the link on the page
 
 
 def revision_fields(filing):
@@ -246,6 +263,7 @@ def save_cache(client, cache):
 def fetch_and_parse(filing):
     url = filing.get('xmlFileName')
     if not url:
+        filing['_why'] = 'no file on the list'
         return []
     for attempt in range(FETCH_RETRIES):
         try:
@@ -255,10 +273,11 @@ def fetch_and_parse(filing):
                              content_type=r.headers.get('Content-Type'))
                 recs = parse_disclosures(r.text)
                 return [to_row(rec, filing) for rec in recs]
-            return []
-        except Exception:
-            if attempt + 1 < FETCH_RETRIES:
-                time.sleep(0.8)
+            filing['_why'] = f'HTTP {r.status_code}'
+        except Exception as exc:
+            filing['_why'] = type(exc).__name__
+        if attempt + 1 < FETCH_RETRIES:
+            time.sleep(0.8)
     return []
 
 
@@ -334,7 +353,7 @@ def main():
     r2 = _r2_client()
     cache = load_cache(r2)
 
-    all_rows, ok, failed, from_cache = [], 0, 0, 0
+    all_rows, ok, failed, from_cache, unread = [], 0, 0, 0, []
     to_fetch = []
     for filing in in_window:
         app_id = str(filing.get('appId') or '').strip()
@@ -363,9 +382,12 @@ def main():
                     cache[app_id] = {'broadcast': filing.get('_broadcast_date', ''), 'rows': rows}
             else:
                 failed += 1
+                unread.append(f"{filing.get('symbol')} {filing.get('_broadcast_date')} ({filing.get('_why') or 'no trade in the file'})")
 
     save_cache(r2, cache)
     print(f'XML filings fetched OK: {ok}, failed/empty: {failed}, reused from cache: {from_cache}')
+    if unread:   # never silent: they are asked for again on the next run, and named until they are read
+        print(f'::warning::{len(unread)} insider filing(s) not read: ' + '; '.join(sorted(unread)[:40]))
     all_rows = dedup(all_rows)
     print(f'Total disclosure rows parsed: {len(all_rows)}')
 
@@ -409,6 +431,7 @@ def main():
         'filings_in_window': len(in_window),
         'filings_fetched_ok': ok,
         'filings_failed': failed,
+        'filings_not_read': sorted(unread),
         # The measurement that says whether the cache is doing its job:
         # filings_reused_from_cache should climb towards filings_in_window
         # over successive runs, and nse_requests_made should fall to roughly

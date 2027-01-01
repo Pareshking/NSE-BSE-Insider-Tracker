@@ -33,7 +33,7 @@ def test_a_quiet_week_opens_with_nothing():
     assert p['first'] is None and p['look'] == [] and len(p['weak']) == 3
     said = ' '.join(w for x in p['weak'] for w in x['weak'])
     assert 'under ₹500 Cr' in said and 'under ₹2 of every ₹100' in said and '36% more' in said
-    assert week.pick([]) == {'first': None, 'look': [], 'weak': [], 'stopped': [], 'counted': 0}
+    assert week.pick([]) == {'first': None, 'look': [], 'weak': [], 'weak_all': 0, 'stopped': [], 'counted': 0}
 
 
 def test_careful_is_one_row_a_company_worst_first():

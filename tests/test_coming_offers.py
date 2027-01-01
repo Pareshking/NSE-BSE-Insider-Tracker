@@ -106,7 +106,7 @@ def test_the_letter_of_offer_opens_an_offer_and_does_not_end_it():
             ('VAML', '2026-12-22T16:23:00', 'Record Date', 'Record date for the purpose of Buyback  is 29-Dec-2026.'),
             ('VAML', '2026-12-31T12:21:23', 'Updates', 'regarding Submission of Letter of Offer for the Buy Back of Equity Shares')]
     state = lambda day, more=(): _run(_ann(*rows, *more), {'u/0': TENDER, 'u/1': TENDER}, today=day)[1].set_index('symbol').loc['VAML']   # noqa: E731
-    assert [state(d)['state'] for d in ('2026-12-29', '2026-12-30', '2027-01-01', '2027-01-12', '2027-01-13')] == ['coming', 'hand_in', 'hand_in', 'hand_in', 'over']
+    assert [state(d)['state'] for d in ('2026-12-29', '2026-12-30', '2027-01-01', '2027-01-11', '2027-01-12')] == ['coming', 'hand_in', 'hand_in', 'hand_in', 'over']
     assert pd.isna(state('2027-01-01')['ended_on'])
     for said in ('Post Buyback public announcement', 'Extinguishment of Equity Shares bought under the Buyback'):
         x = state('2027-01-10', [('VAML', '2027-01-09T18:00:00', 'Updates', said)])

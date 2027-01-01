@@ -24,7 +24,9 @@ Q = lambda d: f'{pd.Timestamp(d):%b %y}'  # noqa: E731
 
 def _top(ctx, f: dict) -> str:
     size = ' '.join(x for x in ((f'{w.rupees(f["mcap"])}.' if f.get('mcap') else 'Size not known.'), (f'{f["industry"]}.' if f.get('industry') else '')) if x)
-    body = f'<div class="l1 xl"><h1>{p.esc(f["name"])}</h1><b class="n" style="font-size: 26px">{w.rs(f.get("close"))}</b></div><p class="as">{p.esc(size)}</p><p class="big-say">{p.esc(w.say(f))}</p>'
+    old = c.old_price(ctx, f['isin'])
+    old = f' The price is old{old}.' if old else ''
+    body = f'<div class="l1 xl"><h1>{p.esc(f["name"])}</h1><b class="n" style="font-size: 26px">{w.rs(f.get("close"))}</b></div><p class="as">{p.esc(size + old)}</p><p class="big-say">{p.esc(w.say(f))}</p>'
     if f.get('money') and paid(f):
         body += paid(f)
     elif f.get('locks') and c.num(f['locks'][0].get('pct')):
@@ -126,7 +128,7 @@ def _funds(f, isin, sh, sym=None) -> str:
     fm = f.get('funds')
     ch = facts.rows(store.table('mf_changes'), 'mf_changes', isin, str(len(store.table('mf_changes'))))
     tot = pd.to_numeric(sh['total_shares'], errors='coerce').dropna() if len(sh) and 'total_shares' in sh else pd.Series(dtype=float)
-    houses, trend = cg.fund_houses(ch, isin, float(tot.iloc[-1]) if len(tot) else None, old._house_names())
+    houses, trend = cg.fund_houses(ch, isin, float(tot.iloc[-1]) if len(tot) else None, old._house_names(), upto=facts.fund_upto())
     if not fm or houses.empty:
         return p.h2('Funds that hold it') + '<p class="t">None of the fund houses we read.</p>'
     rows = []
@@ -154,9 +156,9 @@ def _years(ctx, isin, e) -> str:
     return p.h2('Owners’ buying and selling by year', 'On the market, net.') + p.divbars(y)
 
 
-def _filings(ctx, sym, t, d, raises) -> pd.DataFrame:
+def _filings(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
     """Every filing as rows of the plain list, newest first."""
-    tl = old._timeline(ctx, sym, t, d, raises)
+    tl = old._timeline(ctx, sym, t, d, raises, isin)
     rows = []
     for r in tl.to_dict('records') if len(tl) else []:
         k, who = str(r['what']), w.person(r['who'], 60)
@@ -185,11 +187,11 @@ def _filings(ctx, sym, t, d, raises) -> pd.DataFrame:
     return x
 
 
-def _raises(ctx, sym) -> dict:
+def _raises(ctx, sym, isin=None) -> dict:
     out = {}
     for label, recs, build in (('Shares to chosen buyers', ctx.preferential, issue_rows), ('Rights issue', ctx.rights, rights_rows), ('Shares to institutions', store.table('qip'), qip_rows)):
         if recs is not None and not recs.empty and 'symbol' in recs:
-            x = recs[recs['symbol'].astype(str).str.upper() == sym]
+            x = old.of_company(recs, sym, isin)
             if len(x):
                 out[label] = build(x, ctx.prices)
                 if label == 'Shares to institutions':
@@ -221,7 +223,7 @@ def render():
                 mine.button(f['symbol'])
         with right:
             p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym, ctx.prices) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
-            x = _filings(ctx, sym, t, d, _raises(ctx, sym))
+            x = _filings(ctx, sym, t, d, _raises(ctx, sym, isin), isin)
             p.show(p.h2('Every filing', f'{int((x["tag"] == "all").sum()) if len(x) else 0:,} in our files, newest first.'))
             p.listing(f'co_{isin}', [('All', 'all', 'Staff trades, gifts and transfers are under Staff'), ('Owners', 'own', 'Owners, directors and senior officers'), ('Big deals', 'deal', 'Large deals and stake changes'), ('Results', 'res', ''),
                                      ('Company', 'co', 'New shares, payouts and meetings'), ('Staff', 'staff', 'Staff trades, gifts and transfers')], x, 'Find a name in these filings', first=6, csv=f'{sym.lower()}-filings')

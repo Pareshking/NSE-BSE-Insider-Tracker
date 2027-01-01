@@ -31,6 +31,7 @@ signal thresholds in `docs/SIGNALS.md`.
 | `clean/current/tradability.parquet` | One ISIN (NSE equity series, or on an NSE surveillance list) | NSE `/api/reportASM`, `/api/reportGSM`, `/api/reportESM`, `sec_list.csv`, NSE bhavcopy | Nightly (R2 Storage Write; also Tradability flags) |
 | `clean/current/tenders.parquet` | One tender offer (buyback, takeover, delisting) | NSE `/api/liveTenderPast-issues` + `liveTenderActive-issues` | Daily |
 | `clean/current/filed_stakes.parquet`, `filed_pledges.parquet` | One owner's or large holder's trade; one pledge event | the document filed on NSE or BSE that day (`insiders_clean/same_day.py`) | Daily, twice |
+| `clean/current/cross_check.parquet` | One place where two of our own tables disagree | The clean tables against each other, every evening (`insiders_clean/cross_check.py`) |
 | `clean/current/filed_check.parquet` | One trade or pledge read from a filing, beside the exchanges' own data | `filed_stakes`, `filed_pledges` against `insider_trades`, `sast`, `bse_sast`, `depository_trades`, `encumbrances`, `bse_encumbrances` (`insiders_clean/filed_check.py`) | Daily, twice |
 | `clean/current/coming_actions.parquet`, `bse_coming_actions.parquet` | One dividend, split, bonus, rights or buyback whose ex-date is still ahead (60 days), columns as `actions`; tonight's list replaces last night's, nothing archived until the day | NSE and BSE corporate-action lists | Daily |
 | `clean/current/coming_offers.parquet` | One announced buyback or open QIP | the company's filing on NSE, or on BSE where it is listed only there (`insiders_clean/coming.py`) | Daily, twice |
@@ -237,6 +238,13 @@ over days. `result`: `same` (company, side and shares within 4 days, or lots tha
 the data lists more equal trades than we kept of those we read), `waiting` (nothing yet, or `part` of a group's filing). `data_*` is what the data says and `source`
 who says it. Where the shares or the side differ the data wins: the trade is held back (`filed_stakes.held_back_reason` 'exchange_differs') and a pledge is left out.
 
+### cross_check — two of our own tables that disagree
+
+`insiders_clean/cross_check.py`, written every evening by `scripts/cross_check_run.py`, the last step of Announcement collection (1 Jan 2027). Each
+check takes two clean tables that describe one thing. `check` its name, `kind` `differs` (both speak and disagree) or `missing` (one is silent), `isin`,
+`symbol`, `day`, `first` and `second` (what each says), `first_seen` the evening it was first found. A row that is settled drops out. Nothing is
+mended by it: it says where to look. Never a person's name.
+
 ### daily_buybacks — daily buyback reports
 
 Filed each day a company buys back shares on the market (open-market
@@ -382,7 +390,7 @@ quarter than the holder list.
 
 ### preferential and rights — NSE issue records, one row per stage record
 
-Two sources are stacked, newest copy per record winning: NSE's latest-100 lists kept as daily snapshots (`canonical/nse/{preferential,rights}_issue/`), and, from 12 Oct 2026, every filing NSE posted in a date window with its parsed XBRL (`archive/nse_events/issues/`, below). Records posted before 8 Oct 2025 are kept (counted in the report): their lock-ins run into the product window. An issue has two records, **In-Principle** (board date, amount, consideration; preferential also the allottee category) and **Listing Stage** (offer price, shares allotted, allotment, listing and trading-approval dates; rights also ratio, record date, issue open and close). They have separate `app_id`s and no shared key, so a listing record is linked to its approval by ISIN: the one In-Principle record filed in the 180 days before it, if there is exactly one.
+Two sources are stacked, newest copy per record winning: NSE's latest-100 lists kept as daily snapshots (`canonical/nse/{preferential,rights}_issue/`), and, from 12 Oct 2026, every filing NSE posted in a date window with its parsed XBRL (`archive/nse_events/issues/`, below). Records posted before 8 Oct 2025 are kept (counted in the report): their lock-ins run into the product window. An issue has two records, **In-Principle** (board date, amount, consideration; preferential also the allottee category) and **Listing Stage** (offer price, shares allotted, allotment, listing and trading-approval dates; rights also ratio, record date, issue open and close). They have separate `app_id`s and no shared key, so a listing record is linked to its approval by ISIN: the one In-Principle record filed in the 180 days before it, if there is exactly one. Where there is none, warrants or convertibles approved up to 600 days before (they turn into shares within 18 months), if exactly one approval covers the shares and the price.
 
 | Column | Meaning |
 |---|---|

@@ -53,6 +53,7 @@ from insiders_clean.entities import entity_display, entity_key
 from insiders_clean.pipeline import PRODUCT_START
 
 LINK_WINDOW_DAYS = 180   # an In-Principle record counts for a listing record filed within this long after it
+WARRANT_WINDOW_DAYS = 600   # warrants turn into shares within 18 months of their allotment (SEBI ICDR Reg 162): 109 of 1,297 listings came 181 to 600 days after their approval
 LOCK_IN_MONTHS = {'PROMOTER': 18, 'NON_PROMOTER': 6}
 # In-principle XBRL fields (add_xbrl) a matched listing record takes over.
 LINK_CARRY_XBRL = ('instruments', 'securities_proposed', 'icdr_min_price', 'relevant_date')
@@ -167,7 +168,10 @@ def link_stages(df: pd.DataFrame, window_days: int = LINK_WINDOW_DAYS) -> pd.Dat
             continue
         cand = ip[(ip['isin'] == row['isin']) & ip['posted_on'].notna()]
         start = row['posted_on'] - timedelta(days=window_days)
-        cand = cand[(cand['posted_on'] <= row['posted_on']) & (cand['posted_on'] >= start)]
+        before = cand[cand['posted_on'] <= row['posted_on']]
+        cand = before[before['posted_on'] >= start]
+        if cand.empty and window_days == LINK_WINDOW_DAYS:
+            cand = _warrants_for(row, before)
         if len(cand) == 1:
             df.at[i, 'link_status'] = 'linked'
             df.at[i, 'linked_app_id'] = cand['app_id'].iloc[0]
@@ -178,6 +182,17 @@ def link_stages(df: pd.DataFrame, window_days: int = LINK_WINDOW_DAYS) -> pd.Dat
         else:
             df.at[i, 'link_status'] = 'ambiguous' if len(cand) > 1 else 'no_in_principle_in_data'
     return df
+
+
+def _warrants_for(row, before: pd.DataFrame) -> pd.DataFrame:
+    """The older approvals of warrants or convertibles this listing can be the conversion of: enough securities, and the price not below the
+    minimum filed. None unless the instrument is known: an old approval of plain shares is another issue."""
+    if 'instruments' not in before or before.empty:
+        return before.iloc[0:0]
+    num = lambda c: pd.to_numeric(before[c], errors='coerce') if c in before else pd.Series(float('nan'), index=before.index)    # noqa: E731
+    ok = before['posted_on'].ge(row['posted_on'] - timedelta(days=WARRANT_WINDOW_DAYS)) & before['instruments'].fillna('').str.contains('warrant|convert', case=False)
+    got, price = pd.to_numeric(row.get('shares_allotted'), errors='coerce'), pd.to_numeric(row.get('offer_price'), errors='coerce')
+    return before[ok & num('securities_proposed').ge(got) & ~num('icdr_min_price').gt(price * 1.001)]
 
 
 def check_links(df: pd.DataFrame) -> pd.DataFrame:
