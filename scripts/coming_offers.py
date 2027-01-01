@@ -60,7 +60,7 @@ def _priced(table: pd.DataFrame, row: dict) -> bool:
     return bool(len(x) and ((x['announced_on'] <= day) & (x['ended_on'].isna() | (x['ended_on'] >= day))).any())
 
 
-def run(ann: pd.DataFrame, old: pd.DataFrame | None, today, download, text_of, sleep=time.sleep, closed=(), minutes: float = 30, clock=time.monotonic) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+def run(ann: pd.DataFrame, old: pd.DataFrame | None, today, download, text_of, sleep=time.sleep, closed=(), minutes: float = 30, clock=time.monotonic, lists=()) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """(every reading, the table, the counts). The letters first, newest first; then a newspaper page only where no letter gave the
     price: it is a large scan and takes minutes. After `minutes` no new file is started, and the next run goes on."""
     want = coming.wanted(ann, today)
@@ -71,7 +71,7 @@ def run(ann: pd.DataFrame, old: pd.DataFrame | None, today, download, text_of, s
     n = {'filings': len(want), 'already_read': int(want['event_id'].isin(done).sum()) if len(want) else 0, 'read': 0, 'failed': 0, 'price_known': 0, 'left_for_next_run': 0, 'refused': None}
     start, asked = clock(), 0
     for pages in (False, True):
-        table = coming.build(ann, _reads(have), today, closed) if pages else None
+        table = coming.build(ann, _reads(have), today, closed, lists) if pages else None
         for row in want[page.eq(pages) & ~want['event_id'].isin(done)].to_dict('records') if len(want) else []:
             if n['refused']:
                 break
@@ -97,7 +97,8 @@ def run(ann: pd.DataFrame, old: pd.DataFrame | None, today, download, text_of, s
                                          'about': row['about'], 'version': coming.VERSION, 'status': 'failed', 'reason': f'the filing could not be downloaded or opened ({code or type(exc).__name__})', 'tries': tries}
                 n['failed'] += 1
     reads = _reads(have)
-    table = coming.build(ann, reads, today, closed)
+    table = coming.build(ann, reads, today, closed, lists)
+    n['record_dates'] = table.attrs.get('record_dates')
     n['offers'] = table['state'].value_counts().to_dict() if len(table) else {}
     return reads, table, n
 
@@ -198,8 +199,9 @@ def main() -> int:
     closed = [d for year in (cal.get('holidays') or {}).values() for d in year]
     sec = read_parquet(r2, 'clean/current/securities.parquet')
     nse = announcements(r2, today)
-    reads, table, n = run(todays_isin(nse, sec), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed)
-    reads, more, n['bse_only'] = run(bse_announcements(r2, today, sec, set(nse['symbol'].dropna())), reads, today, download, text_of, sleep=lambda _: time.sleep(BSE_PAUSE), closed=closed, minutes=BSE_MINUTES)
+    lists = [read_parquet(r2, f'clean/current/{t}.parquet') for t in ('actions', 'coming_actions', 'bse_actions', 'bse_coming_actions')]
+    reads, table, n = run(todays_isin(nse, sec), read_parquet(r2, READS_KEY), today, download, text_of, closed=closed, lists=lists)
+    reads, more, n['bse_only'] = run(bse_announcements(r2, today, sec, set(nse['symbol'].dropna())), reads, today, download, text_of, sleep=lambda _: time.sleep(BSE_PAUSE), closed=closed, minutes=BSE_MINUTES, lists=lists)
     table = both(table, more)
     n['holiday_years'] = sorted(cal.get('holidays') or {})
     put_parquet(r2, READS_KEY, reads)

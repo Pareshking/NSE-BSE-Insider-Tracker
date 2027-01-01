@@ -143,6 +143,9 @@ Q_HEAD = re.compile(r'quantity|qty|no\.?\s*of\s*(?:shares|units)|number of|\buni
 V_HEAD = re.compile(r'(?:market|fair).{0,12}value|value|amount', re.I)
 
 
+FUTURE = re.compile(r'\bfut(?:ure)?s?\b|\b(?:\d{1,2}[-/ ]?)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-/ ]?(?:20)?2[5-9]\b|\b2[5-9]/(?:0?[1-9]|1[0-2])/20\d\d', re.I)
+
+
 def books(body: bytes, name: str = ''):
     """(name, {sheet: rows}) of every workbook in a file."""
     if body[:2] == b'PK' and not any(n.startswith('xl/') for n in zipfile.ZipFile(io.BytesIO(body)).namelist()):
@@ -157,8 +160,9 @@ def books(body: bytes, name: str = ''):
 
 
 def sheet_lines(df: pd.DataFrame) -> list[tuple]:
-    """(isin, quantity, value) of every line with an equity ISIN, by the column headings over it."""
-    rows, out, col = df.values.tolist(), [], None
+    """(isin, quantity, value, a future?) of every line with an equity ISIN, by the column headings over it. A future is a line under a heading that
+    names futures or derivatives, one named a future or by its expiry month, or one of fewer than no shares."""
+    rows, out, col, under_futures = df.values.tolist(), [], None, False
     for i, r in enumerate(rows):
         cells = [str(c).strip() if c is not None and c == c else '' for c in r]
         heads = [j for j, c in enumerate(cells) if 'isin' in c.lower() and len(c) < 40]
@@ -171,12 +175,28 @@ def sheet_lines(df: pd.DataFrame) -> list[tuple]:
             col = (q[0] if q else None, v[0] if v else None)
             continue
         at = next((j for j, c in enumerate(cells) if ISIN.match(c.upper().replace(' ', ''))), None)
-        if at is None or col is None or col[0] is None:
+        if at is None:
+            words = ' '.join(c for c in cells if c and _num(c) is None)
+            if words and len(words) < 200 and not re.match(r'(?:sub|grand|net)?[ -]?total', words, re.I):
+                under_futures = bool(re.search(r'future|derivativ|option', words, re.I)) and not re.search(r'equity (?:&|and) equity related', words, re.I)
+            continue
+        if col is None or col[0] is None:
             continue
         isin = cells[at].upper().replace(' ', '')
         if isin[7:9] == '01' or isin.startswith('IN9'):
-            out.append((isin, _num(r[col[0]]), _num(r[col[1]]) if col[1] is not None else None))
+            q, said = _num(r[col[0]]), ' '.join(c for j, c in enumerate(cells) if j != at and _num(c) is None)
+            future = under_futures or (q or 0) < 0 or bool(FUTURE.search(said))
+            out.append((isin, q, _num(r[col[1]]) if col[1] is not None else None, future))
     return out
+
+
+def again(f, tries: int = 3):
+    for k in range(tries):
+        try:
+            return f()
+        except Exception as exc:  # noqa: BLE001 -- a slow answer from our own store is asked for again; anything else is the caller's
+            if k == tries - 1 or 'imeout' not in type(exc).__name__ + str(exc):
+                raise
 
 
 def funds(r2, seed: int) -> int:
@@ -206,7 +226,7 @@ def funds(r2, seed: int) -> int:
         seen = set()
         for r in files.get(pick, {}).values():
             try:
-                body, why = rc._body(ro, r)
+                body = again(lambda: rc._body(ro, r)[0])   # noqa: B023
                 for name, sheets in books(body, r.get('url') or ''):
                     for s, df in sheets.items():
                         lines = sheet_lines(df)
@@ -215,14 +235,19 @@ def funds(r2, seed: int) -> int:
                             n['sheets given twice'] += bool(lines)
                             continue
                         seen.add(mark)
-                        for i, q, v in lines:
-                            if q:
+                        for i, q, v, future in lines:
+                            if q and i.startswith('IN9'):      # partly paid: kept in the line archive and added when the tables are built
+                                n['partly paid lines'] += 1
+                            elif q and future:
+                                n['futures, not shares'] += 1
+                            elif q:
                                 got[i] += q
                                 qs[i].append((q, v))
             except Exception as exc:  # noqa: BLE001
                 bad.append(f'{type(exc).__name__} {str(exc)[:60]}')
         if not got:
-            return pick, Counter({'house-months not read by the checker': 1}), [f'{h} {m}: nothing read; {len(files.get(pick, {}))} files {Counter(bad).most_common(2)}']
+            covers = Counter(str((r.get('covers') or {}))[:60] + ' ' + str(r.get('kind') or r.get('url') or '')[-40:] for r in recs if r['key'].split('raw_v2/amc/')[1].startswith(h)).most_common(3)
+            return pick, Counter({'house-months not read by the checker': 1}), [f'{h} {m}: nothing read; its records {covers}; {len(files.get(pick, {}))} files {Counter(bad).most_common(2)}']
         if bad:
             say.append(f'{h} {m}: {len(bad)} files not read by the checker: {Counter(bad).most_common(2)}')
         t = ours.groupby('isin').agg(shares=('shares', 'sum'), value=('value_lakh', 'sum'), name=('name', 'first'))

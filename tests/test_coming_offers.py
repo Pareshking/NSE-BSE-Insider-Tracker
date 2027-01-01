@@ -216,3 +216,29 @@ def test_a_face_value_is_not_a_count_of_shares():
     reads, t, _, _ = _run(ann, {'u/0': TENDER})
     again = c.build(ann, reads.assign(shares=2.0), pd.Timestamp('2026-12-23'))
     assert t['shares'].notna().all() and again['shares'].isna().all()
+
+
+def test_what_the_blind_sample_found():
+    # 1 Jan 2027: every offer of 200 days read beside its filing
+    scan = 'Opening of the Issue today, June 29, 2026; Approving the floor price for the Issue, being X 1,547.18 per Equity Share ("Floor Price"), based on the pricing formula.'
+    assert c.read_qip(scan)['floor_price'] == 1547.18   # Manorama: the scan gives the rupee sign as X
+    tci = TENDER.replace('The Board has fixed Tuesday, December 29, 2026, as the record date for the purpose.', 'the Record Date for determining the entitlement and names of the equity shareholders who would be '
+                         'eligible to participate in the buyback shall be October 9, 2026.')
+    assert c.read_buyback(tci)['record_date'] == pd.Timestamp('2026-10-09')
+    up = ('Addendum to the Public Announcement of the Buyback. The price has been increased from ₹ 215 (Two Hundred Fifteen) per Equity Share to ₹ 240 per Equity Share. “OFFER TO BUYBACK UP TO 61,25,000 (SIXTY-ONE LAKHS) '
+          'FULLY PAID UP EQUITY SHARES OF JYOTHY LABS LIMITED OF FACE VALUE OF ₹ 1/- EACH (INDIAN RUPEE ONE ONLY) AT A PRICE OF ₹ 240 (TWO HUNDRED FORTY ONLY)')
+    r = c.read_buyback(up)
+    assert (r['says'], r['price'], r['shares']) == ('raised', 240, 6125000)
+    market = 'approved the Buyback of up to 22,15,256 equity shares through the open market route at a price of ₹ 478.50 per Equity Share, for an amount not exceeding ₹ 106 crore.'
+    m = c.read_buyback(market)
+    assert (m['route'], m['price'], m['max_price']) == ('market', None, 478.5)   # SIS: bought at the market's price, so this is the most it pays
+
+
+def test_the_exchanges_record_date_fills_what_no_letter_gave():
+    ann = _ann(('N', '2026-12-11T16:22:00', 'Buyback', 'x'))
+    reads, t, _, _ = _run(ann, {'u/0': VOTE})
+    assert pd.isna(t.at[0, 'record_date'])
+    lists = [None, pd.DataFrame({'symbol': ['N', 'N', 'M'], 'isin': ['x', 'x', 'y'], 'subject': ['Buy Back', 'Dividend', 'Buy Back'], 'record_date': ['2026-12-30', '2026-12-28', '2026-12-29'], 'ex_date': [None] * 3})]
+    t = c.build(ann, reads, '2026-12-28', lists=lists)
+    assert t.at[0, 'record_date'] == pd.Timestamp('2026-12-30') and t.at[0, 'last_day_to_buy'] == pd.Timestamp('2026-12-29') and t.at[0, 'state'] == 'coming'
+    assert t.attrs['record_dates'] == {'filled': ['N 2026-12-30'], 'changed': []}
