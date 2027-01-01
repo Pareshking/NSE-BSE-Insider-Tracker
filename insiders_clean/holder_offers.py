@@ -21,7 +21,7 @@ import pandas as pd
 from insiders_clean.coming import CUR, NUM, UNIT, _n, flat
 from insiders_clean.takeovers import _dates
 
-VERSION = 1
+VERSION = 2     # 2: a fixed price named after its figure with "i.e." (Tips Films): only filings of a delisting that gave the floor price alone are read again
 READ_COLUMNS = ['event_id', 'symbol', 'isin', 'company', 'broadcast_at', 'file_url', 'exchange', 'kind', 'stage', 'version', 'status', 'reason', 'price', 'price_is', 'pay_now', 'new', 'held', 'shares', 'amount',
                 'record_date', 'opens', 'sell_by', 'closes', 'result']
 COLUMNS = ['offer_id', 'kind', 'symbol', 'isin', 'company', 'state', 'announced_on', 'price', 'price_is', 'pay_now', 'new', 'held', 'shares', 'amount', 'record_date', 'last_day_to_buy', 'opens', 'sell_by', 'closes', 'allotted_on',
@@ -216,7 +216,7 @@ def _rights(t: str, stage: str, total=None) -> dict:
 
 
 NAMED = [('exit', r'exit price|final (?:exit |offer |delisting )?price|discovered price'), ('counter', r'counter[\s-]*offer price'), ('fixed', r'fixed (?:delisting |exit |offer )?price|fixed price (?:delisting|process)'), ('indicative', r'indicative (?:exit |offer |delisting )?price'), ('floor', r'floor price')]
-FIRST = rf'{CUR}\s*{NUM}[^;₹]{{0,110}}?\(\s*(?:the\s+|hereinafter[^)]{{0,30}})?[“"‘\']{{0,2}}'     # INR 400/- per Equity Share ("Fixed Delisting Price")
+FIRST = rf'{CUR}\s*{NUM}[^;₹]{{0,110}}?(?:\(\s*|\bi\.?\s?e\.?,?\s*)(?:the\s+|hereinafter[^)]{{0,30}})?[“"‘\']{{0,2}}'     # INR 400/- per Equity Share ("Fixed Delisting Price"), or "... per Equity Share, i.e., the fixed delisting price" (Tips Films, 7 Dec 2026)
 AT = rf'[^.₹]{{0,70}}?{CUR}\s*{NUM}'
 
 

@@ -45,7 +45,8 @@ def read_one(row: dict, download, text_of, total=None) -> dict:
 def run(ann: pd.DataFrame, old, today, download, text_of, totals: dict | None = None, buy_by=None, past: dict | None = None, listed: dict | None = None, sleep=time.sleep, minutes: float = 15, clock=time.monotonic) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     want = ho.wanted(ann, today, listed)
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
-    done = {e for e, r in have.items() if r.get('version') == ho.VERSION and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
+    fresh = lambda r: r.get('version') == ho.VERSION or (r.get('version') == 1 and not (r.get('kind') == 'delisting' and r.get('price_is') == 'floor'))  # noqa: E731
+    done = {e for e, r in have.items() if fresh(r) and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
     n = {'filings': len(want), 'offers': int(want['offer_id'].nunique()) if len(want) else 0, 'already_read': int(want['event_id'].isin(done).sum()) if len(want) else 0, 'read': 0, 'failed': 0, 'not_needed': 0, 'left_for_next_run': 0, 'refused': {}}
     of = want.groupby('offer_id')['event_id'].agg(list).to_dict() if len(want) else {}
     when = dict(zip(want['event_id'], want['broadcast_at'])) if len(want) else {}

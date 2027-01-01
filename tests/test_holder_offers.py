@@ -171,6 +171,8 @@ def test_successful_if_the_buyers_accept_is_not_done_and_failure_is():     # Nit
 def test_the_price_before_its_name():     # Tips Films, December 2026
     r = h.read('Delisting. The Floor Price certificate also certifies that INR 400/- (Indian Rupees Four Hundred only) per Equity Share ("Fixed Delisting Price") is offered. the floor price for the Delisting Offer is INR 338/- per Equity Share.', 'delisting', 'board')
     assert (r['price'], r['price_is']) == (400, 'fixed')
+    r = h.read('the floor price for the Delisting Offer is INR 338/- (Indian Rupees only) per Equity Share ("Floor Price"). It also certifies that INR 400/- (Indian Rupees Four Hundred only) per Equity Share, i.e., the fixed delisting price proposed by the Acquirers is 18.34% more than the Floor Price', 'delisting', 'board')
+    assert (r['price'], r['price_is']) == (400, 'fixed')
 
 
 def test_a_plan_whose_record_date_has_gone_by_is_no_plan():
