@@ -361,6 +361,14 @@ Insider trades (`insiders_clean/insider.py`):
   type, holding unchanged) is the copy of the NSE pledge of the same person and dates and takes its kind
   (`pledge_quantity_from_bse`). A block or bulk deal is a market trade. Promoter-group buys and sales of one size
   on one day are an inter-se transfer (`promoter_group_transfers_on_market`).
+- **Audit of 1 Jan 2027**: where the holdings before and after differ by exactly the shares filed, the trade is right and one odd word or
+  size does not hold it back: `mode_contradicts_side` and `value_over_25pct_of_mcap` are set only where the holdings do not confirm (35 trades,
+  about Rs 3,000 Cr, came back: LEAP India, Shankara, JSW Steel, 15 of HCL Technologies' owner). Two rows of ONE filing are two trades, never a
+  filing and its repeat (SRD, 16 Dec 2026), and a row that ends where a revision begins is a trade of its own (Super Spinning, 30 Dec 2026).
+  A prevAppId of another company's filing replaces nothing. A family's own trust is an owner, not a lender's trustee: one rule,
+  `sast.lender_name`, for the tables and every page. The depositories' record of an owner's sale is believed before the last quarter end only as
+  far as the owners' quarterly holding fell (`owners_now.depository_sales`), and a filing by a like name covers it only if it names at least
+  three quarters of the shares (`depository.covered`).
 - **The Government's stake sales** (24 Dec 2026): a market sale by a promoter named President of India, Government of ... or
   Governor of ... is read as an offer for sale, whatever mode the filing names: the way the Government sells listed stakes. Marked
   `government_offer_for_sale`, counted with company and value as `government_offers_for_sale`. Out of every insider total; the

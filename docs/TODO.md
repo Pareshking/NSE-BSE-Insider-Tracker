@@ -19,6 +19,25 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## The slow audit (owner, 1 Jan 2027: "one slow audit of our codes to find out issues")
+
+Five steps, all faults collected first and mended together. New features waited until it was done.
+
+- [x] 1. Our own tables against each other (`insiders_clean/cross_check.py`). Now runs every evening; the count is on the About page. Left open below.
+- [x] 2. Past days replayed (`scripts/replay_check.py`, `REPLAY` in Clean peek).
+- [x] 3. The rules and the pages read by checkers who had not written them, each finding measured on the real tables before anything was changed.
+- [x] 4. Nothing lost: every insider filing NSE listed since 11 Jul 2026 (3,301) is in the archive; all 7,182 trades in the files themselves set
+      beside the site (`AUDIT_FILINGS`). The stored answers of both exchanges against our tables (Raw coverage audit).
+- [x] 5. Blind sample against NSE's own files (`BLIND:SEED`, `scripts/blind_sample.py`): results 28 of 29 readable right, shareholding 15 of 15, new share issues 10 of 12.
+
+Left, with the reason:
+
+- [ ] Lock-in of a promoter's shares above 20% of the company is 6 months, not 18 (SEBI ICDR Reg 167): the filing does not say which shares are which, so 18 months is shown for all.
+- [ ] 89 dividends and splits stand on one exchange's list only; 14 rights issues on the action list have no terms of their own (Mahapexltd's year is typed wrong).
+- [ ] Board met, no result found: RNBDENIMS 5 Dec, BRNL 14 and 28 Nov, MUTHOOTMF 19 Nov, SANDHAR 16 Nov.
+- [ ] `announcement_reads` stops on 21 Oct: the model reader is parked; no main page reads it.
+- [ ] The blind sample once a month, with the other tables (deals, offers, funds).
+
 ## Same-day filings: data first, documents second (owner, 31 Dec 2026)
 
 Measured (`MACHINE_DATA` in Clean peek, `scripts/machine_data_peek.py`; 14 days to 30 Dec): of 313 stake readings, 142 stand as data in the
