@@ -301,7 +301,8 @@ class NseHistory:
                                      'csv': 'true'}, REFERER['bulk'],
                          raw_tag=(option or 'deals', {'from': a.isoformat(), 'to': b.isoformat()}))
         if not is_deals_csv(resp.content):
-            raise Stopped(f'not CSV from {DEALS_URL} ({resp.content[:60]!r})')
+            words = re.sub(r'\s+', ' ', re.sub(r'(?s)<(script|style).*?</\1>|<[^>]+>', ' ', resp.text)).strip()     # what the page says: a maintenance notice, an error
+            raise Stopped(f'not CSV from {DEALS_URL} (HTTP {resp.status_code}: {words[:200]!r})')
         return resp.content
 
 
