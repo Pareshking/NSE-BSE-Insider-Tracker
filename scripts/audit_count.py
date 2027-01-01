@@ -404,9 +404,10 @@ def lost(r2) -> int:
     """The stored answers of the exchanges whose rows are not in our archive: what they are, and whether the archive has them in another form."""
     import random
 
+    import clean_writer as cw
     import raw_coverage as rc
     pd.set_option('display.width', 230)
-    ro = rc.ReadOnly(r2)
+    ro = rc.ReadOnly(r2, cw.BUCKET)
     found = rc.discover(ro, {'nse', 'bse'})
     for src, ds in LOST:
         objs = next((v for k, v in found.items() if k[:2] == (src, ds)), None)
