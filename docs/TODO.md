@@ -39,6 +39,7 @@ Drawn at random and read from the exchange's or fund house's own file first, the
       price in a scan, the new size after a raised price. A market buyback's price shown as a fixed one (SIS) was noted as mended but was not: mended with the takeover build below.
 - [x] **Takeover offers, from the day they are announced** (owner, 1 Jan 2027, "after 8PM IST"; "merge it once the trial checks out"). NSE's list starts on the day an offer opens; the offer's own papers on BSE (NSE where BSE does
       not list the company; SEBI's newest 25 as a second copy) are now read after each announcement collection: `insiders_clean/takeovers.py`, `scripts/takeover_offers.py`, table `takeover_offers`. On Offers, Dates and company pages.
+      First full read checked on 1 Jan 2027: 71 offers, 18 older filings left for the next nightly run; Oseaspre's and 509917's are open to 12 Jan. An offer inside its planned days without an opening notice (Castrol India) is no longer said to have passed; a registration number typed into a name is not shown.
 - [ ] **Still not held, for the owner to decide:** about 35 rights issues on BSE only, and offers to leave the exchange before NSE lists them. Said on the Offers page.
 - [ ] 506981 (Blue Chip Tex) has no buyback price: the scan is unreadable there. Issue price of 8 closed QIPs not read (CGCL, AEGISLOG, INOXGREEN, ADANIENSOL, DIACABS, KIMS, CRAFTSMAN, MANORAMA); `qip` has it from NSE where listed.
 
