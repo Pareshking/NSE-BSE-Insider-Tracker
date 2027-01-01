@@ -84,10 +84,20 @@ def staged(ann: pd.DataFrame, today) -> pd.DataFrame:
     return a
 
 
-def wanted(ann: pd.DataFrame, today) -> pd.DataFrame:
-    """What to read: an offer still on, its newest papers first. Ended issues are not read: the exchanges' data has them."""
+FINISHED_DAYS = 95     # the Offers page lists new shares of the last 90 days
+
+
+def _listed(isin, day, listed: dict | None) -> bool:
+    return any(abs((pd.Timestamp(d) - day).days) <= 40 for d in (listed or {}).get(isin, ()))
+
+
+def wanted(ann: pd.DataFrame, today, listed: dict | None = None) -> pd.DataFrame:
+    """What to read: an offer still on, its newest papers first. A rights issue that has ended is read only where the exchanges' own lists do not have it
+    (`listed`: ISIN -> allotment days): NSE's leaves out its small-company market."""
     a, today = staged(ann, today), pd.Timestamp(today).normalize()
-    a = a[a['ended'].isna() & a['file_url'].notna()]
+    late = a['kind'].eq('rights') & a['stage'].isin(('letter', 'notice', 'terms', 'extended')) & (a['broadcast_at'] < a['ended']) & (a['ended'] > today - pd.Timedelta(days=FINISHED_DAYS))
+    late &= ~pd.Series([pd.notna(e) and _listed(i, e, listed) for i, e in zip(a['isin'], a['ended'])], index=a.index, dtype=bool)
+    a = a[(a['ended'].isna() | late) & a['file_url'].notna()]
     last = a.groupby('offer_id')['broadcast_at'].transform('max')
     a = a[(a['kind'].eq('delisting') & (last > today - pd.DateOffset(months=EXIT_MONTHS))) | (last > today - pd.Timedelta(days=QUIET_DAYS))]
     a = a[pd.Series([s in READ[k] for k, s in zip(a['kind'], a['stage'])], index=a.index, dtype=bool)]
@@ -249,8 +259,8 @@ DATES = ('announced_on', 'record_date', 'last_day_to_buy', 'opens', 'sell_by', '
 NUMBERS = ('price', 'pay_now', 'new', 'held', 'shares', 'amount')
 
 
-def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None, past: dict | None = None) -> pd.DataFrame:
-    """A row an offer. `state`, rights: 'planned' (no terms yet), 'terms' (price or ratio known, not open), 'open', 'closed', 'dropped'; delisting: 'planned', 'dates_set', 'open', 'closed' (bids in, the buyers' answer not), 'succeeded', 'exit' (delisted or
+def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None, past: dict | None = None, listed: dict | None = None) -> pd.DataFrame:
+    """A row an offer. `state`, rights: 'planned' (no terms yet), 'terms' (price or ratio known, not open), 'open', 'closed', 'finished' (new shares allotted, not on the exchanges' lists); delisting: 'planned', 'dates_set', 'open', 'closed' (bids in, the buyers' answer not), 'succeeded', 'exit' (delisted or
     about to be, and the buyer still pays the exit price), 'failed', 'dropped'. The newest paper that gives a figure wins.
     `past`: ISIN -> record dates of rights issues on the exchanges' lists: a plan whose record date has gone by is no plan, even where its letter was not among the filings."""
     a, today = staged(ann, today), pd.Timestamp(today).normalize()
@@ -293,8 +303,12 @@ def build(ann: pd.DataFrame, reads: pd.DataFrame, today, buy_by=None, past: dict
         o, e = cur.get('opens'), cur.get('closes')
         gone = 'withdrawn' in said and g[-1]['ended'] == g[-1]['ended']
         if kind == 'rights':
-            if gone or g[-1]['ended'] == g[-1]['ended']:
-                continue                                   # allotted or dropped: the exchanges' own lists have the finished ones
+            end = g[-1]['ended']
+            if gone or (end == end and (not _has(cur.get('price')) or end < today - pd.Timedelta(days=FINISHED_DAYS) or _listed(cur['isin'], end, listed))):
+                continue                                   # dropped, or allotted and on the exchanges' own lists
+            if end == end:
+                out.append({**cur, 'state': 'finished', 'allotted_on': end, 'reason': None})
+                continue
             if _has(e) and pd.Timestamp(e) < today - pd.Timedelta(days=CLOSED_DAYS):
                 continue
             if _has(e) and pd.Timestamp(e) < today:

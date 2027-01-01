@@ -18,7 +18,7 @@ from insiders_clean import plain_words as w
 from insiders_clean.holder_offers import COLUMNS
 
 num, esc = c.num, p.esc
-RIGHTS = 'New shares offered to people who already hold, in step with what they hold. Each old share is worth a little less afterwards, so doing nothing costs you: apply, or sell the right in your broker’s app.'
+RIGHTS = 'New shares offered to people who already hold. When they are cheaper than the market, each old share loses a little, so doing nothing costs you: apply, or sell the right in your broker’s app.'
 LEAVING = 'The owners buy out the other holders and the share stops trading. Early on, the price shown is only the lowest allowed: the final one is set by the bids, and the offer can fail.'
 AFTER = 'The share no longer trades. This is the last way out at a known price.'
 SHUT = 45     # a closed rights issue is shown until its new shares are in, this many days at most

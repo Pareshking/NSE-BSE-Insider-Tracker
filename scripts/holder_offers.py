@@ -41,8 +41,8 @@ def read_one(row: dict, download, text_of, total=None) -> dict:
     return {**base, 'status': 'ok', 'reason': None, **{k: v for k, v in ho.read(both_orders(data, text, notes), row['kind'], row['stage'], total).items() if k in ho.READ_COLUMNS}}
 
 
-def run(ann: pd.DataFrame, old, today, download, text_of, totals: dict | None = None, buy_by=None, past: dict | None = None, sleep=time.sleep, minutes: float = 15, clock=time.monotonic) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    want = ho.wanted(ann, today)
+def run(ann: pd.DataFrame, old, today, download, text_of, totals: dict | None = None, buy_by=None, past: dict | None = None, listed: dict | None = None, sleep=time.sleep, minutes: float = 15, clock=time.monotonic) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    want = ho.wanted(ann, today, listed)
     have = {r['event_id']: r for r in old.to_dict('records')} if old is not None and len(old) else {}
     done = {e for e, r in have.items() if r.get('version') == ho.VERSION and (r['status'] != 'failed' or (r.get('tries') or 0) >= MAX_TRIES)}
     n = {'filings': len(want), 'offers': int(want['offer_id'].nunique()) if len(want) else 0, 'already_read': int(want['event_id'].isin(done).sum()) if len(want) else 0, 'read': 0, 'failed': 0, 'not_needed': 0, 'left_for_next_run': 0, 'refused': {}}
@@ -81,13 +81,13 @@ def run(ann: pd.DataFrame, old, today, download, text_of, totals: dict | None = 
         reads[c] = pd.to_datetime(reads[c], errors='coerce')
     for c in ho.NUMBERS:
         reads[c] = pd.to_numeric(reads[c], errors='coerce')
-    table = ho.build(ann, reads, today, buy_by, past)
+    table = ho.build(ann, reads, today, buy_by, past, listed)
     n['states'] = {f'{k} {s}': int(v) for (k, s), v in table.groupby(['kind', 'state']).size().items()} if len(table) else {}
     return reads, table, n
 
 
 def inputs(r2, today) -> tuple:
-    """(the filings, shares in all by ISIN, the last-day-to-buy rule with the exchange's holidays, the finished issues, record dates by ISIN)."""
+    """(the filings, shares in all by ISIN, the last-day-to-buy rule with the exchange's holidays, the finished issues, record dates by ISIN, allotment days on the exchanges' lists)."""
     from clean_writer import CALENDAR_KEY, get, read_parquet
     from takeover_offers import announcements
     sec = read_parquet(r2, 'clean/current/securities.parquet')
@@ -100,13 +100,17 @@ def inputs(r2, today) -> tuple:
         if h is not None and {'isin', 'quarter_end', 'total_shares'} <= set(h):
             totals.update(h.sort_values('quarter_end').dropna(subset=['total_shares']).groupby('isin')['total_shares'].last().to_dict())
     past = ho.finished(read_parquet(r2, 'archive/bse_events/rights_terms/all.parquet'), sec, read_parquet(r2, 'clean/current/rights.parquet'), today)
-    gone = {}
+    gone, listed = {}, {}
+    for x, d in ((past, 'allotted_on'), (read_parquet(r2, 'clean/current/rights.parquet'), 'allotment_date')):
+        for i, day in zip(x['isin'], pd.to_datetime(x[d], errors='coerce')) if x is not None and d in x else ():
+            if pd.notna(day):
+                listed.setdefault(i, []).append(day)
     for t in ('actions', 'bse_actions'):
         a = read_parquet(r2, f'clean/current/{t}.parquet')
         if a is not None and {'isin', 'purpose', 'ex_date'} <= set(a):
             for i, d in a.loc[a['purpose'].eq('rights') & a['isin'].notna(), ['isin', 'ex_date']].assign(ex_date=lambda x: pd.to_datetime(x['ex_date'], errors='coerce')).dropna().itertuples(index=False):
                 gone.setdefault(i, []).append(d)
-    return ann, totals, lambda day: last_buying_day(day, closed), past, gone
+    return ann, totals, lambda day: last_buying_day(day, closed), past, gone, listed
 
 
 def show(table: pd.DataFrame) -> str:
@@ -119,8 +123,8 @@ def main() -> int:
     from clean_writer import put, put_parquet, read_parquet
     from r2_writer import r2_client
     r2, today = r2_client(), datetime.now(IST).date()
-    ann, totals, buy_by, past, gone = inputs(r2, today)
-    reads, table, n = run(ann, read_parquet(r2, READS_KEY), today, download, text_of, totals, buy_by, gone, minutes=float(os.environ.get('HOLDER_MINUTES') or 15))
+    ann, totals, buy_by, past, gone, listed = inputs(r2, today)
+    reads, table, n = run(ann, read_parquet(r2, READS_KEY), today, download, text_of, totals, buy_by, gone, listed, minutes=float(os.environ.get('HOLDER_MINUTES') or 15))
     n['finished'] = len(past)
     put_parquet(r2, READS_KEY, reads)
     put_parquet(r2, CLEAN_KEY, ho.shaped(pd.concat([x for x in (table, past) if len(x)], ignore_index=True)) if len(table) or len(past) else table)

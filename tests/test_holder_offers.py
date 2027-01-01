@@ -89,8 +89,10 @@ def test_a_rights_issue_from_its_plan_to_its_last_day():
 
 def test_an_allotted_issue_is_over_and_the_next_one_is_new():
     a = ann(*RUN[:2], ('GOLF', 'Allotment of rights equity shares', '2027-01-22T10:00:00'), ('GOLF', 'Board approves rights issue', '2027-06-01T10:00:00'))
-    x = go(a.iloc[:3], '2027-01-25', {'0': '', '1': LETTER})[1]     # over: nothing is asked for
-    assert not len(x)
+    reads, x, _, _ = go(a.iloc[:3], '2027-01-25', {'0': '', '1': LETTER})
+    assert (x['state'].iloc[0], x['allotted_on'].iloc[0], x['price'].iloc[0]) == ('finished', D('2027-01-22'), 5.25)
+    for listed in ({'INEGOLF': [D('2027-01-22')]}, {}):      # on the exchanges' own list: not twice, and nothing is asked for
+        assert len(h.wanted(a.iloc[:3], '2027-01-25', listed)) == (0 if listed else 1) and len(h.build(a.iloc[:3], reads, '2027-01-25', listed=listed)) == (0 if listed else 1)
     x = go(a, '2027-06-02', {'3': 'The board approved a rights issue.'})[1]
     assert list(x['state']) == ['planned'] and x['announced_on'].iloc[0] == D('2027-06-01')
 
