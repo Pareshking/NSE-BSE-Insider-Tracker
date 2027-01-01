@@ -885,6 +885,26 @@ def traded_days(r2, months: list[str]) -> pd.DataFrame:
     return pd.concat(parts).groupby(level=0).agg({'first': 'min', 'last': 'max'}) if parts else pd.DataFrame(columns=['first', 'last'], dtype='datetime64[ns]')
 
 
+def partly_paid(r2) -> tuple[pd.DataFrame, set]:
+    """(the scheme rows of every partly paid share filed, {(house, month)} with lines stored), from archive/mf_lines. Only the columns needed
+    are read from each file."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pyarrow.parquet as pq
+    from clean_writer import get, list_keys
+    keys = [k for k in list_keys(r2, LINES_ARCHIVE) if k.endswith('.parquet')]
+    need = ['amc', 'month', 'scheme', 'isin', 'name', 'row_type', 'quantity', 'value_lakh', 'blob_sha256']
+
+    def one(k):
+        d = pq.read_table(io.BytesIO(get(r2, k)), columns=need, use_threads=False).to_pandas()
+        return d[d['isin'].fillna('').astype(str).str.match(mf_holdings.PARTLY_PAID)]
+    with ThreadPoolExecutor(8) as pool:
+        got = [d for d in pool.map(one, keys) if len(d)]
+    lines = pd.concat(got, ignore_index=True) if got else None
+    return (mf_holdings.partly_paid_rows(lines, {x.key: x.name for x in HOUSES}),
+            {(k.rsplit('/', 1)[1][:-len('.parquet')], k.rsplit('/', 2)[1][len('month='):]) for k in keys})
+
+
 def rebuild(r2) -> dict:
     """The clean tables from every archived month."""
     from clean_writer import list_keys, put_parquet, read_parquet
@@ -899,6 +919,8 @@ def rebuild(r2) -> dict:
     sc, hg = _concat(r2, SCHEME_ARCHIVE), _concat(r2, HEDGE_ARCHIVE)
     read = {(k.rsplit('/', 1)[1][:-len('.parquet')], k.rsplit('/', 2)[1][len('month='):])
             for k in list_keys(r2, HEDGE_ARCHIVE) if k.endswith('.parquet')}
+    h, sc, partly = mf_holdings.add_partly_paid(h, sc if len(sc) else None, *partly_paid(r2))
+    sc = sc if sc is not None else pd.DataFrame()
     netted, unread = mf_holdings.hedge_houses(h, read)
     net_only = mf_holdings.net_only_houses(sc, unread)       # months archived net of futures whose files are not stored (UTI, Tata)
     netted |= net_only
@@ -1003,7 +1025,7 @@ def rebuild(r2) -> dict:
                   'not_matched_by_month': hg[hg['isin'].isna()].groupby('month').size().to_dict()}
     return {'months': months, 'houses_by_month': h.groupby('month')['amc'].nunique().to_dict(), 'change_rows': int(len(chg)),
             'coverage': cov, 'schemes': sch,
-            'entries_exits': {f'{m} {s} {why or "listed"}': int(n) for (m, s, why), n in moves.groupby(['month', 'side', 'left_out']).size().items()} if len(moves) else {}, 'hedges': hedged, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'filed_under_the_old_isin': misfiled, 'not_yet_traded': {m: sorted(x) for m, x in untraded.items() if x}, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
+            'entries_exits': {f'{m} {s} {why or "listed"}': int(n) for (m, s, why), n in moves.groupby(['month', 'side', 'left_out']).size().items()} if len(moves) else {}, 'hedges': hedged, 'partly_paid': partly, 'actions_left_out': not_moved, 'long_short_moved': sorted(moved), 'carried': carried, 'carried_demerged': demerged, 'filed_under_the_old_isin': misfiled, 'not_yet_traded': {m: sorted(x) for m, x in untraded.items() if x}, 'not_carried': not_carried, 'swaps': pd.concat(swaps.values(), ignore_index=True).to_dict('records') if swaps else [], 'hedge_months_as_filed': sorted(gaps),
             'unread': {'companies': int(len(unread)), **(unread['flag'].replace('', 'seen').value_counts().to_dict() if len(unread) else {})}}
 
 

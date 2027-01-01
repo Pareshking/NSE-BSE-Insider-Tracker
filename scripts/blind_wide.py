@@ -282,27 +282,18 @@ def funds(r2, seed: int) -> int:
 
 
 def partly(r2, _seed: int) -> int:
-    """Partly paid shares (IN9...) the houses filed, by company and month, from every stored line, and the same company's ordinary shares beside them."""
-    from clean_writer import list_keys, read_parquet
+    """Partly paid shares (IN9...) the houses filed, by company and month, beside the same company's ordinary shares in the house archive."""
+    import mf_portfolios as mp
     from insiders_clean import mf_holdings as mh
-    keys = [k for k in list_keys(r2, 'archive/mf_lines/') if k.endswith('.parquet')]
-
-    def one(k):
-        d = read_parquet(r2, k)
-        if d is None or not len(d):
-            return None
-        d = d[d['isin'].fillna('').astype(str).str.match(r'IN9.{4}01') & d['row_type'].eq('holding') & d['quantity'].notna()]
-        return d.assign(month=k.split('month=')[1][:7], amc=k.rsplit('/', 1)[1][:-8]) if len(d) else None
-    with ThreadPoolExecutor(16) as pool:
-        x = pd.concat([d for d in pool.map(one, keys) if d is not None], ignore_index=True)
-    x['arb'] = mh.is_arbitrage(x['scheme'])
-    print(len(keys), 'house-months of lines;', len(x), 'partly paid lines; columns', list(x.columns))
-    x['in_arbitrage'] = x['quantity'].where(x['arb'], 0)
-    g = x.groupby(['isin', 'month']).agg(houses=('amc', 'nunique'), lines=('quantity', 'size'), shares=('quantity', 'sum'), in_arbitrage=('in_arbitrage', 'sum'), crore=('value_lakh', lambda v: v.sum() / 100), name=('name', 'first')).reset_index()
-    hs = pd.concat([read_parquet(r2, k) for k in list_keys(r2, 'archive/mf_holdings/') if k.endswith('.parquet')], ignore_index=True)
-    o = hs[hs['isin'].str[3:7].isin(x['isin'].str[3:7].unique())].assign(issuer=lambda d: d['isin'].str[3:7]).groupby(['issuer', 'month']).agg(ordinary=('shares', 'sum'), ord_crore=('value_lakh', lambda v: v.sum() / 100)).reset_index()
-    g = g.assign(issuer=g['isin'].str[3:7]).merge(o, on=['issuer', 'month'], how='left').drop(columns='issuer')
-    print(g.assign(name=g['name'].astype(str).str[:26]).round(1).to_string(index=False))
+    x, read = mp.partly_paid(r2)
+    hs = mp._concat(r2, mp.ARCHIVE)
+    x['in_arbitrage'] = x['shares'].where(mh.is_arbitrage(x['scheme']), 0)
+    g = x.groupby(['issuer', 'month']).agg(houses=('amc', 'nunique'), schemes=('scheme_key', 'size'), shares=('shares', 'sum'), in_arbitrage=('in_arbitrage', 'sum'), crore=('value_lakh', lambda v: v.sum() / 100)).reset_index()
+    o = hs.assign(issuer=hs['isin'].str[3:7]).groupby(['issuer', 'month']).agg(name=('name', 'first'), ordinary=('shares', 'sum'), ord_crore=('value_lakh', lambda v: v.sum() / 100)).reset_index()
+    print(len(read), 'house-months of lines,', len(set(zip(hs['amc'], hs['month']))), 'archived')
+    print(g.merge(o, on=['issuer', 'month'], how='left').assign(name=lambda d: d['name'].astype(str).str[:26]).round(1).to_string(index=False))
+    h, _, rep = mh.add_partly_paid(hs, mp._concat(r2, mp.SCHEME_ARCHIVE), x, read)
+    print(len(hs), '->', len(h), 'house rows;', {k: v for k, v in rep.items() if k != 'added'}, 'shares added', round(h['shares'].sum() - hs['shares'].sum()))
     return 0
 
 
