@@ -17,6 +17,9 @@ num = week.num
 AHEAD = 30
 
 
+OLD_PRICE_DAYS = 8
+
+
 def ready():
     ctx = load()
     return ctx if need_data(ctx) and ctx.ref is not None else None
@@ -51,6 +54,12 @@ def href(ctx, isin, sym=None) -> str:
 
 def close(ctx, isin):
     return num((facts.shared(ctx)['px'].get(isin) or {}).get('latest_close'))
+
+
+def old_price(ctx, isin) -> str:
+    """', last traded 3 Nov' where the price is from more than a week before our last day: a suspended share has no price now."""
+    d = pd.to_datetime((facts.shared(ctx)['px'].get(isin) or {}).get('last_date'), errors='coerce')
+    return f', last traded {w.day(d)}' if pd.notna(d) and (pd.Timestamp(ctx.ref) - d).days > OLD_PRICE_DAYS else ''
 
 
 def mcap(ctx, isin):

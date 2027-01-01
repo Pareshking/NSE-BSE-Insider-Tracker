@@ -144,6 +144,9 @@ jobs:
         run: |
           command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils)
           python -u scripts/same_day_filings.py --nse-minutes 25 --bse-minutes 40 ${LAYOUTS:+--layouts "$LAYOUTS"}
+      - name: Set our own tables side by side (every place where two of them disagree)
+        if: always() && matrix.from == '' && !inputs.layouts
+        run: python -u scripts/cross_check_run.py
 
   # The nightly watchdog (scripts/nightly_watchdog.py), also run here as this workflow's last job (8 Dec 2026). Its
   # own cron is hours late or dropped like every schedule in this repo, and its `workflow_run` trigger fires only

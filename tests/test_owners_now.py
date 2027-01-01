@@ -27,10 +27,19 @@ def test_a_sale_the_owner_also_filed_is_not_told_twice():
     assert o.sales(d, t, REF) == {}
 
 
-def test_the_depository_speaks_only_where_the_other_two_are_silent():
-    dep = pd.DataFrame([{'isin': i, 'is_promoter': True, 'side': 'SELL', 'route': r, 'trade_date': '2026-12-02', 'pct_of_company': 2.0} for i, r in (('A', 'market'), ('B', 'market'), ('C', 'off_market'))])
-    assert set(o.depository_sales(dep, None, pd.DataFrame([deal('B', 'x', 'SELL', 2.0, 1e9)]), REF)) == {'A'}
-    assert w.owner_said({'owner_sold': o.depository_sales(dep, None, None, REF)['A']}) == 'An owner sold 2.0% of the company on the market in 12 months, last on 2 Dec.'
+def test_the_depository_speaks_where_the_owners_holding_fell_and_the_other_two_say_less():
+    dep = pd.DataFrame([{'isin': i, 'is_promoter': True, 'side': s, 'route': r, 'trade_date': '2026-08-02', 'pct_of_company': p} for i, s, r, p in (
+        ('FELL', 'SELL', 'market', 2.0), ('TOLD', 'SELL', 'market', 2.0), ('GIFT', 'SELL', 'off_market', 2.0), ('SAME', 'SELL', 'market', 15.2), ('BACK', 'SELL', 'market', 2.0), ('BACK', 'BUY', 'market', 2.0),
+        ('BIG', 'SELL', 'market', 20.0), ('LATE', 'SELL', 'market', 0.0))] + [{'isin': 'LATE', 'is_promoter': True, 'side': 'SELL', 'route': 'market', 'trade_date': '2026-12-02', 'pct_of_company': 4.0}])
+    sh = pd.DataFrame([{'isin': i, 'quarter_end': q, 'promoter_holding_pct': v} for i, a, b in (('FELL', 50, 48), ('TOLD', 50, 48), ('GIFT', 50, 48), ('SAME', 60.4, 60.4), ('BACK', 50, 50), ('BIG', 26.5, 5.3), ('LATE', 50, 50))
+                       for q, v in (('2026-06-30', a), ('2026-09-30', b))])
+    deals = pd.DataFrame([deal('TOLD', 'x', 'SELL', 2.0, 1e9), deal('BIG', 'x', 'SELL', 1.1, 1e9)])
+    got = o.depository_sales(dep, None, deals, REF, shareholding=sh)
+    # Sanofi India: 15.2% "sold" and the owners held 60.40% before and after. SEPC: 1.1% was filed, 20% had gone
+    assert set(got) == {'FELL', 'BIG', 'LATE'}
+    assert got['FELL']['sure'] and round(got['BIG']['pct'], 1) == 20 and not got['LATE']['sure']
+    assert w.owner_said({'owner_sold': got['FELL']}) == 'An owner sold 2.0% of the company on the market in 12 months, last on 2 Aug.'
+    assert 'is not known until the next quarter' in w.owner_said({'owner_sold': got['LATE']})
 
 
 def ev(isin, kind, day, n, pub='2026-12-15', what='Pledge', who='p'):

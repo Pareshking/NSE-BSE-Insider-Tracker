@@ -1194,7 +1194,7 @@ def company_tables(ctx, isin: str | None, sym: str, days: int = 365, rng: dates.
     sa = ctx.sast
     srows, inter, tiny = [], 0, 0
     if sa is not None and not sa.empty and 'symbol' in sa:
-        sa = sa[sa['symbol'].astype(str).str.upper() == sym]
+        sa = sa[(sa['isin'].eq(isin) | sa['isin'].isna() & sa['symbol'].astype(str).str.upper().eq(sym)) if isin and 'isin' in sa else sa['symbol'].astype(str).str.upper().eq(sym)]
         sa = sa.assign(_f=pd.to_datetime(sa['broadcast_ts'], errors='coerce', format='mixed'))
         sa = sa[rng.mask(sa['_f'])]
         if not sa.empty:

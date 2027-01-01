@@ -257,7 +257,7 @@ def _funds(_ctx, ref_key: str) -> dict:
     for k, r in enumerate(buys.to_dict('records')):
         rows.append(row(r, 'buy', k < 25))
     rows += [row(r, 'sell', False) for r in sells.to_dict('records')]
-    rows += [row(r, 'new') for r in ls['new'].head(200).to_dict('records')] + [row(r, 'exit') for r in ls['exits'].head(200).to_dict('records')]
+    rows += [row(r, 'new') for r in ls['new'].to_dict('records')] + [row(r, 'exit') for r in ls['exits'].to_dict('records')]
     said = sum(bool(x['b']) for x in rows[:10] if x['tag'] == 'buy')
     ms = sorted(ch['month'].unique())
     val = fl.house_rows(ch, stock, [m], None, True)

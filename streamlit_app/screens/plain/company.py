@@ -24,7 +24,9 @@ Q = lambda d: f'{pd.Timestamp(d):%b %y}'  # noqa: E731
 
 def _top(ctx, f: dict) -> str:
     size = ' '.join(x for x in ((f'{w.rupees(f["mcap"])}.' if f.get('mcap') else 'Size not known.'), (f'{f["industry"]}.' if f.get('industry') else '')) if x)
-    body = f'<div class="l1 xl"><h1>{p.esc(f["name"])}</h1><b class="n" style="font-size: 26px">{w.rs(f.get("close"))}</b></div><p class="as">{p.esc(size)}</p><p class="big-say">{p.esc(w.say(f))}</p>'
+    old = c.old_price(ctx, f['isin'])
+    old = f' The price is old{old}.' if old else ''
+    body = f'<div class="l1 xl"><h1>{p.esc(f["name"])}</h1><b class="n" style="font-size: 26px">{w.rs(f.get("close"))}</b></div><p class="as">{p.esc(size + old)}</p><p class="big-say">{p.esc(w.say(f))}</p>'
     if f.get('money') and paid(f):
         body += paid(f)
     elif f.get('locks') and c.num(f['locks'][0].get('pct')):
@@ -185,11 +187,11 @@ def _filings(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
     return x
 
 
-def _raises(ctx, sym) -> dict:
+def _raises(ctx, sym, isin=None) -> dict:
     out = {}
     for label, recs, build in (('Shares to chosen buyers', ctx.preferential, issue_rows), ('Rights issue', ctx.rights, rights_rows), ('Shares to institutions', store.table('qip'), qip_rows)):
         if recs is not None and not recs.empty and 'symbol' in recs:
-            x = recs[recs['symbol'].astype(str).str.upper() == sym]
+            x = old.of_company(recs, sym, isin)
             if len(x):
                 out[label] = build(x, ctx.prices)
                 if label == 'Shares to institutions':
@@ -221,7 +223,7 @@ def render():
                 mine.button(f['symbol'])
         with right:
             p.show(_case(f) + _price(ctx, f, e) + _business(ctx, isin) + _owners(ctx, f, sh, e) + _holders(isin, sym, ctx.prices) + _members(isin, sym) + _funds(f, isin, sh, sym) + _years(ctx, isin, e))
-            x = _filings(ctx, sym, t, d, _raises(ctx, sym), isin)
+            x = _filings(ctx, sym, t, d, _raises(ctx, sym, isin), isin)
             p.show(p.h2('Every filing', f'{int((x["tag"] == "all").sum()) if len(x) else 0:,} in our files, newest first.'))
             p.listing(f'co_{isin}', [('All', 'all', 'Staff trades, gifts and transfers are under Staff'), ('Owners', 'own', 'Owners, directors and senior officers'), ('Big deals', 'deal', 'Large deals and stake changes'), ('Results', 'res', ''),
                                      ('Company', 'co', 'New shares, payouts and meetings'), ('Staff', 'staff', 'Staff trades, gifts and transfers')], x, 'Find a name in these filings', first=6, csv=f'{sym.lower()}-filings')

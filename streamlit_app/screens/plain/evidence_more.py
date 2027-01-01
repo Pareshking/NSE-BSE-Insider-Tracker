@@ -17,7 +17,7 @@ from ui import plain as p
 from ui.theme import C
 
 from insiders_clean import plain_words as w
-from insiders_clean.coming import HAND_IN_DAYS
+from insiders_clean.coming import COLUMNS as COMING_COLUMNS, hand_in_end
 
 num, esc = c.num, p.esc
 CR = 1e7
@@ -220,7 +220,7 @@ def _offers(_ctx, ref_key: str) -> dict:
             nm = c.name(ctx, r.get('isin'), r.get('company'))
             days = [d for d in rec.get(r.get('isin')) or rec.get(str(r.get('symbol')).upper(), []) if pd.notna(r['_o']) and d <= r['_o'] and (r['_o'] - d).days <= 60]
             late = bool(days) and r.get('offer_type') == 'buyback'
-            x = {'isin': r.get('isin'), 'sym': r.get('symbol'), 'name': nm, 'right': w.rs(offer) if offer else 'no price', 'a': kind + (', lowest price' if floor else '') + (f', now {w.rs(now)}' if now else ''), 'b': f'{"closes" if on else "closed"} {w.day(r["_c"])}', 'href': c.href(ctx, r.get('isin'), r.get('symbol')), 'date': r['_c'],
+            x = {'isin': r.get('isin'), 'sym': r.get('symbol'), 'name': nm, 'right': w.rs(offer) if offer else 'no price', 'a': kind + (', lowest price' if floor else '') + (f', now {w.rs(now)}{c.old_price(ctx, r.get("isin"))}' if now else ''), 'b': f'{"closes" if on else "closed"} {w.day(r["_c"])}', 'href': c.href(ctx, r.get('isin'), r.get('symbol')), 'date': r['_c'],
                  'Company': r.get('company'), 'Kind': kind, 'Offer price': offer, 'Price now': now, 'Offer above price now, %': prem, 'Share of tenders accepted, %': took * 100 if took else None, 'Closes': w.day(r['_c'], True), 'open': on, 'late': late, 'prem': prem}
             rows.append({**x, 'tag': 'open' if on else 'closed'})
             if on:
@@ -257,7 +257,7 @@ def _hand_in_dates(ref) -> tuple[dict, set]:
         b = bb[bb['route'].eq('tender offer') & bb['isin'].notna()].assign(_o=lambda d: pd.to_datetime(d['offer_open'], errors='coerce'), _c=lambda d: pd.to_datetime(d['offer_close'], errors='coerce'))
         got = {r['isin']: (r['_o'].normalize(), r['_c'].normalize()) for r in b.dropna(subset=['_o', '_c']).sort_values('_o').to_dict('records')}
     if len(t) and {'isin', 'offer_type', 'offer_close'} <= set(t):
-        listed = set(t.loc[t['offer_type'].eq('buyback') & (pd.to_datetime(t['offer_close'], errors='coerce') >= ref - pd.Timedelta(days=HAND_IN_DAYS)), 'isin'].dropna())
+        listed = set(t.loc[t['offer_type'].eq('buyback') & (pd.to_datetime(t['offer_close'], errors='coerce') >= ref - pd.Timedelta(days=14)), 'isin'].dropna())
     return got, listed
 
 
@@ -268,8 +268,8 @@ def _coming(_ctx, ref_key: str) -> dict:
     ctx, ref = _ctx, looking_from(_ctx)
     x = store.table('coming_offers')
     out = {'soon': [], 'hand': [], 'buying': [], 'sale': [], 'can': 0, 'wait': 0, 'now': 0}
-    if not len(x):
-        return out
+    if 'record_date' not in x:     # the table did not load: the offers known from their own dates, or from NSE's clearance, are still shown
+        x = pd.DataFrame(columns=COMING_COLUMNS)
     q = store.table('qip')
     q = q[q['stage'].eq('listing')].assign(_a=pd.to_datetime(q['allotment_date'], errors='coerce')).sort_values('_a') if len(q) else q
     x = x.assign(_r=pd.to_datetime(x['record_date'], errors='coerce'), _l=pd.to_datetime(x['last_day_to_buy'], errors='coerce'), _o=pd.to_datetime(x['announced_on'], errors='coerce'))
@@ -288,8 +288,8 @@ def _coming(_ctx, ref_key: str) -> dict:
             floor, old = num(r['floor_price']), q[q['isin'].eq(i)] if len(q) else q
             paid, when = (num(old['issue_price'].iloc[-1]), old['_a'].iloc[-1]) if len(old) else (None, None)
             last = f'The last buyers paid {w.rs(paid)} on {w.day(when)}' if paid else ''
-            det = [('Opened', w.day(r['_o']))] + ([('Lowest price', w.rs(floor) + (f', and up to {r["max_discount"]:.0f}% less if the company chooses' if num(r['max_discount']) else ''))] if floor else []) + ([('Last time', last)] if last else []) + ([('Price now', w.rs(now))] if now else [])
-            out['sale'].append({**base, 'right': f'from {w.rs(floor)}' if floor else 'price not read', 'a': f'Price now {w.rs(now)}' if now else '', 'b': f'opened {w.day(r["_o"])}', 'last': last, 'det': p.grid(det) + file + go, 'floor': floor, 'now': now, 'paid': paid, 'date': r['_o'], 'Company': r['company']})
+            det = [('Opened', w.day(r['_o']))] + ([('Lowest price', w.rs(floor) + (f', and up to {r["max_discount"]:.0f}% less if the company chooses' if num(r['max_discount']) else ''))] if floor else []) + ([('Last time', last)] if last else []) + ([('Price now', w.rs(now) + c.old_price(ctx, i))] if now else [])
+            out['sale'].append({**base, 'right': f'from {w.rs(floor)}' if floor else 'price not read', 'a': f'Price now {w.rs(now)}{c.old_price(ctx, i)}' if now else '', 'b': f'opened {w.day(r["_o"])}', 'last': last, 'det': p.grid(det) + file + go, 'floor': floor, 'now': now, 'paid': paid, 'date': r['_o'], 'Company': r['company']})
             continue
         if r['kind'] != 'buyback' or r['state'] not in ('coming', 'buying', 'hand_in'):
             continue
@@ -299,7 +299,7 @@ def _coming(_ctx, ref_key: str) -> dict:
         first, last_ = dates.get(i, (None, None)) if hand else (None, None)
         if first is not None and pd.notna(r['_r']) and first < r['_r']:   # the dates of an earlier buyback of the same company
             first, last_ = None, None
-        if hand and (i in listed or (last_ is not None and last_ < ref) or (first is None and r['state'] != 'hand_in' and pd.notna(r['_r']) and (ref - r['_r']).days > HAND_IN_DAYS)):
+        if hand and (i in listed or (last_ is not None and last_ < ref) or (first is None and r['state'] != 'hand_in' and pd.notna(r['_r']) and ref > hand_in_end(r['_r']))):
             continue   # NSE's own list has it, under "Open now" or "Closed offers", or its last day has passed
         off = (now / price - 1) * 100 if price and now else None   # today's price against the offer
         late = pd.notna(r['_l']) and r['_l'] < ref
@@ -309,7 +309,7 @@ def _coming(_ctx, ref_key: str) -> dict:
         det = [('Record date', w.day(r['_r']) if pd.notna(r['_r']) else 'Not set yet' + (', the shareholders vote first' if vote else ''))] if not market else [('Highest price', (w.rs(price) + ', it may pay less') if price else 'Not read')] + ([] if r['state'] == 'buying' else [('Begins', 'After the shareholders vote' if vote else 'After the company’s public announcement')])
         det += ([('Size', size)] if size else []) + ([('Owners', 'They sell into it too, so less is left for you' if own == 'True' else 'They do not sell into it')] if own in ('True', 'False') else []) + [('Announced', w.day(r['_o']))]
         det += [('Not read', esc(str(r['reason'])[:1].upper() + str(r['reason'])[1:]))] if isinstance(r.get('reason'), str) and r['reason'] else []
-        out['hand' if hand else 'buying' if r['state'] == 'buying' else 'soon'].append({**base, 'right': (f'up to {w.rs(price)}' if market else w.rs(price)) if price else 'price not read', 'a': (f'Now {w.rs(now)}' + (f', {w.pct(abs(off))} {"below" if off < 0 else "above"} {"that" if market else "the offer"}' if off is not None and abs(off) >= .5 else '')) if now else '', 'b': b, 'warn': late and not hand, 'det': p.grid(det) + file + go, 'date': r['_o'], 'Company': r['company']})
+        out['hand' if hand else 'buying' if r['state'] == 'buying' else 'soon'].append({**base, 'right': (f'up to {w.rs(price)}' if market else w.rs(price)) if price else 'price not read', 'a': (f'Now {w.rs(now)}{c.old_price(ctx, i)}' + (f', {w.pct(abs(off))} {"below" if off < 0 else "above"} {"that" if market else "the offer"}' if off is not None and abs(off) >= .5 else '')) if now else '', 'b': b, 'warn': late and not hand, 'det': p.grid(det) + file + go, 'date': r['_o'], 'Company': r['company']})
         if hand:
             out['now'] += first is not None and first <= ref   # said to be open only where its dates say so
             continue
@@ -326,7 +326,7 @@ def _coming(_ctx, ref_key: str) -> dict:
             continue
         r = bb[bb['isin'].eq(i) & bb['route'].eq('tender offer')].sort_values('offer_open').iloc[-1]
         price, now, rd = num(r.get('offer_price')), c.close(ctx, i), pd.to_datetime(r.get('record_date'), errors='coerce')
-        out['hand'].append({**row(i, r.get('symbol'), r.get('company')), 'right': w.rs(price) if price else 'price not read', 'a': f'Now {w.rs(now)}' if now else '', 'warn': False,
+        out['hand'].append({**row(i, r.get('symbol'), r.get('company')), 'right': w.rs(price) if price else 'price not read', 'a': f'Now {w.rs(now)}{c.old_price(ctx, i)}' if now else '', 'warn': False,
                             'b': f'open {w.day(first)} to {w.day(last_)}, only if you held it on ' + (w.day(rd) if pd.notna(rd) else 'the record date'),
                             'det': p.grid([('Record date', w.day(rd) if pd.notna(rd) else 'Not in our files')]) + (p.btn(c.href(ctx, i, r.get('symbol')), 'Open ' + c.name(ctx, i, r.get('company'))) or '')})
         out['now'] += 1
@@ -343,7 +343,7 @@ def _coming(_ctx, ref_key: str) -> dict:
             if (i in sold.index and sold[i] >= day) or (i in over.index and over[i] >= day - pd.Timedelta(days=3)):
                 continue
             now = c.close(ctx, i)
-            out['sale'].append({**row(i, r.get('symbol'), r.get('company')), 'right': 'price not read', 'a': f'Price now {w.rs(now)}' if now else '', 'b': f'NSE cleared it on {w.day(day)}', 'last': '', 'floor': None, 'now': now, 'paid': None, 'warn': True,
+            out['sale'].append({**row(i, r.get('symbol'), r.get('company')), 'right': 'price not read', 'a': f'Price now {w.rs(now)}{c.old_price(ctx, i)}' if now else '', 'b': f'NSE cleared it on {w.day(day)}', 'last': '', 'floor': None, 'now': now, 'paid': None, 'warn': True,
                                 'det': p.grid([('Cleared by NSE', w.day(day)), ('Opens', 'Most open that day and close within a week')])})
     return out
 
@@ -514,10 +514,10 @@ def _results(_ctx, ref_key: str) -> dict:
                 'a': (f'Keeps ₹{mg:.0f} of every ₹100 sold' if mg >= 0 else f'Loses ₹{-mg:.0f} on every ₹100 sold') if mg is not None and abs(mg) <= 100 else '', 'b': busy.get(q['isin'], '') if tag == 'act' else 'Back to profit' if q['to_profit'] else 'Now at a loss' if q['to_loss'] else '', 'warn': bool(q['to_loss']), 'href': c.href(ctx, q['isin'], q['symbol']),
                 'Company': q.get('company') or q['symbol'], 'Symbol': q['symbol'], 'Months': months, 'Sales (Rs)': q['rev'], 'Sales against a year ago, %': q['rev_yoy_'], 'Profit (Rs)': q['profit'], 'Profit against a year ago, %': q['profit_yoy'], 'Kept of every 100 sold': mg, 'Price in years of profit': yrs, 'Years not shown because': f'Its profit is spread over {apart:.0f} times the shares we count' if apart else '', '_y': yrs}
     rec = lambda d: d.to_dict('records')  # noqa: E731
-    rows += [row(q, 'down') for q in rec(both[(both['rev_yoy_'] >= 0) & (both['profit_yoy'] < 0)].head(150))]
+    rows += [row(q, 'down') for q in rec(both[(both['rev_yoy_'] >= 0) & (both['profit_yoy'] < 0)])]
     rows += [row(q, 'act') for q in rec(both[both['isin'].isin(busy)].sort_values('profit_yoy', ascending=False))]
     up = [row(q, 'up') for q in rec(both[(both['rev_yoy_'] >= 15) & (both['profit_yoy'] > both['rev_yoy_']) & (both['profit_yoy'] < 150)])]
-    rows += [q for q in up if q['_y'] and q['_y'] < 25][:150]
+    rows += [q for q in up if q['_y'] and q['_y'] < 25]
     rows += [row(q, 'turn') for q in rec(ok[ok['to_profit']])] + [row(q, 'loss') for q in rec(ok[ok['to_loss']])] + [row(q, 'all') for q in rec(ok)]
     g, s = r.movers(x, 3)
     nm = lambda d: ', '.join(c.name(ctx, i, a) for i, a in zip(d['isin'], d.get('company', d['symbol'])))  # noqa: E731
@@ -673,6 +673,14 @@ def checked(t: pd.DataFrame, since=None) -> str:
             + p.more(rows, 5))
 
 
+def tables_agree(t: pd.DataFrame, ref) -> str:
+    """How many places two of our own tables disagree, and how many began this week (insiders_clean/cross_check.py)."""
+    if t is None or 'first_seen' not in t:
+        return ''
+    new = int((pd.to_datetime(t['first_seen'], errors='coerce') > pd.Timestamp(ref) - pd.Timedelta(days=7)).sum())
+    return p.h2('Our tables against each other', 'Every evening: one event in two tables must read the same.') + p.row('They disagree', f'{len(t):,}', '', f'{new:,} of them new this week' if new else 'None new this week')
+
+
 def about():
     from screens import funds_logic as fl
     from screens import glossary, proto
@@ -705,6 +713,6 @@ def about():
     with p.page():
         left, right = p.two()
         with left:
-            p.show(p.h1('What we have, and what is still missing', f'Filings to {w.day(ref, True)}. Public filings, not advice.') + p.h2('Missing') + ''.join(f'<div class="row"><div class="s"><b style="font-weight: 600">{a}</b><span class="sm" style="display: block">{b}</span></div></div>' for a, b in gaps) + checked(store.table('filed_check')) + p.h2('How it is made') + p.grid(MADE, one=True))
+            p.show(p.h1('What we have, and what is still missing', f'Filings to {w.day(ref, True)}. Public filings, not advice.') + p.h2('Missing') + ''.join(f'<div class="row"><div class="s"><b style="font-weight: 600">{a}</b><span class="sm" style="display: block">{b}</span></div></div>' for a, b in gaps) + checked(store.table('filed_check')) + tables_agree(store.table('cross_check'), ref) + p.h2('How it is made') + p.grid(MADE, one=True))
         with right:
             p.show(p.h2('What we hold', 'Records, and the latest date in each.') + held + p.h2('What the words mean', 'Tap a word.') + p.more(words, 8) + p.lnk('/data-health', 'Data health', 'Every table, and the last nightly run') + p.lnk('/method', 'Method', 'How filings are cleaned') + p.lnk('/glossary', 'The full glossary', 'With the labels used on the older pages'))

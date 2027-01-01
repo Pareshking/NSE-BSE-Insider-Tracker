@@ -196,17 +196,22 @@ def _since_split(r) -> str:
     return f' ({kit.price(now)} after the split or bonus since)' if filed and now and abs(now / filed - 1) > .001 else ''
 
 
+def of_company(f, sym, isin=None) -> pd.DataFrame:
+    """The rows of `f` that are this company's: by ISIN, or by symbol where a row has none. A symbol can have changed since the filing: 130
+    share issues, 80 results and 62 board meetings stand under an old one (audit, 1 Jan 2027)."""
+    if f is None or f.empty or 'symbol' not in f:
+        return pd.DataFrame()
+    hit = f['symbol'].astype(str).str.upper() == str(sym).upper()
+    return f[hit & f['isin'].isna() | f['isin'].eq(isin)] if isin and 'isin' in f else f[hit]
+
+
 def _timeline(ctx, sym, t, d, raises, isin=None) -> pd.DataFrame:
     """Every filing of the company, one row each, newest first: insider filings (one per trade, not per
     exchange copy), bulk and block deals, SAST disclosures, issues, buybacks, corporate actions, board
     meetings and results."""
     isin = isin or (t['isin'].dropna().iloc[0] if not t.empty and t['isin'].notna().any() else None)
 
-    def own(f):     # by ISIN, or by symbol where a row has none: a symbol can have changed since the filing (audit, 1 Jan 2027)
-        if f is None or f.empty or 'symbol' not in f:
-            return pd.DataFrame()
-        hit = f['symbol'].astype(str).str.upper() == sym
-        return f[hit & f['isin'].isna() | f['isin'].eq(isin)] if isin and 'isin' in f else f[hit]
+    own = lambda f: of_company(f, sym, isin)    # noqa: E731
     rows = []
     tp = t[t['is_primary'].astype('boolean').fillna(False)] if not t.empty else t
     for r in tp.to_dict('records'):
@@ -443,7 +448,7 @@ def _year_move(hist) -> str:
     return f'{"Up" if ch > 0 else "Down" if ch < 0 else "Flat"} {abs(ch):.1f}% in {span}'
 
 
-def _chart_events(ctx, sym: str, d: pd.DataFrame) -> pd.DataFrame:
+def _chart_events(ctx, sym: str, d: pd.DataFrame, isin=None) -> pd.DataFrame:
     """Deals of ₹5 Cr and over (one marker per day and side, naming the largest clients) and SAST disclosures, for
     the price chart."""
     rows = []
@@ -457,7 +462,7 @@ def _chart_events(ctx, sym: str, d: pd.DataFrame) -> pd.DataFrame:
                          'text': f'Deal {"bought" if side == "BUY" else "sold"} {kit.rupees(g["value"].sum())}: {who}{more}'})
     sa = ctx.sast
     if sa is not None and not sa.empty and 'symbol' in sa:
-        for r in sa[sa['symbol'].astype(str).str.upper() == sym].to_dict('records'):
+        for r in of_company(sa, sym, isin).to_dict('records'):
             name = str(r.get('acquirer_name') or '')
             if ideas.is_lender(name):
                 continue   # a lender's trustee: shares held as security, not a holder's move
@@ -771,12 +776,12 @@ def render():
     raises = {}
     for label, recs, build in (('Preferential issue', ctx.preferential, issue_rows), ('Rights issue', ctx.rights, rights_rows)):
         if recs is not None and not recs.empty and 'symbol' in recs:
-            mine = recs[recs['symbol'].astype(str).str.upper() == sym]
+            mine = of_company(recs, sym, isin)
             if not mine.empty:
                 raises[label] = build(mine, ctx.prices)
     qips = store.table('qip')
     if not qips.empty and 'symbol' in qips:
-        mine = qips[qips['symbol'].astype(str).str.upper() == sym]
+        mine = of_company(qips, sym, isin)
         if not mine.empty:
             raises['QIP'] = qip_rows(mine, ctx.prices).assign(offer_price=lambda r: r.get('issue_price'))
 
@@ -872,7 +877,7 @@ def render():
         # sales: none"); their trades stay counted under "money by who"
         dm = e[e['person_role'].isin(signals.DECISION_ROLES)] if 'person_role' in e else e
         marks = dm.assign(role=dm['person_role'].map(kit.role))
-        chart = lwchart.price_chart(*hist, marks, key=sym, events=_chart_events(ctx, sym, d_real),
+        chart = lwchart.price_chart(*hist, marks, key=sym, events=_chart_events(ctx, sym, d_real, isin),
                                     bands=_results_days(ctx.results, isin)) if hist else None
         if chart is None:
             st.html('<p class="dt-empty">No price history for this stock in our NSE/BSE price files yet.</p>')
@@ -947,7 +952,7 @@ def render():
     # ---- The holders by name ----
     pg = store.table('promoter_group')
     if not pg.empty and 'symbol' in pg:
-        pg = pg[pg['symbol'].astype(str).str.upper() == sym]
+        pg = of_company(pg, sym, isin)
         if not pg.empty:
             ds.section('Who are the promoters?', 'The promoter group named in the latest shareholding pattern')
             last = pg['quarter_end'].max()

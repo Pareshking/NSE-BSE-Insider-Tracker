@@ -128,7 +128,7 @@ def parse_disclosures(xml_text):
     return records
 
 
-REVISION_KEYS = ('prevAppId', 'typeOfSubmission', 'revisionRemark')
+REVISION_KEYS = ('prevAppId', 'typeOfSubmission', 'revisionRemark', 'xmlFileName')   # and the filing's own file, for the link on the page
 
 
 def revision_fields(filing):
@@ -246,6 +246,7 @@ def save_cache(client, cache):
 def fetch_and_parse(filing):
     url = filing.get('xmlFileName')
     if not url:
+        filing['_why'] = 'no file on the list'
         return []
     for attempt in range(FETCH_RETRIES):
         try:
@@ -255,10 +256,11 @@ def fetch_and_parse(filing):
                              content_type=r.headers.get('Content-Type'))
                 recs = parse_disclosures(r.text)
                 return [to_row(rec, filing) for rec in recs]
-            return []
-        except Exception:
-            if attempt + 1 < FETCH_RETRIES:
-                time.sleep(0.8)
+            filing['_why'] = f'HTTP {r.status_code}'
+        except Exception as exc:
+            filing['_why'] = type(exc).__name__
+        if attempt + 1 < FETCH_RETRIES:
+            time.sleep(0.8)
     return []
 
 
@@ -334,7 +336,7 @@ def main():
     r2 = _r2_client()
     cache = load_cache(r2)
 
-    all_rows, ok, failed, from_cache = [], 0, 0, 0
+    all_rows, ok, failed, from_cache, unread = [], 0, 0, 0, []
     to_fetch = []
     for filing in in_window:
         app_id = str(filing.get('appId') or '').strip()
@@ -363,9 +365,12 @@ def main():
                     cache[app_id] = {'broadcast': filing.get('_broadcast_date', ''), 'rows': rows}
             else:
                 failed += 1
+                unread.append(f"{filing.get('symbol')} {filing.get('_broadcast_date')} ({filing.get('_why') or 'no trade in the file'})")
 
     save_cache(r2, cache)
     print(f'XML filings fetched OK: {ok}, failed/empty: {failed}, reused from cache: {from_cache}')
+    if unread:   # never silent: they are asked for again on the next run, and named until they are read
+        print(f'::warning::{len(unread)} insider filing(s) not read: ' + '; '.join(sorted(unread)[:40]))
     all_rows = dedup(all_rows)
     print(f'Total disclosure rows parsed: {len(all_rows)}')
 
@@ -409,6 +414,7 @@ def main():
         'filings_in_window': len(in_window),
         'filings_fetched_ok': ok,
         'filings_failed': failed,
+        'filings_not_read': sorted(unread),
         # The measurement that says whether the cache is doing its job:
         # filings_reused_from_cache should climb towards filings_in_window
         # over successive runs, and nse_requests_made should fall to roughly
