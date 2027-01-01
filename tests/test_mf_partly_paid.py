@@ -28,10 +28,11 @@ def test_a_partly_paid_share_is_the_companys_share():
     have, sc2, rep = m.add_partly_paid(h, sc, rows, {('a', '2026-02'), ('a', '2026-03'), ('c', '2026-02'), ('b', '2026-02')})
     x = have.set_index(['amc', 'month', 'isin'])
     a = x.loc[('a', '2026-02', AIR)]
-    assert (a['shares'], a['active_shares'], a['value_lakh'], a['schemes'], a['active_schemes']) == (1100, 1060, 21.5, 2, 1)   # paid up in March: nothing was bought
+    assert (a['shares'], a['active_shares'], a['value_lakh'], a['schemes'], a['active_schemes']) == (1100, 1060, 22.0, 2, 1)   # paid up in March: nothing was bought
     assert x.loc[('a', '2026-03', AIR), 'shares'] == 1100
     assert x.loc[('b', '2026-02', AIR), 'shares'] == 500 and rep['left_out'] == ['b']      # its March lines are not stored: left as it was in both months
     assert x.loc[('c', '2026-02', AIR), 'shares'] == 7 and x.loc[('c', '2026-02', AIR), 'kind'] == 'mf'   # a house with the partly paid ones only
+    assert h['shares'].tolist() == [1000, 1100, 500, 500, 5]      # what was given is not changed
     s = sc2[sc2['amc'].eq('a')].set_index('scheme')['shares']
     assert s['Large Cap Fund'] == 1060 and s['Nifty 50 Index Fund'] == 40
     assert sc2.groupby('amc')['shares'].sum()['a'] == a['shares']

@@ -25,7 +25,8 @@ Drawn at random and read from the exchange's or fund house's own file first, the
 `BLIND_DEALS:SEED`, `BLIND_FUNDS:SEED`, `BLIND_OFFERS:1|2|3|9`, `BLIND_PARTLY` in Clean peek). Another seed draws another sample.
 
 - [x] Large deals: 15 days, 3,137 lines of NSE and BSE. None wrong, none missing, none extra (9 left over are the check's own: a company with two ISINs, a client spelled two ways).
-- [x] Fund files: 109 house-months of 56 houses, about 35,000 holdings, 168,443 scheme lines. None misread. One kind missing: partly paid shares, now added (`mf_holdings.add_partly_paid`).
+- [x] Fund files: 109 house-months of 56 houses, about 35,000 holdings, 168,443 scheme lines. None misread. One kind missing: partly paid shares, now added (`mf_holdings.add_partly_paid`):
+      5.3 crore of Airtel (Rs 8,000 Cr, Feb 2026), Adani Enterprises (Rs 1,100 Cr), Ola, Fusion, Spandana. Paid up in March 2026, they read as fund buying.
       Not checked: 13 house-months of small houses whose file of that month is not stored, and the months we never had (Union, Angel One, most of Baroda).
 - [x] Offers we hold: 73 of 200 days read beside their filing. No wrong price, size or date seen in what the filing's text shows. Missing terms mended: 4 of 25 tender record dates (now also from NSE's list), a floor
       price in a scan, the new size after a raised price, a market buyback's price shown as a fixed one (SIS).

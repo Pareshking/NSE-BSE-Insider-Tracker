@@ -2131,8 +2131,9 @@ def partly_paid_rows(lines: pd.DataFrame, names: dict | None = None) -> pd.DataF
 
 def add_partly_paid(h: pd.DataFrame, sc: pd.DataFrame | None, rows: pd.DataFrame, lines_read: set) -> tuple[pd.DataFrame, pd.DataFrame | None, dict]:
     """House and scheme rows with each house's partly paid shares added to the same company's ordinary ones: one share is one share, and the
-    day it is paid up it becomes an ordinary one, which read as a purchase (Airtel, March 2026). The value is the filed one. Done before the hedges
-    are taken off, so an arbitrage scheme's are hedged with the rest. A house is left as it was when a month of its is not in the line
+    day it is paid up it becomes an ordinary one, which read as a purchase (Airtel, March 2026: 5.3 crore shares, Rs 8,000 Cr). Each is valued at
+    the ordinary share's month-end price, not the lower filed one (the money still owed is the difference), or the price worked out from value over
+    shares would be too low for every house (Fusion Finance: by a fifth). Done before the hedges are taken off, so an arbitrage scheme's are hedged with the rest. A house is left as it was when a month of its is not in the line
     archive (`lines_read`: {(house, month)}), so no month is set beside one counted another way."""
     rep = {'added': {}, 'left_out': [], 'no_ordinary_share': []}
     if rows is None or not len(rows):
@@ -2148,6 +2149,11 @@ def add_partly_paid(h: pd.DataFrame, sc: pd.DataFrame | None, rows: pd.DataFrame
     rows = rows[rows['isin'].notna()]
     if not len(rows):
         return h, sc, rep
+    h = h.copy()
+    if 'value_lakh' in h:
+        v = h[h['value_lakh'].gt(0) & h['shares'].gt(0)].groupby(['month', 'isin'])[['value_lakh', 'shares']].sum()
+        px = (v['value_lakh'] / v['shares']).reindex(pd.MultiIndex.from_frame(rows[['month', 'isin']])).to_numpy()
+        rows = rows.assign(value_lakh=(rows['shares'] * px).fillna(rows['value_lakh']))
     rep['added'] = {f'{i} {m}': float(round(v)) for (i, m), v in rows.groupby(['isin', 'month'])['shares'].sum().items()}
     passive = rows['passive'].astype(bool)
     g = rows.assign(active_shares=rows['shares'].where(~passive, 0.0), _act=rows['scheme_key'].where(~passive)).groupby(['amc', 'month', 'isin'], sort=False).agg(
