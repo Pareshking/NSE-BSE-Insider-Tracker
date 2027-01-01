@@ -202,6 +202,11 @@ def canonical_event_ids(exchange, category, rows):
     return out
 
 
+def first_ids(exchange, category, rows):
+    """{id of the second, third... of identical lines: the id of the first}, for the rows of one file."""
+    return {b: a for a, b in zip((canonical_event_id(exchange, category, r) for r in rows), canonical_event_ids(exchange, category, rows)) if a != b}
+
+
 def _pick(row, *keys):
     for k in keys:
         v = row.get(k)

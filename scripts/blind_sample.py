@@ -44,6 +44,22 @@ def holds(ctx: dict, v) -> list:
     return [k for k, t in ctx.items() if any(same(num(x), v) for x in t.split('|'))]
 
 
+def scaled(f: dict, v) -> list:
+    """A result filed in lakhs, millions or crores (Flair, Sept 2026); only where the filing says so."""
+    by = {'lakh': 1e5, 'million': 1e6, 'crore': 1e7}
+    said = ' '.join(t for x in f.values() for k, t in x.items() if 'ound' in k).lower()
+    return [(c, t) for w, d in by.items() if w in said for c, x in f.items() for t in holds(x, v / d)]
+
+
+def summed(f: dict, v) -> list:
+    """A figure the filing gives buyer by buyer: one tag's numbers together (D B Realty, Dec 2025)."""
+    tot: dict = defaultdict(float)
+    for x in f.values():
+        for k, t in x.items():
+            tot[k] += sum(num(q) or 0 for q in t.split('|'))
+    return [('sum', k) for k, t in tot.items() if same(t, v)]
+
+
 def day_in(ctx: dict, v) -> bool:
     d = pd.to_datetime(v, errors='coerce')
     return pd.isna(d) or any(pd.to_datetime(x, errors='coerce', dayfirst='-' in x and x.index('-') < 4) == d.normalize() for k, t in ctx.items() if 'ate' in k for x in t.split('|'))
@@ -67,9 +83,9 @@ def judge(table: str, r: dict, f: dict) -> tuple[str, str]:
     bad, good = [], []
     for k in names:
         v = num(r.get(k))
-        if v is None:
+        if v is None or (k == 'securities_proposed' and r.get('stage') == 'listing'):     # the size asked for is in the earlier filing, not in the one of the listing (Religare)
             continue
-        at = [(c, t) for c, x in f.items() for t in holds(x, v)] or ([(c, t) for c, x in f.items() for t in holds(x, v / 100)] if k.endswith('pct') else [])
+        at = [(c, t) for c, x in f.items() for t in holds(x, v)] or ([(c, t) for c, x in f.items() for t in holds(x, v / 100)] if k.endswith('pct') else scaled(f, v) if table == 'results' else summed(f, v) if k == 'securities_proposed' else [])
         (good if at else bad).append(f'{k} {v:g}' + (f' as {at[0][1]} [{at[0][0][:14]}]' if at else ''))
     return ('differs', '; '.join(bad) + ' | found ' + '; '.join(good)) if bad else ('right', '; '.join(good))
 
@@ -90,11 +106,13 @@ def run(r2, seed: int = 1) -> int:
             x = x[pd.to_datetime(x['period_end'], errors='coerce') >= '2026-06-30']
         print(f'\n== {t}: {len(d)} rows, {len(x)} with a filing to read; {n} taken')
         res = defaultdict(int)
-        for r in x.sample(min(n, len(x)), random_state=seed).to_dict('records'):
+        for r in x.sample(min(2 * n, len(x)), random_state=seed).to_dict('records'):     # a filing NSE no longer serves is replaced by the next one drawn
+            if res['right'] + res['differs'] >= n:
+                break
             try:
                 ans, why = judge(t, r, facts(nse.xbrl(r[u])))
             except Exception as exc:  # noqa: BLE001
-                ans, why = 'not read', f'{type(exc).__name__} {str(exc)[:80]}'
+                ans, why = 'not read', f'{type(exc).__name__} {str(exc)[:160]}'
                 if any(c in str(exc) for c in ('401', '403', '429')):
                     print('stopped:', exc); return 1
             res[ans] += 1

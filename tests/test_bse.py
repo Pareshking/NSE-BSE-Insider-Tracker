@@ -371,6 +371,17 @@ def test_deals_backfill_skips_rows_the_nightly_stored(nightly):
     assert json.loads(r2.objects[f'clean/reports/backfill/{RUN}_bse_bulk.json'])['already_in_archive'] == 3
 
 
+def test_a_repeated_deal_added_later_is_seen_on_the_days_of_its_first_line(nightly):
+    """24 Sep 2026: BSE lists one sale three times, the archive held it once. The two added later must not look like copies from another file."""
+    r2, line = FakeR2(), js('bulk_history_20261009.json')['Table'][0]
+    for n, day in ((1, '2026-10-09'), (3, '2027-01-02')):
+        bf.run_dataset('bulk', date(2026, 10, 9), date(2026, 10, 9), FakeBSE(deals=[dict(line) for _ in range(n)]), bf.R2Sink(r2, 'bulk', day, redo=True), day,
+                       log=lambda *_: None)
+    arch = pd.read_parquet(io.BytesIO(r2.objects['archive/canonical/bse/bulk_deals/year=2026/quarter=4.parquet']))
+    assert len(arch) == 3 and arch['canonical_event_id'].is_unique
+    assert set(arch['last_seen'].astype(str).str[:10]) == {'2026-10-09'} and set(arch['first_seen'].astype(str).str[:10]) == {'2026-10-09'}
+
+
 def test_insider_backfill_chunks_resume_recent_and_stop():
     r2 = FakeR2()
     bse = FakeBSE(csv=csv_body())

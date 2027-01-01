@@ -10,11 +10,13 @@ import io
 import json
 import random
 import re
+import time
 import warnings
 import zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from functools import lru_cache
 
 import pandas as pd
 
@@ -122,7 +124,7 @@ def deals(r2, seed: int) -> int:
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
     nse, bse, total, got = NseHistory(), BSEClient(), Counter(), 0
     for day in days:
-        rows = {'nse': (nse_rows(nse.deals('bulk_deals', day, day)), nse_rows(nse.deals('block_deals', day, day))),
+        rows = {'nse': tuple(nse_rows(again(lambda o=o: nse.deals(o, day, day))) for o in ('bulk_deals', 'block_deals')),
                 'bse': (bse_rows(bse.deals('bulk', day, day)), bse_rows(bse.deals('block', day, day)))}
         for lists in rows.values():
             for some in lists:
@@ -134,6 +136,56 @@ def deals(r2, seed: int) -> int:
         print(day, {ex: (len(a), len(b)) for ex, (a, b) in rows.items()}, dict(n))
     print('\n==', got, 'lines of the exchanges on', len(days), 'days:', dict(total))
     return 1 if off(total) else 0
+
+
+def repeats(r2, _seed: int = 0) -> int:
+    """`BLIND_REPEATS`: how many times each deal line stands in the saved exchange files (the most in any one file that holds the day), in the
+    archive, and in `deals` before its own rules add lines up. Lines the archive holds fewer times than a file are printed, without the client."""
+    import nse_deals_csv  # noqa: F401
+    import raw_reparse as rr
+    from clean_writer import read_archive
+    from collectors.bse import parsers
+    from insiders_clean import history
+    for ex in ('bse', 'nse'):
+        for cat in ('bulk_deals', 'block_deals'):
+            best, stats, files = {}, {}, 0
+            for name in ((f'{cat}_history',) if ex == 'bse' else (cat,)):
+                for rec, b in rr.bodies(r2, rr.records(r2, ex, name), stats):
+                    if ex == 'nse' and b.lstrip()[:1] in (b'{', b'['):
+                        continue
+                    n, files = Counter(), files + 1
+                    for r in (parsers.deal_rows(rr.json_rows(b)) if ex == 'bse' else history.deal_rows(b)):
+                        n[line_key(ex, cat, r)] += 1
+                    for k, v in n.items():
+                        if v > best.get(k, (0, ''))[0]:
+                            best[k] = (v, rec.get('fetched_at_utc'))
+            a = read_archive(r2, ex, cat)
+            have = Counter(zip([iso(x) for x in a['canonical_event_date']], a['canonical_symbol'].astype(str).str.replace(r'\.0$', '', regex=True),
+                               [who(str(c)) for c in a['canonical_client']], a['canonical_side'].astype(str).str[:1], [_num(x) for x in a['canonical_quantity']], [_num(x) for x in a['canonical_price']]))
+            whole = {k[0] for k in best}
+            print(f'   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
+            short = {k: (v, have.get(k, 0)) for k, (v, _) in best.items() if v > have.get(k, 0)}
+            print(f'== {ex} {cat}: {files} files {stats}; {sum(v for v, _ in best.values()):,} lines, {sum(v > 1 for v, _ in best.values())} kinds repeated; archive {len(a):,}; short {len(short)}')
+            for k, (v, h) in sorted(short.items(), key=lambda x: x[0][:2])[-40:]:
+                print('   ', k[0], k[1], k[3], f'{k[4]:,.0f} at {k[5]}: file {v}, archive {h}; the file was fetched', best[k][1])
+            for k, (v, at) in sorted(best.items(), key=lambda x: x[0][:2]):
+                if k[0] in ('2026-09-24', '2026-07-23', '2026-09-28') and v > 1:
+                    print('   repeated', k[0], k[1], k[3], f'{k[4]:,.0f} at {k[5]}: file {v}, archive {have.get(k, 0)}', at)
+    return 0
+
+
+@lru_cache(None)
+def iso(x) -> str:
+    """2026-09-24 of a date in any form the exchanges write (day before month)."""
+    x = str(x).strip()
+    return x[:10] if re.match(r'\d{4}-', x) else pd.to_datetime(x, dayfirst=True).strftime('%Y-%m-%d')
+
+
+def line_key(ex: str, cat: str, r: dict) -> tuple:
+    import r2_writer
+    c = r2_writer.canonicalize(ex, cat, r)
+    return (iso(c['canonical_event_date']), re.sub(r'\.0$', '', str(c['canonical_symbol'])), who(str(c['canonical_client'])),
+            str(c['canonical_side'])[:1], _num(c['canonical_quantity']), _num(c['canonical_price']))
 
 
 def off(n: dict) -> bool:
@@ -201,8 +253,10 @@ def again(f, tries: int = 3):
         try:
             return f()
         except Exception as exc:  # noqa: BLE001 -- a slow answer from our own store is asked for again; anything else is the caller's
-            if k == tries - 1 or 'imeout' not in type(exc).__name__ + str(exc):
+            page = 'not CSV' in str(exc)     # NSE's web page in place of the file, for some minutes (2 Jan 2027, 03:30 IST): not a refusal
+            if k == tries - 1 or not (page or 'imeout' in type(exc).__name__ + str(exc)):
                 raise
+            time.sleep(60 if page else 0)
 
 
 def funds(r2, seed: int) -> int:

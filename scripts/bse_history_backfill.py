@@ -92,7 +92,9 @@ def canonical_frame(dataset: str, rows: list[dict]) -> pd.DataFrame | None:
     if not rows:
         return None
     body, _ = r2_writer.rows_to_parquet_bytes('bse', DATASETS[dataset]['category'], rows)
-    return pd.read_parquet(io.BytesIO(body)).assign(source=DATASETS[dataset]['source'])
+    frame = pd.read_parquet(io.BytesIO(body)).assign(source=DATASETS[dataset]['source'])
+    frame.attrs['first_of'] = r2_writer.first_ids('bse', DATASETS[dataset]['category'], rows)
+    return frame
 
 
 def progress_key(dataset):
@@ -142,10 +144,17 @@ class R2Sink:
                 f = load(part)
                 if f is not None and archive.KEY in f:
                     have |= set(f[archive.KEY].astype(str))
+            first_of = frame.attrs.get('first_of') or {}
             new = frame[~frame[archive.KEY].astype(str).isin(have)]
             known = len(frame) - len(new)
             touched, added = archive.merge_partitioned(load, new, self.run_date, self.category)
             for part, merged in touched.items():
+                # A repeat of a line stored earlier is seen on the days its first line was: the clean step takes lines last seen
+                # together for lines of one file, and a later one for a copy (deals.clean_deals).
+                seen = merged.drop_duplicates(archive.KEY).set_index(archive.KEY)
+                first = merged[archive.KEY].where(merged[archive.KEY].isin(new[archive.KEY])).map(first_of)
+                for col in ('first_seen', 'last_seen'):
+                    merged[col] = first.map(seen[col]).fillna(merged[col])
                 clean_writer.put_parquet(self.client, f'{self.prefix}{part}.parquet', merged)
             parts = sorted(touched)
         info = dict(info, rows_added=added, already_in_archive=known, partitions=parts, done_at=self.run_date)
