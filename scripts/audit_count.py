@@ -395,3 +395,45 @@ def filings(r2) -> int:
     for b in bad[:150]:
         print(b)
     return 0
+
+
+LOST = (('bse', 'sast'), ('bse', 'corporate_actions'), ('nse', 'actions'), ('nse', 'corporate_actions'))
+
+
+def lost(r2) -> int:
+    """The stored answers of the exchanges whose rows are not in our archive: what they are, and whether the archive has them in another form."""
+    import random
+
+    import raw_coverage as rc
+    pd.set_option('display.width', 230)
+    ro = rc.ReadOnly(r2)
+    found = rc.discover(ro, {'nse', 'bse'})
+    for src, ds in LOST:
+        objs = next((v for k, v in found.items() if k[:2] == (src, ds)), None)
+        spec = rc.spec_for(src, ds)
+        if not objs or spec is None:
+            print(src, ds, 'not found', [k for k in found if k[0] == src][:60])
+            continue
+        fetches = next(v for k, v in objs.items() if 'fetch' in str(k)) if isinstance(objs, dict) else objs
+        recs, _, _ = rc._records(ro, [f if isinstance(f, str) else f[0] if isinstance(f, tuple) else f['Key'] for f in fetches], 2000, random.Random(1))
+        frames, seen = [], set()
+        for rec in recs:
+            if rec.get('blob_key') in seen:
+                continue
+            seen.add(rec.get('blob_key'))
+            try:
+                b, _ = rc._body(ro, rec)
+                df, _ = spec.parse(spec.rows(b, rec), rec)
+            except Exception as exc:  # noqa: BLE001
+                print('  not parsed', type(exc).__name__)
+                continue
+            if df is not None and len(df):
+                frames.append(df.assign(_key=spec.key(df).astype(str).values, _got=str(rec.get('fetched_at_utc'))[:16]))
+        x = pd.concat(frames, ignore_index=True)
+        stored = spec.stored(ro, set(x['_key']), x, recs)
+        m = x[~x['_key'].isin(stored['_key'].astype(str))].drop_duplicates('_key', keep='last')
+        print(f'\n== {src} {ds}: blobs {len(seen)}, rows {x["_key"].nunique()}, not in the archive {len(m)}; of them kept ones {int(m["kept"].astype("boolean").fillna(True).sum()) if "kept" in m else len(m)}')
+        if 'drop_reason' in m:
+            print(m['drop_reason'].fillna('KEPT').value_counts().to_dict())
+        show(m, ['symbol', 'bse_code', 'regulation', 'action_type', 'subject', 'purpose', 'ex_date', 'trade_date_to', 'shares_acquired', 'shares_sold', 'post_stake_pct', 'broadcast_ts', 'kept', 'drop_reason', '_got'], 40)
+    return 0

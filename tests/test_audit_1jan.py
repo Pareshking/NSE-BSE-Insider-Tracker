@@ -117,3 +117,21 @@ def test_a_disagreement_keeps_the_day_it_was_first_seen():
     old = cross_check_run.with_first_seen(x, None, '2026-12-31')
     assert cross_check_run.with_first_seen(x, old, '2027-01-01')['first_seen'].tolist() == [pd.Timestamp('2026-12-31')]
     assert cross_check_run.with_first_seen(x.iloc[0:0], old, '2027-01-01').empty
+
+
+def test_two_trades_in_one_file_are_two_though_the_second_names_no_type():
+    import nse_insider as n
+    tag = lambda k, c, v: f'<in-bse-co:{k} contextRef="{c}">{v}</in-bse-co:{k}>'    # noqa: E731
+    first = tag('TypeOfInstrument', 'A', 'Equity') + tag('NameOfThePerson', 'A', 'P') + tag(n.SHARES_TAG, 'A', '40000000') + tag('ModeOfAcquisitionOrDisposal', 'A', 'Pledge Release')
+    second = tag('NameOfThePerson', 'B', 'P') + tag(n.SHARES_TAG, 'B', '24881500') + tag('ModeOfAcquisitionOrDisposal', 'B', 'Pledge Release')
+    got = n.parse_disclosures(tag('NameOfTheCompany', 'D', 'Co') + first + second)
+    assert [(r[n.SHARES_TAG], r['securityType'], r['company'], r['NameOfThePerson']) for r in got] == [('40000000', 'Equity', 'Co', 'P'), ('24881500', 'Equity', 'Co', 'P')]
+    assert len(n.parse_disclosures(first + tag('NameOfThePerson', 'A2', 'P'))) == 1
+
+
+def test_two_trades_of_one_filing_are_never_a_repeat():
+    from insiders_clean.insider import _refiled_with_other_holdings as again
+    key = ['isin', 'person_id', 'side', 'quantity', 'value', 'holding_before', 'holding_after']
+    two = pd.DataFrame([{'isin': 'I', 'person_id': 'p', 'side': 'BUY', 'quantity': 3600., 'value': 173160., 'holding_before': b, 'holding_after': b + 3600, 'app_id': a} for a, b in (('5287', 7290163.), ('5287', 7270913.))])
+    assert not len(again(two, key))
+    assert list(again(two.assign(app_id=['5288', '5287']), key)) == [1]

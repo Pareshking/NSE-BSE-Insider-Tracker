@@ -112,29 +112,37 @@ def parse_disclosures(xml_text):
     """Split a filing's flat XBRL tag stream into per-person disclosure records. A record starts at its type of security. A file can leave that
     out of its second trade: until 1 Jan 2027 the second then wrote over the first (Paradeep Phosphates, 19 Aug 2026: a release of 4 crore pledged
     shares lost), so a second number of shares in another context starts a record too."""
-    tags = TAG_RE.findall(xml_text)
+    tags = [(name, (CONTEXT.search(attrs) or [None, None])[1], val.strip()) for name, attrs, val in TAG_RE.findall(xml_text)]
+    own: dict = {}      # the fields of each context
+    for name, ctx, val in tags:
+        own.setdefault(ctx, {})[name] = val
     company = filing_date = None
-    records, current, at = [], None, None
-    own: dict = {}      # the fields of each context, for the trades whose record has to be made from them
-    for name, attrs, val in tags:
-        m = CONTEXT.search(attrs)
-        own.setdefault(m[1] if m else None, {})[name] = val.strip()
-    for name, attrs, val in tags:
-        val, m = val.strip(), CONTEXT.search(attrs)
-        ctx = m[1] if m else None
+    records, current, trades = [], None, []
+    for name, ctx, val in tags:
         if name == 'NameOfTheCompany' and company is None:
             company = val
         elif name == 'DateOfFiling' and filing_date is None:
             filing_date = val
         elif name == 'TypeOfInstrument':
             if current:
-                records.append(current)
-            current = {'securityType': val, 'company': company, 'filingDate': filing_date}
+                records += _trades_of(current, trades, own)
+            current, trades = {'securityType': val, 'company': company, 'filingDate': filing_date}, []
         elif current is not None:
             current[name] = val
+            if name == SHARES_TAG and ctx not in trades:
+                trades.append(ctx)
     if current:
-        records.append(current)
+        records += _trades_of(current, trades, own)
     return records
+
+
+def _trades_of(record: dict, contexts: list, own: dict) -> list[dict]:
+    """The record as it is, or one a context where several contexts each gave their own number of shares to it."""
+    if len(contexts) < 2:
+        return [record]
+    theirs = {k for c in contexts for k in own[c]}
+    common = {k: v for k, v in record.items() if k not in theirs}
+    return [{**common, **{k: v for k, v in own[c].items() if k != 'TypeOfInstrument'}, 'securityType': own[c].get('TypeOfInstrument') or record['securityType']} for c in contexts]
 
 
 REVISION_KEYS = ('prevAppId', 'typeOfSubmission', 'revisionRemark', 'xmlFileName')   # and the filing's own file, for the link on the page
