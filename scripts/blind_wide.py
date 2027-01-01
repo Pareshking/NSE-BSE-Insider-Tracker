@@ -14,7 +14,7 @@ import warnings
 import zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date
 
 import pandas as pd
 
@@ -170,7 +170,6 @@ def sheet_lines(df: pd.DataFrame) -> list[tuple]:
 def funds(r2, seed: int) -> int:
     import clean_writer as cw
     import raw_coverage as rc
-    from insiders_clean.mf_holdings import is_equity   # only to say which of our rows are shares
     ro, rng = rc.ReadOnly(r2, cw.BUCKET), random.Random(seed)
     have = sorted(k for k, _ in ro.list('archive/mf_schemes/')[0] if k.endswith('.parquet'))
     by = defaultdict(list)
@@ -186,7 +185,7 @@ def funds(r2, seed: int) -> int:
         if m and r.get('blob_key'):
             files[(r['dataset'].split('/')[0], m)][r['blob_key']] = r
     picks = [(h, m) for h, ms in sorted(by.items()) for m in rng.sample(ms, min(2, len(ms)))]
-    total, house = Counter(), {}
+    total = Counter()
 
     def one(pick):
         h, m = pick
@@ -257,10 +256,10 @@ HIDE = [(re.compile(r'\b[A-Z]{5}\d{4}[A-Z]\b'), '<pan>'), (re.compile(r'\S+@\S+'
 def tells(text: str, n: int = 9) -> list[str]:
     """The sentences of a filing that hold its terms, without people, phone or tax numbers."""
     t, out = re.sub(r'\s+', ' ', text), []
+    for rx, w in HIDE:   # before the text is cut at full stops: "Mr." ends with one
+        t = rx.sub(w, t)
     for s in re.split(r'(?<=[a-z\)])\.\s+(?=[A-Z])|;\s', t):
         if len(TELLS.findall(s)) >= 2 and re.search(r'\d', s):
-            for rx, w in HIDE:
-                s = rx.sub(w, s)
             out.append((len(set(x.lower()[:6] for x in TELLS.findall(s))), s.strip()[:330]))
     keep = sorted(range(len(out)), key=lambda i: -out[i][0])[:n]
     return [out[i][1] for i in sorted(keep)]
