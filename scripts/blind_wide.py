@@ -43,13 +43,13 @@ def nse_rows(body: bytes) -> list[dict]:
     for r in csv.DictReader(io.StringIO(body.decode('utf-8-sig'))):
         r = {re.sub(r'[^a-z]', '', k.lower()): (v or '').strip() for k, v in r.items() if k}
         price = next((v for k, v in r.items() if 'price' in k), '')
-        rows.append({'code': r['symbol'], 'who': r['clientname'], 'side': r['buysell'].upper()[:1], 'q': _num(r['quantitytraded']), 'p': _num(price)})
+        rows.append({'code': r['symbol'], 'who': r['clientname'], 'side': r['buysell'].upper()[:1], 'q': _num(r['quantitytraded']), 'p': _num(price), 'day': iso(r.get('date'))})
     return rows
 
 
 def bse_rows(got: list[dict]) -> list[dict]:
     return [{'code': str(r['SCRIP_CODE']).strip(), 'who': str(r.get('CLIENT_NAME') or ''), 'side': {'P': 'B'}.get(str(r['TRANSACTION_TYPE']).strip().upper()[:1], str(r['TRANSACTION_TYPE']).strip().upper()[:1]),
-             'q': _num(r['QUANTITY']), 'p': _num(r['PRICE'])} for r in got]
+             'q': _num(r['QUANTITY']), 'p': _num(r['PRICE']), 'day': iso(r.get('DEAL_DATE'))} for r in got]
 
 
 def who(name: str) -> str:
@@ -111,16 +111,7 @@ def compare_day(ours: pd.DataFrame, theirs: dict, say) -> Counter:
 def deals(r2, seed: int) -> int:
     from collectors.bse.client import BSEClient
     from nse_history_backfill import NseHistory
-    d, sec = _read(r2, 'clean/current/deals.parquet'), _read(r2, 'clean/current/securities.parquet')
-    d['day'] = pd.to_datetime(d['date']).dt.date
-    plain = lambda s: re.sub(r'\.0$', '', str(s))    # noqa: E731
-    isin = {**{s: i for s, i in zip(sec['nse_symbol'], sec['isin']) if isinstance(s, str)}, **{plain(b): i for b, i in zip(sec['bse_code'], sec['isin']) if b == b and b is not None}}
-    was = {}                                         # a symbol of that day: what our own table calls the company it filed under it
-    for s, i in zip(d['symbol'], d['isin']):
-        if isinstance(i, str):
-            was.setdefault(plain(s), i)
-    key = lambda code: isin.get(code) or was.get(code) or code      # noqa: E731
-    d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
+    d, key = ours_and_key(r2)
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
     nse, bse, total, got = NseHistory(), BSEClient(), Counter(), 0
     for day in days:
@@ -136,6 +127,53 @@ def deals(r2, seed: int) -> int:
         print(day, {ex: (len(a), len(b)) for ex, (a, b) in rows.items()}, dict(n))
     print('\n==', got, 'lines of the exchanges on', len(days), 'days:', dict(total))
     return 1 if off(total) else 0
+
+
+def ours_and_key(r2):
+    d, sec = _read(r2, 'clean/current/deals.parquet'), _read(r2, 'clean/current/securities.parquet')
+    d['day'] = pd.to_datetime(d['date']).dt.date
+    plain = lambda s: re.sub(r'\.0$', '', str(s))    # noqa: E731
+    isin = {**{s: i for s, i in zip(sec['nse_symbol'], sec['isin']) if isinstance(s, str)}, **{plain(b): i for b, i in zip(sec['bse_code'], sec['isin']) if b == b and b is not None}}
+    was = {}                                         # a symbol of that day: what our own table calls the company it filed under it
+    for s, i in zip(d['symbol'], d['isin']):
+        if isinstance(i, str):
+            was.setdefault(plain(s), i)
+    key = lambda code: isin.get(code) or was.get(code) or code      # noqa: E731
+    d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
+    return d, key
+
+
+def saved(r2, _seed: int = 0) -> int:
+    """`BLIND_SAVED`: every deal day since 8 Oct 2025 against the exchanges' lists as last saved (the newest file that covers the day); asks no exchange."""
+    import raw_reparse as rr
+    d, key = ours_and_key(r2)
+    lists, when = defaultdict(list), {}
+    for ex, cat, name in (('nse', 0, 'bulk_deals'), ('nse', 1, 'block_deals'), ('bse', 0, 'bulk_deals_history'), ('bse', 1, 'block_deals_history')):
+        newest = {}
+        for rec, b in rr.bodies(r2, rr.records(r2, ex, name), {}):
+            c = rec.get('covers') or {}
+            if not (c.get('from') and c.get('to')) or (ex == 'nse' and b.lstrip()[:1] in (b'{', b'[')):
+                continue
+            by = defaultdict(list)
+            for r in (nse_rows(b) if ex == 'nse' else bse_rows(rr.json_rows(b))):
+                by[r['day']].append(dict(r, isin=key(r['code'])))
+            for day in pd.date_range(c['from'], c['to']).strftime('%Y-%m-%d'):
+                newest[day] = (by.get(day, []), rec['fetched_at_utc'])     # records come oldest first
+        for day, (rows, at) in newest.items():
+            lists[day, ex, cat] = rows
+            when[ex, cat] = max(when.get((ex, cat), ''), at)
+    print('newest file:', when)
+    total, got, off_days = Counter(), 0, 0
+    for day in sorted({k[0] for k in lists} | {str(x) for x in d['day'].unique()}):
+        if day < '2025-10-08':
+            continue
+        rows = {ex: tuple(lists.get((day, ex, c), []) for c in (0, 1)) for ex in ('nse', 'bse')}
+        got += sum(len(x) for v in rows.values() for x in v)
+        n = compare_day(d[d['day'].astype(str).eq(day)], day_lines(rows), lambda t: print('   ', day, t[:230]))
+        off_days += bool(n['NOT WITH US'] or n['ONLY WITH US'])
+        total += n
+    print('\n==', got, 'lines of the exchanges;', off_days, 'days with a difference:', dict(total))
+    return 0
 
 
 def repeats(r2, _seed: int = 0) -> int:
