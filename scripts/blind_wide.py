@@ -43,13 +43,13 @@ def nse_rows(body: bytes) -> list[dict]:
     for r in csv.DictReader(io.StringIO(body.decode('utf-8-sig'))):
         r = {re.sub(r'[^a-z]', '', k.lower()): (v or '').strip() for k, v in r.items() if k}
         price = next((v for k, v in r.items() if 'price' in k), '')
-        rows.append({'code': r['symbol'], 'who': r['clientname'], 'side': r['buysell'].upper()[:1], 'q': _num(r['quantitytraded']), 'p': _num(price)})
+        rows.append({'code': r['symbol'], 'who': r['clientname'], 'side': r['buysell'].upper()[:1], 'q': _num(r['quantitytraded']), 'p': _num(price), 'day': iso(r.get('date'))})
     return rows
 
 
 def bse_rows(got: list[dict]) -> list[dict]:
     return [{'code': str(r['SCRIP_CODE']).strip(), 'who': str(r.get('CLIENT_NAME') or ''), 'side': {'P': 'B'}.get(str(r['TRANSACTION_TYPE']).strip().upper()[:1], str(r['TRANSACTION_TYPE']).strip().upper()[:1]),
-             'q': _num(r['QUANTITY']), 'p': _num(r['PRICE'])} for r in got]
+             'q': _num(r['QUANTITY']), 'p': _num(r['PRICE']), 'day': iso(r.get('DEAL_DATE'))} for r in got]
 
 
 def who(name: str) -> str:
@@ -84,13 +84,15 @@ def day_lines(rows: dict) -> dict:
 
 def compare_day(ours: pd.DataFrame, theirs: dict, say) -> Counter:
     n, left = Counter(), ours.copy()
-    for (i, client, side, ex), (q, p, kind, gross) in sorted(theirs.items()):
+    for (i, client, side, ex), (q, p, kind, gross) in sorted(theirs.items(), key=lambda x: (x[1][2] in ('day trade', 'smaller side'), x[0])):     # day traders last
         x = left[left['exchange'].eq(ex) & left['side'].str[:1].eq(side) & left['key'].eq(i) & ((left['price'] - p).abs() <= max(.02, p * .002))]
         hit = x[(x['quantity'] - q).abs().lt(1)]
         if not len(hit) and kind != 'plain':
             hit = x[(x['quantity'] - gross).abs().lt(1)]     # a market maker keeps both sides, marked as one
             hit = hit[hit['client_is_market_maker'].astype(bool)]
         z = hit[[who(str(c))[:6] == client[:6] for c in hit['client_name']]]
+        if kind in ('day trade', 'smaller side'):
+            hit = z     # left out by rule: another client's line of the same size is not its own (Vellora, 23 July 2026)
         if len(hit):
             n['right'] += 1
             n['right: ' + kind] += 1
@@ -111,16 +113,7 @@ def compare_day(ours: pd.DataFrame, theirs: dict, say) -> Counter:
 def deals(r2, seed: int) -> int:
     from collectors.bse.client import BSEClient
     from nse_history_backfill import NseHistory
-    d, sec = _read(r2, 'clean/current/deals.parquet'), _read(r2, 'clean/current/securities.parquet')
-    d['day'] = pd.to_datetime(d['date']).dt.date
-    plain = lambda s: re.sub(r'\.0$', '', str(s))    # noqa: E731
-    isin = {**{s: i for s, i in zip(sec['nse_symbol'], sec['isin']) if isinstance(s, str)}, **{plain(b): i for b, i in zip(sec['bse_code'], sec['isin']) if b == b and b is not None}}
-    was = {}                                         # a symbol of that day: what our own table calls the company it filed under it
-    for s, i in zip(d['symbol'], d['isin']):
-        if isinstance(i, str):
-            was.setdefault(plain(s), i)
-    key = lambda code: isin.get(code) or was.get(code) or code      # noqa: E731
-    d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
+    d, key = ours_and_key(r2)
     days = sorted(random.Random(seed).sample(sorted(x for x in d['day'].unique() if x >= date(2025, 10, 8)), DAYS))
     nse, bse, total, got = NseHistory(), BSEClient(), Counter(), 0
     for day in days:
@@ -138,10 +131,57 @@ def deals(r2, seed: int) -> int:
     return 1 if off(total) else 0
 
 
+def ours_and_key(r2):
+    d, sec = _read(r2, 'clean/current/deals.parquet'), _read(r2, 'clean/current/securities.parquet')
+    d['day'] = pd.to_datetime(d['date']).dt.date
+    plain = lambda s: re.sub(r'\.0$', '', str(s))    # noqa: E731
+    isin = {**{s: i for s, i in zip(sec['nse_symbol'], sec['isin']) if isinstance(s, str)}, **{plain(b): i for b, i in zip(sec['bse_code'], sec['isin']) if b == b and b is not None}}
+    was = {}                                         # a symbol of that day: what our own table calls the company it filed under it
+    for s, i in zip(d['symbol'], d['isin']):
+        if isinstance(i, str):
+            was.setdefault(plain(s), i)
+    key = lambda code: was.get(code) or isin.get(code) or code      # noqa: E731
+    d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
+    return d, key
+
+
+def saved(r2, _seed: int = 0) -> int:
+    """`BLIND_SAVED`: every deal day since 8 Oct 2025 against the exchanges' lists as last saved (the newest file that covers the day); asks no exchange."""
+    import raw_reparse as rr
+    d, key = ours_and_key(r2)
+    lists, when = defaultdict(list), {}
+    for ex, cat, name in (('nse', 0, 'bulk_deals'), ('nse', 1, 'block_deals'), ('bse', 0, 'bulk_deals_history'), ('bse', 1, 'block_deals_history')):
+        newest = {}
+        for rec, b in rr.bodies(r2, rr.records(r2, ex, name), {}):
+            c = rec.get('covers') or {}
+            if not (c.get('from') and c.get('to')) or (ex == 'nse' and b.lstrip()[:1] in (b'{', b'[')):
+                continue
+            by = defaultdict(list)
+            for r in (nse_rows(b) if ex == 'nse' else bse_rows(rr.json_rows(b))):
+                by[r['day']].append(dict(r, isin=key(r['code'])))
+            for day in pd.date_range(c['from'], c['to']).strftime('%Y-%m-%d'):
+                newest[day] = (by.get(day, []), rec['fetched_at_utc'])     # records come oldest first
+        for day, (rows, at) in newest.items():
+            lists[day, ex, cat] = rows
+            when[ex, cat] = max(when.get((ex, cat), ''), at)
+    print('newest file:', when)
+    total, got, off_days = Counter(), 0, 0
+    for day in sorted({k[0] for k in lists} | {str(x) for x in d['day'].unique()}):
+        if day < '2025-10-08':
+            continue
+        rows = {ex: tuple(lists.get((day, ex, c), []) for c in (0, 1)) for ex in ('nse', 'bse')}
+        got += sum(len(x) for v in rows.values() for x in v)
+        held = {ex for ex in rows if (day, ex, 0) in lists}     # an exchange with no list saved for the day is not judged
+        n = compare_day(d[d['day'].astype(str).eq(day) & d['exchange'].isin(held)], day_lines(rows), lambda t: print('   ', day, t[:230]))
+        off_days += bool(n['NOT WITH US'] or n['ONLY WITH US'])
+        total += n
+    print('\n==', got, 'lines of the exchanges;', off_days, 'days with a difference:', dict(total))
+    return 0
+
+
 def repeats(r2, _seed: int = 0) -> int:
     """`BLIND_REPEATS`: how many times each deal line stands in the saved exchange files (the most in any one file that holds the day), in the
     archive, and in `deals` before its own rules add lines up. Lines the archive holds fewer times than a file are printed, without the client."""
-    import nse_deals_csv  # noqa: F401
     import raw_reparse as rr
     from clean_writer import read_archive
     from collectors.bse import parsers
@@ -163,7 +203,7 @@ def repeats(r2, _seed: int = 0) -> int:
             have = Counter(zip([iso(x) for x in a['canonical_event_date']], a['canonical_symbol'].astype(str).str.replace(r'\.0$', '', regex=True),
                                [who(str(c)) for c in a['canonical_client']], a['canonical_side'].astype(str).str[:1], [_num(x) for x in a['canonical_quantity']], [_num(x) for x in a['canonical_price']]))
             whole = {k[0] for k in best}
-            print(f'   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
+            print('   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
             short = {k: (v, have.get(k, 0)) for k, (v, _) in best.items() if v > have.get(k, 0)}
             print(f'== {ex} {cat}: {files} files {stats}; {sum(v for v, _ in best.values()):,} lines, {sum(v > 1 for v, _ in best.values())} kinds repeated; archive {len(a):,}; short {len(short)}')
             for k, (v, h) in sorted(short.items(), key=lambda x: x[0][:2])[-40:]:
