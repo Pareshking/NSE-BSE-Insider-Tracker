@@ -179,7 +179,6 @@ def saved(r2, _seed: int = 0) -> int:
 def repeats(r2, _seed: int = 0) -> int:
     """`BLIND_REPEATS`: how many times each deal line stands in the saved exchange files (the most in any one file that holds the day), in the
     archive, and in `deals` before its own rules add lines up. Lines the archive holds fewer times than a file are printed, without the client."""
-    import nse_deals_csv  # noqa: F401
     import raw_reparse as rr
     from clean_writer import read_archive
     from collectors.bse import parsers
@@ -201,7 +200,7 @@ def repeats(r2, _seed: int = 0) -> int:
             have = Counter(zip([iso(x) for x in a['canonical_event_date']], a['canonical_symbol'].astype(str).str.replace(r'\.0$', '', regex=True),
                                [who(str(c)) for c in a['canonical_client']], a['canonical_side'].astype(str).str[:1], [_num(x) for x in a['canonical_quantity']], [_num(x) for x in a['canonical_price']]))
             whole = {k[0] for k in best}
-            print(f'   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
+            print('   days with deals in the archive and no saved file: ' + ' '.join(sorted({k[0] for k in have} - whole)))
             short = {k: (v, have.get(k, 0)) for k, (v, _) in best.items() if v > have.get(k, 0)}
             print(f'== {ex} {cat}: {files} files {stats}; {sum(v for v, _ in best.values()):,} lines, {sum(v > 1 for v, _ in best.values())} kinds repeated; archive {len(a):,}; short {len(short)}')
             for k, (v, h) in sorted(short.items(), key=lambda x: x[0][:2])[-40:]:
@@ -217,6 +216,29 @@ def iso(x) -> str:
     """2026-09-24 of a date in any form the exchanges write (day before month)."""
     x = str(x).strip()
     return x[:10] if re.match(r'\d{4}-', x) else pd.to_datetime(x, dayfirst=True).strftime('%Y-%m-%d')
+
+
+def alike(r2, _seed: int = 0) -> int:
+    """`BLIND_ALIKE`: lines one file holds for two names, alike in company, side, shares and price, that `deals` holds once. The names are not printed,
+    only how the cleaner sees them (same client or not)."""
+    from clean_writer import read_archive
+    from insiders_clean.deals import add_entity_columns
+    want = [('nse', '2025-10-31', 48000), ('bse', '2026-06-05', 2000000), ('nse', '2026-09-25', 160000), ('nse', '2026-09-28', 400000), ('bse', '2026-09-30', 250000), ('bse', '2026-07-23', 50000), ('bse', '2026-07-23', 30000), ('nse', '2026-10-07', 33200)]
+    for ex in ('nse', 'bse'):
+        a = pd.concat([read_archive(r2, ex, c).assign(feed=c[:5]) for c in ('bulk_deals', 'block_deals')], ignore_index=True)
+        a['day'] = [iso(x) for x in a['canonical_event_date']]
+        a['q'] = [_num(x) for x in a['canonical_quantity']]
+        for e, day, q in want:
+            x = a[a['day'].eq(day) & a['q'].eq(q)].copy()
+            if e != ex or not len(x):
+                continue
+            x = add_entity_columns(x, 'canonical_client', prefix='client')
+            x['name_no'] = pd.factorize([who(str(c)) for c in x['canonical_client']])[0]
+            x['written'] = pd.factorize(x['canonical_client'])[0]
+            x['client'] = pd.factorize(x['client_id'])[0]
+            print('==', ex, day, q)
+            print(x[[c for c in ('feed', 'canonical_symbol', 'canonical_side', 'canonical_price', 'written', 'name_no', 'client', 'source', 'first_seen', 'last_seen', 'kept', 'intraday_round_trip') if c in x]].to_string())
+    return 0
 
 
 def line_key(ex: str, cat: str, r: dict) -> tuple:
