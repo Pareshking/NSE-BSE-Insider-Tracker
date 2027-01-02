@@ -84,13 +84,15 @@ def day_lines(rows: dict) -> dict:
 
 def compare_day(ours: pd.DataFrame, theirs: dict, say) -> Counter:
     n, left = Counter(), ours.copy()
-    for (i, client, side, ex), (q, p, kind, gross) in sorted(theirs.items()):
+    for (i, client, side, ex), (q, p, kind, gross) in sorted(theirs.items(), key=lambda x: (x[1][2] in ('day trade', 'smaller side'), x[0])):     # day traders last
         x = left[left['exchange'].eq(ex) & left['side'].str[:1].eq(side) & left['key'].eq(i) & ((left['price'] - p).abs() <= max(.02, p * .002))]
         hit = x[(x['quantity'] - q).abs().lt(1)]
         if not len(hit) and kind != 'plain':
             hit = x[(x['quantity'] - gross).abs().lt(1)]     # a market maker keeps both sides, marked as one
             hit = hit[hit['client_is_market_maker'].astype(bool)]
         z = hit[[who(str(c))[:6] == client[:6] for c in hit['client_name']]]
+        if kind in ('day trade', 'smaller side'):
+            hit = z     # left out by rule: another client's line of the same size is not its own (Vellora, 23 July 2026)
         if len(hit):
             n['right'] += 1
             n['right: ' + kind] += 1
@@ -138,7 +140,7 @@ def ours_and_key(r2):
     for s, i in zip(d['symbol'], d['isin']):
         if isinstance(i, str):
             was.setdefault(plain(s), i)
-    key = lambda code: isin.get(code) or was.get(code) or code      # noqa: E731
+    key = lambda code: was.get(code) or isin.get(code) or code      # noqa: E731
     d['key'] = [i if isinstance(i, str) else plain(s) for i, s in zip(d['isin'], d['symbol'])]
     return d, key
 
@@ -169,7 +171,8 @@ def saved(r2, _seed: int = 0) -> int:
             continue
         rows = {ex: tuple(lists.get((day, ex, c), []) for c in (0, 1)) for ex in ('nse', 'bse')}
         got += sum(len(x) for v in rows.values() for x in v)
-        n = compare_day(d[d['day'].astype(str).eq(day)], day_lines(rows), lambda t: print('   ', day, t[:230]))
+        held = {ex for ex in rows if (day, ex, 0) in lists}     # an exchange with no list saved for the day is not judged
+        n = compare_day(d[d['day'].astype(str).eq(day) & d['exchange'].isin(held)], day_lines(rows), lambda t: print('   ', day, t[:230]))
         off_days += bool(n['NOT WITH US'] or n['ONLY WITH US'])
         total += n
     print('\n==', got, 'lines of the exchanges;', off_days, 'days with a difference:', dict(total))
@@ -216,29 +219,6 @@ def iso(x) -> str:
     """2026-09-24 of a date in any form the exchanges write (day before month)."""
     x = str(x).strip()
     return x[:10] if re.match(r'\d{4}-', x) else pd.to_datetime(x, dayfirst=True).strftime('%Y-%m-%d')
-
-
-def alike(r2, _seed: int = 0) -> int:
-    """`BLIND_ALIKE`: lines one file holds for two names, alike in company, side, shares and price, that `deals` holds once. The names are not printed,
-    only how the cleaner sees them (same client or not)."""
-    from clean_writer import read_archive
-    from insiders_clean.deals import add_entity_columns
-    want = [('nse', '2025-10-31', 48000), ('bse', '2026-06-05', 2000000), ('nse', '2026-09-25', 160000), ('nse', '2026-09-28', 400000), ('bse', '2026-09-30', 250000), ('bse', '2026-07-23', 50000), ('bse', '2026-07-23', 30000), ('nse', '2026-10-07', 33200)]
-    for ex in ('nse', 'bse'):
-        a = pd.concat([read_archive(r2, ex, c).assign(feed=c[:5]) for c in ('bulk_deals', 'block_deals')], ignore_index=True)
-        a['day'] = [iso(x) for x in a['canonical_event_date']]
-        a['q'] = [_num(x) for x in a['canonical_quantity']]
-        for e, day, q in want:
-            x = a[a['day'].eq(day) & a['q'].eq(q)].copy()
-            if e != ex or not len(x):
-                continue
-            x = add_entity_columns(x, 'canonical_client', prefix='client')
-            x['name_no'] = pd.factorize([who(str(c)) for c in x['canonical_client']])[0]
-            x['written'] = pd.factorize(x['canonical_client'])[0]
-            x['client'] = pd.factorize(x['client_id'])[0]
-            print('==', ex, day, q)
-            print(x[[c for c in ('feed', 'canonical_symbol', 'canonical_side', 'canonical_price', 'written', 'name_no', 'client', 'source', 'first_seen', 'last_seen', 'kept', 'intraday_round_trip') if c in x]].to_string())
-    return 0
 
 
 def line_key(ex: str, cat: str, r: dict) -> tuple:

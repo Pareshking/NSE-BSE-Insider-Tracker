@@ -36,3 +36,13 @@ def test_nse_s_web_page_in_place_of_the_deals_file_is_asked_again(monkeypatch):
     said[:] = ['HTTP 403']
     with pytest.raises(RuntimeError):
         blind_wide.again(ask)
+
+
+def test_a_day_traders_line_is_not_matched_to_another_clients_of_the_same_size():
+    """Vellora, 23 July 2026: one client bought and sold 50,000, another bought 50,000; the second was said to be missing."""
+    import blind_wide as w
+    line = lambda who, side: {'isin': 'INE1', 'who': who, 'side': side, 'q': 50000.0, 'p': 21.04}    # noqa: E731
+    theirs = w.day_lines({'bse': ([line('AAA TRADER', 'B'), line('AAA TRADER', 'S'), line('ZED HOLDER', 'B')], [])})
+    ours = pd.DataFrame([{'exchange': 'bse', 'side': 'BUY', 'key': 'INE1', 'quantity': 50000.0, 'price': 21.04, 'client_name': 'Zed Holder', 'client_is_market_maker': False, 'feeds': 'bulk', 'trades': 1}])
+    n = w.compare_day(ours, theirs, print)
+    assert n['right'] == 1 and not n['NOT WITH US'] and not n['ONLY WITH US']
