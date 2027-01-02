@@ -19,6 +19,11 @@ The earlier body of this file (every dated section to 20 Nov 2026, with run numb
    (`docs/SITE_INVENTORY.md` part 6).
 8. Fund-house access requests: the owner's to send (item 6).
 
+## Home page redesign (owner, 2 Jan 2027: "make home page render first. Code will come later")
+- [x] Render drawn, computer and phone, real figures of 1 Jan, checked line by line against the live pages.
+- [ ] Owner's word on the order of the parts and the length; then the code. Order drawn: every buy of the week as a dot by price paid against price now; four cases with what is against each; owners and funds both bought; if you own one of these; who sold; dates; one line for every other page.
+- [ ] Before the code: APL Apollo's offer (2,301.40 against 1,538) checked against its document; Gretex's daily prices (none since early December); fund flow against SEBI's figure.
+
 ## Deals as a list, not a sentence (owner, 1 Jan 2027, with a sample list)
 
 - [x] Big deals page: the day's deals first, a line for each buyer and seller (Buy or Sell, full name, kind, shares, price, amount); who bought and sold over the week is below. A kind we only guessed is left out.
@@ -63,7 +68,7 @@ Left, with the reason:
 - [x] Board met, no result found: RNBDENIMS, MUTHOOTMF and SANDHAR had filed their September quarter on 5 Nov; the later meetings were not for a quarter's figures. BRNL (14 and 28 Nov): none of its results is in the exchanges' data.
 - [ ] `announcement_reads` stops on 21 Oct: the model reader is parked; no main page reads it.
 - [ ] First evening of the nightly comparison (1 Jan 2027), 1,371 rows: 64 only an older symbol, 1,277 in one table and not the other (1,054 owners' trades of the insider
-      list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (KRISHIVAL: 105 was the first payment of 300, mended 2 Jan; DELPHIFX: 191 by both lists now), one dividend (ANDHRSUGAR 1.4 / 1.2: NSE's line gives the whole and its special part, added twice; 1.2 from 2 Jan), one pledge (KMCSHIL: pledged 4 Aug and 4 Sep by BSE's pledge page, filed 14 Oct; its September shareholding says none pledged. The company's own two filings disagree, and the pledge is shown).
+      list or the depositories without a partner), 30 say different things: 26 new-share issues not yet in the share count, 2 rights prices (KRISHIVAL: 105 was the first payment of 300, mended 2 Jan; DELPHIFX: BSE 191; NSE's line carried the face value after its later split, so ours read 183, mended by rule 2 Jan, `rights_terms.face_of_the_day`), one dividend (ANDHRSUGAR 1.4 / 1.2: NSE's line gives the whole and its special part, added twice; 1.2 from the run of 2 Jan evening), one pledge (KMCSHIL: pledged 4 Aug and 4 Sep by BSE's pledge page, filed 14 Oct; its September shareholding says none pledged. The company's own two filings disagree, and the pledge is shown).
 - [x] The blind sample once a month (`blind-sample.yml`, the 3rd, from 2 Jan 2027): trades, results, shareholdings, share issues and deals (tried on 2 Jan: NSE answered with a web page for a while at 03:30 IST, so it asks again). Offers and funds stay by hand: a person has to read those filings.
 - [x] Deals alike to the last digit, counted too few on 24 Sep 2026 (BSE; no file was saved for 11 Sep to 1 Oct; found by the monthly check): every BSE and NSE deal day since
   8 Oct 2025 asked for again on 2 Jan 2027 (96 BSE lines added). Every day then set beside the saved lists (`BLIND_SAVED`, asks no exchange): 61,344 lines, 21 of our rows said otherwise on 14

@@ -91,3 +91,19 @@ def test_a_special_dividend_named_inside_the_whole_is_not_added_again():
     bse = pd.DataFrame([{**line(i, s), 'dividend_per_share': v} for i, s, v in (('A', 'Special', .2), ('A', 'Final', 1.0), ('B', 'Final', 4.0), ('B', 'Special', 8.0), ('C', 'Final', 2.0))])
     assert special_counted_twice(nse, bse).to_dict() == {0: 1.2}
     assert special_counted_twice(nse, None).empty and special_counted_twice(nse, bse.iloc[:0]).empty
+
+
+def test_rights_price_uses_the_face_value_of_its_own_day():
+    import pandas as pd
+    from insiders_clean import rights_terms
+    row = lambda isin, purpose, day, face, prem=None, old=None, new=None: dict(
+        isin=isin, purpose=purpose, ex_date=pd.Timestamp(day), face_value=face, rights_premium=prem,
+        rights_issue_price=None if prem is None else prem + face, face_value_from=old, face_value_to=new)
+    a = pd.DataFrame([row('D', 'rights', '2025-10-14', 2.0, 181.0), row('D', 'split', '2026-02-13', 2.0, None, 10.0, 2.0),   # split after: NSE's line has the new face
+                      row('H', 'split', '2026-02-06', 2.0, None, 10.0, 2.0), row('H', 'rights', '2026-02-27', 2.0, 0.5),       # split before: right as it is
+                      row('F', 'rights', '2025-10-14', 10.0, 50.0), row('F', 'split', '2026-02-13', 10.0, None, 10.0, 2.0)])   # the line still has the old face
+    stats = {}
+    got = rights_terms.face_of_the_day(a, stats)
+    assert got[got['purpose'].eq('rights')]['rights_issue_price'].tolist() == [191.0, 2.5, 60.0]
+    assert stats == {'rights_face_of_the_day': 1}
+    assert a['rights_issue_price'].iloc[0] == 183.0

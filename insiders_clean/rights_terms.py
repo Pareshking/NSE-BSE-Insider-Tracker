@@ -25,3 +25,25 @@ def correct(actions: pd.DataFrame | None, stats: dict | None = None) -> pd.DataF
     if stats is not None:
         stats['rights_ratio_corrected'] = n
     return a
+
+
+def face_of_the_day(actions: pd.DataFrame | None, stats: dict | None = None) -> pd.DataFrame | None:
+    """`actions` with a rights price on the face value of its own day (2 Jan 2027). NSE prints the premium and, beside an old issue, the face value
+    of today: Delphi World Money, Oct 2025, premium 181 on a face of 10, read as 183 after its split to 2 in Feb 2026; BSE says 191. Where the share
+    was split after the issue and the line carries the new face, the face before the first such split is the one that was paid."""
+    need = {'isin', 'purpose', 'ex_date', 'face_value', 'rights_premium', 'rights_issue_price', 'face_value_from', 'face_value_to'}
+    if actions is None or actions.empty or not need <= set(actions.columns):
+        return actions
+    a, n = actions, 0
+    day = pd.to_datetime(a['ex_date'], errors='coerce')
+    splits = a[a['purpose'].eq('split') & a['face_value_from'].notna() & a['face_value_to'].notna()].assign(_d=day).sort_values('_d')
+    for i, r in a[a['purpose'].eq('rights') & a['rights_premium'].notna()].iterrows():
+        later = splits[splits['isin'].eq(r['isin']) & splits['_d'].gt(day[i])]
+        if len(later) and float(r['face_value'] or 0) in set(later['face_value_to'].astype(float)):
+            a = a.copy() if a is actions else a
+            face = float(later['face_value_from'].iloc[0])
+            a.loc[i, ['face_value', 'rights_issue_price']] = [face, float(r['rights_premium']) + face]
+            n += 1
+    if stats is not None:
+        stats['rights_face_of_the_day'] = n
+    return a
