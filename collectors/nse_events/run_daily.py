@@ -1154,6 +1154,7 @@ def run(r2, nse: NSEClient, today: date, days: int, streams=STREAMS, max_xbrl: i
             entry['instrument'] = clean['instrument'].fillna('not filed').value_counts().to_dict()
         if stream == 'actions':   # rows stored before trusts' distributions were read (27 Dec 2026): the amount is in the line itself
             clean = rights_terms.correct(clean, entry)
+            clean = rights_terms.face_of_the_day(clean, entry)
             # ... and before a second dividend typed short was added (28 Dec 2026): the line is read again, a stored figure kept where it has none
             dv = clean['purpose'].eq('dividend')
             had = pd.to_numeric(clean.loc[dv, 'dividend_per_share'], errors='coerce')
